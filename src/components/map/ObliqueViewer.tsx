@@ -181,7 +181,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
 
         {/* Provenance Badge */}
         <div className="absolute top-3 right-3 z-20 flex items-center gap-1 px-2 py-1 rounded bg-surface-900/85 backdrop-blur-sm border border-surface-700 text-[11px] text-surface-300">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+          <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
           <span>CoCT Spatial Open Data</span>
         </div>
       </div>
