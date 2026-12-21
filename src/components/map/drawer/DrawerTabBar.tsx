@@ -49,6 +49,10 @@
  *     ("Deals 3"); the 6 canonical tab ids, labels and shorts are untouched, so the
  *     RightDetailDrawer unit test contract still holds. L17 — the tab button's
  *     `transition-all` is narrowed to `transition-colors` (only colours change).
+ *   - 2026-12-21: Migrated tablist container and tab items from double-inverting
+ *     dark:bg-surface-900/95 and dark:text-surface-400 pairs to semantic tokens
+ *     (bg-elevated, border-border-default, bg-muted, text-fg-primary, text-fg-secondary)
+ *     so active and inactive tabs meet WCAG 2.2 AA contrast in light and dark modes.
  * ============================================================
  */
 
@@ -122,11 +126,11 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
           className={cn(
             "flex-1 min-w-0 px-1 py-1.5 min-h-[44px] shrink-0 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap inline-flex flex-col items-center justify-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none",
             isSelected
-              ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-semibold border border-primary-500/20 shadow-2xs"
-              : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent"
+              ? "bg-primary-500/15 text-primary-600 dark:text-primary-400 font-semibold border border-primary-500/30 shadow-2xs"
+              : "text-fg-secondary hover:text-fg-primary hover:bg-muted border border-transparent"
           )}
         >
-          <IconComponent className={cn("h-4 w-4 shrink-0", isSelected ? "text-primary-600 dark:text-primary-400" : "text-surface-400 dark:text-surface-500")} />
+          <IconComponent className={cn("h-4 w-4 shrink-0", isSelected ? "text-primary-600 dark:text-primary-400" : "text-fg-secondary")} />
           <span className="flex items-center gap-1 min-w-0 max-w-full">
             <span className="truncate text-[11px] leading-none" title={tab.label}>{tab.short ?? tab.label}</span>
             {badgeValue !== undefined && (
@@ -144,7 +148,7 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
   return (
     <div
       className={cn(
-        "flex px-2 py-1.5 gap-1.5 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md overflow-x-auto min-w-0 rounded-b-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
+        "flex px-2 py-1.5 gap-1.5 border-b border-border-default bg-elevated/95 backdrop-blur-md overflow-x-auto min-w-0 rounded-b-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
         className
       )}
       role="tablist"
