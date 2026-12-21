@@ -117,6 +117,7 @@ import {
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
+import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '@/components/ui/Drawer';
 
 /**
  * Client-safe layout effect that runs synchronously before browser paint on client,
@@ -861,25 +862,33 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
         </div>
 
         {/* Left Discovery Rail Bottom Sheet (RESP-001: side sheet occluded the map) */}
-        {leftPanelContent && effectiveLeftOpen && (
-          <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
-            {/* Backdrop active above peek so the map stays interactive at peek height */}
-            {leftSnap !== 'peek' && (
-              <div
-                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
-                onClick={effectiveToggleLeft}
-                aria-hidden="true"
-              />
-            )}
-            <div
+        {leftPanelContent && (
+          <Drawer
+            open={effectiveLeftOpen}
+            onOpenChange={(next) => {
+              if (!next && effectiveLeftOpen) {
+                closeLeftSheetAndRestoreFocus();
+              }
+            }}
+            modal={leftSnap !== 'peek'}
+          >
+            <DrawerContent
               ref={mobileSheetRef}
+              rawChildren
+              hideCloseButton
+              hideHandle
+              showOverlay={leftSnap !== 'peek'}
+              overlayClassName="z-[var(--z-drawer,50)] bg-surface-900/40 backdrop-blur-xs"
               data-panel-id="left-discovery"
               data-snap={leftSnap}
-              role="dialog"
-              aria-modal={leftSnap !== 'peek'}
-              aria-label="Discovery & Intelligence"
+              onInteractOutside={(e) => {
+                if (leftSnap === 'peek') e.preventDefault();
+              }}
+              onPointerDownOutside={(e) => {
+                if (leftSnap === 'peek') e.preventDefault();
+              }}
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                "z-[var(--z-drawer,50)] w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 flex flex-col overflow-hidden",
                 SNAP_HEIGHTS[leftSnap]
               )}
             >
@@ -909,9 +918,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
               </div>
               <div className="flex items-center justify-between px-3 pb-2 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
+                <DrawerTitle className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Discovery & Intelligence
-                </span>
+                </DrawerTitle>
+                <DrawerDescription className="sr-only">
+                  Discovery and intelligence tools for the map workspace.
+                </DrawerDescription>
                 <button
                   type="button"
                   onClick={closeLeftSheetAndRestoreFocus}
@@ -924,25 +936,37 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               <div className="flex-1 overflow-y-auto overscroll-contain">
                 {leftPanelContent}
               </div>
-            </div>
-          </div>
+            </DrawerContent>
+          </Drawer>
         )}
 
         {/* Layer Panel Bottom Sheet (fallback when leftPanelContent not supplied) */}
-        {!leftPanelContent && isLayerOpen && (
-          <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
-            {layerSnap !== 'peek' && (
-              <div
-                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
-                onClick={onToggleLayer}
-                aria-hidden="true"
-              />
-            )}
-            <div
+        {!leftPanelContent && (
+          <Drawer
+            open={isLayerOpen}
+            onOpenChange={(next) => {
+              if (!next && isLayerOpen) {
+                onToggleLayer?.();
+              }
+            }}
+            modal={layerSnap !== 'peek'}
+          >
+            <DrawerContent
+              rawChildren
+              hideCloseButton
+              hideHandle
+              showOverlay={layerSnap !== 'peek'}
+              overlayClassName="z-[var(--z-drawer,50)] bg-surface-900/40 backdrop-blur-xs"
               data-panel-id="layer-panel"
               data-snap={layerSnap}
+              onInteractOutside={(e) => {
+                if (layerSnap === 'peek') e.preventDefault();
+              }}
+              onPointerDownOutside={(e) => {
+                if (layerSnap === 'peek') e.preventDefault();
+              }}
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                "z-[var(--z-drawer,50)] w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 flex flex-col overflow-hidden",
                 SNAP_HEIGHTS[layerSnap]
               )}
             >
@@ -971,9 +995,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
               </div>
               <div className="flex items-center justify-between px-3 pb-2 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
+                <DrawerTitle className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Property Intelligence
-                </span>
+                </DrawerTitle>
+                <DrawerDescription className="sr-only">
+                  Map layers and property intelligence controls.
+                </DrawerDescription>
                 <button
                   type="button"
                   onClick={onToggleLayer}
@@ -986,60 +1013,73 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               <div className="flex-1 overflow-y-auto overscroll-contain">
                 {layerPanelContent}
               </div>
-            </div>
-          </div>
+            </DrawerContent>
+          </Drawer>
         )}
 
         {/* Mobile Multi-Snap Bottom Sheet for RightDetailDrawer (DEC-UX-03) */}
-        {isDetailOpen && (
-          <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
-            {/* Backdrop active in mid/full mode to allow map interaction in peek mode */}
-            {mobileSnap !== 'peek' && (
-              <div
-                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
-                onClick={() => onToggleDetail?.(false)}
-                aria-hidden="true"
-              />
+        <Drawer
+          open={isDetailOpen}
+          onOpenChange={(next) => {
+            if (!next && isDetailOpen) {
+              onToggleDetail?.(false);
+            }
+          }}
+          modal={mobileSnap !== 'peek'}
+        >
+          <DrawerContent
+            rawChildren
+            hideCloseButton
+            hideHandle
+            showOverlay={mobileSnap !== 'peek'}
+            overlayClassName="z-[var(--z-drawer,50)] bg-surface-900/40 backdrop-blur-xs"
+            data-panel-id="detail-drawer"
+            data-snap={mobileSnap}
+            onInteractOutside={(e) => {
+              if (mobileSnap === 'peek') e.preventDefault();
+            }}
+            onPointerDownOutside={(e) => {
+              if (mobileSnap === 'peek') e.preventDefault();
+            }}
+            className={cn(
+              "z-[var(--z-drawer,50)] w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 flex flex-col overflow-hidden",
+              SNAP_HEIGHTS[mobileSnap]
             )}
+          >
+            <DrawerTitle className="sr-only">Property Detail Drawer</DrawerTitle>
+            <DrawerDescription className="sr-only">
+              Selected parcel details, zoning, valuation, and planning information.
+            </DrawerDescription>
+            {/* Drag Handle & Multi-Snap Cycle Affordance */}
             <div
-              data-panel-id="detail-drawer"
-              data-snap={mobileSnap}
-              className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
-                SNAP_HEIGHTS[mobileSnap]
-              )}
+              role="slider"
+              aria-label="Resize detail sheet (peek / mid / full)"
+              aria-valuemin={0}
+              aria-valuemax={2}
+              aria-valuenow={SNAP_ORDER.indexOf(mobileSnap)}
+              aria-valuetext={mobileSnap}
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  const delta = event.key === 'ArrowUp' ? 1 : -1;
+                  const next = Math.min(2, Math.max(0, SNAP_ORDER.indexOf(mobileSnap) + delta));
+                  setSheetSnap('detail', SNAP_ORDER[next]);
+                }
+              }}
+              onClick={() => {
+                setSheetSnap('detail', nextSnap(mobileSnap));
+              }}
+              className="w-full flex items-center justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing shrink-0 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              title="Tap, drag, or use arrow keys to resize sheet (peek / mid / full)"
             >
-              {/* Drag Handle & Multi-Snap Cycle Affordance */}
-              <div
-                role="slider"
-                aria-label="Resize detail sheet (peek / mid / full)"
-                aria-valuemin={0}
-                aria-valuemax={2}
-                aria-valuenow={SNAP_ORDER.indexOf(mobileSnap)}
-                aria-valuetext={mobileSnap}
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    const delta = event.key === 'ArrowUp' ? 1 : -1;
-                    const next = Math.min(2, Math.max(0, SNAP_ORDER.indexOf(mobileSnap) + delta));
-                    setSheetSnap('detail', SNAP_ORDER[next]);
-                  }
-                }}
-                onClick={() => {
-                  setSheetSnap('detail', nextSnap(mobileSnap));
-                }}
-                className="w-full flex items-center justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing shrink-0 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                title="Tap, drag, or use arrow keys to resize sheet (peek / mid / full)"
-              >
-                <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
-              </div>
-              <div className="flex-1 overflow-hidden">
-                {detailDrawerContent}
-              </div>
+              <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
             </div>
-          </div>
-        )}
+            <div className="flex-1 overflow-hidden">
+              {detailDrawerContent}
+            </div>
+          </DrawerContent>
+        </Drawer>
 
         {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
             A single docked button per sheet restores the previous breakpoint's arrangement. */}

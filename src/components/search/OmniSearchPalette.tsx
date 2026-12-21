@@ -91,8 +91,8 @@
  */
 
 import React, { useState, useEffect, useRef, useId, useCallback, Component, ErrorInfo } from 'react';
-import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import {
   Search,
   MapPin,
@@ -978,19 +978,20 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       </div>
 
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
-      {isOpen && createPortal(
-        <OmniSearchErrorBoundary fallback={<div className="p-4 text-center text-state-error">Search palette failed to load. Please refresh the page.</div>}>
-          <div
-            data-overlay-modal-lock="true"
-            className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-surface-900/75 backdrop-blur-sm animate-in fade-in duration-150"
-            onClick={() => setIsOpen(false)}
-          >
-            <div
-              ref={paletteRef}
-              data-overlay-id="omni-search"
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
-            >
+      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+        <DialogContent
+          ref={paletteRef}
+          hideCloseButton
+          data-overlay-id="omni-search"
+          data-overlay-modal-lock="true"
+          overlayClassName="z-modal bg-surface-900/75 backdrop-blur-sm"
+          className="z-modal top-16 sm:top-24 translate-y-0 w-[calc(100%-2rem)] max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl p-0 gap-0 overflow-hidden flex flex-col max-h-[80vh]"
+        >
+          <DialogTitle className="sr-only">Omni-Search Command Palette</DialogTitle>
+          <DialogDescription className="sr-only">
+            Search addresses, erf plots, places, AI spatial queries, or map layers.
+          </DialogDescription>
+          <OmniSearchErrorBoundary fallback={<div className="p-4 text-center text-state-error">Search palette failed to load. Please refresh the page.</div>}>
             {/* Header Search Bar */}
             <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50">
               <Search className="w-5 h-5 text-primary-500 shrink-0" />
@@ -1029,7 +1030,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     ? "Filter map layers & stylers by name"
                     : "Search addresses, erf plots, places, or layers"
                 }
-                className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 focus:ring-0 font-medium"
+                className="flex-1 bg-transparent border-none rounded-lg px-1.5 py-0.5 text-sm sm:text-base text-surface-900 placeholder-surface-400 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1"
               />
               {totalSearching || isAiProcessing ? (
                 <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" />
@@ -1442,11 +1443,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 EPSG:4326 Coordinate Sync
               </span>
             </div>
-          </div>
-        </div>
-        </OmniSearchErrorBoundary>,
-        document.body
-      )}
+          </OmniSearchErrorBoundary>
+        </DialogContent>
+      </Dialog>
     </>
   );
 };

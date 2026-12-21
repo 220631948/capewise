@@ -46,7 +46,7 @@ import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
-import { EmptyState, Skeleton, Button } from '@/components/ui';
+import { EmptyState, Skeleton, Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
@@ -188,22 +188,32 @@ export const AnnotationsPage = () => {
         </div>
       )}
 
-      {editingAnnotation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/60 backdrop-blur-sm p-4">
-           <AnnotationEditor 
-             targetType={editingAnnotation.targetType}
-             targetId={editingAnnotation.targetId}
-             initialTitle={editingAnnotation.title}
-             initialBody={editingAnnotation.body}
-             initialImageUrl={editingAnnotation.imageUrl}
-             projectId={editingAnnotation.projectId}
-             sourceRefs={editingAnnotation.sourceRefs}
-             initialGeometry={editingAnnotation.geometry}
-             onSave={handleUpdate}
-             onClose={() => setEditingAnnotation(null)}
-           />
-        </div>
-      )}
+      <Dialog open={Boolean(editingAnnotation)} onOpenChange={(next) => { if (!next) setEditingAnnotation(null); }}>
+        <DialogContent
+          hideCloseButton
+          overlayClassName="bg-surface-900/60 backdrop-blur-sm"
+          className="max-w-2xl p-0 gap-0 border-none bg-transparent shadow-none"
+        >
+          <DialogTitle className="sr-only">Edit Annotation</DialogTitle>
+          <DialogDescription className="sr-only">
+            Edit annotation title, notes, project linkage, and spatial reference.
+          </DialogDescription>
+          {editingAnnotation && (
+            <AnnotationEditor 
+              targetType={editingAnnotation.targetType}
+              targetId={editingAnnotation.targetId}
+              initialTitle={editingAnnotation.title}
+              initialBody={editingAnnotation.body}
+              initialImageUrl={editingAnnotation.imageUrl}
+              projectId={editingAnnotation.projectId}
+              sourceRefs={editingAnnotation.sourceRefs}
+              initialGeometry={editingAnnotation.geometry}
+              onSave={handleUpdate}
+              onClose={() => setEditingAnnotation(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

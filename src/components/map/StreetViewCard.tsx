@@ -60,8 +60,9 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Loader2, Camera, MapPin, Maximize2, X } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
+import { cn } from '@/lib/utils';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 interface StreetViewCardProps {
   lat: number;
@@ -210,23 +211,12 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
     </div>
 
     {/* Immersive Lightbox Modal Container */}
-    <AnimatePresence>
-      {expanded && src && (
-        <motion.div
-          key="streetview-lightbox"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
-          onClick={() => setExpanded(false)}
-        >
-          <motion.div 
-            initial={{ scale: 0.95, y: 15 }}
-            animate={{ scale: 1, y: 0 }}
-            exit={{ scale: 0.95, y: 15 }}
-            className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200/70 dark:border-surface-700/60 rounded-2xl overflow-hidden shadow-2xl p-2.5"
-            onClick={(e) => e.stopPropagation()}
-          >
+    <Dialog open={Boolean(expanded && src)} onOpenChange={(next) => { if (!next) setExpanded(false); }}>
+      <DialogContent
+        hideCloseButton
+        overlayClassName="z-modal bg-surface-900/80 backdrop-blur-md"
+        className="z-modal max-w-4xl w-[calc(100%-2rem)] bg-surface-50 dark:bg-surface-900 border border-surface-200/70 dark:border-surface-700/60 rounded-2xl overflow-hidden shadow-2xl p-2.5 gap-0"
+      >
             {/* Header */}
             <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
               <div className="flex items-center gap-2.5">
@@ -234,15 +224,19 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                   <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Ground-Level Visual Reference</h3>
-                  <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
+                  <DialogTitle className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
+                    Ground-Level Visual Reference
+                  </DialogTitle>
+                  <DialogDescription className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">
+                    Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}
+                  </DialogDescription>
                 </div>
               </div>
               <button 
                 type="button"
                 aria-label="Close Street View preview"
                 onClick={() => setExpanded(false)}
-                className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="min-h-[44px] px-4 inline-flex items-center gap-1.5 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
               </button>
@@ -250,21 +244,21 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
             {/* Img Body */}
             <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
-              <img 
-                src={`${src}&size=1024x768`} // Upgrade size for maximum detail
-                alt="Expanded Street View" 
-                className="w-full h-full object-contain"
-              />
+              {src && (
+                <img 
+                  src={`${src}&size=1024x768`} // Upgrade size for maximum detail
+                  alt="Expanded Street View" 
+                  className="w-full h-full object-contain"
+                />
+              )}
             </div>
 
             {/* Footer detail */}
             <div className="p-3 bg-surface-100/70 dark:bg-surface-900/90 text-center text-[10px] text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 uppercase tracking-wider font-semibold font-mono">
               Authorized static panoramas proxied securely via CoCT municipal registries
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      </DialogContent>
+    </Dialog>
     </>
   );
 };

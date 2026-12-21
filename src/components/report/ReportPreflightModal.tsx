@@ -50,12 +50,12 @@ import {
   ShieldCheck, 
   Lock, 
   Printer, 
-  X, 
   CheckCircle2, 
   AlertCircle, 
   HelpCircle 
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
 import { useAuth } from '@/contexts/AuthContext';
 import { ReportPreflightService } from '@/services/ReportPreflightService';
@@ -178,38 +178,27 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
   };
 
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto"
-      onClick={onClose}
-    >
-      <div 
-        className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={isOpen && Boolean(preflightResult)} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        overlayClassName="bg-surface-900/60 backdrop-blur-xs"
+        className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 gap-0"
+        closeButtonLabel="Close modal"
       >
-        
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-800 pb-4">
+        <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-800 pb-4 pr-10">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-primary-500/10 text-primary-500 rounded-xl">
               <FileCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-surface-900 dark:text-surface-100">
+              <DialogTitle className="text-base font-bold text-surface-900 dark:text-surface-100">
                 Publication Preflight & Integrity Gate
-              </h3>
-              <p className="text-xs text-surface-500 dark:text-surface-400">
+              </DialogTitle>
+              <DialogDescription className="text-xs text-surface-500 dark:text-surface-400">
                 Deterministic checklist verification before client-ready PDF generation
-              </p>
+              </DialogDescription>
             </div>
           </div>
-
-          <button 
-            onClick={onClose} 
-            className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 p-1.5 rounded-lg transition-colors"
-            aria-label="Close modal"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
         {/* Target Site Summary Card */}
@@ -332,7 +321,7 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
           </div>
         </div>
 
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -118,7 +118,6 @@ import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
 import { 
   Menu, 
-  X, 
   Bell, 
   Wifi,
   WifiOff,
@@ -134,8 +133,8 @@ import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
-import { motion, AnimatePresence } from 'motion/react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
@@ -242,47 +241,30 @@ export const AppLayout = () => {
       )}
 
       {/* Mobile Drawer (Progressive Disclosure) */}
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <>
-            {/* Dark opaque backdrop overlay */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.5 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMobileMenuOpen(false)}
-              className="md:hidden fixed inset-0 bg-black/80 z-40 backdrop-blur-sm"
+      <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+        <SheetContent
+          side="left"
+          overlayClassName="md:hidden bg-surface-900/75"
+          closeButtonLabel="Close mobile sidebar"
+          className="md:hidden w-64 sm:max-w-xs p-0 gap-0 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
+        >
+          <div className="flex items-center justify-between h-16 px-4 pr-14 border-b border-surface-200 dark:border-surface-300 shrink-0">
+            <SheetTitle className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">
+              CAPEWISE PORTAL
+            </SheetTitle>
+            <SheetDescription className="sr-only">
+              Mobile portal navigation menu
+            </SheetDescription>
+          </div>
+          <div className="flex-1 overflow-y-auto overscroll-contain">
+            <CollapsibleSidebar 
+              isCollapsed={false}
+              onToggle={() => {}}
+              className="border-none w-full"
             />
-
-            {/* Slide-out navigation drawer panel */}
-            <motion.div
-              initial={{ x: '-100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '-100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 210 }}
-              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
-            >
-              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
-                <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">CAPEWISE PORTAL</span>
-                <button 
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200"
-                  aria-label="Close mobile sidebar"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto">
-                <CollapsibleSidebar 
-                  isCollapsed={false}
-                  onToggle={() => {}}
-                  className="border-none w-full"
-                />
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* 2. Primary Portal Frame Body */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">

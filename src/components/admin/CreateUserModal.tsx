@@ -54,17 +54,19 @@
  */
 
 import React, { useState } from 'react';
-import { UserPlus, X, Loader2, Key } from 'lucide-react';
+import { UserPlus, Loader2, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 interface CreateUserModalProps {
+  open?: boolean;
   onClose: () => void;
   onSuccess: () => void;
   fixedTenantId?: string;
   isSuperAdmin: boolean;
 }
 
-export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuccess, fixedTenantId, isSuperAdmin }) => {
+export const CreateUserModal: React.FC<CreateUserModalProps> = ({ open = true, onClose, onSuccess, fixedTenantId, isSuperAdmin }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -113,16 +115,20 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-      <div className="bg-surface-50 rounded-2xl shadow-xl w-full max-w-md border border-surface-200 overflow-hidden font-sans">
-        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-200">
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        overlayClassName="bg-surface-900/60 backdrop-blur-sm"
+        className="bg-surface-50 rounded-2xl shadow-xl w-full max-w-md border border-surface-200 p-0 gap-0 overflow-hidden font-sans"
+        closeButtonLabel="Close dialog"
+      >
+        <div className="flex justify-between items-center px-5 py-4 pr-14 border-b border-surface-200">
           <div className="flex items-center gap-2">
             <UserPlus className="w-5 h-5 text-emerald-600" />
-            <h2 className="text-lg font-bold text-surface-900">Create New Workspace User</h2>
+            <DialogTitle className="text-lg font-bold text-surface-900">Create New Workspace User</DialogTitle>
           </div>
-          <button onClick={onClose} aria-label="Close dialog" className="text-surface-400 hover:text-surface-600">
-            <X className="w-5 h-5" />
-          </button>
+          <DialogDescription className="sr-only">
+            Provision a new workspace user account with role and tenant assignment.
+          </DialogDescription>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
@@ -217,7 +223,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

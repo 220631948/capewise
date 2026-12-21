@@ -44,8 +44,9 @@
  * ============================================================
  */
 
-import React, { useEffect } from 'react';
-import { ShieldCheck, ExternalLink, X, Info, FileText } from 'lucide-react';
+import React from 'react';
+import { ShieldCheck, ExternalLink, Info, FileText } from 'lucide-react';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 interface DataAttributionModalProps {
   isOpen: boolean;
@@ -136,55 +137,28 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
 ];
 
 export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOpen, onClose }) => {
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="attribution-title"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/75 p-4 backdrop-blur-xs"
-    >
-      <div
-        onClick={e => e.stopPropagation()}
-        className="relative flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900"
+    <Dialog open={isOpen} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        overlayClassName="bg-surface-900/75 backdrop-blur-xs"
+        className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 p-0 gap-0 shadow-2xl dark:border-surface-800 dark:bg-surface-900 overflow-hidden"
+        closeButtonLabel="Close attribution dialog"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 dark:border-surface-800">
+        <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 pr-14 dark:border-surface-800">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-500/10 text-primary-500">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h2 id="attribution-title" className="text-base font-semibold text-surface-900 dark:text-surface-50">
+              <DialogTitle className="text-base font-semibold text-surface-900 dark:text-surface-50">
                 Data Provenance & Statutory Attribution
-              </h2>
-              <p className="text-xs text-surface-500">
+              </DialogTitle>
+              <DialogDescription className="text-xs text-surface-500">
                 Legal compliance, open-data licensing contracts, and municipal caveats
-              </p>
+              </DialogDescription>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-200/60 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200"
-            aria-label="Close attribution dialog"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* Scrollable Content */}
@@ -257,7 +231,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
             Close
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

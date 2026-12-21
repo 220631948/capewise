@@ -37,7 +37,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { AlertCircle, CheckCircle, Info } from 'lucide-react';
-import { Button } from '@/components/ui';
+import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 
 const ACK_KEY = 'suburb-dashboard-acknowledged';
@@ -65,28 +65,28 @@ export const SuburbAcknowledgementGate: React.FC<SuburbAcknowledgementGateProps>
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-950/95 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ack-title"
-      aria-describedby="ack-desc"
-    >
-      <div className="w-full max-w-2xl bg-surface-900 rounded-2xl border border-primary-500/20 p-6 md:p-8 shadow-2xl animate-in fade-in zoom-in-95">
+    <Dialog open={showGate}>
+      <DialogContent
+        hideCloseButton
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onPointerDownOutside={(e) => e.preventDefault()}
+        overlayClassName="bg-surface-900/95 backdrop-blur-sm"
+        className="w-full max-w-2xl bg-surface-900 rounded-2xl border border-primary-500/20 p-6 md:p-8 shadow-2xl gap-0"
+      >
         <div className="flex items-start gap-4">
           <div className="flex-shrink-0 mt-1">
             <AlertCircle className="h-8 w-8 text-state-warning" aria-hidden="true" />
           </div>
           <div className="flex-1 min-w-0">
-            <h2 id="ack-title" className="text-lg font-semibold text-surface-100 flex items-center gap-2">
+            <DialogTitle className="text-lg font-semibold text-surface-100 flex items-center gap-2">
               <Info className="h-5 w-5 text-primary-500" aria-hidden="true" />
               Data Provenance Acknowledgement
-            </h2>
-            <p id="ack-desc" className="mt-3 text-surface-300 text-sm leading-relaxed">
+            </DialogTitle>
+            <DialogDescription className="mt-3 text-surface-300 text-sm leading-relaxed">
               The suburb comparison dashboard displays <strong>indicative estimated values</strong> computed from a synthetic demo fixture
               (<code className="bg-surface-800 px-1.5 py-0.5 rounded text-xs font-mono">CADASTRE_PARCELS_STORE</code>), not authoritative municipal valuation rolls.
               The City of Cape Town parcels endpoint carries no valuation fields.
-            </p>
+            </DialogDescription>
 
             <DataStatusBanner
               variant="warning"
@@ -125,7 +125,7 @@ export const SuburbAcknowledgementGate: React.FC<SuburbAcknowledgementGateProps>
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

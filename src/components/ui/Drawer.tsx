@@ -67,27 +67,56 @@ export const DrawerOverlay = React.forwardRef<
 ));
 DrawerOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+export interface DrawerContentProps
+  extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
+  hideCloseButton?: boolean;
+  hideHandle?: boolean;
+  overlayClassName?: string;
+  showOverlay?: boolean;
+  closeButtonLabel?: string;
+  rawChildren?: boolean;
+}
+
 export const DrawerContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  DrawerContentProps
+>(({
+  className,
+  children,
+  hideCloseButton = false,
+  hideHandle = false,
+  overlayClassName,
+  showOverlay = true,
+  closeButtonLabel = "Close drawer",
+  rawChildren = false,
+  ...props
+}, ref) => (
   <DrawerPortal>
-    <DrawerOverlay />
+    {showOverlay && <DrawerOverlay className={overlayClassName} />}
     <DialogPrimitive.Content
       ref={ref}
+      aria-modal={showOverlay ? "true" : undefined}
       className={cn(
         "fixed inset-x-0 bottom-0 z-50 max-h-[96%] flex flex-col rounded-t-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         className
       )}
       {...props}
     >
-      <div className="mx-auto mt-4 h-2 w-[100px] rounded-full bg-surface-200 dark:bg-surface-800 shrink-0" />
-      <div className="flex-1 overflow-auto p-6 text-surface-900 dark:text-surface-50">
-        {children}
-      </div>
-      <DialogPrimitive.Close asChild>
-        <IconButton icon={X} label="Close drawer" className="absolute right-4 top-4" />
-      </DialogPrimitive.Close>
+      {!hideHandle && (
+        <div className="mx-auto mt-4 h-2 w-[100px] rounded-full bg-surface-200 dark:bg-surface-800 shrink-0" />
+      )}
+      {rawChildren ? (
+        children
+      ) : (
+        <div className="flex-1 overflow-auto p-6 text-surface-900 dark:text-surface-50">
+          {children}
+        </div>
+      )}
+      {!hideCloseButton && (
+        <DialogPrimitive.Close asChild>
+          <IconButton icon={X} label={closeButtonLabel} className="absolute right-4 top-4" />
+        </DialogPrimitive.Close>
+      )}
     </DialogPrimitive.Content>
   </DrawerPortal>
 ));

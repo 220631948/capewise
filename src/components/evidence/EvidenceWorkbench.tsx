@@ -56,6 +56,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { VerifiedEvidenceItem, EvidenceType } from '@/types/evidence';
 import { EvidenceFindingService } from '@/services/EvidenceFindingService';
@@ -228,25 +229,19 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
       )}
 
       {/* Add Evidence Modal */}
-      {isModalOpen && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/60 backdrop-blur-xs p-4"
-          onClick={() => setIsModalOpen(false)}
+      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+        <DialogContent
+          overlayClassName="bg-surface-900/60 backdrop-blur-xs"
+          className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 gap-0"
+          closeButtonLabel="Close evidence dialog"
         >
-          <div 
-            className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+            <div className="flex items-center justify-between pr-10">
+              <DialogTitle className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-primary-500" /> Register Evidence Item
-              </h3>
-              <button 
-                onClick={() => setIsModalOpen(false)}
-                className="text-surface-400 hover:text-surface-600 text-sm"
-              >
-                ✕
-              </button>
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                Register a new verified evidence item with source attribution and coordinates.
+              </DialogDescription>
             </div>
 
             {formError && (
@@ -336,9 +331,8 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

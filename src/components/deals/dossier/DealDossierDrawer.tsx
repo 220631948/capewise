@@ -57,13 +57,14 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useReactToPrint } from 'react-to-print';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
@@ -128,17 +129,6 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
   });
 
-  // Handle escape key to close drawer
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   const dossier = deal?.evidenceDossier;
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
@@ -196,7 +186,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     };
   }, [dossier, deal?.zoning, deal?.floorFactor]);
 
-  if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
+  const isSheetOpen = Boolean(isOpen && deal && ratesData && zoningInfo);
 
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
@@ -204,7 +194,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const isAllVerified = dueDiligenceList.length > 0 && verifiedCount === dueDiligenceList.length;
 
   const handleToggleChecklistItem = async (itemId: string) => {
-    if (!dossier || !onUpdateDeal) return;
+    if (!deal || !dossier || !onUpdateDeal) return;
     const currentList = dossier.dueDiligenceChecklist ?? [];
     const itemIndex = currentList.findIndex(i => i.id === itemId);
     if (itemIndex < 0) return;
@@ -241,6 +231,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   };
 
   const handleAdvance = async () => {
+    if (!deal) return;
     const next = nextDealStage(deal.stage);
     if (!next || !onStageChange) return;
     await onStageChange(deal.id, next);
@@ -251,6 +242,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   };
 
   const handlePrev = async () => {
+    if (!deal) return;
     const prev = prevDealStage(deal.stage);
     if (!prev || !onStageChange) return;
     await onStageChange(deal.id, prev);
@@ -261,6 +253,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   };
 
   const handleInspectMap = () => {
+    if (!deal) return;
     if (onLocate) {
       onLocate(deal);
     } else {
@@ -274,31 +267,33 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 overflow-hidden flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="deal-dossier-title"
-    >
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-surface-900/70 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Drawer Container */}
-      <div className="relative w-full max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-200">
-        {/* Drawer Header */}
-        <div className="p-4 sm:p-5 border-b border-surface-800 bg-surface-900/60 flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 mb-1 flex-wrap">
-              <span className="p-1 rounded-md bg-primary-500/10 text-primary-400 border border-primary-500/20">
-                <Building2 className="w-4 h-4" />
-              </span>
-              <h2 id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-surface-100 truncate">
-                {deal.projectName}
-              </h2>
+    <>
+      <Sheet
+        open={isSheetOpen}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+      >
+        {deal && ratesData && zoningInfo && (
+          <SheetContent
+            side="right"
+            hideCloseButton
+            overlayClassName="bg-surface-900/70 backdrop-blur-sm"
+            className="w-full sm:max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl p-0 flex flex-col h-full gap-0"
+          >
+            {/* Drawer Header */}
+            <div className="p-4 sm:p-5 border-b border-surface-800 bg-surface-900/60 flex items-start justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 mb-1 flex-wrap">
+                  <span className="p-1 rounded-md bg-primary-500/10 text-primary-400 border border-primary-500/20">
+                    <Building2 className="w-4 h-4" />
+                  </span>
+                  <SheetTitle id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-surface-100 truncate">
+                    {deal.projectName}
+                  </SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Deal underwriting dossier, zoning rights, spatial evidence, and due diligence checklist for {deal.projectName}.
+                  </SheetDescription>
               <span className={cn(
                 'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
                 deal.priority === 'High'
@@ -725,15 +720,19 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             )}
           </div>
         </div>
-      </div>
+          </SheetContent>
+        )}
+      </Sheet>
 
       {/* Hidden Printable IC Deal Memo Target for react-to-print */}
-      <div className="hidden">
-        <div ref={reportRef}>
-          <DealMemoPDFReport deal={deal} />
+      {deal && (
+        <div className="hidden">
+          <div ref={reportRef}>
+            <DealMemoPDFReport deal={deal} />
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </>
   );
 };
 

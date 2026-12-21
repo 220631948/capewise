@@ -292,20 +292,19 @@ export const SuperAdminDashboard: React.FC = () => {
         </div>
       </div>
 
-      {showCreateModal && (
-        <CreateUserModal
-          onClose={() => setShowCreateModal(false)}
-          onSuccess={() => {
-            toast({
-              title: "Success",
-              description: "Tenant/User successfully created.",
-              variant: "success"
-            });
-            fetchLogs();
-          }}
-          isSuperAdmin={isSuperAdmin}
-        />
-      )}
+      <CreateUserModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        onSuccess={() => {
+          toast({
+            title: "Success",
+            description: "Tenant/User successfully created.",
+            variant: "success"
+          });
+          fetchLogs();
+        }}
+        isSuperAdmin={isSuperAdmin}
+      />
     </div>
   );
 };

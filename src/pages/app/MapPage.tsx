@@ -301,6 +301,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspens
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityPanel";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
+import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from "@/components/ui/Drawer";
 
 import {
    WorkspacePanelLayout,
@@ -6122,41 +6123,26 @@ export const MapPage = () => {
         {/* Floating Filter Panel Overlay */}
         <AnimatePresence>
           {filterPanelOpen && (
-            <>
-              {/* Mobile Backdrop */}
-              <motion.div 
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                onClick={() => setFilterPanelOpen(false)}
-                className="fixed inset-0 bg-surface-900/20 z-[var(--z-dock,40)] md:hidden backdrop-blur-sm"
-              />
-              {/* Panel */}
-              <motion.div
-                initial={{ x: -10, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: -10, opacity: 0 }}
-                transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="absolute top-20 left-4 bottom-8 z-[var(--z-drawer,50)] w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
-              >
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
-              </motion.div>
-
-              {/* Mobile Bottom Sheet */}
-              <motion.div
-                initial={{ y: "100%" }}
-                animate={{ y: 0 }}
-                exit={{ y: "100%" }}
-                transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="fixed bottom-0 left-0 right-0 z-[var(--z-drawer,50)] h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
-              >
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
-              </motion.div>
-            </>
+            <motion.div
+              initial={{ x: -10, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: -10, opacity: 0 }}
+              transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              className="absolute top-20 left-4 bottom-8 z-[var(--z-drawer,50)] w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
+            >
+              <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
+              </Suspense>
+            </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Mobile Bottom Sheet Filter Drawer (Radix Dialog-backed) */}
+        <MobileFilterDrawer
+          open={filterPanelOpen}
+          onClose={() => setFilterPanelOpen(false)}
+          onZoomToFit={handleZoomToFitFilters}
+        />
 
         <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
@@ -6560,5 +6546,52 @@ export const MapPage = () => {
       />
       </div>
     </MapWorkspaceProvider>
+  );
+};
+
+interface MobileFilterDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  onZoomToFit: () => void;
+}
+
+const MobileFilterDrawer: React.FC<MobileFilterDrawerProps> = ({ open, onClose, onZoomToFit }) => {
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)").matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  return (
+    <Drawer
+      open={open && isMobile}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      modal
+    >
+      <DrawerContent
+        rawChildren
+        hideCloseButton
+        hideHandle
+        overlayClassName="bg-surface-900/20 backdrop-blur-sm md:hidden"
+        className="h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 bg-surface-50 dark:bg-surface-900 md:hidden"
+      >
+        <DrawerTitle className="sr-only">Map Filters</DrawerTitle>
+        <DrawerDescription className="sr-only">
+          Filter parcels and spatial layers on the interactive map.
+        </DrawerDescription>
+        <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+          <FilterPanel onClose={onClose} onZoomToFit={onZoomToFit} />
+        </Suspense>
+      </DrawerContent>
+    </Drawer>
   );
 };

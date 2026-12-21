@@ -909,12 +909,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         </div>
       )}
 
-      {isAddLayerOpen && (
-        <AddLayerDialog 
-          onClose={() => setIsAddLayerOpen(false)} 
-          onAdd={handleAddCustomSource} 
-        />
-      )}
+      <AddLayerDialog 
+        open={isAddLayerOpen}
+        onClose={() => setIsAddLayerOpen(false)} 
+        onAdd={handleAddCustomSource} 
+      />
 
 
       <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center gap-2 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md">

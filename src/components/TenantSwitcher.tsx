@@ -153,14 +153,38 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   const [isSwitching, setIsSwitching] = useState<string | null>(null);
   const [fetchedTenants, setFetchedTenants] = useState<Array<{ id: string; name: string; desc?: string }>>([]);
   const [switchError, setSwitchError] = useState<TenantSwitchFailure | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isOpen]);
 
   /** Escape closes the listbox; arrow keys move focus between tenant options. */
   const handleListboxKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape') {
       event.stopPropagation();
       setIsOpen(false);
+      triggerRef.current?.focus();
       return;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -391,7 +415,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   }
 
   return (
-    <div className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
+    <div ref={containerRef} className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
       {/* ADM-003: a workspace switch that did not take effect must stay visible.
           A toast is transient and dismissible; this card states which partition is
           authoritative now and offers the retry, so the operator is never left
@@ -434,6 +458,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       </div>
 
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         disabled={isSwitching !== null}
@@ -470,9 +495,6 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       <AnimatePresence>
         {isOpen && (
           <>
-            {/* Click backdrop */}
-            <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-
             {/* Dropdown Card */}
             <motion.div
               ref={listboxRef}

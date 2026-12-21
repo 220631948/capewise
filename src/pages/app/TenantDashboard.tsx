@@ -316,21 +316,20 @@ export const TenantDashboard: React.FC = () => {
       {/* Audit Trail */}
       <AuditTrail />
 
-      {showCreateModal && (
-        <CreateUserModal
-          onClose={() => setShowCreateModal(false)}
-          onSuccess={() => {
-            toast({
-              title: "User Created",
-              description: "User successfully created and initialized.",
-              variant: "success"
-            });
-            loadData();
-          }}
-          fixedTenantId={isSuperAdmin ? undefined : profile?.tenantId}
-          isSuperAdmin={isSuperAdmin}
-        />
-      )}
+      <CreateUserModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        onSuccess={() => {
+          toast({
+            title: "User Created",
+            description: "User successfully created and initialized.",
+            variant: "success"
+          });
+          loadData();
+        }}
+        fixedTenantId={isSuperAdmin ? undefined : profile?.tenantId}
+        isSuperAdmin={isSuperAdmin}
+      />
     </div>
   );
 };
