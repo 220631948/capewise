@@ -51,4 +51,7 @@ paths = [
     # Source and full history remain scanned; only derived artifacts are skipped.
     '''dist/''',
     '''dist-[^/]+/''',
+    # src/server/googleApiUrl.test.ts — intentional test fixture
+    # (const TEST_KEY = 'REDACTED'); not a credential.
+    '''src/server/googleApiUrl\.test\.ts''',
 ]
