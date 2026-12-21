@@ -59,6 +59,9 @@ export function useSafeFirestoreListener(
 ) {
   const onNextRef = useRef(onNext);
   const onErrorRef = useRef(onError);
+  const queryRef = useRef(queryObj);
+  queryRef.current = queryObj;
+  const depsKey = deps.map((d) => String(d)).join('|');
 
   // Maintain stable closure references to handle quick prop/state updates without resetting subscription
   useEffect(() => {
@@ -70,7 +73,8 @@ export function useSafeFirestoreListener(
   }, [onError]);
 
   useEffect(() => {
-    if (!queryObj) return;
+    const activeQueryCheck = queryRef.current;
+    if (!activeQueryCheck) return;
     // Auth guard: skip unauthenticated subscriptions to avoid Watch stream corruption (b815/ca9).
     // Hook will re-run when auth Hydrates and deps (user.uid/tenantId) change.
     if (!auth.currentUser) {
@@ -79,11 +83,12 @@ export function useSafeFirestoreListener(
 
     let isMounted = true;
     let unsubscribe: (() => void) | null = null;
+    const activeQuery = queryRef.current;
 
     try {
       unsubscribe = firestoreManager.subscribeQuery(
         listenerId,
-        queryObj,
+        activeQuery,
         (snapshot) => {
           if (!isMounted) return;
           try {
@@ -133,5 +138,5 @@ export function useSafeFirestoreListener(
         }
       }
     };
-  }, [listenerId, ...deps]);
+  }, [listenerId, depsKey]);
 }

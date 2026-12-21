@@ -866,7 +866,7 @@ export const LiveMvpGisCard: React.FC = () => {
             Launch Interactive Map <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>
           <Link
-            to="/register-tenant"
+            to="/sign-up"
             className="flex-1 sm:flex-none min-h-[44px] px-6 py-3 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-100 hover:text-white font-semibold text-xs sm:text-sm transition-all border border-surface-700 text-center inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Create a workspace

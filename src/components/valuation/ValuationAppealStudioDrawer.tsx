@@ -146,22 +146,31 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
     );
   }, [selectedParcel, coordinates, proposedValueInput]);
 
+  const analysisRef = React.useRef(analysis);
+  analysisRef.current = analysis;
+  const proposedValueInputRef = React.useRef(proposedValueInput);
+  proposedValueInputRef.current = proposedValueInput;
+
   // Sync state when parcel changes
   useEffect(() => {
-    if (analysis) {
-      if (!proposedValueInput) {
-        setProposedValueInput(analysis.fairMarketEstimateZar);
+    const currentAnalysis = analysisRef.current;
+    const currentProposedValue = proposedValueInputRef.current;
+    if (currentAnalysis) {
+      if (!currentProposedValue) {
+        setProposedValueInput(currentAnalysis.fairMarketEstimateZar);
       }
-      setComparables(analysis.comparableEvidence);
-      setSelectedGrounds(analysis.statutoryGrounds.filter((g) => g.selected).map((g) => g.code));
+      setComparables(currentAnalysis.comparableEvidence);
+      setSelectedGrounds(
+        currentAnalysis.statutoryGrounds.filter((g) => g.selected).map((g) => g.code)
+      );
       setMotivationText(
-        `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${analysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${analysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}.`
+        `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
       );
       if (selectedParcel?.address) {
         setObjectorAddress(selectedParcel.address);
       }
       // Auto-set commercial form if zoning is commercial
-      if (analysis.currentRoll.isCommercial) {
+      if (currentAnalysis.currentRoll.isCommercial) {
         setFormType('FORM_B_COMMERCIAL');
       } else {
         setFormType('FORM_A_RESIDENTIAL');

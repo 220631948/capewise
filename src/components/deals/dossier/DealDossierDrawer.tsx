@@ -182,7 +182,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       formulaRef: `CoCT MPRA FY2025 (${matrix.band.tier})`,
       fiscalYear: 'FY2025',
     };
-  }, [dossier, deal?.value, deal?.zoning]);
+  }, [dossier, deal]);
 
   const zoningInfo = useMemo(() => {
     if (!deal) return null;
@@ -205,7 +205,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       maxCoveragePercent: 60,
       primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
     };
-  }, [dossier, deal?.zoning, deal?.floorFactor]);
+  }, [dossier, deal]);
 
   if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
 

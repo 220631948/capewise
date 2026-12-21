@@ -179,9 +179,16 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
   const [discountRatePercent, setDiscountRatePercent] = useState<number>(10); // 10% Discount rate default
   const [showComplianceDetails, setShowComplianceDetails] = useState<boolean>(false);
 
+  const capexZarRef = React.useRef(capexZar);
+  capexZarRef.current = capexZar;
+
   // Sync state if initialCapexZar prop updates
   useEffect(() => {
-    if (initialCapexZar && initialCapexZar !== capexZar && capexZar === 10000000) {
+    if (
+      initialCapexZar &&
+      initialCapexZar !== capexZarRef.current &&
+      capexZarRef.current === 10000000
+    ) {
       setCapexZar(initialCapexZar);
       setCapexInputText(String(initialCapexZar));
     }

@@ -251,8 +251,11 @@ export const TenantsPage: React.FC = () => {
     }
   };
 
+  const fetchTenantsRef = React.useRef(fetchTenants);
+  fetchTenantsRef.current = fetchTenants;
+
   useEffect(() => {
-    fetchTenants();
+    fetchTenantsRef.current();
   }, []);
 
   const filteredTenants = tenants.filter(

@@ -681,7 +681,7 @@ export function useErfSearch() {
         setIsSearching(false);
       }
     },
-    []
+    [user]
   );
 
   const clearResults = useCallback(() => {

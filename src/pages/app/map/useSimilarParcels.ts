@@ -273,7 +273,7 @@ export function useSimilarParcels(mapRef: RefObject<any>) {
         }
       }
     },
-    []
+    [mapRef]
   );
   return { similarParcelsState, setSimilarParcelsState, handleFindSimilar };
 }

@@ -132,7 +132,7 @@ export function useWatchlists() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [user?.uid]);
+  }, [user]);
 
   const createWatchlist = async (
     name: string,

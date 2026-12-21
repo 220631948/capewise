@@ -591,6 +591,7 @@ test('no credential literals are embedded in shipped client code', () => {
     'src/pages/auth/OnboardPage.tsx',
     'src/pages/RegisterTenantPage.tsx',
     'src/components/TenantSwitcher.tsx',
+    'src/components/WorkspaceOnboardingModal.tsx',
   ];
   const customTokenUsers = walkRepoFiles('src').filter((rel) =>
     /signInWithCustomToken/.test(readRepoFile(rel))

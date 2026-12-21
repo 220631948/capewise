@@ -178,8 +178,11 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
     });
   };
 
+  const fetchReportRef = React.useRef(fetchReport);
+  fetchReportRef.current = fetchReport;
+
   useEffect(() => {
-    fetchReport();
+    fetchReportRef.current();
   }, [isSuperAdmin]);
 
   if (!isSuperAdmin) return null;

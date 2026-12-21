@@ -79,6 +79,8 @@ interface DrawControlProps {
 export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref) => {
   const { current: map } = useMap();
   const drawRef = useRef<MapboxDraw | null>(null);
+  const propsRef = useRef(props);
+  propsRef.current = props;
 
   useEffect(() => {
     if (!map || drawRef.current) return;
@@ -206,7 +208,7 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
         direct_select: SnapDirectSelect as any,
         draw_rectangle: DrawRectangle,
       },
-      controls: props.controls,
+      controls: propsRef.current.controls,
       defaultMode: 'simple_select',
       styles: activeStyles,
       userProperties: true,
@@ -249,12 +251,12 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
 
     drawRef.current = draw as unknown as MapboxDraw;
     map.getMap().addControl(drawRef.current as unknown as IControl, 'top-left');
-    props.onReady?.(drawRef.current);
+    propsRef.current.onReady?.(drawRef.current);
 
-    const onCreate = props.onCreate || (() => {});
-    const onUpdate = props.onUpdate || (() => {});
-    const onDelete = props.onDelete || (() => {});
-    const onSelectionChange = props.onSelectionChange || (() => {});
+    const onCreate = (e: any) => propsRef.current.onCreate?.(e);
+    const onUpdate = (e: any) => propsRef.current.onUpdate?.(e);
+    const onDelete = (e: any) => propsRef.current.onDelete?.(e);
+    const onSelectionChange = (e: any) => propsRef.current.onSelectionChange?.(e);
 
     // @ts-expect-error - Mapbox Draw emits custom events (draw.create etc.) not part of MapEventType
     map.on('draw.create', onCreate);

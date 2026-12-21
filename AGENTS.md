@@ -20,7 +20,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run format` — `prettier --write .` (format tracked source files)
 - `npm run format:check` — `prettier --check .` (CI formatting gate)
-- `npm run lint` — `eslint src/ && tsc --noEmit`
+- `npm run lint` — `eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
 - `npm run typecheck:strict` — `tsc --noEmit -p tsconfig.strict.json` (strict TypeScript gate for `server/` and migrated `src/` modules)
 - `npm run compliance:check` — `bash scripts/quality/compliance-check.sh --strict` (fail-closed compliance precondition gate)
 - `npm run test:quality` — quality regression suite (CI `validate` job)
@@ -115,7 +115,7 @@ Run before push/merge; paste output tails.
 npm run format:check
 npx tsc --noEmit
 npm run typecheck:strict
-npx eslint "src/" --quiet
+npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
 npm run test:quality
 npm run security:scan
 npm run security:gate

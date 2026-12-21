@@ -128,7 +128,7 @@ export function useProjects() {
         }
       }
     },
-    [user?.uid, user?.tenantId]
+    [user]
   );
 
   useEffect(() => {

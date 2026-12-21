@@ -171,6 +171,11 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
       [jumpToPose, flyToPose, setLayerState, setInteractionMode]
     );
 
+    const interactiveRef = useRef(interactive);
+    interactiveRef.current = interactive;
+    const onReadyRef = useRef(onReady);
+    onReadyRef.current = onReady;
+
     useEffect(() => {
       const container = containerRef.current;
       if (!container || mapRef.current) return;
@@ -315,7 +320,7 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
       });
 
       // Initially disable interactive gestures for cinematic scroll control
-      if (!interactive) {
+      if (!interactiveRef.current) {
         map.boxZoom.disable();
         map.scrollZoom.disable();
         map.dragPan.disable();
@@ -391,7 +396,7 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
         if (!isReadyRef.current) {
           isReadyRef.current = true;
           setIsMapReady(true);
-          onReady?.();
+          onReadyRef.current?.();
         }
       };
 

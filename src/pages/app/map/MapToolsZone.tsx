@@ -92,7 +92,7 @@ const FeatureAttributeTable = lazy(() =>
 import { SiteMeasurementHUD } from '@/components/map/SiteMeasurementHUD';
 import { ArcGisSpatialGeoprocessingHUD } from '@/components/map/ArcGisSpatialGeoprocessingHUD';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
-import { useMapWorkspace } from './MapWorkspaceContext';
+import { useOptionalMapWorkspace } from './MapWorkspaceContext';
 import type { DrawMode } from '@/components/map/DrawToolbar';
 
 export interface MapToolsZoneProps {
@@ -172,13 +172,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
-  const workspace = (() => {
-    try {
-      return useMapWorkspace();
-    } catch {
-      return null;
-    }
-  })();
+  const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
   const isSpatialBuilderOpen = workspace?.showSpatialBuilder ?? false;
 

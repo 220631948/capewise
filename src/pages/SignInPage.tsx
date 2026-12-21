@@ -533,26 +533,20 @@ export const SignInPage = () => {
                 New to CapeWise?{' '}
                 <Link
                   to="/sign-up"
+                  state={location.state}
                   className="text-primary-400 hover:text-primary-300 font-medium transition-colors"
                 >
                   Create an account
                 </Link>
               </p>
             </div>
-            <div className="flex w-full items-center justify-between gap-4">
+            <div className="flex w-full items-center justify-center gap-4">
               <Button
                 variant="ghost"
                 className="text-surface-200 hover:text-white min-h-[44px] text-xs font-bold uppercase tracking-widest px-0 hover:bg-transparent"
                 asChild
               >
                 <Link to="/app/map">Guest Entry</Link>
-              </Button>
-              <Button
-                variant="ghost"
-                className="text-primary-400 hover:text-primary-300 bg-primary-500/10 hover:bg-primary-500/20 border border-primary-500/20 min-h-[44px] text-xs font-bold uppercase tracking-widest px-4 rounded-lg transition-all"
-                asChild
-              >
-                <Link to="/register-tenant">Organization</Link>
               </Button>
             </div>
             <div className="flex items-center justify-center gap-1.5 text-xs text-surface-200 uppercase tracking-[0.4em] font-mono font-bold mt-2">

@@ -218,19 +218,21 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     };
   }, []);
 
+  const centerLng = center?.[0];
+  const centerLat = center?.[1];
+
   // Compute live geodesic buffer with Turf.js
   const bufferGeoJson = useMemo(() => {
     if (
       !isOpen ||
-      !center ||
-      !center[0] ||
-      !center[1] ||
-      (Math.abs(center[0]) < 0.001 && Math.abs(center[1]) < 0.001)
+      !centerLng ||
+      !centerLat ||
+      (Math.abs(centerLng) < 0.001 && Math.abs(centerLat) < 0.001)
     ) {
       return null;
     }
     try {
-      const originPt = point([center[0], center[1]]);
+      const originPt = point([centerLng, centerLat]);
       const buffer = turfBuffer(originPt, bufferRadiusMeters / 1000, {
         units: 'kilometers',
         steps: 64,
@@ -240,7 +242,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       console.warn('Geodesic buffer computation error:', err);
       return null;
     }
-  }, [isOpen, center?.[0], center?.[1], bufferRadiusMeters]);
+  }, [isOpen, centerLng, centerLat, bufferRadiusMeters]);
 
   // Sync generated buffer up to map
   const lastSyncedBufferRef = useRef<any>(null);
@@ -300,7 +302,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
   // Calculate Spatial Join & Amenity Scoring Matrix
   const amenityMatrix: AmenityMatrixSummary = useMemo(() => {
-    if (!isOpen || !center || !center[0] || !center[1]) {
+    if (!isOpen || !centerLng || !centerLat) {
       return {
         overallScore: 0,
         walkabilityIndex: 0,
@@ -309,7 +311,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         categories: [],
       };
     }
-    const originPoint = point([center[0], center[1]]);
+    const originPoint = point([centerLng, centerLat]);
 
     const categoriesConfig: {
       category: string;
@@ -409,7 +411,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       socialIndex,
       categories: results,
     };
-  }, [isOpen, center?.[0], center?.[1], bufferRadiusMeters]);
+  }, [isOpen, centerLng, centerLat, bufferRadiusMeters]);
 
   // Aggregate Metrics for Intersected Parcels
   const aggregateMetrics = useMemo(() => {

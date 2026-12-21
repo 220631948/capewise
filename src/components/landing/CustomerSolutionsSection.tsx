@@ -391,7 +391,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <Link
-                  to="/register-tenant"
+                  to="/sign-up"
                   className="inline-flex min-h-[44px] items-center rounded-xl border border-surface-700 bg-surface-800 px-6 py-2.5 text-xs font-semibold text-surface-100 transition-all hover:bg-surface-700 hover:text-white sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Create Your Workspace

@@ -133,7 +133,20 @@ function getDefaultDeps(): GisAgentDeps {
 }
 
 function stripControlChars(value: string): string {
-  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  let out = '';
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (
+      (code >= 0x00 && code <= 0x08) ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f)
+    ) {
+      continue;
+    }
+    out += value[i];
+  }
+  return out;
 }
 
 function extractBearerToken(
@@ -203,7 +216,7 @@ export async function handleGisAgentRequest(
     return;
   }
 
-  let serializedSize = 0;
+  let serializedSize: number;
   try {
     serializedSize = Buffer.byteLength(JSON.stringify(req.body), 'utf8');
   } catch {

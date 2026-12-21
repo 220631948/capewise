@@ -459,7 +459,7 @@ export type ModerationState =
 export interface ParticipatorySubmission {
   id: string;
   tenantId: string;
-  projectId?: string;
+  projectId: string | null;
   category: CivicFeedbackCategory;
   title: string;
   description: string;

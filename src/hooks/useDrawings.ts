@@ -1,4 +1,3 @@
-/* eslint-disable */
 /**
  * ============================================================
  * FILE: src/hooks/useDrawings.ts
@@ -35,7 +34,7 @@
  *     drawings list + CRUD/reorder operations writing to the `drawings` collection
  *
  * CHANGE NOTES:
- *   - Starts with an eslint-disable directive (preserved by tooling)
+ *   - Removed blanket eslint-disable directive and remediated hook/lint violations
  *   - Geometry stored as JSON strings to comply with Firestore field types
  *   - Silenced permission-denied warnings in dev fallback and stabilized dependencies
  *
@@ -90,12 +89,15 @@ export function useDrawings(projectId?: string) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const userUid = user?.uid;
+  const userTenantId = user?.tenantId;
+
   const fetchDrawings = useCallback(async () => {
-    if (!user) return;
+    if (!userUid) return;
     setIsLoading(true);
     setError(null);
     try {
-      let q = query(collection(db, 'drawings'), where('tenantId', '==', user.tenantId || user.uid));
+      let q = query(collection(db, 'drawings'), where('tenantId', '==', userTenantId || userUid));
       if (projectId) {
         q = query(q, where('projectId', '==', projectId));
       }
@@ -106,7 +108,9 @@ export function useDrawings(projectId?: string) {
         if (typeof geom === 'string') {
           try {
             geom = JSON.parse(geom);
-          } catch (e) {}
+          } catch {
+            // Keep raw geometry value if JSON parsing fails.
+          }
         }
         return {
           id: doc.id,
@@ -141,23 +145,22 @@ export function useDrawings(projectId?: string) {
     } finally {
       setIsLoading(false);
     }
-  }, [user?.uid, user?.tenantId, projectId]);
+  }, [userUid, userTenantId, projectId]);
 
   useEffect(() => {
-    if (!user) {
+    if (!userUid) {
       setDrawings([]);
       setIsLoading(false);
       setError(null);
     } else {
       fetchDrawings();
     }
-  }, [user?.uid, user?.tenantId, projectId, fetchDrawings]);
+  }, [userUid, userTenantId, projectId, fetchDrawings]);
 
   const createDrawing = async (
-    drawing: Omit<
-      Drawing,
-      'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId' | 'parcelId'
-    > & { projectId?: string | null; parcelId?: string | null }
+    drawing: Omit<Drawing, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'parcelId'> & {
+      parcelId?: string | null;
+    }
   ) => {
     if (!user) throw new Error('Must be logged in.');
     const id = crypto.randomUUID();

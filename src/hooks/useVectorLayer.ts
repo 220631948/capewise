@@ -629,6 +629,8 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     }
   }, [verifiedLocations, layerConfig]);
 
+  const layerConfigId = layerConfig?.id;
+
   // When layer is deactivated, abort any active fetch
   useEffect(() => {
     if (!isActive) {
@@ -637,9 +639,9 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       }
       inFlightRef.current = false;
       setLoading(false);
-      if (layerConfig) {
+      if (layerConfigId !== undefined) {
         dispatchLayerStatus({
-          id: layerConfig.id,
+          id: layerConfigId,
           loading: false,
           error: null,
           loaded: 0,
@@ -647,7 +649,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         });
       }
     }
-  }, [isActive]);
+  }, [isActive, layerConfigId]);
 
   useEffect(() => {
     if (!map) return;

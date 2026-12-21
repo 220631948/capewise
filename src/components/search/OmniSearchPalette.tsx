@@ -651,6 +651,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     googleResults.length,
     biasCenter.latitude,
     biasCenter.longitude,
+    erfSearchSuggestions,
   ]);
 
   // Merge erfResults into display when supplementing

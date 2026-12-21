@@ -153,7 +153,7 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
         </button>
       );
     },
-    [normalizedActive, annotationCount, assembledParcelsCount]
+    [normalizedActive, annotationCount, assembledParcelsCount, onTabChange]
   );
 
   return (

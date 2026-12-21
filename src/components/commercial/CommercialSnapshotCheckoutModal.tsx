@@ -149,10 +149,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
+  const buyerEmailRef = React.useRef(buyerEmail);
+  buyerEmailRef.current = buyerEmail;
   useEffect(() => {
-    if (!isOpen) return;
-    if (!buyerEmail && user?.email) setBuyerEmail(user.email);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefill once on open; buyerEmail intentionally excluded so an edit is not clobbered
+    if (!isOpen || !user?.email || buyerEmailRef.current) return;
+    setBuyerEmail(user.email);
   }, [isOpen, user?.email]);
 
   // Buyer email is required by the server (server.ts MISSING_CHECKOUT_FIELDS guard).
@@ -272,7 +273,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [erfNumber, selectedSuburb, handleCreateSession]
+    [erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)

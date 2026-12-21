@@ -278,11 +278,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
   const memoizedValuationTrends = useMemo(() => {
     return getValuationTrends(feature?.valuationHistory || []);
-  }, [feature?.id, feature?.valuationHistory]);
+  }, [feature?.valuationHistory]);
 
   const memoizedTransactionHistory = useMemo(() => {
     return getTransactionHistory(feature?.transactionHistory || []);
-  }, [feature?.id, feature?.transactionHistory]);
+  }, [feature?.transactionHistory]);
 
   // Elevation fetch with primitive lat/lng dependencies
   const centerLat = feature?.center
@@ -359,7 +359,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       feature?.transactionHistory ||
       (EMPTY_ARRAY as unknown as { date: string; price: number; type: string }[])
     );
-  }, [feature?.id, feature?.transactionHistory]);
+  }, [feature?.transactionHistory]);
 
   // Transaction Anomalies Evaluation
   const anomalyResult = useTransactionAnomalies({
@@ -415,7 +415,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         valuationMethod: 'Automated Valuation Model',
         valuationTimestamp:
           typeof feature.updatedAt === 'string' ? feature.updatedAt : '2026-09-04T00:00:00.000Z',
-        rentalEstimate: undefined,
         marketSegment: marketSegment?.segment || 'General',
         keyDrivers: (marketSegment?.drivers?.map((d) =>
           typeof d === 'string' ? d : JSON.stringify(d)
@@ -430,7 +429,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         confidenceCategory: 'High' as const,
         valuationMethod: 'Municipal Roll Valuation (GV2025)',
         valuationTimestamp: '2025-07-01T00:00:00.000Z',
-        rentalEstimate: undefined,
         marketSegment: marketSegment?.segment || 'General',
         keyDrivers: ['Municipal Roll', 'Historical Data'],
       };
@@ -442,12 +440,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       confidenceCategory: 'Low' as const,
       valuationMethod: 'Pending Calibration',
       valuationTimestamp: new Date().toISOString(),
-      rentalEstimate: undefined,
       marketSegment: 'Unknown',
       keyDrivers: [],
     };
   }, [
-    feature?.id,
     feature?.estimatedValueAvm,
     feature?.avmConfidenceScore,
     feature?.lastValuation,
@@ -467,13 +463,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       console.warn('Rates scorecard computation error:', e);
       return null;
     }
-  }, [
-    feature?.id,
-    feature?.lastValuation,
-    feature?.landValue,
-    feature?.zoning,
-    valuationResult.estimatedValue,
-  ]);
+  }, [feature, valuationResult.estimatedValue]);
 
   // UDZ Tax eligibility
   const udzEligibility = useMemo(() => {
@@ -517,14 +507,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         : ([feature.center.lng, feature.center.lat] as [number, number])
       : null;
     return evaluateFloodAndWaterTableRisk(sub, elevation, feature.floodHazardArea, c);
-  }, [
-    feature?.center,
-    elevation,
-    feature?.suburb,
-    feature?.allotmentArea,
-    feature?.address,
-    feature?.floodHazardArea,
-  ]);
+  }, [feature, elevation]);
 
   // DMS 2015 Zoning Development Envelope
   const zoningEnvelope = useMemo(() => {
@@ -1215,16 +1198,21 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
   // A higher-priority major overlay claiming the slot (e.g. the GIS agent panel
   // opened from the drawer) dismisses this drawer. 'right-drawer' is our own claim,
   // so it must not trigger a close, and 'none' is the transitional release state.
+  const {
+    isOpen: drawerIsOpen,
+    setIsOpen: setDrawerOpenProp,
+    selectedParcels: drawerSelectedParcels,
+  } = props;
   React.useEffect(() => {
-    if (!props.isOpen) return;
+    if (!drawerIsOpen) return;
     if (
       activeMajorOverlay !== 'none' &&
       activeMajorOverlay !== 'right-drawer' &&
-      (props.selectedParcels?.length ?? 0) <= 1
+      (drawerSelectedParcels?.length ?? 0) <= 1
     ) {
-      props.setIsOpen(false);
+      setDrawerOpenProp(false);
     }
-  }, [props.isOpen, activeMajorOverlay, props.setIsOpen, props.selectedParcels]);
+  }, [drawerIsOpen, activeMajorOverlay, setDrawerOpenProp, drawerSelectedParcels]);
 
   if (!props.isOpen) return null;
 

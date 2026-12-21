@@ -127,7 +127,7 @@ export interface StatutoryFeasibilityReport {
 export interface SiteAssemblyProject {
   id: string;
   tenantId: string;
-  projectId?: string;
+  projectId: string | null;
   title: string;
   description?: string;
   parcels: AssembledParcel[];

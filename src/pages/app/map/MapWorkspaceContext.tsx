@@ -420,6 +420,7 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
       showSpatialBuilder,
       showGeoprocessing,
       drawerOpen,
+      rightOffset,
       rightDrawerTab,
       isPanelExpanded,
       sidebarCollapsed,
@@ -444,4 +445,8 @@ export const useMapWorkspace = (): MapWorkspaceContextValue => {
     throw new Error('useMapWorkspace must be used within a MapWorkspaceProvider');
   }
   return context;
+};
+
+export const useOptionalMapWorkspace = (): MapWorkspaceContextValue | null => {
+  return useContext(MapWorkspaceContext);
 };

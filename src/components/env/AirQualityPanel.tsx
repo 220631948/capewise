@@ -51,9 +51,12 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const centerLat = center?.lat;
+  const centerLng = center?.lng;
+
   useEffect(() => {
-    if (!center || typeof center.lat !== 'number' || typeof center.lng !== 'number') return;
-    if (Math.abs(center.lng) < 0.001 && Math.abs(center.lat) < 0.001) {
+    if (typeof centerLat !== 'number' || typeof centerLng !== 'number') return;
+    if (Math.abs(centerLng) < 0.001 && Math.abs(centerLat) < 0.001) {
       setError('Invalid location: Null-Island rejected.');
       return;
     }
@@ -62,7 +65,7 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/context/air-quality?lat=${center.lat}&lon=${center.lng}`);
+        const res = await fetch(`/api/context/air-quality?lat=${centerLat}&lon=${centerLng}`);
         const json = await res.json().catch(() => null);
         if (cancelled) return;
         if (!res.ok || json?.status === 'unavailable') {
@@ -80,7 +83,7 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [center?.lat, center?.lng]);
+  }, [centerLat, centerLng]);
 
   if (loading) {
     return (

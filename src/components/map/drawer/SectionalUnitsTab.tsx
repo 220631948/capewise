@@ -60,7 +60,7 @@ import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import type { ErfRecord } from '@/hooks/useErfSearch';
 import type { DrawerTabComponentProps } from './types';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 
@@ -170,30 +170,17 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({ feature, c
     return () => window.removeEventListener('capewise:unit-selected', handler);
   }, []);
 
-  let role = 'standard_user';
-  let isProEntitled = false;
-  let entitlementLoading = false;
-  try {
-    const auth = useAuth();
-    role = auth.role || 'standard_user';
-  } catch {
-    // No AuthProvider (e.g. standalone render): fail-closed to standard_user.
-    role = 'standard_user';
-  }
-  try {
-    const sg26 =
-      (feature as unknown as Record<string, unknown>).sg26Code ||
-      (feature as unknown as Record<string, unknown>).erfNumber;
-    const entitlement = useEntitlement({
-      sg26: String(sg26 ?? ''),
-      featureKey: ENTITLEMENT_FEATURE_KEY,
-    });
-    isProEntitled = entitlement.isEntitled;
-    entitlementLoading = entitlement.isLoading;
-  } catch {
-    isProEntitled = false;
-    entitlementLoading = false;
-  }
+  const auth = useOptionalAuth();
+  const role = auth?.role || 'standard_user';
+  const sg26 =
+    (feature as unknown as Record<string, unknown>).sg26Code ||
+    (feature as unknown as Record<string, unknown>).erfNumber;
+  const entitlement = useEntitlement({
+    sg26: String(sg26 ?? ''),
+    featureKey: ENTITLEMENT_FEATURE_KEY,
+  });
+  const isProEntitled = entitlement.isEntitled;
+  const entitlementLoading = entitlement.isLoading;
 
   const tier = useMemo(() => deriveTier(role, isProEntitled), [role, isProEntitled]);
 

@@ -269,7 +269,7 @@ export function useLayerPreferences() {
       isMounted = false;
       window.removeEventListener('online', handleOnline);
     };
-  }, [user?.uid]);
+  }, [user]);
 
   const updatePreferences = useCallback(
     async (updates: Partial<LayerPreferences>) => {

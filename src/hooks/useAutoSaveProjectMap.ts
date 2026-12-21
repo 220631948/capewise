@@ -109,5 +109,5 @@ export function useAutoSaveProjectMap(currentMapState: MapState) {
         );
       }
     }
-  }, [debouncedMapState, activeProject?.id, updateProject]);
+  }, [debouncedMapState, activeProject, updateProject]);
 }

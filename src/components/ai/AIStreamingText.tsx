@@ -64,6 +64,8 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
 }) => {
   const [text, setText] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
+  const onCompleteRef = React.useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     let isMounted = true;
@@ -83,7 +85,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
       } finally {
         if (isMounted) {
           setIsStreaming(false);
-          onComplete?.();
+          onCompleteRef.current?.();
         }
       }
     };

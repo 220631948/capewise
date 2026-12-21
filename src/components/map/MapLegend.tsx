@@ -154,7 +154,9 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     return false;
   });
   const [legendTab, setLegendTab] = useState<'active' | 'reference'>('active');
-  const [wasOpenBeforeMinimize, setWasOpenBeforeMinimize] = useState(false);
+  const isOpenRef = React.useRef(isOpen);
+  isOpenRef.current = isOpen;
+  const wasOpenBeforeMinimizeRef = React.useRef(false);
 
   const setPersistedOpen = (next: boolean) => {
     setIsOpen(next);
@@ -175,11 +177,11 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
   // React to forceMinimize from the ActiveOverlayRegistry
   React.useEffect(() => {
     if (forceMinimize) {
-      setWasOpenBeforeMinimize(isOpen);
+      wasOpenBeforeMinimizeRef.current = isOpenRef.current;
       setIsOpen(false);
-    } else if (wasOpenBeforeMinimize) {
+    } else if (wasOpenBeforeMinimizeRef.current) {
       setIsOpen(true);
-      setWasOpenBeforeMinimize(false);
+      wasOpenBeforeMinimizeRef.current = false;
     }
   }, [forceMinimize]);
 

@@ -179,7 +179,7 @@ export const CTASection: React.FC = () => {
             variant="outline"
             className="w-full min-h-[52px] rounded-xl border border-surface-50/20 px-8 py-4 text-base font-semibold text-white backdrop-blur-xl transition-transform hover:scale-105 hover:border-surface-50/40 hover:bg-surface-50/5 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
-            <Link to="/register-tenant">
+            <Link to="/sign-up">
               Create your workspace
               <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
             </Link>

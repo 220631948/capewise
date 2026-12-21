@@ -141,7 +141,7 @@ export function useDeals() {
     } finally {
       setIsLoading(false);
     }
-  }, [user?.uid]);
+  }, [user]);
 
   useEffect(() => {
     fetchDeals();

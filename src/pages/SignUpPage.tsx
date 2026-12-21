@@ -59,7 +59,7 @@ import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { ShieldCheck, UserPlus, Building2 } from 'lucide-react';
+import { ShieldCheck, UserPlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -94,8 +94,20 @@ export const SignUpPage = () => {
 
   useEffect(() => {
     if (user) {
-      const from = location.state?.from?.pathname || '/app/map';
-      navigate(from, { replace: true });
+      const from = location.state?.from;
+      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
+      const isInternalPath =
+        pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
+      navigate(
+        isInternalPath
+          ? {
+              pathname,
+              search: typeof from.search === 'string' ? from.search : '',
+              hash: typeof from.hash === 'string' ? from.hash : '',
+            }
+          : '/app/map',
+        { replace: true }
+      );
     }
   }, [user, navigate, location]);
 
@@ -311,26 +323,14 @@ export const SignUpPage = () => {
                 className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent"
                 asChild
               >
-                <Link to="/sign-in">Existing Account</Link>
+                <Link to="/sign-in" state={location.state}>
+                  Existing Account
+                </Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />
                 <span>Verified Endpoints</span>
               </div>
-            </div>
-
-            <div className="w-full">
-              <Link
-                to="/register-tenant"
-                className="flex flex-col items-center justify-center gap-2 w-full p-6 rounded-3xl border border-dashed border-white/10 text-white/60 hover:text-white hover:border-white/20 hover:bg-white/5 transition-all group"
-              >
-                <div className="p-2 bg-white/5 rounded-xl group-hover:scale-110 transition-transform">
-                  <Building2 className="h-5 w-5 text-primary-400" />
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-[0.2em] font-mono">
-                  Register Organization
-                </span>
-              </Link>
             </div>
           </CardFooter>
         </Card>

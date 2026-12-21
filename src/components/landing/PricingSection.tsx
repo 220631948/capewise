@@ -127,7 +127,7 @@ const ACCESS_TIERS: AccessTier[] = [
       'Bulk parcel screening, 500m urban catchment analysis & site assemblage',
     ],
     ctaText: 'Create a workspace',
-    ctaLink: '/register-tenant',
+    ctaLink: '/sign-up',
     ctaNote: 'Free self-service pilot onboarding for property firms.',
     featured: false,
   },

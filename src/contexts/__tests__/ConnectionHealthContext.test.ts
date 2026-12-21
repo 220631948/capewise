@@ -92,11 +92,11 @@ async function runCheckService(
 
       const t1 = performance.now();
       if (isOk) {
+        const { errorMessage: _cleared, ...baseService } = service;
         return {
-          ...service,
+          ...baseService,
           status: t1 - t0 > 2500 ? 'degraded' : 'operational',
           lastChecked: new Date(),
-          errorMessage: undefined,
         };
       } else {
         return {
@@ -145,12 +145,12 @@ async function runCheckService(
         } catch {
           // fall through
         }
+        const { errorMessage: _cleared, ...baseService } = service;
         return {
-          ...service,
+          ...baseService,
           status: 'operational',
           lastChecked: new Date(),
           httpCode: response.status,
-          errorMessage: undefined,
         };
       } else {
         return {

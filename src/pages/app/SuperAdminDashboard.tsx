@@ -83,7 +83,7 @@ export const SuperAdminDashboard: React.FC = () => {
   const [logsError, setLogsError] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const fetchLogs = async () => {
+  const fetchLogs = React.useCallback(async () => {
     if (!isSuperAdmin) return;
     setLoading(true);
     try {
@@ -103,11 +103,11 @@ export const SuperAdminDashboard: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [isSuperAdmin]);
 
   useEffect(() => {
     fetchLogs();
-  }, []);
+  }, [fetchLogs]);
 
   return (
     <div id="superadmin-dashboard-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">

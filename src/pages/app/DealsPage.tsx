@@ -598,12 +598,11 @@ export default function DealsPage() {
 
   // Keep active dossier deal in sync with updates to enrichedDeals
   useEffect(() => {
-    if (activeDossierDeal) {
-      const updated = enrichedDeals.find((d) => d.id === activeDossierDeal.id);
-      if (updated) {
-        setActiveDossierDeal(updated as any);
-      }
-    }
+    setActiveDossierDeal((prev) => {
+      if (!prev) return prev;
+      const updated = enrichedDeals.find((d) => d.id === prev.id);
+      return updated ? (updated as any) : prev;
+    });
   }, [enrichedDeals]);
 
   const filteredDeals = useMemo(() => {

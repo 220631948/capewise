@@ -163,7 +163,7 @@ export function useDossierEntitlement({
       // Same regression: an offline/failed check must not retain entitlement.
       return applyDenied();
     }
-  }, [sg26, profile]);
+  }, [sg26, profile, requestKey]);
 
   // Track the parcel/profile the UI currently shows so stale responses are
   // recognised. Declared before the query effect so a re-render with a new

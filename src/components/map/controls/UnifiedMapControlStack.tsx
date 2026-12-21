@@ -133,7 +133,7 @@ import { cn } from '@/lib/utils';
 import type { UnifiedBaseStyle, HeatmapMode } from '@/types/spatial';
 import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from '@/components/map/MapPresetSelector';
-import { useMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
+import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
 
 // Re-export HeatmapMode for consumers migrating from FloatingMapFAB
 export type { HeatmapMode } from '@/types/spatial';
@@ -273,13 +273,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
     recordApiCall(3);
   };
 
-  const workspace = (() => {
-    try {
-      return useMapWorkspace();
-    } catch {
-      return null;
-    }
-  })();
+  const workspace = useOptionalMapWorkspace();
   const resolvedRightOffset = rightOffset ?? workspace?.rightOffset ?? 0;
 
   return (
