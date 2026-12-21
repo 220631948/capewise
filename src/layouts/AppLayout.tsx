@@ -15,7 +15,6 @@
  *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
- *   - Route 'capewise:open-commercial-checkout' window events to /pilot with context
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -38,11 +37,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
- *     user is null (Sign in -> /sign-in, Create account -> /sign-up with
- *     state={{ from: location }}), hide the watchlist bell for guests, and pass
- *     onNavigate to close the mobile drawer on sidebar navigation.
- *   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
+*   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
 *     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
 *     onto primary-*. These were brand uses that read green only because the brand
 *     token used to be green; they are NOT status signals and must never map to
@@ -121,10 +116,10 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
-  Bell, 
   Wifi,
   WifiOff,
   MapPin
@@ -137,6 +132,7 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
+import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
@@ -440,21 +436,8 @@ export const AppLayout = () => {
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
 
-            {/* Notification alert bells (authenticated users only) */}
-            {user && (
-              <button
-                type="button"
-                onClick={() => navigate('/app/watchlists')}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 hover:text-surface-900 p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
-                title="Watchlist alerts"
-                aria-label={`Watchlist alerts${unreadCount>0?` — ${unreadCount} unread`:''}`}
-              >
-                <Bell className="h-4 w-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-state-success rounded-full border border-surface-50 animate-pulse" />
-                )}
-              </button>
-            )}
+            {/* Inline Watchlist Alerts Popover (authenticated users only) */}
+            {user && <WatchlistAlertsPopover unreadCount={unreadCount} />}
 
             {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
             {!user ? (
@@ -527,16 +510,22 @@ export const AppLayout = () => {
         <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <ApiErrorBanner />
-            <Suspense fallback={
-              <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
-                <div className="flex flex-col items-center gap-3">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                  <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+            <RouteErrorBoundary
+              shellName="app-layout"
+              fallbackRoute="/app/map"
+              fallbackRouteLabel="Return to Map"
+            >
+              <Suspense fallback={
+                <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                    <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+                  </div>
                 </div>
-              </div>
-            }>
-              <Outlet />
-            </Suspense>
+              }>
+                <Outlet />
+              </Suspense>
+            </RouteErrorBoundary>
           </div>
           
           {/* Spatial compare drawer list slider */}
