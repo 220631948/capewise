@@ -10,6 +10,8 @@
     "preview": "vite preview",
     "seed": "tsx scripts/seed.ts",
     "clean": "rm -rf dist",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "lint": "eslint src/ && tsc --noEmit",
     "test:health": "tsx --test src/contexts/__tests__/ConnectionHealthContext.test.ts src/server/routes/healthRoute.test.ts",
     "test:spatial": "tsx --test scripts/pbi016.environmental_hazard.test.ts src/components/planning/__tests__/EnvironmentalHazardCard.unit.test.ts src/components/property/__tests__/PropertyOverviewCard.unit.test.ts tsx --test src/server/routes/cadastreTilesHealthRoute.test.ts tsx --test src/server/routes/earthEngineRoutes.test.ts",
@@ -205,6 +207,7 @@
     "jsdom": "^31.0.1",
     "lighthouse": "^13.6.0",
     "mermaid": "^12.4.1",
+    "prettier": "^3.10.3",
     "typescript-eslint": "~8.74.0"
   },
   "x-proposed-devDependencies-notes": {

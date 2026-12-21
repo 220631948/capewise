@@ -1,0 +1,36 @@
+# FILE: .prettierignore
+# Build outputs & dependencies
+node_modules/
+dist/
+build/
+coverage/
+functions/lib/
+
+# Lockfiles & generated manifests
+package-lock.json
+functions/package-lock.json
+skills-lock.json
+
+# Markdown documentation & static assets
+*.md
+public/
+docs/
+artifacts/
+qa_artifacts/
+planning/
+research/
+
+# Tooling & agent directories
+.agents/
+.claude/
+.playwright-mcp/
+.postman/
+.serena/
+.Trash-1000/
+.ai-memory/
+.git/
+
+# Minified & binary assets
+*.min.js
+*.min.css
+*.svg
