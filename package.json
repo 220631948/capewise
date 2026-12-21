@@ -39,7 +39,7 @@
     "docs:specs": "node scripts/qa/verify-specification-suite.mjs",
     "docs:mermaid": "node scripts/qa/verify-mermaid-blocks.mjs",
     "governance:gate": "node scripts/qa/verify-user-facing-governance-leaks.mjs",
-    "prepare": "git config core.hooksPath .githooks || true",
+    "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
     "deploy:hosting": "./scripts/deploy-firebase.sh",
     "deploy:azure": "./scripts/deploy-azure.sh",
     "deploy:all": "./scripts/deploy-all.sh",
