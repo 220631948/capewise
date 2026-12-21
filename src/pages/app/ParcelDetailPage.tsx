@@ -40,6 +40,8 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Added useAppTitleOverride to refine document.title with the
+ *     loaded ERF number or parcel identifier once lookup resolves.
  *   - 2026-11-11 (Priority 1B Truth Hygiene): Delegated sub-score rendering to
  *     formatRiskSubScoreDisplay so null Services Risk renders 'Unknown / Not Assessed'.
  *   - 2026-10-28 (DEFECT-M2-002): the cadastre fetch effect is cancellation-guarded
@@ -84,6 +86,7 @@ import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 
 export const ParcelDetailPage = () => {
   const { parcelId } = useParams();
@@ -95,6 +98,13 @@ export const ParcelDetailPage = () => {
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const parcelTitleOverride = parcelData?.erfNumber
+    ? `ERF ${parcelData.erfNumber}`
+    : !isLoading && parcelId
+      ? `Parcel ${parcelId}`
+      : null;
+  useAppTitleOverride(parcelTitleOverride);
 
   const reportRef = React.useRef<HTMLDivElement>(null);
   const handlePrint = useReactToPrint({

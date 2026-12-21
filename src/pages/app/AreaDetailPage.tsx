@@ -35,6 +35,8 @@
  *     Tabbed area analysis UI; compare tray updates; bookmark creation
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Added useAppTitleOverride to refine document.title with the
+ *     formatted area name derived from the areaId route parameter.
  *   - Area identifier is used directly as display title (hyphens to spaces)
  *   - TRACK R10: explicit DEMO shell banner with justification; compare/bookmark/map CTAs remain live (copy-only)
  *
@@ -51,12 +53,26 @@ import { cn } from '@/lib/utils';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
+import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
+
+function formatAreaName(areaId: string | undefined): string | null {
+  if (!areaId) return null;
+  const formatted = areaId
+    .split('-')
+    .filter(Boolean)
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(' ')
+    .trim();
+  return formatted || null;
+}
 
 export const AreaDetailPage = () => {
   const { areaId } = useParams();
   const [activeTab, setActiveTab] = useState('overview');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
+
+  useAppTitleOverride(formatAreaName(areaId));
 
   const handleCompareClick = () => {
     if (!areaId) return;

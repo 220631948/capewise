@@ -15,10 +15,12 @@
  * KEY ELEMENTS:
  *   - NotFoundPage (named export)
  * DEPENDENCIES:
- *   - react, react-router (Link), lucide-react
+ *   - react, react-router (Link), lucide-react, @/hooks/useRouteMeta
  * DATA FLOW:
- *   Input: none. Output: static 404 surface.
+ *   Input: none. Output: static 404 surface + document.title/meta description update.
  * CHANGE NOTES:
+ *   - 2026-12-21: Added useRouteMeta call so unknown paths set a descriptive
+ *     404 page title instead of retaining the previous route's title.
  *   - 2026-11-03: created for QA-F-006. The SPA rewrite still returns
  *     HTTP 200; a hosting-level 404 is a separate follow-up.
  * AI AGENT NOTES:
@@ -30,8 +32,15 @@
 import React from 'react';
 import { Link } from 'react-router';
 import { Compass, Map as MapIcon } from 'lucide-react';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const NotFoundPage: React.FC = () => {
+  useRouteMeta({
+    title: 'Page not found — CapeWise GIS',
+    description:
+      'The requested page could not be found on CapeWise GIS. Return to the home page or open the interactive Cape Town spatial map.',
+  });
+
   return (
     <div className="flex min-h-[70vh] items-center justify-center bg-surface-50 px-4 py-16">
       <div className="w-full max-w-lg text-center">

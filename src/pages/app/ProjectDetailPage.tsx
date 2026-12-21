@@ -33,6 +33,8 @@
  *     Project assets, unverified uploads, and explicit verification limitations
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Added useAppTitleOverride to refine document.title with the
+ *     resolved project name once loaded.
  *   - 2026-10-17: Removed invented verified evidence, findings, parcel reports,
  *     and automatic verification success. Existing uploads remain available.
  *     Project navigation and deletion icons expose accessible names.
@@ -78,6 +80,7 @@ import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
+import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 
 const verificationUnavailableMessage = 'Verification and reports are unavailable until this project has a matched parcel and persisted verification records. Uploaded files are not verified property evidence.';
 
@@ -94,6 +97,8 @@ export const ProjectDetailPage: React.FC = () => {
 
    const [project, setProject] = useState<SavedProject | null>(null);
    const [activeTab, setActiveTab] = useState<'overview' | 'evidence' | 'findings' | 'reports'>('overview');
+
+   useAppTitleOverride(project?.title?.trim() || null);
    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
    const [isDeleting, setIsDeleting] = useState(false);
    const deleteInFlightRef = useRef(false);
