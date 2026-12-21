@@ -37,14 +37,14 @@
  *     parcel insight streaming (firebase-ai or proxy path).
  *
  * DEPENDENCIES:
- *   - ../hooks/useErfSearch (ErfRecord type)
+ *   - @/types/domain (ParcelRecord type)
  *   - @/lib/firebase (auth.currentUser.getIdToken for chat/insights Bearer)
  *   - @/lib/firebaseAi (firebaseAi, AiProvider)
  *   - /api/gemini server proxy endpoint (server.ts) via fetch
  *
  * DATA FLOW:
  *   Input:
- *     User queries, viewportStats, scrubbed ErfRecord parcels, valuation/
+ *     User queries, viewportStats, scrubbed ParcelRecord parcels, valuation/
  *     risk/solar/elevation context objects, provider option flags.
  *   Output:
  *     Promise<string | null> texts, async-generator token streams, or
@@ -75,7 +75,7 @@
  * ============================================================
  */
 
-import { ErfRecord } from "../hooks/useErfSearch";
+import type { ParcelRecord } from '@/types/domain';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
@@ -119,7 +119,7 @@ export const geminiService = {
   /**
    * PII Scrubber: Strips protected owner data before passing to LLM.
    */
-  scrubParcelData(parcel: Partial<ErfRecord>): Partial<ErfRecord> {
+  scrubParcelData(parcel: Partial<ParcelRecord>): Partial<ParcelRecord> {
     const cleanData = { ...parcel };
     delete (cleanData as any).ownerName;
     delete (cleanData as any).ownerType;
@@ -324,7 +324,7 @@ export const geminiService = {
   /**
    * Streams a parcel insights summary via local deterministic engine (Offline/Heuristic).
    */
-  async *streamLocalParcelInsights(parcel: Partial<ErfRecord>, context?: any) {
+  async *streamLocalParcelInsights(parcel: Partial<ParcelRecord>, context?: any) {
     yield "### 🏠 Initial Technical Analysis\n";
     await new Promise(r => setTimeout(r, 200));
     
@@ -370,7 +370,7 @@ export const geminiService = {
    * (on-device preferred). Otherwise uses the existing /api/gemini server proxy.
    */
   async *streamParcelInsights(
-    parcel: Partial<ErfRecord>,
+    parcel: Partial<ParcelRecord>,
     context?: {
       valuationResult?: any;
       riskAssessment?: any;

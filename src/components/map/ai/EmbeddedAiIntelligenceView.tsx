@@ -28,13 +28,13 @@
  * DEPENDENCIES:
  *   - react, lucide-react (Bot, Send, RefreshCw, Trash2, ArrowRight, ShieldCheck, Check)
  *   - @/lib/utils (cn)
- *   - @/hooks/useErfSearch (ErfRecord)
+ *   - @/types/domain (ParcelRecord)
  *   - @/services/geminiService (geminiService)
  *   - react-markdown
  *
  * DATA FLOW:
  *   Input:
- *     feature (ErfRecord), viewportStats, onAskAgentQuery.
+ *     feature (ParcelRecord), viewportStats, onAskAgentQuery.
  *   Output:
  *     Streaming AI commentary, answers to natural language spatial queries.
  *
@@ -58,13 +58,13 @@ import {
   Loader2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import { geminiService } from '@/services/geminiService';
 import ReactMarkdown from 'react-markdown';
 
 export interface EmbeddedAiIntelligenceViewProps {
   /** Active selected property record */
-  feature?: ErfRecord | null;
+  feature?: ParcelRecord | null;
   /** Optional viewport statistics or context hints */
   viewportStats?: Record<string, unknown>;
   /** Optional initial prompt to fire */

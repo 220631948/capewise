@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PropertyOverviewCard } from '../PropertyOverviewCard';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 
 describe('PropertyOverviewCard Unit Tests', () => {
   test('1. PropertyOverviewCard exports a valid React component function', () => {
@@ -25,7 +25,7 @@ describe('PropertyOverviewCard Unit Tests', () => {
   });
 
   test('2. Renders valid element for parcel inside floodline', () => {
-    const mockErf: ErfRecord = {
+    const mockErf: ParcelRecord = {
       id: 'C01600070000102900000',
       erfNumber: '1029',
       suburb: 'Milnerton',
@@ -42,7 +42,7 @@ describe('PropertyOverviewCard Unit Tests', () => {
   });
 
   test('3. Renders valid element for parcel in 100m buffer proximity', () => {
-    const mockErf: ErfRecord = {
+    const mockErf: ParcelRecord = {
       id: 'C01600070000103000000',
       erfNumber: '1030',
       suburb: 'Milnerton',
@@ -58,7 +58,7 @@ describe('PropertyOverviewCard Unit Tests', () => {
   });
 
   test('4. Renders valid element for parcel outside mapped hazards', () => {
-    const mockErf: ErfRecord = {
+    const mockErf: ParcelRecord = {
       id: 'C01600070000200000000',
       erfNumber: '2000',
       suburb: 'Durbanville',
@@ -82,7 +82,7 @@ describe('PropertyOverviewCard Unit Tests', () => {
     ];
 
     for (const pt of testPoints) {
-      const mockErf: ErfRecord = {
+      const mockErf: ParcelRecord = {
         id: 'C01600070000102900000',
         erfNumber: '1029',
         suburb: 'Test',
@@ -99,7 +99,7 @@ describe('PropertyOverviewCard Unit Tests', () => {
   });
 
   test('6. WGS84 label renders human-readable [lat, lng] order (MAP-002)', () => {
-    const mockErf: ErfRecord = {
+    const mockErf: ParcelRecord = {
       id: 'C01600070000102900000',
       erfNumber: '1029',
       suburb: 'Milnerton',

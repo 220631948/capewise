@@ -352,7 +352,7 @@ import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
-import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
+import { useErfSearch } from "@/hooks/useErfSearch";
 import { AnimatePresence, motion } from "motion/react";
 import { type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
@@ -458,7 +458,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
-import { assertValidLngLat } from "@/types/domain";
+import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
@@ -1325,7 +1325,7 @@ export const MapPage = () => {
           .then((record) => {
             if (cancelled) return;
             if (record) {
-              setSelectedErf(record as ErfRecord);
+              setSelectedErf(record as ParcelRecord);
               setDrawerOpen(true);
               if (mapRef.current && record.center) {
                 mapRef.current.flyTo({
@@ -1764,7 +1764,7 @@ export const MapPage = () => {
         zoning: String(props.ZONING || props.zoning || 'Unzoned'),
         extentSqm: Number(props.EXTENT || props.extentSqm || props['SHAPE.STArea()'] || 0),
         valuationZar: Number(props.VALUATION || props.valuationZar || props.lastValuation || 0),
-      } as unknown as ErfRecord;
+      } as unknown as ParcelRecord;
     });
   }, [spatialSelection.selectedFeatures]);
 
@@ -2598,7 +2598,7 @@ export const MapPage = () => {
   // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
     const stateA = location.state as {
-      focusErf?: ErfRecord;
+      focusErf?: ParcelRecord;
       focusDrawing?: Drawing;
       savedMapId?: string;
       showBuffer?: boolean;
@@ -2649,7 +2649,7 @@ export const MapPage = () => {
           const snap = await getDocs(q);
           if (cancelled) return;
           if (!snap.empty) {
-            const data = snap.docs[0].data() as ErfRecord;
+            const data = snap.docs[0].data() as ParcelRecord;
             setSelectedErf(data);
             if (data.center) {
               mapRef.current?.flyTo({
@@ -2704,10 +2704,10 @@ export const MapPage = () => {
                 const snap = await getDocs(q);
                 if (cancelled) return;
                 if (!snap.empty) {
-                  setSelectedErf(snap.docs[0].data() as ErfRecord);
+                  setSelectedErf(snap.docs[0].data() as ParcelRecord);
                 } else {
                   const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
-                  if (match) setSelectedErf(match as unknown as ErfRecord);
+                  if (match) setSelectedErf(match as unknown as ParcelRecord);
                 }
               } catch {
                 // ignore lookup errors
@@ -3504,7 +3504,7 @@ export const MapPage = () => {
     }
   };
 
-  const zoomToErfPolygon = (erf: ErfRecord) => {
+  const zoomToErfPolygon = (erf: ParcelRecord) => {
     if (!erf) return;
     const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
     if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {

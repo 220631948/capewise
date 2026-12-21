@@ -18,18 +18,18 @@
  *     regenerate control that restarts the stream.
  *
  * ARCHITECTURE ROLE:
- *   Consumed in the parcel inspector / side panel when an `ErfRecord` is
+ *   Consumed in the parcel inspector / side panel when a `ParcelRecord` is
  *   selected, feeding valuation and risk context into the narrative.
  *
  * KEY ELEMENTS:
  *   - `InsightPanel` — React.FC<InsightPanelProps> (named export);
- *     props `feature: ErfRecord`, `valuationResult?`, `riskAssessment?`.
+ *     props `feature: ParcelRecord`, `valuationResult?`, `riskAssessment?`.
  *   - Uses `AIStreamingText`, `AiProviderBadge`, and the `AiProvider`
  *     type from '@/lib/firebaseAi' (engine `'gemini' | 'local'`).
  *
  * DEPENDENCIES:
  *   - react, lucide-react (Sparkles, RefreshCw), Card/Button
- *   - `ErfRecord` from '@/hooks/useErfSearch'
+ *   - `ParcelRecord` from '@/types/domain'
  *   - `geminiService` from '@/services/geminiService'
  *   - `AiProviderBadge`, `AIStreamingText`; type `AiProvider`
  *
@@ -56,14 +56,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import { geminiService } from '@/services/geminiService';
 import { AIStreamingText } from './AIStreamingText';
 import { AiProviderBadge } from './AiProviderBadge';
 import type { AiProvider } from '@/lib/firebaseAi';
 
 interface InsightPanelProps {
-  feature: ErfRecord;
+  feature: ParcelRecord;
   valuationResult?: any;
   riskAssessment?: any;
 }

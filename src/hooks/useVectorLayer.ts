@@ -269,11 +269,6 @@ export function getVectorLayerById(id: string): VectorLayerConfig | undefined {
   );
 }
 
-/** @deprecated Use getVectorLayerById — kept for callers that resolved manually. */
-export function resolveVectorLayerId(id: string): string {
-  return resolveCanonicalId(id);
-}
-
 function applyVerifiedOverrides(
   featureCollection: any,
   overrides: any[],

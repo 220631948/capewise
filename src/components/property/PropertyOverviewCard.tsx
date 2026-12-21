@@ -19,18 +19,17 @@
  *
  * ARCHITECTURE ROLE:
  *   Lead presentation card inside RightDetailDrawer's overview tab.
- *   Consumes domain ErfRecord and confidence types without mutating state.
+ *   Consumes domain ParcelRecord and confidence types without mutating state.
  *
  * KEY ELEMENTS:
  *   - PropertyOverviewCard (React.FC)
  *   - PropertyOverviewCardProps interface
  *
  * DEPENDENCIES:
- *   - ErfRecord from @/hooks/useErfSearch
  *   - ConfidenceBadge from @/components/ui/ConfidenceBadge
  *   - DataConfidenceTier from @/types/confidence
  *   - ValuationMatrixResult from @/types/spatial
- *   - formatSg26Code from @/types/domain
+ *   - ParcelRecord, formatSg26Code from @/types/domain
  *   - SpatialComputationService for coctFY2025 calculation
  *   - UdzTaxService for Section 13quad eligibility
  *   - HeritageService for CoCT HPOZ status evaluation
@@ -38,7 +37,7 @@
  *
  * DATA FLOW:
  *   Input:
- *     feature (ErfRecord) and action callbacks (onAskAi, onGenerateReport, onCompare, etc.)
+ *     feature (ParcelRecord) and action callbacks (onAskAi, onGenerateReport, onCompare, etc.)
  *   Output:
  *     Interactive summary card with identity chips, metric badges, and workflow actions
  *
@@ -77,11 +76,10 @@ import {
   Scale,
   FileDown,
 } from 'lucide-react';
-import { ErfRecord } from '@/hooks/useErfSearch';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { DataConfidenceTier } from '@/types/confidence';
 import { ValuationMatrixResult } from '@/types/spatial';
-import { formatSg26Code } from '@/types/domain';
+import { formatSg26Code, type ParcelRecord } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
@@ -90,7 +88,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/useToast';
 
 export interface PropertyOverviewCardProps {
-  feature: ErfRecord;
+  feature: ParcelRecord;
   onAddDeal?: () => void;
   onAskAI?: () => void;
   onGenerateReport?: () => void;

@@ -61,7 +61,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { useDeals } from '@/hooks/useDeals';
@@ -135,10 +135,10 @@ export interface RightDetailDrawerProps {
   className?: string;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
-  feature?: ErfRecord | null;
-  selectedParcels?: ErfRecord[];
+  feature?: ParcelRecord | null;
+  selectedParcels?: ParcelRecord[];
   onClearSelection?: () => void;
-  onSelectSingleParcel?: (parcel: ErfRecord) => void;
+  onSelectSingleParcel?: (parcel: ParcelRecord) => void;
   onRemoveParcel?: (id: string) => void;
   onBulkExport?: () => void;
   onBulkAddDeal?: () => void;
@@ -203,7 +203,7 @@ class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, Draw
 }
 
 interface RightDetailDrawerContentProps extends RightDetailDrawerProps {
-  feature: ErfRecord;
+  feature: ParcelRecord;
 }
 
 const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({

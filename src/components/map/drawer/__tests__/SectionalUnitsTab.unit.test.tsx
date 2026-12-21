@@ -20,7 +20,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AuthContext } from '@/contexts/AuthContext';
 import { SectionalUnitsTab } from '../SectionalUnitsTab';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 
 const scheme = {
   id: 'scheme-1',
@@ -71,11 +71,11 @@ const featureWithScheme = ({
     zoning: 'SR1',
     lastValuation,
     sectionalScheme: scheme,
-  } as unknown as ErfRecord);
+  } as unknown as ParcelRecord);
 
 const norm = (s: string): string => s.replace(/[\s\u00A0\u202F]+/g, ' ');
 
-const render = (role: string, feature: ErfRecord): string =>
+const render = (role: string, feature: ParcelRecord): string =>
   renderToStaticMarkup(
     React.createElement(
       AuthContext.Provider,
@@ -122,7 +122,7 @@ describe('SectionalUnitsTab', () => {
   it('renders nothing when the feature has no sectional scheme', () => {
     const html = render(
       'tenant_admin',
-      ({ id: 'erf-999', erfNumber: '999', zoning: 'SR1' } as unknown as ErfRecord),
+      ({ id: 'erf-999', erfNumber: '999', zoning: 'SR1' } as unknown as ParcelRecord),
     );
 
     assert.strictEqual(html, '', 'must render no content without a scheme');
