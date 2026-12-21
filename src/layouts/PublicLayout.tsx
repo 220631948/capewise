@@ -64,6 +64,7 @@ import { MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -167,7 +168,7 @@ export const PublicLayout: React.FC = () => {
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
-                <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-4 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
+                <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-4 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
                   <Link to="/sign-up">Get Started</Link>
                 </Button>
               </>
@@ -255,7 +256,13 @@ export const PublicLayout: React.FC = () => {
       </header>
       
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col pb-8 md:pb-0">
-        <Outlet />
+        <RouteErrorBoundary
+          shellName="public-layout"
+          fallbackRoute="/"
+          fallbackRouteLabel="Return to Home"
+        >
+          <Outlet />
+        </RouteErrorBoundary>
       </main>
       
       <footer className="border-t border-surface-800 bg-surface-950 py-12 pb-24 md:pb-12">
