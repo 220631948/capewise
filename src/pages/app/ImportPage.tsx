@@ -269,10 +269,11 @@ export const ImportPage = () => {
         <Card className="p-6 border border-surface-200 shadow-sm">
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-surface-500 uppercase tracking-wider block mb-2">
+              <label htmlFor="csv-import-file" className="text-xs font-semibold text-surface-500 uppercase tracking-wider block mb-2">
                 CSV File (.csv, max {MAX_CLIENT_ROWS} rows)
               </label>
               <input
+                id="csv-import-file"
                 type="file"
                 accept=".csv"
                 className="block w-full text-sm text-surface-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100"

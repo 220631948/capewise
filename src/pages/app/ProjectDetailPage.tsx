@@ -368,6 +368,7 @@ export const ProjectDetailPage: React.FC = () => {
                              <input
                                type="file"
                                id="evidence-upload"
+                               aria-label="Upload field photo"
                                className="hidden"
                                accept="image/*"
                                onChange={async (e) => {

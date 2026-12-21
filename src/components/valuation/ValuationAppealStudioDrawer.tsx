@@ -69,6 +69,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { FormField } from '@/components/ui/FormField';
 import { useToast } from '@/components/ui/useToast';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
@@ -490,6 +491,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                     <input
                       type="range"
+                      aria-label="Proposed Fair Market Value"
                       min={Math.round(analysis.previousRoll.marketValueZar * 0.9)}
                       max={analysis.currentRoll.marketValueZar}
                       step={50000}
@@ -524,6 +526,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                           <div className="flex items-start gap-2.5">
                             <input
                               type="checkbox"
+                              aria-label={ground.label}
                               checked={isChecked}
                               onChange={() => {}}
                               className="mt-0.5 accent-primary-500 rounded"
@@ -564,6 +567,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                           <div className="flex items-center gap-2">
                             <input
                               type="checkbox"
+                              aria-label={`Select comparable Erf ${c.erfNumber} ${c.address}`}
                               checked={c.selected}
                               onChange={() => {}}
                               className="accent-primary-500 rounded"
@@ -591,17 +595,17 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   </div>
 
                   {/* Motivation Statement */}
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-semibold text-surface-900 dark:text-surface-100 block">
-                      Statement of Reasons & Motivation
-                    </span>
+                  <FormField
+                    label="Statement of Reasons & Motivation"
+                    labelClassName="text-xs font-semibold text-surface-900 dark:text-surface-100 block"
+                  >
                     <textarea
                       rows={4}
                       value={motivationText}
                       onChange={(e) => setMotivationText(e.target.value)}
                       className="w-full text-xs p-2.5 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
                     />
-                  </div>
+                  </FormField>
 
                   <Button
                     variant="default"
@@ -654,28 +658,38 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       Objector / Representative Particulars
                     </span>
 
-                    <div>
-                      <label className="text-[10px] text-surface-500 block mb-0.5">Full Legal Name</label>
+                    <FormField
+                      label="Full Legal Name"
+                      className="space-y-0.5"
+                      labelClassName="text-[10px] text-surface-500 block"
+                    >
                       <input
                         type="text"
+                        autoComplete="name"
                         value={objectorName}
                         onChange={(e) => setObjectorName(e.target.value)}
                         className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
                       />
-                    </div>
+                    </FormField>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">ID / Registration #</label>
+                      <FormField
+                        label="ID / Registration #"
+                        className="space-y-0.5"
+                        labelClassName="text-[10px] text-surface-500 block"
+                      >
                         <input
                           type="text"
                           value={objectorId}
                           onChange={(e) => setObjectorId(e.target.value)}
                           className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
                         />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Legal Capacity</label>
+                      </FormField>
+                      <FormField
+                        label="Legal Capacity"
+                        className="space-y-0.5"
+                        labelClassName="text-[10px] text-surface-500 block"
+                      >
                         <select
                           value={objectorRole}
                           onChange={(e) => setObjectorRole(e.target.value as any)}
@@ -685,39 +699,51 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                           <option value="AUTHORIZED_REPRESENTATIVE">Authorized Agent</option>
                           <option value="TENANT">Liable Tenant</option>
                         </select>
-                      </div>
+                      </FormField>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Contact Phone</label>
+                      <FormField
+                        label="Contact Phone"
+                        className="space-y-0.5"
+                        labelClassName="text-[10px] text-surface-500 block"
+                      >
                         <input
                           type="text"
+                          autoComplete="tel"
                           value={objectorPhone}
                           onChange={(e) => setObjectorPhone(e.target.value)}
                           className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
                         />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Email Address</label>
+                      </FormField>
+                      <FormField
+                        label="Email Address"
+                        className="space-y-0.5"
+                        labelClassName="text-[10px] text-surface-500 block"
+                      >
                         <input
                           type="email"
+                          autoComplete="email"
                           value={objectorEmail}
                           onChange={(e) => setObjectorEmail(e.target.value)}
                           className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
                         />
-                      </div>
+                      </FormField>
                     </div>
 
-                    <div>
-                      <label className="text-[10px] text-surface-500 block mb-0.5">Postal Address</label>
+                    <FormField
+                      label="Postal Address"
+                      className="space-y-0.5"
+                      labelClassName="text-[10px] text-surface-500 block"
+                    >
                       <input
                         type="text"
+                        autoComplete="street-address"
                         value={objectorAddress}
                         onChange={(e) => setObjectorAddress(e.target.value)}
                         className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
                       />
-                    </div>
+                    </FormField>
                   </div>
 
                   {/* Summary & Action */}

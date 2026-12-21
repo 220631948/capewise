@@ -50,6 +50,7 @@ import React, { useState, useRef } from 'react';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { FormField } from '../ui/FormField';
 import { useTenantData } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
 import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -184,25 +185,29 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
         {tab === 'url' && (
           <div className="space-y-4 animate-in fade-in-50 slide-in-from-left-2">
-            <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Identity Reference</label>
-               <Input 
-                 value={label} 
-                 onChange={e => setLabel(e.target.value)}
-                 placeholder="e.g. Cadastre Overlay"
-                 className="h-10 bg-surface-50 border-surface-100 text-xs rounded-lg"
-               />
-            </div>
+            <FormField
+              label="Identity Reference"
+              labelClassName="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1"
+            >
+              <Input 
+                value={label} 
+                onChange={e => setLabel(e.target.value)}
+                placeholder="e.g. Cadastre Overlay"
+                className="h-10 bg-surface-50 border-surface-100 text-xs rounded-lg"
+              />
+            </FormField>
 
-            <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
-               <Input 
-                 value={url} 
-                 onChange={e => setUrl(e.target.value)}
-                 placeholder="https://example.com/data.geojson"
-                 className="h-10 bg-surface-50 border-surface-100 font-mono text-[10px] rounded-lg"
-               />
-            </div>
+            <FormField
+              label="Source Connection"
+              labelClassName="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1"
+            >
+              <Input 
+                value={url} 
+                onChange={e => setUrl(e.target.value)}
+                placeholder="https://example.com/data.geojson"
+                className="h-10 bg-surface-50 border-surface-100 font-mono text-[10px] rounded-lg"
+              />
+            </FormField>
             
             {!detectedService ? (
               <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
@@ -259,20 +264,23 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                   <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Layer Name</label>
-                   <Input 
-                     value={uploadName} 
-                     onChange={e => setUploadName(e.target.value)}
-                     className="h-10 bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-xs rounded-lg font-medium text-surface-900 dark:text-surface-100"
-                   />
-                </div>
+                <FormField
+                  label="Layer Name"
+                  labelClassName="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1"
+                >
+                  <Input 
+                    value={uploadName} 
+                    onChange={e => setUploadName(e.target.value)}
+                    className="h-10 bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-xs rounded-lg font-medium text-surface-900 dark:text-surface-100"
+                  />
+                </FormField>
               </div>
             )}
             
             <input 
               type="file" 
               accept=".geojson,application/json" 
+              aria-label="Upload GeoJSON layer file"
               className="hidden" 
               ref={fileInputRef}
               onChange={handleFileChange}

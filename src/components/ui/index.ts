@@ -66,6 +66,8 @@ export { PermissionToggle } from './PermissionToggle';
 export { AlertDialog, AlertDialogTrigger, AlertDialogPortal, AlertDialogOverlay, AlertDialogContent, AlertDialogHeader, AlertDialogFooter, AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel } from './AlertDialog';
 export { ConfirmDialog } from './ConfirmDialog';
 export { Label } from './Label';
+export { FormField, FormFieldControl, useFormField } from './FormField';
+export type { FormFieldProps, FormFieldContextValue, FormFieldControlProps } from './FormField';
 export { Separator } from './Separator';
 export { Switch } from './Switch';
 export { Checkbox } from './Checkbox';

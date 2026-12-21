@@ -439,6 +439,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         <div className="relative flex items-center">
           <input
             type="text"
+            aria-label="Spatial intelligence query"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

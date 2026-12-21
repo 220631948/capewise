@@ -51,6 +51,7 @@ import { useGeminiQuery } from '@/hooks/useGeminiQuery';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { useToast } from '@/components/ui/useToast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
+import { FormField } from '@/components/ui/FormField';
 import { Input } from '@/components/ui/Input';
 
 interface FilterPanelProps {
@@ -307,10 +308,11 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
             <DialogTitle>Save Search as Watchlist</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveWatchlistConfirm} className="space-y-4 text-xs">
-            <div className="space-y-1">
-              <label className="text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
-                Watchlist Name
-              </label>
+            <FormField
+              label="Watchlist Name"
+              className="space-y-1"
+              labelClassName="text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block"
+            >
               <Input
                 type="text"
                 required
@@ -319,7 +321,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                 onChange={e => setWatchlistName(e.target.value)}
                 className="w-full text-xs min-h-[44px] rounded-xl"
               />
-            </div>
+            </FormField>
             <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant="outline" size="sm" className="min-h-[44px] rounded-xl">

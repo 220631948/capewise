@@ -467,10 +467,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           <div className="space-y-4">
             {Object.entries(state.splumaAlignment).map(([key, text]) => (
               <div key={key} className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+                <label htmlFor={`spluma-${key}`} className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
                   {key.replace(/([A-Z])/g, ' $1')}
                 </label>
                 <textarea
+                  id={`spluma-${key}`}
                   rows={2}
                   value={text}
                   onChange={(e) =>

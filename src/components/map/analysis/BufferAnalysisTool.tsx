@@ -52,6 +52,7 @@ import React, { useState } from 'react';
 import { Settings, Ruler, Footprints, Car, X } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { FormField, FormFieldControl } from '@/components/ui/FormField';
 import { cn } from '@/lib/utils';
 // Modular @turf imports (tree-shaken). Uses point(Feature) + buffer(Feature, km, opts).
 import { point } from '@turf/helpers';
@@ -142,25 +143,35 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
 
        <div className="mb-4">
         {mode === 'custom' ? (
-           <div>
-             <label className="text-[10px] font-bold text-surface-500 uppercase tracking-widest mb-1.5 block">Radius (Meters)</label>
-             <input 
-               type="number"
-               value={customMeters}
-               onChange={e => setCustomMeters(Number(e.target.value))}
-               className="w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
-             />
-           </div>
+           <FormField
+             label="Radius (Meters)"
+             className="space-y-1.5"
+             labelClassName="text-[10px] font-bold text-surface-500 uppercase tracking-widest block"
+           >
+             <FormFieldControl>
+               <input
+                 type="number"
+                 value={customMeters}
+                 onChange={e => setCustomMeters(Number(e.target.value))}
+                 className="w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               />
+             </FormFieldControl>
+           </FormField>
         ) : (
-           <div>
-             <label className="text-[10px] font-bold text-surface-500 uppercase tracking-widest mb-1.5 block">Time (Minutes)</label>
-             <input 
-               type="number"
-               value={minutes}
-               onChange={e => setMinutes(Number(e.target.value))}
-               className="w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
-             />
-           </div>
+           <FormField
+             label="Time (Minutes)"
+             className="space-y-1.5"
+             labelClassName="text-[10px] font-bold text-surface-500 uppercase tracking-widest block"
+           >
+             <FormFieldControl>
+               <input
+                 type="number"
+                 value={minutes}
+                 onChange={e => setMinutes(Number(e.target.value))}
+                 className="w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               />
+             </FormFieldControl>
+           </FormField>
         )}
       </div>
 

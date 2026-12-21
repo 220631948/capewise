@@ -499,6 +499,11 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" aria-hidden="true" />
                 <input
                   type="search"
+                  aria-label={
+                    activeTab === 'curated'
+                      ? 'Filter curated open datasets'
+                      : 'Search City of Cape Town ArcGIS datasets'
+                  }
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder={

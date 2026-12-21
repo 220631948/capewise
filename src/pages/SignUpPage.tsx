@@ -55,6 +55,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { FormField } from '@/components/ui/FormField';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { motion } from 'motion/react';
@@ -73,7 +74,7 @@ export const SignUpPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
-  const [errorField, setErrorField] = useState<'email' | 'confirmPassword' | null>(null);
+  const [errorField, setErrorField] = useState<'email' | 'password' | 'confirmPassword' | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
@@ -133,9 +134,15 @@ export const SignUpPage = () => {
       await signUpWithEmail(email, password);
     } catch (err: unknown) {
       console.error(err);
+      const code = getAuthErrorCode(err);
       setError(getAuthErrorMessage(err));
-      setErrorField('email');
-      document.getElementById('email')?.focus();
+      if (code === 'auth/weak-password') {
+        setErrorField('password');
+        document.getElementById('password')?.focus();
+      } else {
+        setErrorField('email');
+        document.getElementById('email')?.focus();
+      }
       setIsLoading(false);
     }
   };
@@ -180,55 +187,63 @@ export const SignUpPage = () => {
           <CardContent className="p-10 space-y-8">
             <form onSubmit={handleEmailSignUp} className="space-y-6">
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="email" className="text-xs font-medium text-surface-200 pl-1">Email Address</label>
-                  <Input 
-                    id="email"
+                <FormField
+                  id="email"
+                  label="Email Address"
+                  labelClassName="text-xs font-medium text-surface-200 pl-1"
+                  invalid={errorField === 'email'}
+                  errorId="signup-error"
+                  required
+                >
+                  <Input
                     name="email"
-                    type="email" 
+                    type="email"
                     autoComplete="email"
-                    placeholder="name@company.com" 
-                    aria-label="Email Address"
-                    aria-invalid={errorField === 'email' ? true : undefined}
-                    aria-describedby={errorField === 'email' ? 'signup-error' : undefined}
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={email} 
-                    onChange={(e) => setEmail(e.target.value)} 
-                    required 
+                    placeholder="name@company.com"
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
                   />
-                </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="password" className="text-xs font-medium text-surface-200 pl-1">Password</label>
-                  <Input 
-                    id="password"
+                </FormField>
+                <FormField
+                  id="password"
+                  label="Password"
+                  labelClassName="text-xs font-medium text-surface-200 pl-1"
+                  invalid={errorField === 'password'}
+                  errorId="signup-error"
+                  required
+                >
+                  <Input
                     name="password"
-                    type="password" 
+                    type="password"
                     autoComplete="new-password"
-                    placeholder="••••••••" 
-                    aria-label="Password"
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={password} 
-                    onChange={(e) => setPassword(e.target.value)} 
-                    required 
+                    placeholder="••••••••"
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
                   />
-                </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="confirmPassword" className="text-xs font-medium text-surface-200 pl-1">Confirm Password</label>
-                  <Input 
-                    id="confirmPassword"
+                </FormField>
+                <FormField
+                  id="confirmPassword"
+                  label="Confirm Password"
+                  labelClassName="text-xs font-medium text-surface-200 pl-1"
+                  invalid={errorField === 'confirmPassword'}
+                  errorId="signup-error"
+                  required
+                >
+                  <Input
                     name="confirmPassword"
-                    type="password" 
+                    type="password"
                     autoComplete="new-password"
-                    placeholder="••••••••" 
-                    aria-label="Confirm Password"
-                    aria-invalid={errorField === 'confirmPassword' ? true : undefined}
-                    aria-describedby={errorField === 'confirmPassword' ? 'signup-error' : undefined}
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={confirmPassword} 
-                    onChange={(e) => setConfirmPassword(e.target.value)} 
-                    required 
+                    placeholder="••••••••"
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
                   />
-                </div>
+                </FormField>
                 {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4" />{error}</div>}
               </div>
               <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading}>

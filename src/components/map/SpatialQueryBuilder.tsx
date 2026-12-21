@@ -125,12 +125,13 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
       <div className="p-4 overflow-y-auto max-h-[60vh] space-y-6">
         {/* Location Search */}
         <div className="space-y-2">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 flex items-center gap-1.5">
+          <label htmlFor="spatial-query-location" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 flex items-center gap-1.5">
             <MapPin className="w-3 h-3" /> Location / Suburb
           </label>
           <div className="relative">
-            <Input 
-              placeholder="e.g. Constantia, Cape Town" 
+            <Input
+              id="spatial-query-location"
+              placeholder="e.g. Constantia, Cape Town"
               className="pl-8 text-xs"
               value={filters.location || ''}
               onChange={(e) => setFilters(prev => ({ ...prev, location: e.target.value }))}

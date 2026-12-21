@@ -60,6 +60,7 @@ import { Bot, Play, Loader2, FileText, CheckCircle2, AlertTriangle, Sparkles, Ma
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { FormField, FormFieldControl } from '@/components/ui/FormField';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 
@@ -210,15 +211,20 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
       </div>
 
       <div className="p-4 space-y-4 border-b border-surface-100">
-        <div className="space-y-2">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400">Strategic Query</label>
-          <textarea 
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="e.g. Highlight Cape Town Station and perform a 500m buffer suitability analysis..."
-            className="w-full text-xs p-3 rounded-lg border border-surface-200 focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
-          />
-        </div>
+        <FormField
+          label="Strategic Query"
+          className="space-y-2"
+          labelClassName="text-[10px] font-bold uppercase tracking-widest text-surface-400"
+        >
+          <FormFieldControl>
+            <textarea
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="e.g. Highlight Cape Town Station and perform a 500m buffer suitability analysis..."
+              className="w-full text-xs p-3 rounded-lg border border-surface-200 focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
+            />
+          </FormFieldControl>
+        </FormField>
 
         <div className="flex items-center justify-between">
           <div className="flex gap-1">

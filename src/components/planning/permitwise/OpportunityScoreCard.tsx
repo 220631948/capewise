@@ -507,6 +507,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </div>
               <input
                 type="range"
+                aria-label="Existing built floor space"
                 min="0"
                 max={Math.max(500, evaluation.envelope.maxPermissibleGfaSqm * 1.2)}
                 step="25"

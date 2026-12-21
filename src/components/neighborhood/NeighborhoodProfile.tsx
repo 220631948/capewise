@@ -362,6 +362,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
               <input
                 type="text"
+                aria-label="Search nearby amenities by name or address"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search amenities by name or address..."

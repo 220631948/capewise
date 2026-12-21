@@ -47,6 +47,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bookmark, X, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { FormField } from '@/components/ui/FormField';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useProjects } from '@/hooks/useProjects';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
@@ -185,8 +186,11 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
              </div>
           )}
 
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Bookmark Label <span className="text-red-500">*</span></label>
+          <FormField
+            label={<>Bookmark Label <span className="text-red-500">*</span></>}
+            labelClassName="text-sm font-medium text-surface-900"
+            required
+          >
             <input
               type="text"
               required
@@ -195,10 +199,12 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
               placeholder="e.g. Interesting parcel, central business district"
               className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50"
             />
-          </div>
+          </FormField>
 
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Notes (Optional)</label>
+          <FormField
+            label="Notes (Optional)"
+            labelClassName="text-sm font-medium text-surface-900"
+          >
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
@@ -206,10 +212,12 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
               rows={3}
               className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50 resize-none"
             />
-          </div>
+          </FormField>
 
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Add to Project (Optional)</label>
+          <FormField
+            label="Add to Project (Optional)"
+            labelClassName="text-sm font-medium text-surface-900"
+          >
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
@@ -222,7 +230,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
                 </option>
               ))}
             </select>
-          </div>
+          </FormField>
 
           <div className="pt-2 flex gap-3 justify-end">
             <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>Cancel</Button>

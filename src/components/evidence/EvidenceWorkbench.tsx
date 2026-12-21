@@ -56,6 +56,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { FormField } from '@/components/ui/FormField';
 import { useAuth } from '@/contexts/AuthContext';
 import { VerifiedEvidenceItem, EvidenceType } from '@/types/evidence';
 import { EvidenceFindingService } from '@/services/EvidenceFindingService';
@@ -256,8 +257,12 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
             )}
 
             <form onSubmit={handleCreateEvidence} className="space-y-3 text-xs">
-              <div>
-                <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Evidence Title</label>
+              <FormField
+                label="Evidence Title"
+                className="space-y-1"
+                labelClassName="block text-xs text-surface-700 dark:text-surface-300 font-medium"
+                required
+              >
                 <input 
                   type="text" 
                   required
@@ -266,11 +271,14 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                   placeholder="e.g. On-Site Boundary Inspection Report"
                   className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg text-surface-900 dark:text-surface-100 focus:outline-hidden focus:ring-1 focus:ring-primary-500"
                 />
-              </div>
+              </FormField>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Evidence Type</label>
+                <FormField
+                  label="Evidence Type"
+                  className="space-y-1"
+                  labelClassName="block text-xs text-surface-700 dark:text-surface-300 font-medium"
+                >
                   <select
                     value={formType}
                     onChange={(e) => setFormType(e.target.value as EvidenceType)}
@@ -281,9 +289,13 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                     <option value="spatial_buffer">Spatial Buffer</option>
                     <option value="document">Document / PDF</option>
                   </select>
-                </div>
-                <div>
-                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Source Name</label>
+                </FormField>
+                <FormField
+                  label="Source Name"
+                  className="space-y-1"
+                  labelClassName="block text-xs text-surface-700 dark:text-surface-300 font-medium"
+                  required
+                >
                   <input 
                     type="text" 
                     required
@@ -291,11 +303,15 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                     onChange={(e) => setFormSourceName(e.target.value)}
                     className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg text-surface-900 dark:text-surface-100"
                   />
-                </div>
+                </FormField>
               </div>
 
-              <div>
-                <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Description / Observed Detail</label>
+              <FormField
+                label="Description / Observed Detail"
+                className="space-y-1"
+                labelClassName="block text-xs text-surface-700 dark:text-surface-300 font-medium"
+                required
+              >
                 <textarea 
                   rows={2}
                   required
@@ -304,27 +320,33 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                   placeholder="Detailed observations, measurements, or statutory clauses..."
                   className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg text-surface-900 dark:text-surface-100"
                 />
-              </div>
+              </FormField>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Longitude (EPSG:4326)</label>
+                <FormField
+                  label="Longitude (EPSG:4326)"
+                  className="space-y-1"
+                  labelClassName="block text-xs text-surface-700 dark:text-surface-300 font-medium"
+                >
                   <input 
                     type="text" 
                     value={formLng}
                     onChange={(e) => setFormLng(e.target.value)}
                     className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg font-mono text-surface-900 dark:text-surface-100"
                   />
-                </div>
-                <div>
-                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Latitude (EPSG:4326)</label>
+                </FormField>
+                <FormField
+                  label="Latitude (EPSG:4326)"
+                  className="space-y-1"
+                  labelClassName="block text-xs text-surface-700 dark:text-surface-300 font-medium"
+                >
                   <input 
                     type="text" 
                     value={formLat}
                     onChange={(e) => setFormLat(e.target.value)}
                     className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg font-mono text-surface-900 dark:text-surface-100"
                   />
-                </div>
+                </FormField>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-surface-200 dark:border-surface-800">

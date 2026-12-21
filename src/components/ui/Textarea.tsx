@@ -34,13 +34,39 @@
  */
 import React, { forwardRef } from 'react';
 import { cn } from '@/lib/utils';
+import { useFormField, mergeAriaDescribedBy } from './FormField';
 
 export type TextareaProps = React.TextareaHTMLAttributes<HTMLTextAreaElement>;
 
 const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ className, ...props }, ref) => {
+  (
+    {
+      className,
+      id,
+      'aria-invalid': ariaInvalid,
+      'aria-describedby': ariaDescribedBy,
+      'aria-required': ariaRequired,
+      ...props
+    },
+    ref
+  ) => {
+    const field = useFormField();
+    const resolvedId = id ?? field?.controlId;
+    const resolvedAriaInvalid =
+      ariaInvalid !== undefined ? ariaInvalid : field?.invalid ? true : undefined;
+    const resolvedAriaDescribedBy = mergeAriaDescribedBy(
+      ariaDescribedBy,
+      field?.describedBy
+    );
+    const resolvedAriaRequired =
+      ariaRequired !== undefined ? ariaRequired : field?.required ? true : undefined;
+
     return (
       <textarea
+        id={resolvedId}
+        aria-invalid={resolvedAriaInvalid}
+        aria-describedby={resolvedAriaDescribedBy}
+        aria-required={resolvedAriaRequired}
         className={cn(
           "flex min-h-[80px] w-full rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-3 py-2 text-sm shadow-sm text-surface-900 dark:text-surface-50 placeholder:text-surface-500 dark:placeholder:text-surface-400 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
           className

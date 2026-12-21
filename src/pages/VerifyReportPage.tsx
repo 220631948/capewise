@@ -151,7 +151,7 @@ export const VerifyReportPage: React.FC = () => {
     fetchVerification(clean);
   };
 
-  const handleFileDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+  const handleFileDrop = async (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
@@ -460,28 +460,29 @@ export const VerifyReportPage: React.FC = () => {
                 )}
               </div>
 
-              <div
+              <label
+                htmlFor="file-upload-input"
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                 onDrop={handleFileDrop}
-                className="border-2 border-dashed border-surface-700 hover:border-emerald-500 rounded-xl p-6 text-center transition-colors bg-surface-950/40 cursor-pointer"
-                onClick={() => document.getElementById('file-upload-input')?.click()}
+                className="block border-2 border-dashed border-surface-700 hover:border-emerald-500 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-focus-ring rounded-xl p-6 text-center transition-colors bg-surface-950/40 cursor-pointer"
               >
                 <input
                   id="file-upload-input"
                   name="reportFile"
                   type="file"
                   accept="application/pdf"
+                  aria-label="Upload PDF report for SHA-256 verification"
                   onChange={handleFileSelect}
-                  className="hidden"
+                  className="sr-only"
                 />
-                <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" />
+                <UploadCloud aria-hidden="true" className="w-8 h-8 text-surface-300 mx-auto mb-2" />
                 <span className="text-xs font-medium text-surface-200 block">
                   {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
                 </span>
                 <span className="text-xs text-surface-300 block pt-1">
                   Files are hashed privately in your browser and never transmitted unencrypted.
                 </span>
-              </div>
+              </label>
 
               {computedFileSha && (
                 <div className="bg-surface-950 p-3 rounded-lg border border-surface-800 text-xs font-mono space-y-1">

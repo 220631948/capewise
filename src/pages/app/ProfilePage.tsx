@@ -49,6 +49,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { FormField } from '@/components/ui/FormField';
 import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/Badge';
 import { updateProfile } from 'firebase/auth';
@@ -252,7 +253,7 @@ export const ProfilePage = () => {
         <p className="text-surface-600">Manage your personal information and map workspace defaults.</p>
       </div>
 
-      {error && <div className="p-3 bg-red-50 text-red-600 text-sm rounded-md border border-red-100">{error}</div>}
+      {error && <div id="profile-error" role="alert" aria-live="assertive" className="p-3 bg-red-50 text-red-600 text-sm rounded-md border border-red-100">{error}</div>}
       {success && <div className="p-3 bg-emerald-50 text-emerald-700 text-sm rounded-md border border-emerald-100">{success}</div>}
 
       <Card>
@@ -299,20 +300,26 @@ export const ProfilePage = () => {
                 </div>
               ) : (
                 <form onSubmit={handleSaveIdentity} className="space-y-3 w-full max-w-sm">
-                  <div className="space-y-1">
-                    <label htmlFor="profile-display-name-input" className="text-xs font-medium text-surface-700">Display Name</label>
+                  <FormField
+                    id="profile-display-name-input"
+                    label="Display Name"
+                    className="space-y-1"
+                    labelClassName="text-xs font-medium text-surface-700"
+                    invalid={Boolean(error)}
+                    errorId="profile-error"
+                    required
+                  >
                     <Input 
-                      id="profile-display-name-input"
                       name="profileDisplayName"
+                      autoComplete="name"
                       value={displayName} 
                       onChange={(e) => setDisplayName(e.target.value)} 
                       placeholder="Jane Doe" 
                       maxLength={128}
-                      aria-label="Display Name"
                       disabled={isSaving}
                       required
                     />
-                  </div>
+                  </FormField>
                   <div className="flex gap-2">
                     <Button type="submit" size="sm" disabled={isSaving}>
                       {isSaving ? 'Saving...' : 'Save'}

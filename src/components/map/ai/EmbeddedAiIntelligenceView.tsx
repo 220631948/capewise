@@ -284,6 +284,7 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
       >
         <input
           type="text"
+          aria-label={feature ? `Ask about Erf ${feature.erfNumber}` : 'Ask a spatial question'}
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           placeholder={feature ? `Ask about Erf ${feature.erfNumber}` : 'Ask a spatial question'}

@@ -55,18 +55,30 @@ import { layerDataRights, type LayerDataRights } from '@/registry/mapLayerRegist
 
 
 import { Input } from '@/components/ui/Input';
+import { FormField } from '@/components/ui/FormField';
 import { Select, SelectItem } from '@/components/ui/select';
 import { Label } from '@/components/ui/Label';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { Switch } from '@/components/ui/Switch';
 import { ClassificationMethod, calculateBreaks, formatBreakLabel } from '@/services/classificationService';
 import { getSchemeColours, listColourSchemes, ColourSchemeType } from '@/services/colourSchemeService';
-const Slider = ({ value, min, max, step, onValueChange, className }: any) => (
+interface SliderProps {
+  value?: number[];
+  min: number;
+  max: number;
+  step: number;
+  onValueChange?: (value: number[]) => void;
+  className?: string;
+  'aria-label': string;
+}
+
+const Slider = ({ value, min, max, step, onValueChange, className, 'aria-label': ariaLabel }: SliderProps) => (
   <input
     type="range"
     min={min}
     max={max}
     step={step}
+    aria-label={ariaLabel}
     value={value?.[0] ?? 0}
     onChange={(e) => onValueChange?.([parseFloat(e.target.value)])}
     className={className}
@@ -362,17 +374,17 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           <div className="space-y-2 max-h-64 overflow-y-auto">
             {(localConfig.uniqueValueConfig?.categories || []).map((cat, i) => (
               <div key={i} className="flex items-center gap-2 p-2 bg-surface-50 dark:bg-surface-800/50 rounded-lg">
-                <input type="checkbox" checked={cat.visible} onChange={e => {
+                <input type="checkbox" aria-label={`Show category ${cat.label || i + 1}`} checked={cat.visible} onChange={e => {
                   const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
                   cats[i] = { ...cats[i], visible: e.target.checked };
                   updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, categories: cats } });
                 }} className="h-4 w-4" />
-                <input type="color" value={cat.colour} onChange={e => {
+                <input type="color" aria-label={`Colour for category ${cat.label || i + 1}`} value={cat.colour} onChange={e => {
                   const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
                   cats[i] = { ...cats[i], colour: e.target.value };
                   updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, categories: cats } });
                 }} className="w-6 h-6 rounded border-0 cursor-pointer" />
-                <input type="text" value={cat.label} onChange={e => {
+                <input type="text" aria-label={`Label for category ${cat.label || i + 1}`} value={cat.label} onChange={e => {
                   const cats = [...(localConfig.uniqueValueConfig?.categories || [])];
                   cats[i] = { ...cats[i], label: e.target.value };
                   updateConfig({ uniqueValueConfig: { ...localConfig.uniqueValueConfig, categories: cats } });
@@ -408,6 +420,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
         <Section title="Class Count" description="Number of classes (2-10)">
           <FieldRow label="Classes">
             <Slider
+              aria-label="Graduated colour class count"
               value={[localConfig.graduatedColoursConfig?.classCount || 5]}
               min={2}
               max={10}
@@ -446,6 +459,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
         <Section title="Opacity & Outline" description="Visual styling">
           <FieldRow label="Fill Opacity">
             <Slider
+              aria-label="Graduated fill opacity"
               value={[localConfig.graduatedColoursConfig?.fillOpacity || 0.4]}
               min={0}
               max={1}
@@ -460,6 +474,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           <FieldRow label="Outline">
             <div className="flex items-center gap-2">
               <Slider
+                aria-label="Graduated outline width"
                 value={[localConfig.graduatedColoursConfig?.outlineWidth || 1]}
                 min={0}
                 max={3}
@@ -470,7 +485,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
               <span className="text-sm font-mono w-8 text-right">
                 {(localConfig.graduatedColoursConfig?.outlineWidth || 1).toFixed(1)}
               </span>
-              <input type="color" value={localConfig.graduatedColoursConfig?.outlineColour || '#ffffff'} onChange={e => handleClassificationChange({ outlineColour: e.target.value })} className="w-6 h-6 rounded border-0" />
+              <input type="color" aria-label="Graduated outline colour" value={localConfig.graduatedColoursConfig?.outlineColour || '#ffffff'} onChange={e => handleClassificationChange({ outlineColour: e.target.value })} className="w-6 h-6 rounded border-0" />
             </div>
           </FieldRow>
         </Section>
@@ -478,13 +493,19 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
         {/* Manual Breaks Editor */}
         {(localConfig.graduatedColoursConfig?.method === 'manual') && (
           <Section title="Manual Breaks" description="Enter custom class upper bounds (comma-separated)">
-            <textarea
-              value={localConfig.graduatedColoursConfig?.manualBreaks?.join(', ') || ''}
-              onChange={e => handleClassificationChange({ manualBreaks: e.target.value.split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v)) })}
-              className="w-full min-h-[80px] p-2 text-xs bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg font-mono outline-none focus:ring-1 focus:ring-primary-500"
-              placeholder="e.g., 100, 500, 1000, 5000, 10000"
-            />
-            <p className="text-[10px] text-surface-500 dark:text-surface-400">Enter upper bounds for each class. Number of values = number of classes.</p>
+            <FormField
+              label="Manual class upper bounds"
+              hideLabel
+              helperText="Enter upper bounds for each class. Number of values = number of classes."
+              helperClassName="text-[10px] text-surface-500 dark:text-surface-400"
+            >
+              <textarea
+                value={localConfig.graduatedColoursConfig?.manualBreaks?.join(', ') || ''}
+                onChange={e => handleClassificationChange({ manualBreaks: e.target.value.split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v)) })}
+                className="w-full min-h-[80px] p-2 text-xs bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg font-mono outline-none focus:ring-1 focus:ring-primary-500"
+                placeholder="e.g., 100, 500, 1000, 5000, 10000"
+              />
+            </FormField>
           </Section>
         )}
 
@@ -535,11 +556,11 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
             </Select>
           </FieldRow>
           <FieldRow label="Base Size (px)">
-            <Slider value={[localConfig.graduatedSymbolsConfig?.baseSize || 4]} min={2} max={20} step={1} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, baseSize: v[0] } })} className="w-64" />
+            <Slider aria-label="Graduated symbol base size" value={[localConfig.graduatedSymbolsConfig?.baseSize || 4]} min={2} max={20} step={1} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, baseSize: v[0] } })} className="w-64" />
             <span className="text-sm font-mono w-8 text-right">{localConfig.graduatedSymbolsConfig?.baseSize || 4}px</span>
           </FieldRow>
           <FieldRow label="Max Size (px)">
-            <Slider value={[localConfig.graduatedSymbolsConfig?.maxSize || 24]} min={4} max={48} step={2} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, maxSize: v[0] } })} className="w-64" />
+            <Slider aria-label="Graduated symbol maximum size" value={[localConfig.graduatedSymbolsConfig?.maxSize || 24]} min={4} max={48} step={2} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, maxSize: v[0] } })} className="w-64" />
             <span className="text-sm font-mono w-8 text-right">{localConfig.graduatedSymbolsConfig?.maxSize || 24}px</span>
           </FieldRow>
         </Section>
@@ -553,7 +574,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
             </Select>
           </FieldRow>
           <FieldRow label="Classes">
-            <Slider value={[localConfig.graduatedSymbolsConfig?.classCount || 5]} min={2} max={8} step={1} onValueChange={v => { updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, classCount: v[0] } }); runGraduatedSymbolsPreview(localConfig.valueField); }} className="w-64" />
+            <Slider aria-label="Graduated symbol class count" value={[localConfig.graduatedSymbolsConfig?.classCount || 5]} min={2} max={8} step={1} onValueChange={v => { updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, classCount: v[0] } }); runGraduatedSymbolsPreview(localConfig.valueField); }} className="w-64" />
             <span className="text-sm font-mono w-8 text-right">{localConfig.graduatedSymbolsConfig?.classCount || 5}</span>
           </FieldRow>
         </Section>
@@ -579,25 +600,25 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
             </Select>
           </FieldRow>
           <FieldRow label="Min Size (px)">
-            <Slider value={[localConfig.proportionalSymbolsConfig?.minSize || 4]} min={2} max={20} step={1} onValueChange={v => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, minSize: v[0] } })} className="w-64" />
+            <Slider aria-label="Proportional symbol minimum size" value={[localConfig.proportionalSymbolsConfig?.minSize || 4]} min={2} max={20} step={1} onValueChange={v => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, minSize: v[0] } })} className="w-64" />
             <span className="text-sm font-mono w-8 text-right">{localConfig.proportionalSymbolsConfig?.minSize || 4}px</span>
           </FieldRow>
           <FieldRow label="Max Size (px)">
-            <Slider value={[localConfig.proportionalSymbolsConfig?.maxSize || 32]} min={4} max={64} step={2} onValueChange={v => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, maxSize: v[0] } })} className="w-64" />
+            <Slider aria-label="Proportional symbol maximum size" value={[localConfig.proportionalSymbolsConfig?.maxSize || 32]} min={4} max={64} step={2} onValueChange={v => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, maxSize: v[0] } })} className="w-64" />
             <span className="text-sm font-mono w-8 text-right">{localConfig.proportionalSymbolsConfig?.maxSize || 32}px</span>
           </FieldRow>
           <FieldRow label="Colour">
-            <input type="color" value={localConfig.proportionalSymbolsConfig?.colour || '#0e98d9'} onChange={e => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, colour: e.target.value } })} className="w-10 h-10 rounded border-0 cursor-pointer" />
-            <input type="text" value={localConfig.proportionalSymbolsConfig?.colour || '#0e98d9'} onChange={e => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, colour: e.target.value } })} className="w-24 text-xs font-mono" />
+            <input type="color" aria-label="Proportional symbol colour picker" value={localConfig.proportionalSymbolsConfig?.colour || '#0e98d9'} onChange={e => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, colour: e.target.value } })} className="w-10 h-10 rounded border-0 cursor-pointer" />
+            <input type="text" aria-label="Proportional symbol colour hex value" value={localConfig.proportionalSymbolsConfig?.colour || '#0e98d9'} onChange={e => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, colour: e.target.value } })} className="w-24 text-xs font-mono" />
           </FieldRow>
         </Section>
 
         <Section title="Value Range" description="Data value range for proportional scaling">
           <FieldRow label="Min Value">
-            <Input type="number" value={localConfig.proportionalSymbolsConfig?.minValue || 0} onChange={e => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, minValue: parseFloat(e.target.value) } })} className="w-32" />
+            <Input type="number" aria-label="Proportional minimum value" value={localConfig.proportionalSymbolsConfig?.minValue || 0} onChange={e => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, minValue: parseFloat(e.target.value) } })} className="w-32" />
           </FieldRow>
           <FieldRow label="Max Value">
-            <Input type="number" value={localConfig.proportionalSymbolsConfig?.maxValue || 1000} onChange={e => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, maxValue: parseFloat(e.target.value) } })} className="w-32" />
+            <Input type="number" aria-label="Proportional maximum value" value={localConfig.proportionalSymbolsConfig?.maxValue || 1000} onChange={e => updateConfig({ proportionalSymbolsConfig: { ...localConfig.proportionalSymbolsConfig, maxValue: parseFloat(e.target.value) } })} className="w-32" />
           </FieldRow>
         </Section>
       </TabsContent>
@@ -635,30 +656,30 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
 
             <Section title="Appearance" description="Label text styling">
               <FieldRow label="Font Size (px)">
-                <Slider value={[localConfig.labelConfig?.fontSize || 11]} min={8} max={24} step={1} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, fontSize: v[0] } })} className="w-64" />
+                <Slider aria-label="Label font size" value={[localConfig.labelConfig?.fontSize || 11]} min={8} max={24} step={1} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, fontSize: v[0] } })} className="w-64" />
                 <span className="text-sm font-mono w-8 text-right">{localConfig.labelConfig?.fontSize || 11}px</span>
               </FieldRow>
               <FieldRow label="Text Colour">
-                <input type="color" value={localConfig.labelConfig?.textColor || '#1e293b'} onChange={e => updateConfig({ labelConfig: { ...localConfig.labelConfig, textColor: e.target.value } })} className="w-10 h-10 rounded border-0" />
-                <input type="text" value={localConfig.labelConfig?.textColor || '#1e293b'} onChange={e => updateConfig({ labelConfig: { ...localConfig.labelConfig, textColor: e.target.value } })} className="w-24 text-xs font-mono" />
+                <input type="color" aria-label="Label text colour picker" value={localConfig.labelConfig?.textColor || '#1e293b'} onChange={e => updateConfig({ labelConfig: { ...localConfig.labelConfig, textColor: e.target.value } })} className="w-10 h-10 rounded border-0" />
+                <input type="text" aria-label="Label text colour hex value" value={localConfig.labelConfig?.textColor || '#1e293b'} onChange={e => updateConfig({ labelConfig: { ...localConfig.labelConfig, textColor: e.target.value } })} className="w-24 text-xs font-mono" />
               </FieldRow>
               <FieldRow label="Halo Colour">
-                <input type="color" value={localConfig.labelConfig?.haloColor || '#ffffff'} onChange={e => updateConfig({ labelConfig: { ...localConfig.labelConfig, haloColor: e.target.value } })} className="w-10 h-10 rounded border-0" />
-                <input type="text" value={localConfig.labelConfig?.haloColor || '#ffffff'} onChange={e => updateConfig({ labelConfig: { ...localConfig.labelConfig, haloColor: e.target.value } })} className="w-24 text-xs font-mono" />
+                <input type="color" aria-label="Label halo colour picker" value={localConfig.labelConfig?.haloColor || '#ffffff'} onChange={e => updateConfig({ labelConfig: { ...localConfig.labelConfig, haloColor: e.target.value } })} className="w-10 h-10 rounded border-0" />
+                <input type="text" aria-label="Label halo colour hex value" value={localConfig.labelConfig?.haloColor || '#ffffff'} onChange={e => updateConfig({ labelConfig: { ...localConfig.labelConfig, haloColor: e.target.value } })} className="w-24 text-xs font-mono" />
               </FieldRow>
               <FieldRow label="Halo Width (px)">
-                <Slider value={[localConfig.labelConfig?.haloWidth || 1.5]} min={0} max={4} step={0.5} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, haloWidth: v[0] } })} className="w-64" />
+                <Slider aria-label="Label halo width" value={[localConfig.labelConfig?.haloWidth || 1.5]} min={0} max={4} step={0.5} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, haloWidth: v[0] } })} className="w-64" />
                 <span className="text-sm font-mono w-8 text-right">{localConfig.labelConfig?.haloWidth || 1.5}px</span>
               </FieldRow>
             </Section>
 
             <Section title="Visibility" description="Scale-dependent label visibility">
               <FieldRow label="Min Zoom">
-                <Slider value={[localConfig.labelConfig?.minZoom || 10]} min={0} max={22} step={1} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, minZoom: v[0] } })} className="w-64" />
+                <Slider aria-label="Label minimum zoom" value={[localConfig.labelConfig?.minZoom || 10]} min={0} max={22} step={1} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, minZoom: v[0] } })} className="w-64" />
                 <span className="text-sm font-mono w-8 text-right">{localConfig.labelConfig?.minZoom || 10}</span>
               </FieldRow>
               <FieldRow label="Max Zoom">
-                <Slider value={[localConfig.labelConfig?.maxZoom || 22]} min={0} max={22} step={1} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, maxZoom: v[0] } })} className="w-64" />
+                <Slider aria-label="Label maximum zoom" value={[localConfig.labelConfig?.maxZoom || 22]} min={0} max={22} step={1} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, maxZoom: v[0] } })} className="w-64" />
                 <span className="text-sm font-mono w-8 text-right">{localConfig.labelConfig?.maxZoom || 22}</span>
               </FieldRow>
             </Section>
@@ -668,7 +689,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
                 <Switch checked={localConfig.labelConfig?.allowOverlap || false} onCheckedChange={checked => updateConfig({ labelConfig: { ...localConfig.labelConfig, allowOverlap: checked } })} />
               </FieldRow>
               <FieldRow label="Min Distance (px)">
-                <Slider value={[localConfig.labelConfig?.minDistance || 100]} min={0} max={500} step={10} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, minDistance: v[0] } })} className="w-64" />
+                <Slider aria-label="Label minimum distance" value={[localConfig.labelConfig?.minDistance || 100]} min={0} max={500} step={10} onValueChange={v => updateConfig({ labelConfig: { ...localConfig.labelConfig, minDistance: v[0] } })} className="w-64" />
                 <span className="text-sm font-mono w-8 text-right">{localConfig.labelConfig?.minDistance || 100}px</span>
               </FieldRow>
             </Section>

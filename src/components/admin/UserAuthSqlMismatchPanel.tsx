@@ -341,6 +341,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
             <input
               type="text"
+              aria-label="Filter identity mismatches by UID, email, or issue"
               placeholder="Filter mismatches by UID, email, or issue..."
               value={filter}
               onChange={e => setFilter(e.target.value)}

@@ -109,11 +109,12 @@ export const DashboardPage: React.FC = () => {
 
           <form onSubmit={handleCreate} className="space-y-4 text-xs">
             <div>
-              <label className="block text-surface-700 font-medium mb-1">
+              <label htmlFor="create-project-title" className="block text-surface-700 font-medium mb-1">
                 Project Title
               </label>
-              <input 
-                type="text" 
+              <input
+                id="create-project-title"
+                type="text"
                 required
                 autoFocus
                 value={newTitle}

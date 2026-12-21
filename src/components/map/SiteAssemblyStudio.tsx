@@ -350,7 +350,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             {/* Rezoning Selector Card */}
             <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200 space-y-3">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-surface-700">
+                <label htmlFor="proposed-target-zoning" className="text-xs font-bold text-surface-700">
                   Proposed Target Zoning
                 </label>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 font-semibold">
@@ -359,6 +359,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
 
               <select
+                id="proposed-target-zoning"
                 value={proposedZoning}
                 onChange={(e) => {
                   setProposedZoning(e.target.value);

@@ -142,6 +142,11 @@ jobs:
       - name: Verify no committed conflict markers
         run: node scripts/qa/verify-no-conflict-markers.mjs
 
+      # Form accessibility gate: fail closed on any non-hidden form control lacking a
+      # programmatic label (FormField, FormFieldControl, htmlFor/id, aria-label, or aria-labelledby).
+      - name: Verify form accessibility
+        run: npm run qa:form-a11y
+
       # Documentation link integrity. Nothing else in the pipeline covers this; the gate
       # scans tracked AND unstaged Markdown and fails on unresolvable relative links and on
       # non-portable file:/// or root-absolute targets (AGENTS.md §19.14 duty 10).

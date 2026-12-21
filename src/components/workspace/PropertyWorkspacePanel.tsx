@@ -80,7 +80,7 @@ import {
   Clock,
   ShieldCheck
 } from 'lucide-react';
-import { Button, Badge } from '@/components/ui';
+import { Button, Badge, FormField, FormFieldControl } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 
@@ -1682,24 +1682,22 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
             {/* DateTime inputs */}
             <div className="grid grid-cols-2 gap-2 mt-2">
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-surface-500">DATE</label>
+              <FormField label="DATE" className="space-y-1" labelClassName="text-[10px] font-bold text-surface-500">
                 <input 
                   type="date" 
                   value={inspectionDate}
                   onChange={(e) => setInspectionDate(e.target.value)}
                   className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500" 
                 />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-surface-500">TIME</label>
+              </FormField>
+              <FormField label="TIME" className="space-y-1" labelClassName="text-[10px] font-bold text-surface-500">
                 <input 
                   type="time" 
                   value={inspectionTime}
                   onChange={(e) => setInspectionTime(e.target.value)}
                   className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500" 
                 />
-              </div>
+              </FormField>
             </div>
 
             <div className="flex items-center gap-2 mt-1">
@@ -1836,34 +1834,44 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </div>
 
             {/* Contact Dropdown Selector */}
-            <div className="space-y-1.5 mt-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-surface-500 uppercase">RECIPIENT CONTACT</span>
-                {isSearchingContacts ? <Loader2 className="w-3 h-3 text-surface-400 animate-spin" /> : null}
-              </div>
+            <FormField
+              label={
+                <span className="flex items-center justify-between w-full">
+                  <span>RECIPIENT CONTACT</span>
+                  {isSearchingContacts ? <Loader2 className="w-3 h-3 text-surface-400 animate-spin" /> : null}
+                </span>
+              }
+              className="space-y-1.5 mt-2"
+              labelClassName="text-[10px] font-bold text-surface-500 uppercase"
+            >
               {contacts.length > 0 ? (
                 <div className="relative">
-                  <select 
-                    value={selectedContactEmail}
-                    onChange={(e) => setSelectedContactEmail(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
-                  >
-                    {contacts.map((c, idx) => (
-                      <option key={idx} value={c.email}>{c.name} ({c.email})</option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-surface-400 absolute right-2.5 top-2 pointer-events-none" />
+                  <FormFieldControl>
+                    <select 
+                      value={selectedContactEmail}
+                      onChange={(e) => setSelectedContactEmail(e.target.value)}
+                      className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
+                    >
+                      {contacts.map((c, idx) => (
+                        <option key={idx} value={c.email}>{c.name} ({c.email})</option>
+                      ))}
+                    </select>
+                  </FormFieldControl>
+                  <ChevronDown aria-hidden="true" className="w-4 h-4 text-surface-400 absolute right-2.5 top-2 pointer-events-none" />
                 </div>
               ) : (
-                <input 
-                  type="email" 
-                  placeholder="Enter custom email address..." 
-                  value={selectedContactEmail}
-                  onChange={(e) => setSelectedContactEmail(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
-                />
+                <FormFieldControl>
+                  <input 
+                    type="email" 
+                    autoComplete="email"
+                    placeholder="Enter custom email address..." 
+                    value={selectedContactEmail}
+                    onChange={(e) => setSelectedContactEmail(e.target.value)}
+                    className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
+                  />
+                </FormFieldControl>
               )}
-            </div>
+            </FormField>
 
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
@@ -2088,39 +2096,49 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </div>
 
             {/* Target Space Selection */}
-            <div className="space-y-1 mt-2">
-              <label className="text-[9px] font-bold text-surface-500 uppercase tracking-wider block">Target Channel/Space</label>
+            <FormField
+              label="Target Channel/Space"
+              className="space-y-1 mt-2"
+              labelClassName="text-[9px] font-bold text-surface-500 uppercase tracking-wider block"
+            >
               {isSearchingChat ? (
                 <div className="flex items-center gap-2 text-xs text-surface-400">
                   <Loader2 className="w-3 h-3 animate-spin text-surface-400" /> Finding joined spaces...
                 </div>
               ) : chatSpaces.length > 0 ? (
                 <div className="relative">
-                  <select 
-                    value={selectedChatSpaceId}
-                    onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
-                  >
-                    {chatSpaces.map((s, idx) => (
-                      <option key={idx} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-surface-400 absolute right-2.5 top-2 pointer-events-none" />
+                  <FormFieldControl>
+                    <select 
+                      value={selectedChatSpaceId}
+                      onChange={(e) => setSelectedChatSpaceId(e.target.value)}
+                      className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
+                    >
+                      {chatSpaces.map((s, idx) => (
+                        <option key={idx} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </FormFieldControl>
+                  <ChevronDown aria-hidden="true" className="w-4 h-4 text-surface-400 absolute right-2.5 top-2 pointer-events-none" />
                 </div>
               ) : (
-                <input 
-                  type="text" 
-                  placeholder="Enter Space ID (e.g., spaces/AAAAa12...)" 
-                  value={selectedChatSpaceId}
-                  onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
-                />
+                <FormFieldControl>
+                  <input 
+                    type="text" 
+                    placeholder="Enter Space ID (e.g., spaces/AAAAa12...)" 
+                    value={selectedChatSpaceId}
+                    onChange={(e) => setSelectedChatSpaceId(e.target.value)}
+                    className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
+                  />
+                </FormFieldControl>
               )}
-            </div>
+            </FormField>
 
             {/* Message payload */}
-            <div className="space-y-1">
-              <label className="text-[9px] font-bold text-surface-500 uppercase tracking-wider block">Custom Payload Message</label>
+            <FormField
+              label="Custom Payload Message"
+              className="space-y-1"
+              labelClassName="text-[9px] font-bold text-surface-500 uppercase tracking-wider block"
+            >
               <textarea 
                 rows={2}
                 placeholder="Compose a custom notification (or leave empty to dispatch automatic status ledger)..."
@@ -2128,7 +2146,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 onChange={(e) => setChatMessageText(e.target.value)}
                 className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500 resize-none"
               />
-            </div>
+            </FormField>
           </div>
           
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-2">
@@ -2209,7 +2227,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 <form onSubmit={handleAddNote} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">New Intelligence Note</h5>
                   
-                  <div className="space-y-1">
+                  <FormField label="Note Title" hideLabel className="space-y-1">
                     <input 
                       type="text" 
                       placeholder="Note Title" 
@@ -2217,9 +2235,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       onChange={(e) => setNewNoteTitle(e.target.value)}
                       className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-emerald-500"
                     />
-                  </div>
+                  </FormField>
                   
-                  <div className="space-y-1">
+                  <FormField label="Note Body" hideLabel className="space-y-1">
                     <textarea 
                       placeholder="Notes body, site characteristics..." 
                       rows={3}
@@ -2227,7 +2245,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       onChange={(e) => setNewNoteContent(e.target.value)}
                       className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-emerald-500 resize-none"
                     />
-                  </div>
+                  </FormField>
 
                   {/* Color Selector */}
                   <div className="flex items-center justify-between gap-2 overflow-x-auto py-1">
@@ -2364,8 +2382,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 <form onSubmit={handleAddObservation} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">Add Land Assessment Log</h5>
                   
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-medium text-surface-500 block">Observed Intelligence Details</label>
+                  <FormField
+                    label="Observed Intelligence Details"
+                    className="space-y-1"
+                    labelClassName="text-[10px] font-medium text-surface-500 block"
+                  >
                     <textarea 
                       placeholder="Detail land uses, environmental concerns, illegal occupations, or bylaw violations..." 
                       rows={3}
@@ -2373,10 +2394,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       onChange={(e) => setNewObservationText(e.target.value)}
                       className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-orange-500 resize-none"
                     />
-                  </div>
+                  </FormField>
 
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-medium text-surface-500 block">Risk Matrix Rating</label>
+                  <FormField
+                    label="Risk Matrix Rating"
+                    className="space-y-1"
+                    labelClassName="text-[10px] font-medium text-surface-500 block"
+                  >
                     <select
                       value={newObservationRisk}
                       onChange={(e) => setNewObservationRisk(e.target.value)}
@@ -2386,7 +2410,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       <option value="medium">Medium Risk - Requires Verification</option>
                       <option value="high">High Risk - Escalated Status</option>
                     </select>
-                  </div>
+                  </FormField>
 
                   <div className="p-2 bg-surface-50 border border-surface-100 rounded text-[9px] text-surface-500 flex items-center gap-1.5">
                     <MapPin className="w-3 h-3 text-surface-400 shrink-0" />
@@ -2463,8 +2487,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 <form onSubmit={handleAddLead} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">Register Deal/Lead Link</h5>
                   
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-medium text-surface-500 block">Investor/Client Name</label>
+                  <FormField
+                    label="Investor/Client Name"
+                    className="space-y-1"
+                    labelClassName="text-[10px] font-medium text-surface-500 block"
+                  >
                     <input 
                       type="text" 
                       placeholder="e.g. Redefine Properties Ltd" 
@@ -2472,10 +2499,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       onChange={(e) => setNewLeadName(e.target.value)}
                       className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-blue-500"
                     />
-                  </div>
+                  </FormField>
 
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-medium text-surface-500 block">Contact Information</label>
+                  <FormField
+                    label="Contact Information"
+                    className="space-y-1"
+                    labelClassName="text-[10px] font-medium text-surface-500 block"
+                  >
                     <input 
                       type="text" 
                       placeholder="e.g. projects@redefine.co.za / +27..." 
@@ -2483,11 +2513,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       onChange={(e) => setNewLeadContact(e.target.value)}
                       className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-blue-500"
                     />
-                  </div>
+                  </FormField>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-medium text-surface-500 block">Capital Budget (ZAR)</label>
+                    <FormField
+                      label="Capital Budget (ZAR)"
+                      className="space-y-1"
+                      labelClassName="text-[10px] font-medium text-surface-500 block"
+                    >
                       <input 
                         type="number" 
                         placeholder="ZAR Budget" 
@@ -2495,10 +2528,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         onChange={(e) => setNewLeadBudget(e.target.value)}
                         className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-blue-500"
                       />
-                    </div>
+                    </FormField>
                     
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-medium text-surface-500 block">Warmth Status</label>
+                    <FormField
+                      label="Warmth Status"
+                      className="space-y-1"
+                      labelClassName="text-[10px] font-medium text-surface-500 block"
+                    >
                       <select
                         value={newLeadInterest}
                         onChange={(e) => setNewLeadInterest(e.target.value)}
@@ -2508,11 +2544,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         <option value="warm">Warm Prospect</option>
                         <option value="hot">Hot Developer</option>
                       </select>
-                    </div>
+                    </FormField>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-medium text-surface-500 block">Pipeline Notes</label>
+                  <FormField
+                    label="Pipeline Notes"
+                    className="space-y-1"
+                    labelClassName="text-[10px] font-medium text-surface-500 block"
+                  >
                     <textarea 
                       placeholder="Zoning changes requested by client, financing model state..." 
                       rows={2}
@@ -2520,7 +2559,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       onChange={(e) => setNewLeadNotes(e.target.value)}
                       className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-blue-500 resize-none"
                     />
-                  </div>
+                  </FormField>
 
                   <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs py-1 px-3 justify-center gap-1">
                     <Plus className="w-3.5 h-3.5" />

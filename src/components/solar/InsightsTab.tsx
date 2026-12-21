@@ -28,7 +28,7 @@
 
 import React, { useState } from 'react';
 import { Sun, Zap, FileText, Shield, TrendingUp, Download, Lock, Loader2, Compass } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Tabs, TabsList, TabsTrigger, TabsContent, FormField, FormFieldControl } from '@/components/ui';
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 
 type Distributor = 'coct' | 'eskom' | 'both';
@@ -102,54 +102,74 @@ export const InsightsTab: React.FC = () => {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">System Size (kWp)</label>
+            <FormField
+              label="System Size (kWp)"
+              className="space-y-2"
+              labelClassName="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+            >
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  value={config.systemKwp}
-                  onChange={(e) => setConfig({ ...config, systemKwp: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
+                <FormFieldControl>
+                  <input
+                    type="number"
+                    value={config.systemKwp}
+                    onChange={(e) => setConfig({ ...config, systemKwp: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </FormFieldControl>
                 <span className="text-xs text-surface-500">kWp</span>
               </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Battery (kWh)</label>
+            </FormField>
+            <FormField
+              label="Battery (kWh)"
+              className="space-y-2"
+              labelClassName="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+            >
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  value={config.batteryKwh}
-                  onChange={(e) => setConfig({ ...config, batteryKwh: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
+                <FormFieldControl>
+                  <input
+                    type="number"
+                    value={config.batteryKwh}
+                    onChange={(e) => setConfig({ ...config, batteryKwh: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </FormFieldControl>
                 <span className="text-xs text-surface-500">kWh</span>
               </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Azimuth (°)</label>
+            </FormField>
+            <FormField
+              label="Azimuth (°)"
+              className="space-y-2"
+              labelClassName="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+            >
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  value={config.azimuth}
-                  onChange={(e) => setConfig({ ...config, azimuth: Math.max(0, Math.min(360, Number(e.target.value) || 0)) })}
-                  className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
+                <FormFieldControl>
+                  <input
+                    type="number"
+                    value={config.azimuth}
+                    onChange={(e) => setConfig({ ...config, azimuth: Math.max(0, Math.min(360, Number(e.target.value) || 0)) })}
+                    className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </FormFieldControl>
                 <span className="text-xs text-surface-500">0 = North</span>
               </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Tilt (°)</label>
+            </FormField>
+            <FormField
+              label="Tilt (°)"
+              className="space-y-2"
+              labelClassName="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+            >
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  value={config.tilt}
-                  onChange={(e) => setConfig({ ...config, tilt: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
-                  className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
+                <FormFieldControl>
+                  <input
+                    type="number"
+                    value={config.tilt}
+                    onChange={(e) => setConfig({ ...config, tilt: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
+                    className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </FormFieldControl>
                 <span className="text-xs text-surface-500">0 = flat</span>
               </div>
-            </div>
+            </FormField>
             <div className="space-y-2 flex flex-col justify-end">
               <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Distributor</label>
               <div className="flex gap-2">

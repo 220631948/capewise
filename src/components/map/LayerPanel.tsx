@@ -71,6 +71,7 @@
  * ============================================================
  */
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { FormField } from "@/components/ui/FormField";
 import {
   Search,
   X,
@@ -1383,10 +1384,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             }} 
             className="space-y-4 text-xs"
           >
-            <div className="space-y-1">
-              <label className="text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
-                GeoJSON URL
-              </label>
+            <FormField
+              label="GeoJSON URL"
+              className="space-y-1"
+              labelClassName="text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block"
+            >
               <Input
                 type="url"
                 required
@@ -1395,7 +1397,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 onChange={e => setCustomGeoJsonUrl(e.target.value)}
                 className="w-full text-xs"
               />
-            </div>
+            </FormField>
             <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant="outline" size="sm">

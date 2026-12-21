@@ -120,7 +120,8 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
             error ? <AlertCircle className="w-5 h-5 text-rose-500" /> : <Sparkles className="w-5 h-5" />}
          </div>
          <form onSubmit={handleSubmit} className="flex-1 flex gap-2">
-           <Input 
+           <Input
+             aria-label="Spatial AI command query"
              value={query}
              onChange={(e) => { setQuery(e.target.value); setError(null); }}
              placeholder="e.g. Show me commercial properties under R 5,000,000 in Cape Town..."

@@ -43,6 +43,7 @@ import { useNavigate } from 'react-router';
 import { ArrowLeft, Mail, Info } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { FormField } from '@/components/ui/FormField';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
 import { addMemberToTenant, getTenantRoles, TenantRole } from '@/lib/tenancy';
@@ -107,18 +108,32 @@ export const TenantAddUserPage: React.FC = () => {
       <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
         <form onSubmit={handleInvite} className="p-6 space-y-6">
           {error && (
-            <div className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200">
+            <div
+              id="tenant-invite-error"
+              role="alert"
+              aria-live="assertive"
+              className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200"
+            >
               {error}
             </div>
           )}
           
           <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-surface-700 mb-1">Email address</label>
+            <FormField
+              label="Email address"
+              className="space-y-1"
+              labelClassName="block text-sm font-medium text-surface-700"
+              helperText="Users must sign in with Google or Email once to create a platform profile before they can be assigned a role."
+              helperClassName="text-xs text-surface-500 mt-2"
+              invalid={Boolean(error)}
+              errorId="tenant-invite-error"
+              required
+            >
               <div className="relative">
-                <Mail className="w-5 h-5 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Mail aria-hidden="true" className="w-5 h-5 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   type="email"
+                  autoComplete="email"
                   placeholder="user@organization.co.za"
                   value={inviteEmail}
                   onChange={e => setInviteEmail(e.target.value)}
@@ -126,10 +141,7 @@ export const TenantAddUserPage: React.FC = () => {
                   required
                 />
               </div>
-              <p className="text-xs text-surface-500 mt-2">
-                Users must sign in with Google or Email once to create a platform profile before they can be assigned a role.
-              </p>
-            </div>
+            </FormField>
 
             <div>
               <label className="block text-sm font-medium text-surface-700 mb-2">Initial Role</label>

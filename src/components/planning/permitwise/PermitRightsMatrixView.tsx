@@ -383,6 +383,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           <Search className="w-4 h-4 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            aria-label="Search proposed land use"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder='Search proposed use (e.g. "daycare", "guest house 6 rooms", "restaurant")...'

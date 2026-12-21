@@ -500,6 +500,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </div>
                     <input
                       type="range"
+                      aria-label="Transit Proximity weight"
                       min="0"
                       max="10"
                       value={weights.transportProximity}
@@ -521,6 +522,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </div>
                     <input
                       type="range"
+                      aria-label="Zoning Compatibility weight"
                       min="0"
                       max="10"
                       value={weights.zoningCompatibility}
@@ -542,6 +544,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </div>
                     <input
                       type="range"
+                      aria-label="Slope and Topography weight"
                       min="0"
                       max="10"
                       value={weights.environmentalSlopeSafety}
@@ -563,6 +566,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </div>
                     <input
                       type="range"
+                      aria-label="Climate Risk Buffer weight"
                       min="0"
                       max="10"
                       value={weights.climateRiskBuffer}
@@ -760,6 +764,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                 <div className="relative">
                   <input
                     type="text"
+                    aria-label="SHA-256 hash or dossier ID"
                     value={verifyInput}
                     onChange={(e) => setVerifyInput(e.target.value)}
                     placeholder="Enter SHA-256 hash or dossier ID"

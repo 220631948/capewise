@@ -59,6 +59,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, LayoutDashboard } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { FormField, FormFieldControl } from '@/components/ui/FormField';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useProjects } from '@/hooks/useProjects';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -170,42 +171,58 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
         </div>
 
         <div className="p-6 space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-700">Map Title <span className="text-rose-500">*</span></label>
-            <input 
-               type="text" 
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
-               placeholder="e.g. CBD Focus Area Analysis"
-               value={title}
-               onChange={e => setTitle(e.target.value)}
-               autoFocus
-            />
-          </div>
+          <FormField
+            label="Map Title"
+            required
+            className="space-y-1.5"
+            labelClassName="text-sm font-medium text-surface-700"
+          >
+            <FormFieldControl>
+              <input
+                 type="text"
+                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
+                 placeholder="e.g. CBD Focus Area Analysis"
+                 value={title}
+                 onChange={e => setTitle(e.target.value)}
+                 autoFocus
+              />
+            </FormFieldControl>
+          </FormField>
 
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-700">Description</label>
-            <textarea 
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
-               rows={3}
-               placeholder="What are you looking at? (Optional)"
-               value={description}
-               onChange={e => setDescription(e.target.value)}
-            />
-          </div>
+          <FormField
+            label="Description"
+            className="space-y-1.5"
+            labelClassName="text-sm font-medium text-surface-700"
+          >
+            <FormFieldControl>
+              <textarea
+                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
+                 rows={3}
+                 placeholder="What are you looking at? (Optional)"
+                 value={description}
+                 onChange={e => setDescription(e.target.value)}
+              />
+            </FormFieldControl>
+          </FormField>
 
-          <div className="space-y-1.5 flex flex-col">
-            <label className="text-sm font-medium text-surface-700">Link to Project</label>
-            <select
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm bg-surface-50"
-               value={projectId}
-               onChange={e => setProjectId(e.target.value)}
-            >
-               <option value="">-- No Project --</option>
-               {projects.map(p => (
-                  <option key={p.id} value={p.id}>{p.title}</option>
-               ))}
-            </select>
-          </div>
+          <FormField
+            label="Link to Project"
+            className="space-y-1.5 flex flex-col"
+            labelClassName="text-sm font-medium text-surface-700"
+          >
+            <FormFieldControl>
+              <select
+                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm bg-surface-50"
+                 value={projectId}
+                 onChange={e => setProjectId(e.target.value)}
+              >
+                 <option value="">-- No Project --</option>
+                 {projects.map(p => (
+                    <option key={p.id} value={p.id}>{p.title}</option>
+                 ))}
+              </select>
+            </FormFieldControl>
+          </FormField>
           
           <div className="bg-surface-50 border border-surface-200 rounded-md p-3 text-xs text-surface-600 space-y-1">
              <p>This will save:</p>

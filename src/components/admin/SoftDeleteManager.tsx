@@ -199,8 +199,9 @@ export const SoftDeleteManager = () => {
       </CardHeader>
       <CardContent className="p-6">
         <div className="mb-4">
-          <Input 
-            placeholder="Audit justification code or note (Required for Restore)" 
+          <Input
+            aria-label="Audit justification code or note"
+            placeholder="Audit justification code or note (Required for Restore)"
             value={justification}
             onChange={e => setJustification(e.target.value)}
             className="bg-surface-800/50 border-surface-700 text-sm h-10 w-full"

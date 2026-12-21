@@ -1621,6 +1621,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
                 <div className="relative">
                   <textarea
+                    aria-label="BigQuery GIS SQL query"
                     value={sqlQuery}
                     onChange={(e) => setSqlQuery(e.target.value)}
                     className="w-full min-h-[160px] p-4 bg-surface-900 hover:bg-surface-900/90 text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"

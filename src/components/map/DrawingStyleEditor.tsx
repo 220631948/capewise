@@ -49,6 +49,7 @@ import React, { useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { FormField } from '@/components/ui/FormField';
 import { DrawingStyle } from '@/hooks/useDrawings';
 import { useProjects } from '@/hooks/useProjects';
 import { useStorage } from '@/hooks/useStorage';
@@ -165,21 +166,27 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
         </button>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1">Title</label>
+        <FormField
+          label="Title"
+          labelClassName="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1"
+        >
           <Input 
             value={title} 
             onChange={(e) => onTitleChange(e.target.value)}
             className="h-10 text-sm bg-surface-50 border-surface-100 rounded-lg"
             placeholder="Drawing name"
           />
-        </div>
+        </FormField>
 
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1 flex items-center gap-1">
-            <Building2 className="h-3 w-3" /> Project Association
-          </label>
-          <div className="space-y-2">
+        <div className="space-y-2">
+          <FormField
+            label={
+              <span className="flex items-center gap-1">
+                <Building2 className="h-3 w-3" aria-hidden="true" /> Project Association
+              </span>
+            }
+            labelClassName="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1"
+          >
             <select
               value={projectId || ''}
               onChange={(e) => handleProjectSelect(e.target.value)}
@@ -191,32 +198,38 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                 <option key={p.id} value={p.id}>{p.title}</option>
               ))}
             </select>
+          </FormField>
 
-            {projectId === 'new' && (
-              <div className="flex gap-2 group">
+          {projectId === 'new' && (
+            <div className="flex gap-2 group">
+              <FormField label="New Project Title" hideLabel className="flex-1">
                 <Input
                   value={newProjectTitle}
                   onChange={(e) => setNewProjectTitle(e.target.value)}
                   placeholder="New Title"
-                  className="h-9 text-xs bg-surface-50 border-primary-100 flex-1"
+                  className="h-9 text-xs bg-surface-50 border-primary-100"
                 />
-                <Button 
-                  onClick={handleCreateProject}
-                  disabled={isCreatingProject || !newProjectTitle.trim()}
-                  aria-label="Create new project"
-                  className="h-9 w-9 p-0 bg-primary-600 hover:bg-primary-700 text-white rounded-lg"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </div>
-            )}
-          </div>
+              </FormField>
+              <Button 
+                onClick={handleCreateProject}
+                disabled={isCreatingProject || !newProjectTitle.trim()}
+                aria-label="Create new project"
+                className="h-9 w-9 p-0 bg-primary-600 hover:bg-primary-700 text-white rounded-lg"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+          )}
         </div>
 
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1 flex items-center gap-1">
-            <ImageIcon className="h-3 w-3" /> Image Annotation
-          </label>
+        <FormField
+          label={
+            <span className="flex items-center gap-1">
+              <ImageIcon className="h-3 w-3" aria-hidden="true" /> Image Annotation
+            </span>
+          }
+          labelClassName="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1"
+        >
           <div className="flex gap-2">
             <Input 
               value={imageUrl || ''} 
@@ -228,45 +241,52 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               type="file"
               ref={fileInputRef}
               onChange={handleFileUpload}
+              aria-label="Upload drawing annotation image"
               className="hidden"
               accept="image/*"
             />
             <Button
               type="button"
               variant="outline"
+              aria-label="Upload image annotation"
               disabled={isUploadingImage}
               onClick={() => fileInputRef.current?.click()}
               className="h-10 w-10 p-0 flex items-center justify-center rounded-lg border-surface-200"
             >
               {isUploadingImage ? (
-                <Loader2 className="w-4 h-4 text-primary-600 animate-spin" />
+                <Loader2 className="w-4 h-4 text-primary-600 animate-spin" aria-hidden="true" />
               ) : (
-                <Upload className="w-4 h-4 text-surface-400" />
+                <Upload className="w-4 h-4 text-surface-400" aria-hidden="true" />
               )}
             </Button>
           </div>
-        </div>
+        </FormField>
 
         <div className="grid grid-cols-2 gap-4 pt-2">
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke</label>
+          <FormField
+            label="Stroke"
+            labelClassName="text-[10px] font-bold uppercase tracking-wider text-surface-400"
+          >
             <div className="flex gap-2">
-               <input 
-                 type="color" 
-                 value={style.strokeColor} 
-                 onChange={(e) => handleChange('strokeColor', e.target.value)}
-                 className="h-9 w-9 shrink-0 rounded-lg cursor-pointer border-0 p-0 overflow-hidden shadow-sm"
-               />
-               <Input 
-                 value={localStroke}
-                 onChange={(e) => handleStrokeInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-surface-50"
-                 maxLength={7}
-               />
+              <input 
+                type="color" 
+                aria-label="Stroke color picker"
+                value={style.strokeColor} 
+                onChange={(e) => handleChange('strokeColor', e.target.value)}
+                className="h-9 w-9 shrink-0 rounded-lg cursor-pointer border-0 p-0 overflow-hidden shadow-sm"
+              />
+              <Input 
+                value={localStroke}
+                onChange={(e) => handleStrokeInput(e.target.value)}
+                className="h-9 text-[10px] font-mono px-2 bg-surface-50"
+                maxLength={7}
+              />
             </div>
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Width</label>
+          </FormField>
+          <FormField
+            label="Width"
+            labelClassName="text-[10px] font-bold uppercase tracking-wider text-surface-400"
+          >
             <Input 
               type="number"
               min="1" 
@@ -275,29 +295,34 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               onChange={(e) => handleChange('strokeWidth', parseInt(e.target.value))}
               className="h-9 text-xs bg-surface-50"
             />
-          </div>
+          </FormField>
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Fill</label>
+          <FormField
+            label="Fill"
+            labelClassName="text-[10px] font-bold uppercase tracking-wider text-surface-400"
+          >
             <div className="flex gap-2">
               <input 
                 type="color" 
+                aria-label="Fill color picker"
                 value={style.fillColor} 
                 onChange={(e) => handleChange('fillColor', e.target.value)}
                 className="h-9 w-9 shrink-0 rounded-lg cursor-pointer border-0 p-0 overflow-hidden shadow-sm"
               />
-               <Input 
-                 value={localFill}
-                 onChange={(e) => handleFillInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-surface-50"
-                 maxLength={7}
-               />
+              <Input 
+                value={localFill}
+                onChange={(e) => handleFillInput(e.target.value)}
+                className="h-9 text-[10px] font-mono px-2 bg-surface-50"
+                maxLength={7}
+              />
             </div>
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Opacity</label>
+          </FormField>
+          <FormField
+            label="Opacity"
+            labelClassName="text-[10px] font-bold uppercase tracking-wider text-surface-400"
+          >
             <Input 
               type="number" 
               step="0.1"
@@ -307,7 +332,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               onChange={(e) => handleChange('fillOpacity', parseFloat(e.target.value))}
               className="h-9 text-xs bg-surface-50"
             />
-          </div>
+          </FormField>
         </div>
 
         <div className="flex gap-3 pt-3 border-t border-surface-50">

@@ -191,7 +191,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
           {/* Opacity */}
           <div className="flex items-center gap-2">
             <Layers className="w-3 h-3 text-surface-500 shrink-0" />
-            <label className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 w-16">Opacity</label>
+            <span className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 w-16">Opacity</span>
             <input
               type="range"
               min="0"
@@ -199,6 +199,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
               step="0.05"
               value={opacity}
               onChange={handleOpacityChange}
+              aria-label="Cadastral parcels opacity"
               className={cn(
                 "w-24 h-1 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer",
                 "accent-primary-500"
@@ -212,7 +213,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
           {/* Zoom range */}
           <div className="flex items-center gap-2">
             <ZoomIn className="w-3 h-3 text-surface-500 shrink-0" />
-            <label className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 w-16">Zoom Range</label>
+            <span className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 w-16">Zoom Range</span>
             <div className="flex-1 flex gap-1">
               <input
                 type="number"
@@ -220,6 +221,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
                 max="22"
                 value={currentMinZoom}
                 onChange={handleMinZoomChange}
+                aria-label="Minimum zoom level"
                 className="w-12 h-6 text-[10px] text-center bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded text-surface-700 dark:text-surface-300 focus:ring-2 focus:ring-primary-500/50"
               />
               <span className="text-[10px] text-surface-500">–</span>
@@ -229,6 +231,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
                 max="22"
                 value={currentMaxZoom}
                 onChange={handleMaxZoomChange}
+                aria-label="Maximum zoom level"
                 className="w-12 h-6 text-[10px] text-center bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded text-surface-700 dark:text-surface-300 focus:ring-2 focus:ring-primary-500/50"
               />
             </div>

@@ -250,6 +250,7 @@ export const WorkspacesPage: React.FC = () => {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
           <input
             type="text"
+            aria-label="Search workspaces by name or admin email"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search workspaces by name or admin email..."

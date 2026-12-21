@@ -57,6 +57,7 @@ import { AnimatePresence } from 'framer-motion';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { FormField } from '@/components/ui/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
@@ -240,6 +241,7 @@ export const SignInPage = () => {
             <form onSubmit={handleEmailSignIn} className="space-y-6">
               {isCredentialAlert ? (
                 <div 
+                  id="signin-error"
                   role="alert"
                   aria-live="assertive"
                   className="mb-4 p-4 rounded-xl bg-state-error/15 border border-state-error/40 text-state-error text-xs space-y-2.5 animate-fade-in shadow-xl leading-relaxed"
@@ -269,6 +271,7 @@ export const SignInPage = () => {
                 </div>
               ) : error ? (
                 <div 
+                  id="signin-error"
                   role="alert"
                   aria-live="assertive"
                   className="mb-4 p-3 rounded-lg bg-state-error/15 border border-state-error/30 text-state-error text-xs flex items-center gap-2"
@@ -278,14 +281,28 @@ export const SignInPage = () => {
                 </div>
               ) : null}
               <div className="space-y-5">
-                <div className="space-y-2">
-                  <label htmlFor="email" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">Email address</label>
-                  <Input id="email" name="email" aria-label="Email address" type="email" autoComplete="email" placeholder="name@company.com" className="bg-surface-950/60 border-surface-700/50 text-surface-50 placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/50 ring-offset-0 transition-all font-mono text-sm" value={email} onChange={(e) => { setEmail(e.target.value); setError(''); setIsCredentialAlert(false); }} required />
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor="password" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">Password</label>
+                <FormField
+                  id="email"
+                  label="Email address"
+                  className="space-y-2"
+                  labelClassName="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1"
+                  invalid={Boolean(isCredentialAlert || error)}
+                  errorId="signin-error"
+                  required
+                >
+                  <Input name="email" type="email" autoComplete="email" placeholder="name@company.com" className="bg-surface-950/60 border-surface-700/50 text-surface-50 placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/50 ring-offset-0 transition-all font-mono text-sm" value={email} onChange={(e) => { setEmail(e.target.value); setError(''); setIsCredentialAlert(false); }} required />
+                </FormField>
+                <FormField
+                  id="password"
+                  label="Password"
+                  className="space-y-2"
+                  labelClassName="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1"
+                  invalid={Boolean(isCredentialAlert || error)}
+                  errorId="signin-error"
+                  required
+                >
                   <div className="relative">
-                    <Input id="password" name="password" aria-label="Password" type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="••••••••" className="bg-surface-950/60 border-surface-700/50 text-surface-50 placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/50 ring-offset-0 transition-all font-mono text-sm tracking-widest pr-12" value={password} onChange={(e) => { setPassword(e.target.value); setError(''); setIsCredentialAlert(false); }} required />
+                    <Input name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="••••••••" className="bg-surface-950/60 border-surface-700/50 text-surface-50 placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/50 ring-offset-0 transition-all font-mono text-sm tracking-widest pr-12" value={password} onChange={(e) => { setPassword(e.target.value); setError(''); setIsCredentialAlert(false); }} required />
                     <button 
                       type="button" 
                       onClick={() => setShowPassword(!showPassword)} 
@@ -296,7 +313,7 @@ export const SignInPage = () => {
                       {showPassword ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
                     </button>
                   </div>
-                </div>
+                </FormField>
               </div>
               <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 flex items-center justify-center text-surface-50 min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-[0_0_20px_rgba(14,152,217,0.2)] hover:shadow-[0_0_30px_rgba(14,152,217,0.4)] transition-all active:scale-[0.98] border border-primary-400/20" disabled={isLoading || isGoogleLoading}>
                 {isLoading ? 'Signing in...' : 'Sign in'}
@@ -321,10 +338,17 @@ export const SignInPage = () => {
                   </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleForgotPassword} className="space-y-6 pt-2">
-                   <div className="space-y-2">
-                     <label htmlFor="recovery-email" className="text-xs uppercase font-bold tracking-widest text-primary-400">Email Designation</label>
-                     <Input id="recovery-email" name="recoveryEmail" aria-label="Email Designation" type="email" placeholder="name@company.com" className="bg-surface-900/60 border-surface-700/50 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs placeholder:text-surface-600 focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
-                   </div>
+                   <FormField
+                     id="recovery-email"
+                     label="Email Designation"
+                     className="space-y-2"
+                     labelClassName="text-xs uppercase font-bold tracking-widest text-primary-400"
+                     invalid={forgotStatus === 'error'}
+                     errorId="recovery-error"
+                     required
+                   >
+                     <Input name="recoveryEmail" type="email" autoComplete="email" placeholder="name@company.com" className="bg-surface-900/60 border-surface-700/50 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs placeholder:text-surface-600 focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
+                   </FormField>
                    
                    <AnimatePresence mode="wait">
                      {forgotStatus === 'loading' && (
@@ -358,6 +382,7 @@ export const SignInPage = () => {
                      )}
                      {forgotStatus === 'error' && (
                        <motion.div 
+                         id="recovery-error"
                          role="alert"
                          aria-live="assertive"
                          initial={{ opacity: 0, y: -5 }} 

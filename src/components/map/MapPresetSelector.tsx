@@ -335,6 +335,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
             <form onSubmit={handleSavePreset} className="flex gap-2 border-t border-surface-200/70 dark:border-surface-700/60 pt-3">
               <Input
                 type="text"
+                aria-label="Map preset name"
                 placeholder="Preset name"
                 value={newPresetName}
                 onChange={(e) => setNewPresetName(e.target.value)}

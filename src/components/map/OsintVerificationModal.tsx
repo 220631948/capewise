@@ -40,6 +40,7 @@
 import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
+import { FormField } from '@/components/ui/FormField';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
 import { useOSINTVerification } from '@/hooks/useOSINTVerification';
@@ -145,8 +146,7 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
 
         <div className="space-y-4 py-4">
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Latitude</label>
+            <FormField label="Latitude" labelClassName="text-sm font-medium">
               <Input
                 type="number"
                 step="any"
@@ -154,9 +154,8 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
                 onChange={(e) => setLat(e.target.value)}
                 placeholder="-33.918"
               />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Longitude</label>
+            </FormField>
+            <FormField label="Longitude" labelClassName="text-sm font-medium">
               <Input
                 type="number"
                 step="any"
@@ -164,18 +163,17 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
                 onChange={(e) => setLng(e.target.value)}
                 placeholder="18.423"
               />
-            </div>
+            </FormField>
           </div>
           
-          <div className="space-y-2">
-            <label className="text-sm font-medium">Verification Reason</label>
+          <FormField label="Verification Reason" labelClassName="text-sm font-medium">
             <Textarea
               placeholder="e.g. Confirmed via street view that the entrance is actually 20m north"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               rows={4}
             />
-          </div>
+          </FormField>
         </div>
 
         <DialogFooter>

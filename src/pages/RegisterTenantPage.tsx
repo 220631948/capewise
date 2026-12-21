@@ -55,6 +55,7 @@ import { signInWithCustomToken } from 'firebase/auth';
 import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
+import { FormField } from '@/components/ui/FormField';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -169,24 +170,26 @@ export const RegisterTenantPage: React.FC = () => {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-2">
-              <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
-                Organization Designation
-              </label>
+            <FormField
+              id="tenantName"
+              label="Organization Designation"
+              className="space-y-2"
+              labelClassName="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono"
+              invalid={Boolean(error)}
+              errorId="register-tenant-error"
+              required
+            >
               <input
-                id="tenantName"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? 'register-tenant-error' : undefined}
                 name="tenantName"
                 type="text"
+                autoComplete="organization"
                 required
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
-                aria-label="Organization Designation"
                 className="w-full bg-surface-950/80 border border-surface-700 text-white placeholder:text-surface-500 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
               />
-            </div>
+            </FormField>
 
             <div className="bg-primary-950/20 border border-primary-500/20 rounded-xl p-4 flex gap-4">
               <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
