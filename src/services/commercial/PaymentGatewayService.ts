@@ -66,6 +66,7 @@ export interface CreateCheckoutParams {
   buyerEmail: string;
   returnUrl: string;
   cancelUrl: string;
+  notifyUrl?: string;
   uid?: string;
   sg26?: string;
   upgradeFromOrderId?: string;
@@ -104,6 +105,7 @@ export interface WebhookProcessResult {
   message?: string;
   entitlementToken?: string;
   orderId?: string;
+  sealId?: string;
 }
 
 export interface FulfillConciergeParams {
@@ -123,6 +125,7 @@ export interface ConciergeFulfillResult {
   orderId: string;
   amountZar: 0;
   entitlementToken: string;
+  sealId: string;
 }
 
 export interface TokenVerificationResult {
@@ -177,6 +180,13 @@ export interface CreateProviderSessionParams {
   customStr1?: string;
   customStr2?: string;
   customStr3?: string;
+  customStr4?: string;
+  customFields?: {
+    erfNumber?: string;
+    suburb?: string;
+    profile?: DossierProfile;
+    sg26?: string;
+  };
   subscription?: PaymentSessionSubscriptionOptions;
 }
 
@@ -219,33 +229,41 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       : 'https://www.payfast.co.za/eng/process';
 
     const sessionId = `pf_${params.reference}`;
-    const searchParams = new URLSearchParams({
+    const orderedParams: Record<string, string> = {
       merchant_id: this.config.merchantId,
       merchant_key: this.config.merchantKey,
       return_url: params.returnUrl,
       cancel_url: params.cancelUrl,
-    });
+    };
 
     if (params.notifyUrl) {
-      searchParams.append('notify_url', params.notifyUrl);
+      orderedParams.notify_url = params.notifyUrl;
     }
 
-    searchParams.append('email_address', params.buyerEmail);
-    searchParams.append('m_payment_id', params.reference);
-    searchParams.append('amount', params.amountZar.toFixed(2));
-    searchParams.append('item_name', params.itemName);
+    orderedParams.email_address = params.buyerEmail;
+    orderedParams.m_payment_id = params.reference;
+    orderedParams.amount = params.amountZar.toFixed(2);
+    orderedParams.item_name = params.itemName;
 
-    if (params.customStr1) searchParams.append('custom_str1', params.customStr1);
-    if (params.customStr2) searchParams.append('custom_str2', params.customStr2);
-    if (params.customStr3) searchParams.append('custom_str3', params.customStr3);
+    const customStr1 = params.customStr1 ?? params.customFields?.erfNumber;
+    const customStr2 = params.customStr2 ?? params.customFields?.suburb;
+    const customStr3 = params.customStr3 ?? params.customFields?.profile;
+    const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+
+    if (customStr1) orderedParams.custom_str1 = customStr1;
+    if (customStr2) orderedParams.custom_str2 = customStr2;
+    if (customStr3) orderedParams.custom_str3 = customStr3;
+    if (customStr4) orderedParams.custom_str4 = customStr4;
 
     if (params.subscription) {
-      searchParams.append('subscription_type', String(params.subscription.subscriptionType));
-      searchParams.append('billing_date', params.subscription.billingDate);
-      searchParams.append('recurring_amount', params.subscription.recurringAmountZar.toFixed(2));
-      searchParams.append('frequency', String(params.subscription.frequency));
-      searchParams.append('cycles', String(params.subscription.cycles));
+      orderedParams.subscription_type = String(params.subscription.subscriptionType);
+      orderedParams.billing_date = params.subscription.billingDate;
+      orderedParams.recurring_amount = params.subscription.recurringAmountZar.toFixed(2);
+      orderedParams.frequency = String(params.subscription.frequency);
+      orderedParams.cycles = String(params.subscription.cycles);
     }
+
+    const searchParams = new URLSearchParams(orderedParams);
 
     if (this.config.passphrase) {
       const pfParamString = searchParams.toString() + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
@@ -261,16 +279,33 @@ export class PayFastPaymentProvider implements IPaymentProvider {
 
   async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
     if (!rawBody || typeof rawBody !== 'object') return false;
-    if (!this.config.passphrase) return true;
     const { signature, ...rest } = rawBody;
-    if (!signature) return false;
-    const pfParamString =
-      Object.keys(rest)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
-    const calculatedSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
-    return calculatedSignature === signature;
+    if (!signature || typeof signature !== 'string') return false;
+
+    const passphraseSuffix = this.config.passphrase
+      ? `&passphrase=${encodeURIComponent(this.config.passphrase.trim()).replace(/%20/g, '+')}`
+      : '';
+
+    const encodeEntry = (k: string) =>
+      `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`;
+
+    const nonEmptyKeys = Object.keys(rest).filter(
+      (k) => rest[k] !== undefined && rest[k] !== null && String(rest[k]).trim() !== ''
+    );
+
+    const compareDigest = (paramString: string): boolean => {
+      const calculated = crypto.createHash('md5').update(paramString).digest('hex');
+      const expectedBuf = Buffer.from(calculated, 'utf-8');
+      const providedBuf = Buffer.from(signature.toLowerCase().trim(), 'utf-8');
+      return expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
+    };
+
+    // Check PayFast ITN field order first, then sorted key order (for JSON webhook callers)
+    const rawOrderString = nonEmptyKeys.map(encodeEntry).join('&') + passphraseSuffix;
+    if (compareDigest(rawOrderString)) return true;
+
+    const sortedOrderString = [...nonEmptyKeys].sort().map(encodeEntry).join('&') + passphraseSuffix;
+    return compareDigest(sortedOrderString);
   }
 }
 
@@ -381,7 +416,7 @@ export function resolvePaymentProvider(
     return new StripePaymentProvider({ secretKey: stripeSecretKey });
   }
 
-  if (env.MOCK_PAYFAST === 'true') {
+  if (env.MOCK_PAYFAST === 'true' && env.NODE_ENV !== 'production') {
     return new MockPaymentProvider();
   }
   return null;
@@ -577,6 +612,13 @@ export class PaymentGatewayService {
       itemName,
       returnUrl: params.returnUrl,
       cancelUrl: params.cancelUrl,
+      notifyUrl: params.notifyUrl,
+      customFields: {
+        erfNumber: params.erfNumber,
+        suburb: params.suburb,
+        profile: params.profile,
+        sg26: params.sg26,
+      },
     });
 
     return {
@@ -666,6 +708,7 @@ export class PaymentGatewayService {
             message: 'Transaction already processed',
             entitlementToken: data.entitlementToken,
             orderId: data.orderId || data.pspReference,
+            sealId: data.sealId,
           };
         }
       }
@@ -704,6 +747,7 @@ export class PaymentGatewayService {
         alreadyProcessed: false,
         entitlementToken,
         orderId: payload.pspReference,
+        sealId: dummySealId,
       };
     });
   }
@@ -815,6 +859,7 @@ export class PaymentGatewayService {
       orderId,
       amountZar: 0,
       entitlementToken,
+      sealId: dummySealId,
     };
   }
 }

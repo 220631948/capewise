@@ -46,6 +46,8 @@
  *     ga4AnalyticsHelper.getAnalyticsConsent(); onCheckedChange persists via
  *     setAnalyticsConsent (granted/denied union); status badge + POPIA
  *     denied-by-default notice card; tab triggers no analytics calls itself.
+ *   - 2026-12-21: Wired Upgrade Workspace button to the self-serve Billing & Plans tab (?tab=billing),
+ *     removed fabricated 240MB/1GB GeoJSON Buffer meter, and rendered optional tenant.tier only when present.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -84,7 +86,11 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 
-export const TenantSettingsPage: React.FC = () => {
+interface TenantSettingsPageProps {
+  loadTenant?: typeof getTenant;
+}
+
+export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
   const { profile } = useProfile();
   const { hasPermission } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -93,7 +99,9 @@ export const TenantSettingsPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
 
   const hasBillingAccess =
-    canManageBilling(profile?.role) && hasPermission('manage_billing');
+    canManageBilling(profile?.role) &&
+    typeof hasPermission === 'function' &&
+    hasPermission('manage_billing');
 
   const requestedTab = searchParams.get('tab');
   const billingReturnParam = searchParams.get('billing');
@@ -142,7 +150,7 @@ export const TenantSettingsPage: React.FC = () => {
 
   // Privacy & Analytics sub-states (GA4 consent denied by default)
   const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
-  const analyticsStatus = !import.meta.env.VITE_GA4_MEASUREMENT_ID
+  const analyticsStatus = !import.meta.env?.VITE_GA4_MEASUREMENT_ID
     ? { label: 'Not configured', tone: 'info' }
     : isAnalyticsEnabled()
       ? { label: 'Enabled', tone: 'success' }
@@ -180,7 +188,7 @@ export const TenantSettingsPage: React.FC = () => {
     async function loadData() {
       if (profile?.tenantId) {
         try {
-          const t = await getTenant(profile.tenantId);
+          const t = await loadTenant(profile.tenantId);
           if (!isMounted) return;
           setTenant(t);
           setOrgName(t?.name || '');
@@ -205,7 +213,7 @@ export const TenantSettingsPage: React.FC = () => {
       isMounted = false;
       unsubscribeDiagnostics();
     };
-  }, [profile?.tenantId]);
+  }, [profile?.tenantId, loadTenant]);
 
   const handleSave = async () => {
     if (!profile?.tenantId) return;
@@ -454,7 +462,7 @@ export const TenantSettingsPage: React.FC = () => {
             <div className="bg-gradient-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
               <div className="flex items-center gap-2 text-primary-400">
                 <CreditCard className="w-4 h-4" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">Storage & Seats</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider">Workspace Seats</span>
               </div>
               <div className="space-y-4">
                 <div className="space-y-1.5">
@@ -469,16 +477,12 @@ export const TenantSettingsPage: React.FC = () => {
                     />
                   </div>
                 </div>
-                
-                <div className="space-y-1.5">
+                {tenant.tier && (
                   <div className="flex justify-between text-[10px] font-mono opacity-80">
-                    <span>GeoJSON Buffer</span>
-                    <span>240MB / 1GB</span>
+                    <span>Workspace Tier</span>
+                    <span className="uppercase">{tenant.tier}</span>
                   </div>
-                  <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-                    <div className="h-full bg-primary-400 bg-primary-500 w-1/4 transition-all duration-500" />
-                  </div>
-                </div>
+                )}
               </div>
               {hasBillingAccess && (
                 <Button
@@ -1067,7 +1071,7 @@ export const TenantSettingsPage: React.FC = () => {
                 billingReturnStatus={billingReturnStatus}
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
-                    const refreshed = await getTenant(profile.tenantId);
+                    const refreshed = await loadTenant(profile.tenantId);
                     if (refreshed) setTenant(refreshed);
                   }
                 }}
