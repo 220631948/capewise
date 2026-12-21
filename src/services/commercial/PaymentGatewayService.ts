@@ -70,6 +70,7 @@ export interface CreateCheckoutParams {
   buyerEmail: string;
   returnUrl: string;
   cancelUrl: string;
+  notifyUrl?: string;
   uid?: string;
   sg26?: string;
   upgradeFromOrderId?: string;
@@ -108,6 +109,7 @@ export interface WebhookProcessResult {
   message?: string;
   entitlementToken?: string;
   orderId?: string;
+  sealId?: string;
 }
 
 export interface FulfillConciergeParams {
@@ -127,6 +129,7 @@ export interface ConciergeFulfillResult {
   orderId: string;
   amountZar: 0;
   entitlementToken: string;
+  sealId: string;
 }
 
 export interface TokenVerificationResult {
@@ -149,6 +152,13 @@ export interface IPaymentProvider {
     itemName: string;
     returnUrl: string;
     cancelUrl: string;
+    notifyUrl?: string;
+    customFields?: {
+      erfNumber?: string;
+      suburb?: string;
+      profile?: DossierProfile;
+      sg26?: string;
+    };
   }): Promise<{ sessionId: string; checkoutUrl: string }>;
   verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
 }
@@ -193,22 +203,46 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     itemName: string;
     returnUrl: string;
     cancelUrl: string;
+    notifyUrl?: string;
+    customFields?: {
+      erfNumber?: string;
+      suburb?: string;
+      profile?: DossierProfile;
+      sg26?: string;
+    };
   }): Promise<{ sessionId: string; checkoutUrl: string }> {
     const baseUrl = this.config.isSandbox
       ? 'https://sandbox.payfast.co.za/eng/process'
       : 'https://www.payfast.co.za/eng/process';
 
     const sessionId = `pf_${params.reference}`;
-    const searchParams = new URLSearchParams({
+    const orderedParams: Record<string, string> = {
       merchant_id: this.config.merchantId,
       merchant_key: this.config.merchantKey,
       return_url: params.returnUrl,
       cancel_url: params.cancelUrl,
-      email_address: params.buyerEmail,
-      m_payment_id: params.reference,
-      amount: params.amountZar.toFixed(2),
-      item_name: params.itemName,
-    });
+    };
+    if (params.notifyUrl) {
+      orderedParams.notify_url = params.notifyUrl;
+    }
+    orderedParams.email_address = params.buyerEmail;
+    orderedParams.m_payment_id = params.reference;
+    orderedParams.amount = params.amountZar.toFixed(2);
+    orderedParams.item_name = params.itemName;
+    if (params.customFields?.erfNumber) {
+      orderedParams.custom_str1 = params.customFields.erfNumber;
+    }
+    if (params.customFields?.suburb) {
+      orderedParams.custom_str2 = params.customFields.suburb;
+    }
+    if (params.customFields?.profile) {
+      orderedParams.custom_str3 = params.customFields.profile;
+    }
+    if (params.customFields?.sg26) {
+      orderedParams.custom_str4 = params.customFields.sg26;
+    }
+
+    const searchParams = new URLSearchParams(orderedParams);
 
     if (this.config.passphrase) {
       const pfParamString = searchParams.toString() + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
@@ -226,17 +260,30 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
     if (!this.config.passphrase || !this.config.passphrase.trim()) return false;
     const { signature, ...rest } = rawBody;
-    if (typeof signature !== 'string' || !signature) return false;
-    const pfParamString =
-      Object.keys(rest)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
-    const calculatedSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
-    const expectedBuf = Buffer.from(calculatedSignature, 'utf-8');
-    const providedBuf = Buffer.from(signature, 'utf-8');
-    if (expectedBuf.length !== providedBuf.length) return false;
-    return crypto.timingSafeEqual(expectedBuf, providedBuf);
+    if (!signature || typeof signature !== 'string') return false;
+
+    const passphraseSuffix = `&passphrase=${encodeURIComponent(this.config.passphrase.trim()).replace(/%20/g, '+')}`;
+
+    const encodeEntry = (k: string) =>
+      `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`;
+
+    const nonEmptyKeys = Object.keys(rest).filter(
+      (k) => rest[k] !== undefined && rest[k] !== null && String(rest[k]).trim() !== ''
+    );
+
+    const compareDigest = (paramString: string): boolean => {
+      const calculated = crypto.createHash('md5').update(paramString).digest('hex');
+      const expectedBuf = Buffer.from(calculated, 'utf-8');
+      const providedBuf = Buffer.from(signature.toLowerCase().trim(), 'utf-8');
+      return expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
+    };
+
+    // Check PayFast ITN field order first, then sorted key order (for JSON webhook callers)
+    const rawOrderString = nonEmptyKeys.map(encodeEntry).join('&') + passphraseSuffix;
+    if (compareDigest(rawOrderString)) return true;
+
+    const sortedOrderString = [...nonEmptyKeys].sort().map(encodeEntry).join('&') + passphraseSuffix;
+    return compareDigest(sortedOrderString);
   }
 }
 
@@ -368,7 +415,7 @@ export function resolvePaymentProvider(
     });
   }
 
-  if (env.MOCK_PAYFAST === 'true') {
+  if (env.MOCK_PAYFAST === 'true' && env.NODE_ENV !== 'production') {
     return new MockPaymentProvider();
   }
   return null;
@@ -564,6 +611,13 @@ export class PaymentGatewayService {
       itemName,
       returnUrl: params.returnUrl,
       cancelUrl: params.cancelUrl,
+      notifyUrl: params.notifyUrl,
+      customFields: {
+        erfNumber: params.erfNumber,
+        suburb: params.suburb,
+        profile: params.profile,
+        sg26: params.sg26,
+      },
     });
 
     return {
@@ -601,6 +655,7 @@ export class PaymentGatewayService {
             message: 'Transaction already processed',
             entitlementToken: data.entitlementToken,
             orderId: data.orderId || data.pspReference,
+            sealId: data.sealId,
           };
         }
       }
@@ -639,6 +694,7 @@ export class PaymentGatewayService {
         alreadyProcessed: false,
         entitlementToken,
         orderId: payload.pspReference,
+        sealId: dummySealId,
       };
     });
   }
@@ -750,6 +806,7 @@ export class PaymentGatewayService {
       orderId,
       amountZar: 0,
       entitlementToken,
+      sealId: dummySealId,
     };
   }
 }

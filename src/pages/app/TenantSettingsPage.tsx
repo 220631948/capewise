@@ -52,6 +52,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { getTenant, updateTenant } from '@/lib/tenancy';
 import { 
@@ -71,7 +72,8 @@ import {
   Check, 
   Lock, 
   Clock, 
-  CreditCard
+  CreditCard,
+  Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Switch';
@@ -81,10 +83,11 @@ import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 
 export const TenantSettingsPage: React.FC = () => {
-  const { profile } = useProfile();
+  const { profile, updateProfile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
   
   // Tab states & active setting values
   const [activeTab, setActiveTab] = useState('general');
@@ -167,6 +170,9 @@ export const TenantSettingsPage: React.FC = () => {
     };
   }, [profile?.tenantId]);
 
+  const isPersonalWorkspace =
+    (tenant?.workspaceType || profile?.workspaceType) === 'personal';
+
   const handleSave = async () => {
     if (!profile?.tenantId) return;
     if (!orgName.trim()) {
@@ -179,8 +185,9 @@ export const TenantSettingsPage: React.FC = () => {
     setSuccessMsg(null);
     setErrorMsg(null);
     try {
+      const trimmedName = orgName.trim();
       await updateTenant(profile.tenantId, { 
-        name: orgName,
+        name: trimmedName,
         primaryDomain,
         currency,
         language,
@@ -193,13 +200,53 @@ export const TenantSettingsPage: React.FC = () => {
         whiteLabeling,
         defaultZoom
       } as any);
-      setSuccessMsg('Organization configurations saved successfully.');
+      await updateProfile({ tenantName: trimmedName }).catch(() => {});
+      setTenant((prev: any) => (prev ? { ...prev, name: trimmedName } : prev));
+      setSuccessMsg('Workspace configurations saved successfully.');
       setTimeout(() => setSuccessMsg(null), 5000);
     } catch (err: any) {
       setErrorMsg('Failed to update configurations: ' + err.message);
     } finally {
       setSaving(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleUpgradeToOrganization = async () => {
+    if (!profile?.tenantId) return;
+    const trimmedName = orgName.trim();
+    if (!trimmedName) {
+      setErrorMsg('Enter an organization name before upgrading your workspace.');
+      document.getElementById('tenant-org-name')?.focus();
+      return;
+    }
+
+    setUpgrading(true);
+    setSuccessMsg(null);
+    setErrorMsg(null);
+    try {
+      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
+      await updateTenant(profile.tenantId, {
+        name: trimmedName,
+        workspaceType: 'organization',
+        maxUsers: nextMaxUsers,
+      } as any);
+      await updateProfile({
+        tenantName: trimmedName,
+        workspaceType: 'organization',
+      }).catch(() => {});
+      setTenant((prev: any) => ({
+        ...(prev || { id: profile.tenantId }),
+        name: trimmedName,
+        workspaceType: 'organization',
+        maxUsers: nextMaxUsers,
+      }));
+      setSuccessMsg(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err: any) {
+      setErrorMsg('Failed to upgrade workspace: ' + (err?.message || 'Unexpected error'));
+    } finally {
+      setUpgrading(false);
     }
   };
 
@@ -319,7 +366,10 @@ export const TenantSettingsPage: React.FC = () => {
             Review spatial boundaries, administrative access policies, API profiles, and tenant alignments.
           </p>
         </div>
-        <div className="flex items-center gap-3 self-start md:self-center">
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
+          <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-surface-200">
+            {isPersonalWorkspace ? 'Personal Workspace' : 'Organization Workspace'}
+          </div>
           <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-primary-100">
             Tenant: {tenant?.id || profile?.tenantId || 'unassigned'}
           </div>
@@ -328,15 +378,15 @@ export const TenantSettingsPage: React.FC = () => {
 
       {/* Visual Feedback Alerts */}
       {successMsg && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
-          <Check className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div role="status" aria-live="polite" className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+          <Check aria-hidden="true" className="w-5 h-5 text-emerald-600 shrink-0" />
           <span className="font-medium">{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
-          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+        <div role="alert" aria-live="assertive" className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+          <AlertTriangle aria-hidden="true" className="w-5 h-5 text-rose-600 shrink-0" />
           <span className="font-medium">{errorMsg}</span>
         </div>
       )}
@@ -428,8 +478,16 @@ export const TenantSettingsPage: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <Button size="sm" className="w-full text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg">
-                Upgrade Workspace
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setActiveTab('general');
+                  setTimeout(() => document.getElementById('tenant-org-name')?.focus(), 0);
+                }}
+                className="w-full min-h-[44px] text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                {isPersonalWorkspace ? 'Upgrade to Organization' : 'Manage Workspace'}
               </Button>
             </div>
           )}
@@ -442,15 +500,48 @@ export const TenantSettingsPage: React.FC = () => {
             {/* General Settings Tab content */}
             {activeTab === 'general' && (
               <div className="space-y-6">
-                <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                    <Building2 className="w-5 h-5 text-primary-600" />
-                    Workspace Identity & Localization
-                  </h2>
-                  <p className="text-xs text-surface-500 mt-1">
-                    Manage corporate tenant identifiers, public registry domains, and local municipal currency defaults.
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                      <Building2 className="w-5 h-5 text-primary-600" />
+                      Workspace Identity & Localization
+                    </h2>
+                    <p className="text-xs text-surface-500 mt-1">
+                      Rename your workspace, upgrade to a team organization, and configure municipal defaults.
+                    </p>
+                  </div>
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="min-h-[44px] shrink-0 text-xs font-semibold border-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <Link to="/app/team/invite" className="inline-flex items-center gap-2">
+                      <Users aria-hidden="true" className="w-4 h-4" />
+                      Invite Team Members
+                    </Link>
+                  </Button>
                 </div>
+
+                {isPersonalWorkspace && (
+                  <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-bold text-surface-900">
+                        Upgrade Personal Workspace to Organization
+                      </h3>
+                      <p className="text-xs text-surface-600">
+                        Set your company or firm name below and convert this personal workspace into a team tenant with role-based member invites.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={handleUpgradeToOrganization}
+                      disabled={upgrading || !orgName.trim()}
+                      className="min-h-[44px] shrink-0 bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-bold px-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
+                    </Button>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
                   <div className="space-y-1.5">

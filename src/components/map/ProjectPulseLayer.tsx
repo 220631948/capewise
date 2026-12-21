@@ -47,7 +47,7 @@ import { Source, Layer } from 'react-map-gl/maplibre';
 import { useProjectHeatmap } from '@/hooks/useProjectHeatmap';
 
 interface ProjectPulseLayerProps {
-  projectId?: string;
+  projectId: string | null;
   visible?: boolean;
 }
 
@@ -55,7 +55,7 @@ export const ProjectPulseLayer: React.FC<ProjectPulseLayerProps> = ({
   projectId, 
   visible = true 
 }) => {
-  const { heatmapData, isLoading } = useProjectHeatmap(projectId);
+  const { heatmapData, isLoading } = useProjectHeatmap(projectId ?? undefined);
   
   if (!visible || isLoading || heatmapData.features.length === 0) {
     return null;
