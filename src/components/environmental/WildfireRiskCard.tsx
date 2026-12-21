@@ -76,19 +76,19 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
         return {
           label: 'ELEVATED WILDFIRE EXPOSURE',
           icon: ShieldAlert,
-          bgClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30',
+          bgClass: 'bg-state-error/15 text-state-error border-state-error/30',
         };
       case 'MODERATE':
         return {
           label: 'BUFFER PROXIMITY',
           icon: AlertTriangle,
-          bgClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30',
+          bgClass: 'bg-state-warning/15 text-state-warning border-state-warning/30',
         };
       case 'LOW':
         return {
           label: 'NO ACTIVE MAPPED INCIDENTS',
           icon: Info,
-          bgClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
+          bgClass: 'bg-state-success/15 text-state-success border-state-success/30',
         };
       default:
         return {
@@ -113,7 +113,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+          <div className="h-8 w-8 rounded-lg bg-state-warning/10 text-state-warning flex items-center justify-center shrink-0">
             <Flame className="h-4.5 w-4.5" />
           </div>
           <div>

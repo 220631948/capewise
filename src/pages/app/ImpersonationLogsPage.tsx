@@ -51,7 +51,7 @@ export const ImpersonationLogsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const { isSuperAdmin } = useAuth();
 
-  const fetchLogs = async () => {
+  const fetchLogs = React.useCallback(async () => {
     if (!isSuperAdmin()) {
       setLoading(false);
       return;
@@ -74,11 +74,11 @@ export const ImpersonationLogsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [isSuperAdmin]);
 
   useEffect(() => {
     fetchLogs();
-  }, []);
+  }, [fetchLogs]);
 
   const filteredLogs = logs.filter(l => 
     l.adminUid?.toLowerCase().includes(search.toLowerCase()) ||
@@ -109,7 +109,7 @@ export const ImpersonationLogsPage: React.FC = () => {
         </button>
       </div>
 
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="impersonation-logs-search-input" className="sr-only">Filter audit logs by ID, admin/target UID, or emails</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -180,8 +180,8 @@ export const ImpersonationLogsPage: React.FC = () => {
                     <td className="py-4 px-4">
                       <span className={`px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold inline-block border ${
                         log.extra?.mode === 'read-only'
-                          ? "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-500/20"
-                          : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20"
+                          ? "bg-state-warning-bg dark:bg-state-warning/10 text-state-warning border-state-warning-border dark:border-state-warning/20"
+                          : "bg-state-success-bg dark:bg-state-success/10 text-state-success border-state-success-border dark:border-state-success/20"
                       }`}>
                         {log.extra?.mode?.toUpperCase() || 'IMPERSONATE'}
                       </span>

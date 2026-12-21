@@ -41,10 +41,11 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Building, TrendingUp, Layers, AlertTriangle, ChevronDown, MapPin, Layers as LayersIcon } from 'lucide-react';
+import { Building, TrendingUp, Layers, AlertTriangle, ChevronDown, ChevronUp, MapPin, Layers as LayersIcon } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/Card';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
 import { calculateCapacityFromDemoStore } from '@/services/planning/developmentCapacityAnalysisService';
 
@@ -88,9 +89,15 @@ export const SuburbCapacityRow: React.FC<SuburbCapacityRowProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Button variant="ghost" size="sm" onClick={onToggle} className="min-h-[36px] min-w-[36px] p-1">
-            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronDown className="h-4 w-4 rotate-180" />}
-          </Button>
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            icon={isExpanded ? ChevronDown : ChevronUp}
+            label={isExpanded ? `Collapse ${suburb} development capacity details` : `Expand ${suburb} development capacity details`}
+            aria-expanded={isExpanded}
+            onClick={onToggle}
+          />
         </div>
       </div>
 
@@ -171,8 +178,8 @@ export const DevelopmentCapacityCard: React.FC<DevelopmentCapacityCardProps> = (
       try {
         // Use demo store for now; production would use live cadastre/address points
         const result = calculateCapacityFromDemoStore({
-          activeSuburbs: scope?.activeSuburbs ?? hookActiveSuburbs,
-          isCitywide: scope?.isCitywide ?? hookIsCitywide,
+          activeSuburbs: effectiveActiveSuburbs,
+          isCitywide: effectiveIsCitywide,
         });
         setResult(result);
       } catch (err) {
@@ -182,7 +189,7 @@ export const DevelopmentCapacityCard: React.FC<DevelopmentCapacityCardProps> = (
       }
     };
     load();
-  }, [effectiveActiveSuburbs, effectiveIsCitywide, scope]);
+  }, [effectiveActiveSuburbs, effectiveIsCitywide]);
 
   const toggleSuburb = (suburb: string) => {
     setExpandedSuburbs((prev) => {
@@ -333,10 +340,10 @@ export const DevelopmentCapacityCard: React.FC<DevelopmentCapacityCardProps> = (
         </div>
 
         {/* Statutory disclaimer */}
-        <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg">
+        <div className="mt-4 p-3 bg-state-warning-bg border border-state-warning-border rounded-lg">
           <div className="flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="h-4 w-4 text-state-warning shrink-0 mt-0.5" />
+            <div className="text-xs text-state-warning">
               <strong>Statutory Advisory:</strong> All figures are theoretical estimates based on City of Cape Town DMS 2015
               statutory parameters. They represent maximum theoretical capacity under current zoning and do not account
               for existing buildings, title deed restrictions, environmental authorizations, or infrastructure capacity.

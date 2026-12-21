@@ -7,7 +7,7 @@
 #
 # RESPONSIBILITIES:
 #   - Run gitleaks detect against outgoing commits
-#   - Run ESLint on src/
+#   - Run ESLint across src/, server.ts, server/, bin/, scripts/learning/, functions/src/, and firestore.rules
 #   - Run TypeScript typecheck (tsc --noEmit)
 #
 # DEPENDENCIES:
@@ -29,7 +29,7 @@ fi
 
 # 2. Run Linting
 echo "🧹 [Pre-Push Gate] Running ESLint..."
-if ! npx eslint --quiet "src/"; then
+if ! npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules; then
   echo "❌ [Pre-Push Gate Error] ESLint found errors! Push aborted."
   exit 1
 fi
@@ -38,6 +38,13 @@ fi
 echo "📘 [Pre-Push Gate] Running TypeScript compilation check..."
 if ! npx tsc --noEmit; then
   echo "❌ [Pre-Push Gate Error] TypeScript errors found! Push aborted."
+  exit 1
+fi
+
+# 4. Run UI Design Token Check
+echo "🎨 [Pre-Push Gate] Running UI design token verification..."
+if ! npm run ui:tokens; then
+  echo "❌ [Pre-Push Gate Error] UI design token check failed! Push aborted."
   exit 1
 fi
 

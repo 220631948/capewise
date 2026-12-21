@@ -109,11 +109,11 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
   const getActivityIcon = (type: RecentActivity['type']) => {
     switch (type) {
       case 'parcel':
-        return <Home className="w-3.5 h-3.5 text-emerald-500 shrink-0" />;
+        return <Home className="w-3.5 h-3.5 text-state-success shrink-0" />;
       case 'annotation':
         return <Pencil className="w-3.5 h-3.5 text-primary-500 shrink-0" />;
       case 'snapshot':
-        return <Map className="w-3.5 h-3.5 text-amber-500 shrink-0" />;
+        return <Map className="w-3.5 h-3.5 text-state-warning shrink-0" />;
     }
   };
 
@@ -159,7 +159,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
               onClick={clearHistory}
               title="Clear Interaction Vault"
               aria-label="Clear interaction history"
-              className="p-1 hover:bg-rose-950/40 border border-surface-800 rounded text-surface-400 hover:text-rose-400 cursor-pointer"
+              className="p-1 hover:bg-state-error/40 border border-surface-800 rounded text-surface-400 hover:text-state-error cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
