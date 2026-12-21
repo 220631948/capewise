@@ -247,7 +247,7 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-surface-700 dark:text-surface-300">
             <span>Preflight Quality Rules</span>
-            <span className={preflightResult.canPublish ? 'text-emerald-500' : 'text-rose-500'}>
+            <span className={preflightResult.canPublish ? 'text-state-success' : 'text-state-error'}>
               {preflightResult.checks.filter(c => c.passed).length} / {preflightResult.checks.length} Passed
             </span>
           </div>
@@ -258,18 +258,18 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
                 key={check.id} 
                 className={`p-2.5 rounded-xl border text-xs flex items-start gap-2.5 transition-colors ${
                   check.passed 
-                    ? 'bg-emerald-500/5 border-emerald-500/20 text-surface-800 dark:text-surface-200' 
+                    ? 'bg-state-success/5 border-state-success/20 text-surface-800 dark:text-surface-200' 
                     : check.severity === 'fatal'
-                      ? 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
-                      : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'
+                      ? 'bg-state-error/10 border-state-error/30 text-state-error'
+                      : 'bg-state-warning/10 border-state-warning/30 text-state-warning'
                 }`}
               >
                 {check.passed ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-4 h-4 text-state-success shrink-0 mt-0.5" />
                 ) : check.severity === 'fatal' ? (
-                  <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
                 ) : (
-                  <HelpCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                  <HelpCircle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
                 )}
 
                 <div className="min-w-0 flex-1">
@@ -290,8 +290,8 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
 
         {/* Step 2: Cryptographic Snapshot Sealing Section */}
         {snapshot ? (
-          <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 space-y-3 animate-in fade-in">
-            <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
+          <div className="bg-state-success/10 border border-state-success/30 rounded-xl p-4 space-y-3 animate-in fade-in">
+            <div className="flex items-center gap-2 text-state-success font-bold text-xs">
               <ShieldCheck className="w-4 h-4" />
               <span>Snapshot Sealed & Cryptographically Signed</span>
             </div>
@@ -301,7 +301,7 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
                 <span>SHA-256 CONTENT DIGEST:</span>
                 <span>IMMUTABLE</span>
               </div>
-              <div className="text-emerald-400 font-bold break-all">
+              <div className="text-state-success font-bold break-all">
                 {snapshot.contentHashSha256}
               </div>
             </div>
@@ -339,7 +339,7 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
               <Button
                 size="sm"
                 onClick={handlePrint}
-                className="text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white"
+                className="text-xs gap-1.5 bg-state-success-solid hover:bg-state-success-solid/90 text-white"
               >
                 <Printer className="w-3.5 h-3.5" />
                 Print / Save Sealed PDF

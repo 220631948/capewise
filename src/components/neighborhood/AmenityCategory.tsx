@@ -147,8 +147,8 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                     {place.straightLineDistanceMeters}m
                   </span>
                   {place.rating !== undefined && (
-                    <div className="flex items-center justify-end gap-1 text-[10px] text-amber-500 mt-1">
-                      <Star className="w-2.5 h-2.5 fill-amber-500" aria-hidden="true" />
+                    <div className="flex items-center justify-end gap-1 text-[10px] text-state-warning mt-1">
+                      <Star className="w-2.5 h-2.5 fill-state-warning" aria-hidden="true" />
                       <span>{place.rating.toFixed(1)}</span>
                     </div>
                   )}

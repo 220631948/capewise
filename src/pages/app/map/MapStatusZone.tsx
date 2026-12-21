@@ -211,17 +211,17 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
         {/* Live Traffic Overlay Status Pill */}
         {activeLayers.includes("google-traffic") && (
-          <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 border border-state-success/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
             <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-state-success"></span>
             </span>
-            <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <Car className="w-4 h-4 text-state-success shrink-0" />
             <div className="flex flex-col min-w-0">
               <span className="text-[11px] font-bold text-surface-900 dark:text-surface-100 leading-none truncate">
                 Google Live Traffic
               </span>
-              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5 truncate">
+              <span className="text-[10px] text-state-success font-mono tabular-nums mt-0.5 truncate">
                 Real-Time Flow Active
               </span>
             </div>

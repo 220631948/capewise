@@ -83,7 +83,7 @@ export const MunicipalitySelector: React.FC = () => {
       <div
         className={cn(
           "flex items-center justify-between w-full bg-surface-50 border rounded-md hover:bg-surface-50 transition-colors shadow-sm",
-          isOpen ? "border-rose-400 ring-2 ring-rose-100" : "border-surface-200"
+          isOpen ? "border-state-error ring-2 ring-state-error" : "border-surface-200"
         )}
       >
         <button
@@ -148,7 +148,7 @@ export const MunicipalitySelector: React.FC = () => {
           >
             {isLoading ? (
               <li className="px-3 py-8 flex flex-col items-center justify-center text-surface-500 gap-2">
-                <Loader2 className="w-5 h-5 animate-spin text-rose-500" />
+                <Loader2 className="w-5 h-5 animate-spin text-state-error" />
                 <span className="text-xs">Fetching municipalities...</span>
               </li>
             ) : filteredMuni.length > 0 ? (
@@ -160,7 +160,7 @@ export const MunicipalitySelector: React.FC = () => {
                     aria-selected={selectedMunicipality === muni}
                     className={cn(
                       "flex w-full items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 transition-colors text-left text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
-                      selectedMunicipality === muni && "bg-rose-50 text-rose-700 font-medium"
+                      selectedMunicipality === muni && "bg-state-error-bg text-state-error font-medium"
                     )}
                     onClick={() => {
                       if (selectedMunicipality === muni) {
@@ -174,7 +174,7 @@ export const MunicipalitySelector: React.FC = () => {
                   >
                     <span>{muni}</span>
                     {selectedMunicipality === muni && (
-                      <Check className="w-4 h-4 text-rose-600" aria-hidden="true" />
+                      <Check className="w-4 h-4 text-state-error" aria-hidden="true" />
                     )}
                   </button>
                 </li>

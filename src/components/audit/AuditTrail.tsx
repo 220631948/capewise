@@ -86,8 +86,8 @@ export const AuditTrail = () => {
     <Card className="bg-surface-900 border-surface-800 text-surface-200">
       <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
         <div className="flex items-center gap-3">
-           <div className="w-10 h-10 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5 text-teal-400" />
+           <div className="w-10 h-10 rounded-xl bg-state-success/10 border border-state-success/20 flex items-center justify-center">
+              <ShieldCheck className="w-5 h-5 text-state-success" />
            </div>
            <div>
              <CardTitle className="text-white text-base">Security Audit Trail</CardTitle>
@@ -98,7 +98,7 @@ export const AuditTrail = () => {
       <CardContent className="p-0 max-h-96 overflow-y-auto">
         {loading ? (
           <div className="flex items-center justify-center py-10">
-            <Loader2 className="w-6 h-6 animate-spin text-teal-500" />
+            <Loader2 className="w-6 h-6 animate-spin text-state-success" />
           </div>
         ) : logs.length === 0 ? (
           <div className="text-center py-10 bg-surface-800/20 border-b border-surface-800">
@@ -117,7 +117,7 @@ export const AuditTrail = () => {
                         {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleString() : new Date().toLocaleString()}
                      </span>
                    </div>
-                   <span className="text-[10px] uppercase font-mono text-cyan-400/80 font-bold bg-cyan-950/30 px-2 py-0.5 rounded">
+                   <span className="text-[10px] uppercase font-mono text-primary-400/80 font-bold bg-primary-950/30 px-2 py-0.5 rounded">
                      {log.actorEmail} ({log.actorRole})
                    </span>
                 </div>

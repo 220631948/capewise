@@ -765,7 +765,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       Walk: <span className="font-bold text-state-success dark:text-state-success">{amenityMatrix.walkabilityIndex}/100</span>
                     </div>
                     <div className="text-surface-600 dark:text-surface-300">
-                      Transit: <span className="font-bold text-sky-600 dark:text-sky-400">{amenityMatrix.transitIndex}/100</span>
+                      Transit: <span className="font-bold text-primary-600 dark:text-primary-400">{amenityMatrix.transitIndex}/100</span>
                     </div>
                     <div className="text-surface-600 dark:text-surface-300">
                       Civic: <span className="font-bold text-primary-600 dark:text-primary-400">{amenityMatrix.socialIndex}/100</span>
@@ -790,7 +790,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                         <div className="flex items-center gap-2.5">
                           <div className={cn(
                             "p-2 rounded-xl border",
-                            cat.category === 'school' ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30" :
+                            cat.category === 'school' ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/30" :
                             cat.category === 'hospital' ? "bg-state-error/10 text-state-error dark:text-state-error border-state-error/30" :
                             cat.category === 'police' ? "bg-state-warning/10 text-state-warning dark:text-state-warning border-state-warning/30" :
                             cat.category === 'transit' ? "bg-state-info/10 text-state-info dark:text-state-info border-state-info/30" :

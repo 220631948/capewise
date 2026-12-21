@@ -252,8 +252,8 @@ export const ProfilePage = () => {
         <p className="text-surface-600">Manage your personal information and map workspace defaults.</p>
       </div>
 
-      {error && <div className="p-3 bg-red-50 text-red-600 text-sm rounded-md border border-red-100">{error}</div>}
-      {success && <div className="p-3 bg-emerald-50 text-emerald-700 text-sm rounded-md border border-emerald-100">{success}</div>}
+      {error && <div className="p-3 bg-state-error-bg text-state-error text-sm rounded-md border border-state-error-border">{error}</div>}
+      {success && <div className="p-3 bg-state-success-bg text-state-success text-sm rounded-md border border-state-success-border">{success}</div>}
 
       <Card>
         <CardHeader>
@@ -340,7 +340,7 @@ export const ProfilePage = () => {
                   </Badge>
                 )}
                 {profile?.tenantId && (
-                  <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 uppercase text-[10px] font-bold">
+                  <Badge variant="outline" className="bg-state-warning-bg text-state-warning border-state-warning-border uppercase text-[10px] font-bold">
                     Tenant ID: {profile.tenantId}
                   </Badge>
                 )}
@@ -460,7 +460,7 @@ export const ProfilePage = () => {
                                checked={preferredLayers.includes(source.sourceId)} 
                                onChange={() => toggleLayerPreference(source.sourceId)}
                                aria-label={source.name}
-                               className="rounded border-surface-300 text-rose-600 focus:ring-rose-500"
+                               className="rounded border-surface-300 text-state-error focus:ring-state-error"
                                disabled={isSaving}
                             />
                             <span className="text-sm font-medium text-surface-900">{source.name}</span>
@@ -496,7 +496,7 @@ export const ProfilePage = () => {
            {!isEditingNotif ? (
               <div className="space-y-4">
                  <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.emailAlerts ?? true ? 'bg-emerald-100 text-emerald-700' : 'bg-surface-100 text-surface-400'}`}>
+                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.emailAlerts ?? true ? 'bg-state-success-bg text-state-success' : 'bg-surface-100 text-surface-400'}`}>
                        <Bell className="h-4 w-4" />
                     </div>
                     <div>
@@ -580,7 +580,7 @@ export const ProfilePage = () => {
                     : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
                 }`}
               >
-                <Sun className="h-6 w-6 mb-2 text-amber-500" />
+                <Sun className="h-6 w-6 mb-2 text-state-warning" />
                 <span className="text-sm font-medium">Light</span>
               </button>
               <button 
@@ -606,11 +606,11 @@ export const ProfilePage = () => {
                 onClick={() => setTheme('system')}
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'system' 
-                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-2 ring-emerald-500/20 font-bold' 
+                    ? 'border-state-success bg-state-success/15 text-state-success ring-2 ring-state-success/20 font-bold' 
                     : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
                 }`}
               >
-                <Monitor className="h-6 w-6 mb-2 text-emerald-500" />
+                <Monitor className="h-6 w-6 mb-2 text-state-success" />
                 <span className="text-sm font-medium">System</span>
               </button>
            </div>
