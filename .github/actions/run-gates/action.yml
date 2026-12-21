@@ -2,11 +2,12 @@
 # FILE: .github/actions/run-gates/action.yml
 # PURPOSE:
 #   Reusable composite action running the repo merge gates: ESLint
-#   (quiet, src/) and TypeScript typecheck. Consumed by CI workflows
-#   so gate definitions never drift between files.
+#   (frontend, backend, scripts, functions, and firestore.rules) and
+#   TypeScript typecheck. Consumed by CI workflows so gate definitions
+#   never drift between files.
 #
 # RESPONSIBILITIES:
-#   - Run the exact gate commands from AGENTS.md section 11 (Quality gates); AGENTS.md section 14 is the Gemini integration contract, not gates
+#   - Run the exact gate commands from AGENTS.md -> "Quality gates"
 #
 # ARCHITECTURE ROLE:
 #   Used after ./.github/actions/setup-node-npm in gate workflows.
@@ -24,7 +25,8 @@
 #     Step failure on any lint or type error
 #
 # CHANGE NOTES:
-#   - Keep flags identical to ci.yml validate job and AGENTS.md 11 (2026-10-27: corrected from a stale section-14 cite)
+#   - Keep flags identical to AGENTS.md -> "Quality gates" and package.json lint script
+#   - 2026-12-21: expanded ESLint targets to match PR #755 (src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules)
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
@@ -37,7 +39,7 @@ runs:
   steps:
     - name: Run ESLint
       shell: bash
-      run: npx eslint "src/" --quiet
+      run: npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
 
     - name: Run TypeScript typecheck
       shell: bash

@@ -54,7 +54,7 @@ Steps that must be green across the three parallel jobs:
 
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
-| `lint-typecheck-build` | ESLint | `npx eslint "src/" --quiet` (via `./.github/actions/run-gates`) | Zero unused/stale imports are compile failures |
+| `lint-typecheck-build` | ESLint | `npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend targets, and Firestore rules in one lint gate |
 | `lint-typecheck-build` | TypeScript | `npx tsc --noEmit` (via `./.github/actions/run-gates`) | Must emit zero errors |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
@@ -107,16 +107,12 @@ survey pipeline test) are excluded from the GitHub runner merge gate and run sep
 Run from the repo root before opening a PR:
 
 ```bash
-npx eslint --quiet "src/"
+npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
 npx tsc --noEmit
 npm run build
 ```
 
-`npm run lint` is `eslint src/ && tsc --noEmit`. Note the deliberate scope difference: the npm
-script lints only `src/`, while CI lints the `src/` glob too but the agent-core and script
-surfaces (`src/agent-core`, `server.ts`, `scripts/poc6-demo.ts`) are covered by
-`npx tsc --noEmit` and CI rather than by `npm run lint`. Quote the glob in zsh; an unquoted
-`--include=*.ts` fails with `zsh: no matches found`.
+`npm run lint` is `eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
 
 ## Tracked-file caveat
 
