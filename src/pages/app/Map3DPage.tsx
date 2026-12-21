@@ -45,11 +45,25 @@
  * ============================================================
  */
 import React, { useState } from 'react';
+import { Link } from 'react-router';
 import Map, { NavigationControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
-import { Globe, Compass, Navigation, ZoomIn, ZoomOut, AlertTriangle, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
+import {
+  Globe,
+  Compass,
+  Navigation,
+  ZoomIn,
+  ZoomOut,
+  AlertTriangle,
+  Maximize2,
+  Minimize2,
+  ShieldAlert,
+  ArrowLeft,
+  LayoutDashboard,
+  Menu,
+} from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
@@ -119,6 +133,10 @@ export const Map3DPage: React.FC = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
 
+  const openWorkspaceMenu = () => {
+    window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
+  };
+
   if (isSuperAdmin && browseMode !== 'general') {
     return (
       <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full">
@@ -145,12 +163,28 @@ export const Map3DPage: React.FC = () => {
               <span className="font-bold text-surface-900 block mb-1">💡 Administrative Guidelines:</span>
               To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, switch to general browse mode or trigger an impersonation session.
             </div>
-            <div className="pt-2 flex justify-center">
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
               <button
+                type="button"
                 onClick={() => setBrowseMode('general')}
-                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer"
+                className="inline-flex min-h-[44px] items-center justify-center px-4 py-2 bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-bold rounded-xl transition-colors shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
                 Switch to General Browse Mode
+              </button>
+              <Link
+                to="/app/map"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                Return to 2D Map
+              </Link>
+              <button
+                type="button"
+                onClick={openWorkspaceMenu}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <Menu className="h-4 w-4" aria-hidden="true" />
+                Workspace Menu
               </button>
             </div>
           </div>
@@ -214,6 +248,23 @@ export const Map3DPage: React.FC = () => {
                     <li>Ensure hardware acceleration is enabled in browser settings</li>
                     <li>Open this application outside sandboxed environments or iframe viewports</li>
                   </ul>
+                </div>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    to="/app/map"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  >
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    Return to 2D Map
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={openWorkspaceMenu}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 px-4 py-2 rounded-xl bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  >
+                    <Menu className="h-4 w-4" aria-hidden="true" />
+                    Workspace Menu
+                  </button>
                 </div>
              </div>
           </div>
@@ -281,6 +332,40 @@ export const Map3DPage: React.FC = () => {
 
         {/* Floating Side Info Panel / Viewpoints Selector */}
         <div className="absolute top-4 left-3 sm:left-4 z-10 flex flex-col gap-3 max-w-[calc(100vw-5.25rem)] sm:max-w-sm w-full">
+          {/* Persistent Compact Exit Navigation Bar */}
+          <nav
+            aria-label="3D Explorer Exit Navigation"
+            className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-1.5 border border-surface-200 dark:border-surface-300 flex items-center gap-1.5"
+          >
+            <button
+              type="button"
+              onClick={openWorkspaceMenu}
+              aria-label="Open Workspace Menu"
+              title="Open Workspace Menu"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-surface-800 hover:text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              <Menu className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Workspace</span>
+            </button>
+            <Link
+              to="/app/map"
+              aria-label="Return to 2D Interactive Map"
+              title="Return to 2D Interactive Map"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>2D Map</span>
+            </Link>
+            <Link
+              to="/app/dashboard"
+              aria-label="Go to Command Center"
+              title="Go to Command Center"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl text-surface-700 hover:text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </Link>
+          </nav>
+
           {/* Main Context Card */}
           <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
             <div className="flex items-center gap-2 mb-2">
