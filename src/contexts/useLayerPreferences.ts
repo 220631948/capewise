@@ -275,7 +275,7 @@ export function useLayerPreferences() {
       isMounted = false;
       window.removeEventListener('online', handleOnline);
     };
-  }, [user?.uid]);
+  }, [user]);
 
   const updatePreferences = useCallback(async (updates: Partial<LayerPreferences>) => {
     if (!user) throw new Error("Must be logged in to update layer preferences");

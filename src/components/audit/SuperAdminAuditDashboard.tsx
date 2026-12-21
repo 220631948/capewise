@@ -52,6 +52,7 @@ import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { useProfile } from '@/contexts/useProfile';
 import { Loader2, ServerCrash, Terminal, Globe, Calendar, Activity } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 // Since Recharts is requested typically via recharts library context
 import { BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, Cell } from 'recharts';
@@ -121,18 +122,28 @@ export const SuperAdminAuditDashboard = () => {
                  <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
                </div>
              ) : chartData.length > 0 ? (
-               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-                 <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                   <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748B' }} tickLine={false} axisLine={false} />
-                   <YAxis tick={{ fontSize: 10, fill: '#64748B' }} tickLine={false} axisLine={false} />
-                   <RechartsTooltip cursor={{ fill: '#1E293B' }} contentStyle={{ backgroundColor: '#0F172A', border: '1px solid #1E293B', borderRadius: '8px', fontSize: '12px', color: '#fff' }} />
-                   <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                     {chartData.map((entry, index) => (
-                       <Cell key={`cell-${index}`} fill={entry.name.includes('delete') || entry.name.includes('quota') ? '#ef4444' : '#6366f1'} />
-                     ))}
-                   </Bar>
-                 </BarChart>
-               </ResponsiveContainer>
+               <AccessibleChartContainer
+                 label="Global event analytics bar chart"
+                 summary={`Cross-tenant frequency distribution across ${chartData.length} event types.`}
+                 tableData={{
+                   caption: 'Global audit event frequency distribution',
+                   headers: ['Event Type', 'Count'],
+                   rows: chartData.map((entry) => [entry.name, entry.count]),
+                 }}
+               >
+                 <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
+                   <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                     <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748B' }} tickLine={false} axisLine={false} />
+                     <YAxis tick={{ fontSize: 10, fill: '#64748B' }} tickLine={false} axisLine={false} />
+                     <RechartsTooltip cursor={{ fill: '#1E293B' }} contentStyle={{ backgroundColor: '#0F172A', border: '1px solid #1E293B', borderRadius: '8px', fontSize: '12px', color: '#fff' }} />
+                     <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                       {chartData.map((entry, index) => (
+                         <Cell key={`cell-${index}`} fill={entry.name.includes('delete') || entry.name.includes('quota') ? '#ef4444' : '#6366f1'} />
+                       ))}
+                     </Bar>
+                   </BarChart>
+                 </ResponsiveContainer>
+               </AccessibleChartContainer>
              ) : (
                 <div className="w-full h-full flex items-center justify-center text-surface-500 text-xs">
                   No chart data to display
@@ -145,8 +156,8 @@ export const SuperAdminAuditDashboard = () => {
         <Card className="bg-surface-900 border-surface-800 shadow-xl flex flex-col">
            <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
               <div className="flex items-center gap-3">
-                 <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
-                    <ServerCrash className="w-5 h-5 text-rose-400" />
+                 <div className="w-10 h-10 rounded-xl bg-state-error/10 border border-state-error/20 flex items-center justify-center">
+                    <ServerCrash className="w-5 h-5 text-state-error" />
                  </div>
                  <div>
                    <CardTitle className="text-white text-base">Key Metrics</CardTitle>
@@ -161,13 +172,13 @@ export const SuperAdminAuditDashboard = () => {
               </div>
               <div className="flex items-center justify-between">
                  <span className="text-xs text-surface-400 font-medium font-sans">Active Impersonations</span>
-                 <span className="text-xl font-bold text-amber-400 font-mono">
+                 <span className="text-xl font-bold text-state-warning font-mono">
                     {logs.filter(l => l.action === 'impersonation_start').length - logs.filter(l => l.action === 'impersonation_end').length}
                  </span>
               </div>
               <div className="flex items-center justify-between">
                  <span className="text-xs text-surface-400 font-medium font-sans">User Deletions</span>
-                 <span className="text-xl font-bold text-rose-400 font-mono">
+                 <span className="text-xl font-bold text-state-error font-mono">
                     {logs.filter(l => l.action === 'user_soft_deleted').length}
                  </span>
               </div>
@@ -205,7 +216,7 @@ export const SuperAdminAuditDashboard = () => {
                   {/* Left block */}
                   <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                      <div className="flex items-center gap-2">
-                       <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-rose-500/10 border-rose-500/20 text-rose-400' : 'bg-primary-500/10 border-primary-500/20 text-primary-400'}`}>
+                       <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-state-error/10 border-state-error/20 text-state-error' : 'bg-primary-500/10 border-primary-500/20 text-primary-400'}`}>
                           {log.action}
                        </span>
                        <span className="text-[10px] text-surface-400 flex items-center gap-1 font-mono">
@@ -222,7 +233,7 @@ export const SuperAdminAuditDashboard = () => {
                   <div className="flex flex-col gap-1 shrink-0 w-full sm:w-1/3">
                     <span className="text-[10px] uppercase font-mono text-surface-500">Target ID: {log.targetId || 'N/A'}</span>
                     {log.justification && (
-                      <span className="text-[10px] font-mono text-amber-400/80 bg-amber-950/30 px-2 py-1 rounded truncate">
+                      <span className="text-[10px] font-mono text-state-warning/80 bg-state-warning/30 px-2 py-1 rounded truncate">
                         Note: {log.justification}
                       </span>
                     )}

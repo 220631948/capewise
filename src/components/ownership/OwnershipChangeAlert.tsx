@@ -47,18 +47,18 @@ export const OwnershipChangeAlert: React.FC<Props> = ({ event, className }) => {
   }
 
   return (
-    <div className={cn("bg-blue-50/50 p-3 rounded border border-blue-100", className)}>
+    <div className={cn("bg-primary-50/50 p-3 rounded border border-primary-100", className)}>
       <div className="flex items-start gap-2">
-        <AlertCircle className="w-4 h-4 text-blue-600 mt-0.5 shrink-0" />
+        <AlertCircle className="w-4 h-4 text-primary-600 mt-0.5 shrink-0" />
         <div className="flex flex-col gap-1 w-full">
-          <span className="text-xs font-bold text-blue-800 uppercase tracking-wider">
+          <span className="text-xs font-bold text-primary-800 uppercase tracking-wider">
             Ownership change detected
           </span>
-          <p className="text-[10px] text-blue-600/80 mb-2">
+          <p className="text-[10px] text-primary-600/80 mb-2">
             Ownership changes are detected using title deed transfer records.
           </p>
           
-          <div className="bg-surface-50 rounded p-2 border border-blue-100 text-xs text-surface-700 space-y-1">
+          <div className="bg-surface-50 rounded p-2 border border-primary-100 text-xs text-surface-700 space-y-1">
              {event.transferDate && (
                 <div className="flex justify-between">
                    <span className="text-surface-500">Transfer date:</span>

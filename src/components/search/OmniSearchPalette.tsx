@@ -90,7 +90,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useId, useCallback, Component, ErrorInfo } from 'react';
+import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router';
 import {
@@ -119,64 +119,22 @@ import { useErfSearch } from '@/hooks/useErfSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
+import { IconButton } from '@/components/ui/IconButton';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { DataConfidenceTier } from '@/types/confidence';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { cn } from '@/lib/utils';
+import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
+
+export { OmniSearchErrorBoundary };
 
 export type FilterMode = 'all' | 'address' | 'places' | 'ai' | 'layers';
 
 const ALGOLIA_INDEX_NAME = PROPERTIES_INDEX;
 
 const SpeechRecognition = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
-
-// Error boundary to catch React Error #310 and log component stack
-interface OmniSearchErrorBoundaryState {
-  hasError: boolean;
-  error: Error | null;
-}
-
-class OmniSearchErrorBoundary extends Component<
-  { children: React.ReactNode; fallback?: React.ReactNode },
-  OmniSearchErrorBoundaryState
-> {
-  state: OmniSearchErrorBoundaryState = { hasError: false, error: null };
-
-  static getDerivedStateFromError(error: Error): OmniSearchErrorBoundaryState {
-    return { hasError: true, error };
-  }
-
-  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[OmniSearchErrorBoundary] Caught React error:', error);
-    console.error('[OmniSearchErrorBoundary] Component stack:', errorInfo.componentStack);
-  }
-
-  render() {
-    if (this.state.hasError) {
-      if (this.props.fallback) {
-        return this.props.fallback;
-      }
-      return (
-        <div className="p-4 bg-state-error/10 border border-state-error/30 rounded-xl text-surface-900 dark:text-surface-100 text-xs space-y-2">
-          <p className="font-bold text-state-error">Search palette error</p>
-          <p className="text-[11px] text-surface-600 dark:text-surface-400">
-            {this.state.error?.message || 'An unexpected error occurred in the search palette.'}
-          </p>
-          <button
-            type="button"
-            onClick={() => this.setState({ hasError: false, error: null })}
-            className="px-3 py-1.5 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            Retry
-          </button>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
 
 interface OmniSearchPaletteProps {
   onSelectResult?: (result: any) => void;
@@ -581,7 +539,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     return () => {
       if (erfTimerRef.current) window.clearTimeout(erfTimerRef.current);
     };
-  }, [query, filterMode, results.length, googleResults.length, biasCenter.latitude, biasCenter.longitude]);
+  }, [query, filterMode, results.length, googleResults.length, biasCenter.latitude, biasCenter.longitude, erfSearchSuggestions]);
 
   // Merge erfResults into display when supplementing
   const erfHitsNormalized = (erfResults || []).map((r: any) => {
@@ -894,15 +852,15 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     const upper = z.toUpperCase();
     let style = "bg-primary-500/10 text-primary-700 dark:text-primary-300 border-primary-500/20";
     if (upper.startsWith('SR')) {
-      style = "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20";
+      style = "bg-state-success/10 text-state-success border-state-success/20";
     } else if (upper.startsWith('GR')) {
-      style = "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20";
+      style = "bg-primary-500/10 text-primary-700 dark:text-primary-300 border-primary-500/20";
     } else if (upper.startsWith('GB') || upper.startsWith('MU')) {
-      style = "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20";
+      style = "bg-primary-500/10 text-primary-700 dark:text-primary-300 border-primary-500/20";
     } else if (upper.startsWith('GI') || upper.startsWith('IND')) {
-      style = "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20";
+      style = "bg-state-warning/10 text-state-warning border-state-warning/20";
     } else if (upper.startsWith('OS')) {
-      style = "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20";
+      style = "bg-state-success/10 text-state-success border-state-success/20";
     }
     return { code: z, style };
   };
@@ -979,7 +937,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
       {isOpen && createPortal(
-        <OmniSearchErrorBoundary fallback={<div className="p-4 text-center text-state-error">Search palette failed to load. Please refresh the page.</div>}>
+        <OmniSearchErrorBoundary onClose={() => setIsOpen(false)}>
           <div
             data-overlay-modal-lock="true"
             className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-surface-900/75 backdrop-blur-sm animate-in fade-in duration-150"
@@ -1048,7 +1006,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   className={cn(
                     "p-1.5 rounded-lg border transition-all cursor-pointer",
                     isListening
-                      ? "bg-rose-50 border-rose-300 text-rose-600 animate-pulse dark:bg-rose-950 dark:border-rose-800"
+                      ? "bg-state-error-bg border-state-error-border text-state-error animate-pulse"
                       : "border-surface-200 text-surface-400 hover:text-surface-600 hover:bg-surface-100"
                   )}
                   title={isListening ? "Stop voice search" : "Voice search (en-ZA)"}
@@ -1091,7 +1049,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <MapPin className="w-3 h-3 text-rose-400" />
+                <MapPin className="w-3 h-3 text-state-error" />
                 <span>Address / Erf Number</span>
               </button>
               <button
@@ -1103,7 +1061,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <Search className="w-3 h-3 text-sky-400" />
+                <Search className="w-3 h-3 text-primary-400" />
                 <span>Places (Google)</span>
               </button>
               <button
@@ -1126,7 +1084,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <Layers className="w-3 h-3 text-emerald-400" />
+                <Layers className="w-3 h-3 text-state-success" />
                 <span>Layer & Styler Filter</span>
               </button>
             </div>
@@ -1186,7 +1144,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <div className="space-y-1.5 p-2">
                   <div className="flex items-center justify-between pb-1">
                     <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-emerald-500" />
+                      <Layers className="w-3.5 h-3.5 text-state-success" />
                       Map Layers & Stylers ({matchingLayers.length})
                     </span>
                   </div>
@@ -1200,7 +1158,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           className={cn(
                             "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer",
                             isActive
-                              ? "bg-emerald-500/15 border-emerald-500/30"
+                              ? "bg-state-success/15 border-state-success/30"
                               : "bg-surface-100/50 border-surface-200 hover:bg-surface-200/60"
                           )}
                         >
@@ -1218,22 +1176,25 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               </span>
                             </div>
                           </div>
-                          <button
+                          <IconButton
                             type="button"
+                            size="sm"
+                            variant="ghost"
+                            icon={isActive ? Eye : EyeOff}
+                            label={isActive ? `Disable ${layer.name} layer` : `Enable ${layer.name} layer`}
+                            title={isActive ? "Disable Layer" : "Enable Layer"}
+                            aria-pressed={isActive}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleLayerItem(layer.id);
                             }}
                             className={cn(
-                              "p-1 rounded-md text-xs font-bold transition-colors shrink-0 ml-2",
+                              "shrink-0 ml-2",
                               isActive
-                                ? "text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60"
+                                ? "text-state-success bg-state-success-bg"
                                 : "text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
                             )}
-                            title={isActive ? "Disable Layer" : "Enable Layer"}
-                          >
-                            {isActive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                          </button>
+                          />
                         </div>
                       );
                     })}
@@ -1289,7 +1250,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                               {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 font-semibold flex items-center gap-0.5 shrink-0">
+                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
                                   ⚡ Instant
                                 </span>
                               )}
@@ -1318,7 +1279,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                               {isLowLying && (
-                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-700 dark:text-state-info border border-cyan-500/20 shrink-0" title="Low-lying stormwater retention basin">
+                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-state-info border border-primary-500/20 shrink-0" title="Low-lying stormwater retention basin">
                                   🌊 Low-Lying
                                 </span>
                               )}
@@ -1343,7 +1304,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                         {/* Right column: Last valuation (if available) + Arrow icon */}
                         <div className="flex items-center gap-2 shrink-0 ml-3">
                           {hit.lastValuation && (
-                            <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            <span className="text-xs font-mono font-bold text-state-success">
                               R {(Number(hit.lastValuation) / 1000000).toFixed(1)}M
                             </span>
                           )}
@@ -1438,7 +1399,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">Esc</kbd> Close
                 </span>
               </div>
-              <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
+              <span className="font-mono font-medium text-state-success">
                 EPSG:4326 Coordinate Sync
               </span>
             </div>

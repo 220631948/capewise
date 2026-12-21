@@ -123,7 +123,7 @@ export function useProjects() {
         setIsLoading(false);
       }
     }
-  }, [user?.uid, (user as any)?.tenantId]);
+  }, [user]);
 
   useEffect(() => {
     let mounted = true;
