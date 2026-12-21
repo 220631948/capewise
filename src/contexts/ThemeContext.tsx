@@ -50,10 +50,6 @@
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { auth, db } from '@/lib/firebase';
-import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { updateDoc } from '@/lib/safeFirestore';
 import { useAppStore, type Theme } from '@/store/appStore';
 
 type ThemeProviderProps = {
@@ -94,45 +90,49 @@ export function ThemeProvider({
     }
   });
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const authUser = useAppStore((s) => s.user);
 
-  // The auth subscription must NOT re-subscribe on every toggle, so the comparison reads
+  // The auth sync must NOT re-run on every toggle, so the comparison reads
   // the latest theme through a ref instead of capturing it in the effect's dependency array.
   const themeRef = useRef(theme);
   themeRef.current = theme;
 
-  // Sync with Firestore theme storage of authenticated user via getDoc
+  // Sync with Firestore theme storage only after Firebase auth has loaded an authenticated user.
   useEffect(() => {
+    const uid = authUser?.uid;
+    if (!uid) return;
     let isMounted = true;
 
-    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        try {
-          const docRef = doc(db, 'user_profiles', user.uid);
-          const snap = await getDoc(docRef);
-          if (isMounted && snap.exists()) {
-            const fbTheme = snap.data()?.theme as Theme | undefined;
-            if (fbTheme && ['light', 'dark', 'system'].includes(fbTheme) && fbTheme !== themeRef.current) {
-              setThemeState(fbTheme);
-              try {
-                localStorage.setItem(storageKey, fbTheme);
-              } catch {
-                /* storage unavailable: the in-memory theme still applies */
-              }
+    void (async () => {
+      try {
+        const [{ doc, getDoc }, { db }] = await Promise.all([
+          import('firebase/firestore'),
+          import('@/lib/firebase'),
+        ]);
+        if (!isMounted) return;
+        const docRef = doc(db, 'user_profiles', uid);
+        const snap = await getDoc(docRef);
+        if (isMounted && snap.exists()) {
+          const fbTheme = snap.data()?.theme as Theme | undefined;
+          if (fbTheme && ['light', 'dark', 'system'].includes(fbTheme) && fbTheme !== themeRef.current) {
+            setThemeState(fbTheme);
+            try {
+              localStorage.setItem(storageKey, fbTheme);
+            } catch {
+              /* storage unavailable: the in-memory theme still applies */
             }
           }
-        } catch (err) {
-          console.warn('[THEME] Firestore getDoc theme error:', err);
         }
+      } catch (err) {
+        console.warn('[THEME] Firestore getDoc theme error:', err);
       }
-    });
+    })();
 
     return () => {
       isMounted = false;
-      unsubscribeAuth();
     };
-    // theme intentionally NOT a dependency: it was re-subscribing onAuthStateChanged
-    // (and re-reading the profile doc) on every single toggle.
-  }, [storageKey]);
+    // theme intentionally NOT a dependency: it would re-read the profile doc on every toggle.
+  }, [authUser?.uid, storageKey]);
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -177,10 +177,15 @@ export function ThemeProvider({
       setThemeState(newTheme);
       useAppStore.setState({ theme: newTheme });
 
-      // If logged in, update user profile doc in Firestore
-      const user = auth.currentUser;
+      // If logged in, dynamically load Firestore and persist theme to user profile doc
+      const user = useAppStore.getState().user;
       if (user) {
         try {
+          const [{ doc }, { db }, { updateDoc }] = await Promise.all([
+            import('firebase/firestore'),
+            import('@/lib/firebase'),
+            import('@/lib/safeFirestore'),
+          ]);
           const docRef = doc(db, 'user_profiles', user.uid);
           await updateDoc(docRef, {
             theme: newTheme,

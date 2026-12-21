@@ -57,8 +57,6 @@
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { doc, getDocFromServer } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 
 export type ServiceStatus = 'operational' | 'degraded' | 'offline' | 'checking';
@@ -140,6 +138,11 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
           let errMsg = '';
           
           try {
+            // Dynamically import Firestore only when the reachability probe actually runs
+            const [{ doc, getDocFromServer }, { db }] = await Promise.all([
+              import('firebase/firestore'),
+              import('@/lib/firebase'),
+            ]);
             // Fast check with short timeout
             const timeoutPromise = new Promise((_, reject) => 
               setTimeout(() => reject(new Error('timeout')), 3000)

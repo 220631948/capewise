@@ -61,7 +61,12 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { useDebouncedValue } from './useDebouncedValue';
 import { resolveCanonicalId } from '@/registry/mapLayerRegistry';
-import { clearAllLocalPreferences } from '@/utils/preferencesIndexedDB';
+import {
+  MAP_SESSION_STORAGE_KEY as STORAGE_KEY,
+  clearAllMapLocalState,
+} from '@/lib/mapLocalStateCleanup';
+
+export { clearAllMapLocalState };
 
 export interface MapSessionState {
   schemaVersion?: number;
@@ -75,8 +80,6 @@ export interface MapSessionState {
 
 /** Bumping this version invalidates all previously-stored sessions. */
 const SCHEMA_VERSION = 1;
-
-const STORAGE_KEY = 'capewise_map_session_state';
 
 // Canonical layer ids per mapLayerRegistry (P2). Firestore
 // userPreferences/{uid} remains the conflict winner over this snapshot:
@@ -130,29 +133,6 @@ export function getSavedMapSessionState(): MapSessionState {
     console.warn('Failed to parse saved map session state from local storage:', err);
   }
   return DEFAULT_SESSION_STATE;
-}
-
-/**
- * Clears ALL local map state for the current device — called on logout
- * to prevent cross-user state bleed on shared devices (Decision A, 2026-09-28).
- * Clears: localStorage capewise_map_session_state, all capewise_layer_prefs_*
- * keys, and both IndexedDB stores (layer_preferences + sync_queue).
- */
-export function clearAllMapLocalState(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-    // Remove all UID-scoped layer preference caches
-    const keysToRemove = Object.keys(localStorage)
-      .filter(k => k.startsWith('capewise_layer_prefs_'));
-    keysToRemove.forEach(k => localStorage.removeItem(k));
-  } catch (err) {
-    console.warn('clearAllMapLocalState localStorage failed:', err);
-  }
-  // Clear IndexedDB stores (best-effort async — not awaited on logout)
-  clearAllLocalPreferences().catch(err =>
-    console.warn('clearAllMapLocalState IDB failed:', err)
-  );
 }
 
 export interface UseMapSessionPersistenceOptions {

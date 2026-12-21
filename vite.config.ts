@@ -165,17 +165,32 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-algolia';
   }
-  // ── UI primitives & icons (Radix, Lucide, styling, motion) ────────────────
+  // ── Radix UI primitives (vendor-radix) ─────────────────────────────────────
+  // Keep lightweight react-slot/react-compose-refs (used by Button on `/`) out
+  // of vendor-radix so unused Radix overlay primitives stay off the landing
+  // eager preload graph.
   if (
-    id.includes('/@radix-ui/') ||
-    id.includes('/framer-motion/') ||
-    id.includes('/node_modules/motion/') ||
-    id.includes('/lucide-react/') ||
-    id.includes('/class-variance-authority/') ||
-    id.includes('/clsx/') ||
-    id.includes('/tailwind-merge/')
+    id.includes('/@radix-ui/') &&
+    !id.includes('/@radix-ui/react-slot/') &&
+    !id.includes('/@radix-ui/react-compose-refs/')
   ) {
-    return 'vendor-ui';
+    return 'vendor-radix';
+  }
+  // ── Legacy Framer Motion (vendor-framer-motion) ────────────────────────────
+  if (id.includes('/framer-motion/')) {
+    return 'vendor-framer-motion';
+  }
+  // ── Canonical Motion animation runtime (vendor-motion) ─────────────────────
+  if (
+    id.includes('/node_modules/motion/') ||
+    id.includes('/node_modules/motion-dom/') ||
+    id.includes('/node_modules/motion-utils/')
+  ) {
+    return 'vendor-motion';
+  }
+  // ── Lucide icon library (vendor-icons) ─────────────────────────────────────
+  if (id.includes('/lucide-react/')) {
+    return 'vendor-icons';
   }
   // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
   if (
@@ -216,9 +231,16 @@ export default defineConfig(({mode}) => {
           // group; every other module id still routes through manualChunks().
           codeSplitting: {
             groups: [
+              {
+                name: 'vendor-react',
+                test: /\/node_modules\/(?:react|react-dom|react-router|react-router-dom|react-is|scheduler|use-sync-external-store|prop-types)(?:\/|$)/,
+                priority: 20,
+              },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
-              { name: manualChunks },
+              { name: 'vendor-radix-slot', test: /\/@radix-ui\/react-(?:slot|compose-refs)\//, priority: 10 },
+              { name: 'vendor-tslib', test: /\/node_modules\/tslib\//, priority: 10 },
+              { name: manualChunks, debugName: 'manual-chunks' },
             ],
           },
         },
