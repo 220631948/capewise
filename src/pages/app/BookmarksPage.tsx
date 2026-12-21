@@ -121,7 +121,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
 };
 
 export const BookmarksPage = () => {
-   const { bookmarks, isLoading, error } = useBookmarks();
+   const { bookmarks, isLoading, error, fetchBookmarks } = useBookmarks();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
@@ -144,7 +144,11 @@ export const BookmarksPage = () => {
    if (error) {
       return (
          <div className="p-8 max-w-4xl mx-auto flex justify-center">
-            <ErrorState title="Failed to load bookmarks" description={error} />
+            <ErrorState
+               title="Failed to load bookmarks"
+               description={error}
+               onRetry={() => void fetchBookmarks()}
+            />
          </div>
       );
    }

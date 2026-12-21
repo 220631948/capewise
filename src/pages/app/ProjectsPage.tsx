@@ -45,7 +45,7 @@ import { useProjects } from '@/hooks/useProjects';
 import { Link, useNavigate } from 'react-router';
 
 export const ProjectsPage = () => {
-   const { projects, isLoading, error, createProject } = useProjects();
+   const { projects, isLoading, error, fetchProjects, createProject } = useProjects();
    const [searchQuery, setSearchQuery] = useState('');
    const [isCreating, setIsCreating] = useState(false);
    const [newTitle, setNewTitle] = useState('');
@@ -70,7 +70,11 @@ export const ProjectsPage = () => {
    if (error) {
       return (
          <div className="p-8 max-w-4xl mx-auto flex justify-center">
-            <ErrorState title="Failed to load projects" description={error} />
+            <ErrorState
+               title="Failed to load projects"
+               description={error}
+               onRetry={() => void fetchProjects()}
+            />
          </div>
       );
    }
