@@ -13,7 +13,7 @@
  *   - Verify zero public CTAs in PublicLayout and landing sections route to /register-tenant
  *   - Verify SignUpPage and SignInPage do not render logged-out /register-tenant links
  *   - Verify RegisterTenantPage preserves state={{ from: location }}
- *   - Verify TenantAuthGuard renders WorkspaceOnboardingModal without mounting children
+ *   - Verify TenantAuthGuard redirects unprovisioned users to /register-tenant with return-to-route state
  *
  * ARCHITECTURE ROLE:
  *   Automated regression suite for the inline workspace onboarding flow.
@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Created for guided inline workspace onboarding modal.
+ *   - 2026-12-21: Aligned TenantAuthGuard routing assertion with master auto-provisioning redirect contract (fde7e70b).
  *
  * AI AGENT NOTES:
  *   - Runs via `tsx --test src/components/__tests__/WorkspaceOnboardingModal.unit.test.ts`.
@@ -157,10 +158,10 @@ describe('Public CTA & Auth onboarding routing contracts', () => {
     assert.match(appSrc, /path="\/register-tenant"/);
   });
 
-  it('TenantAuthGuard renders WorkspaceOnboardingModal inline without redirecting to /register-tenant', () => {
+  it('TenantAuthGuard redirects unprovisioned users to /register-tenant while preserving state={{ from: location }}', () => {
     const guardSrc = readRepoFile('src/components/TenantAuthGuard.tsx');
-    assert.match(guardSrc, /<WorkspaceOnboardingModal\s*\/>/);
-    assert.doesNotMatch(guardSrc, /<Navigate\s+to="\/register-tenant"/);
+    assert.match(guardSrc, /<Navigate\s+to="\/register-tenant"\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace\s*\/>/);
+    assert.match(guardSrc, /location\.pathname\s*===\s*['"]\/register-tenant['"]/);
   });
 
   it('WorkspaceOnboardingModal meets WCAG modal & token guardrails', () => {
