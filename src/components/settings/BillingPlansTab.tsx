@@ -318,10 +318,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   if (!canManageBilling) {
     return (
       <div
-        className="p-6 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900 flex items-start gap-3"
+        className="p-6 rounded-2xl border border-state-warning-border bg-state-warning-bg text-state-warning flex items-start gap-3"
         data-testid="billing-forbidden"
       >
-        <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+        <ShieldAlert className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
         <div className="space-y-1">
           <h3 className="text-sm font-bold">Billing Access Restricted</h3>
           <p className="text-xs leading-relaxed">
@@ -343,9 +343,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
   if (error) {
     return (
-      <div className="p-6 rounded-2xl border border-rose-200 bg-rose-50 text-rose-900 space-y-4" data-testid="billing-error">
+      <div className="p-6 rounded-2xl border border-state-error-border bg-state-error-bg text-state-error space-y-4" data-testid="billing-error">
         <div className="flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-5 h-5 text-state-error shrink-0 mt-0.5" />
           <div>
             <h3 className="text-sm font-bold">Could not load billing details</h3>
             <p className="text-xs mt-1">{error}</p>
@@ -394,8 +394,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
       {/* PayFast return banners */}
       {billingReturnStatus === 'success' && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-3 text-xs font-medium">
-          <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+        <div className="p-4 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center gap-3 text-xs font-medium">
+          <Check className="w-4 h-4 text-state-success shrink-0" />
           <span>
             Payment submitted via PayFast. Your subscription tier, seat limit, and monthly export quota update automatically once the ITN confirmation settles.
           </span>
@@ -403,15 +403,15 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       )}
 
       {billingReturnStatus === 'cancelled' && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-3 text-xs font-medium">
-          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+        <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-center gap-3 text-xs font-medium">
+          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
           <span>PayFast checkout was canceled. Your current workspace plan has not been changed.</span>
         </div>
       )}
 
       {!pspConfigured && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs">
-          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs">
+          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
           <span>
             PayFast checkout is currently in fail-closed mode because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.
           </span>
@@ -419,8 +419,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       )}
 
       {checkoutError && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 flex items-start gap-3 text-xs font-medium">
-          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-xl bg-state-error-bg border border-state-error-border text-state-error flex items-start gap-3 text-xs font-medium">
+          <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
           <span>{checkoutError}</span>
         </div>
       )}
@@ -437,8 +437,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                   subscription?.cancelAtPeriodEnd
-                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                    : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    ? 'bg-state-warning-bg text-state-warning border border-state-warning-border'
+                    : 'bg-state-success-bg text-state-success border border-state-success-border'
                 }`}
               >
                 {subscription?.cancelAtPeriodEnd ? 'Cancels at period end' : subscription?.status || 'active'}
@@ -470,7 +470,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 variant="outline"
                 onClick={() => setShowCancelConfirm(true)}
                 disabled={canceling}
-                className="text-xs text-rose-700 border-rose-200 hover:bg-rose-50"
+                className="text-xs text-state-error border-state-error-border hover:bg-state-error/15"
               >
                 <XCircle className="w-3.5 h-3.5 mr-1.5" />
                 Cancel Auto-Renewal
@@ -494,7 +494,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             <div className="h-2 w-full bg-surface-200 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-300 ${
-                  seatPct >= 90 ? 'bg-rose-500' : 'bg-emerald-500'
+                  seatPct >= 90 ? 'bg-state-error' : 'bg-state-success'
                 }`}
                 style={{ width: `${seatPct}%` }}
               />
@@ -519,7 +519,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             <div className="h-2 w-full bg-surface-200 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-300 ${
-                  exportPct >= 90 ? 'bg-amber-500' : 'bg-primary-500'
+                  exportPct >= 90 ? 'bg-state-warning' : 'bg-primary-500'
                 }`}
                 style={{ width: `${exportPct}%` }}
               />
@@ -567,7 +567,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                       </span>
                     )}
                     {isCurrent && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-state-success-bg text-state-success">
                         Active
                       </span>
                     )}
@@ -585,7 +585,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                   <ul className="space-y-2 pt-2 border-t border-surface-200">
                     {plan.features.map((feature) => (
                       <li key={feature} className="flex items-start gap-2 text-xs text-surface-700">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <Check className="w-3.5 h-3.5 text-state-success shrink-0 mt-0.5" />
                         <span>{feature}</span>
                       </li>
                     ))}
@@ -678,10 +678,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                           inv.status === 'succeeded'
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-state-success-bg text-state-success'
                             : inv.status === 'pending'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-rose-100 text-rose-800'
+                              ? 'bg-state-warning-bg text-state-warning'
+                              : 'bg-state-error-bg text-state-error'
                         }`}
                       >
                         {inv.status}

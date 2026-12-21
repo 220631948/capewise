@@ -134,10 +134,10 @@ export const TenantAddUserPage: React.FC = () => {
         <form onSubmit={handleInvite} className="p-6 space-y-6">
           {inviteSentMessage && (
             <div
-              className="bg-emerald-50 text-emerald-900 p-4 rounded-xl text-sm border border-emerald-200 flex items-start gap-3"
+              className="bg-state-success-bg text-state-success p-4 rounded-xl text-sm border border-state-success-border flex items-start gap-3"
               data-testid="invite-sent-banner"
             >
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-state-success shrink-0 mt-0.5" />
               <div className="space-y-2">
                 <p className="font-medium">{inviteSentMessage}</p>
                 <Button type="button" size="sm" variant="outline" onClick={() => navigate('/app/team')}>
@@ -149,7 +149,7 @@ export const TenantAddUserPage: React.FC = () => {
 
           {seatLimitError && (
             <div
-              className="bg-amber-50 text-amber-950 p-4 rounded-xl text-sm border border-amber-300 space-y-3"
+              className="bg-state-warning-bg text-state-warning p-4 rounded-xl text-sm border border-state-warning-border space-y-3"
               data-testid="seat-limit-upgrade-banner"
             >
               <p className="font-semibold">{seatLimitError.message}</p>
@@ -163,7 +163,7 @@ export const TenantAddUserPage: React.FC = () => {
                   Upgrade Plan in Billing &amp; Plans
                 </Link>
                 {seatLimitError.maxUsers > 0 && (
-                  <span className="text-xs font-mono text-amber-800">
+                  <span className="text-xs font-mono text-state-warning">
                     Seats used: {seatLimitError.currentUsers} / {seatLimitError.maxUsers}
                   </span>
                 )}

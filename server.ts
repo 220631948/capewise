@@ -366,7 +366,6 @@ import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/pe
 import {
   PaymentGatewayService,
   MockPaymentProvider,
-  PayFastPaymentProvider,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
