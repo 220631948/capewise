@@ -337,6 +337,15 @@ import {
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
+import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
+import {
+  createTenantOverlayDescriptorHandler,
+  createTenantOverlayRebuildHandler,
+} from './src/server/routes/tenantOverlayRoutes.ts';
+import {
+  createAzureTenantOverlayBlobStore,
+  startTenantOverlayWorker,
+} from './src/backend/tenantOverlayWorker.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -4717,153 +4726,23 @@ Your answers MUST adhere to the following rules:
   });
   const tileCache: Record<string, any> = {};
 
-  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-    const { z, x, y } = req.params;
+  const propertiesTileFallbackHandler = createPropertiesTileFallbackHandler({
+    getDb: () => getDb() as any,
+    parcelsStore: CADASTRE_PARCELS_STORE,
+  });
+
+  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res, next) => {
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
-
-    res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
-    res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Tenant filter: which tenantId values are allowed through for this caller.
     const allowedTenant = (docTenantId: string | undefined | null): boolean => {
       if (isSuper) return true; // super_admin sees all tenant data
       if (!docTenantId) return true; // public / reference data without tenant stamp
       return docTenantId === callerTenant;
     };
-
-    try {
-      const cacheKey = `property_data_tiles_${callerTenant || 'public'}`;
-      let tileIndex = tileCache[cacheKey];
-      
-      if (!tileIndex) {
-         const features: GeoJSON.Feature[] = [];
-         
-         // 1. Query property_data if populated (tenant-filtered)
-         try {
-           const snapshot = await db.collection('property_data').get();
-           snapshot.forEach(doc => {
-              const data = doc.data();
-              if (!allowedTenant(data.tenantId)) return;
-              if (data.coordinates && Array.isArray(data.coordinates)) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Polygon',
-                      coordinates: data.coordinates
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuation?.estimatedValue || 0,
-                      riskScore: data.risk?.totalScore || 0,
-                      propertyType: data.propertyType || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              } else if (data.location?.lat && data.location?.lng) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Point',
-                      coordinates: [data.location.lng, data.location.lat]
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuation?.estimatedValue || 0,
-                      riskScore: data.risk?.totalScore || 0,
-                      propertyType: data.propertyType || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              }
-           });
-         } catch (e: any) {
-           console.warn('[TILES] Failed to query property_data:', e?.message || e);
-         }
-
-         // 2. Query erfs collection for polygon parcels (tenant-filtered)
-         try {
-           const erfsSnap = await db.collection('erfs').limit(500).get();
-           erfsSnap.forEach(doc => {
-              const data = doc.data();
-              if (!allowedTenant(data.tenantId)) return;
-              if (data.coordinates && Array.isArray(data.coordinates) && data.coordinates.length > 0) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Polygon',
-                      coordinates: data.coordinates
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuationZar || 0,
-                      propertyType: data.propertyType || '',
-                      suburb: data.allotmentArea || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              }
-           });
-         } catch (e: any) {
-           console.warn('[TILES] Failed to query erfs collection:', e?.message || e);
-         }
-
-         // 3. Fallback to authoritative CADASTRE_PARCELS_STORE polygon fixtures (public reference data)
-         const hasPolygons = features.some(f => f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon');
-         if (!hasPolygons && Array.isArray(CADASTRE_PARCELS_STORE)) {
-           for (const p of CADASTRE_PARCELS_STORE) {
-             features.push({
-               type: 'Feature',
-               geometry: {
-                 type: 'Polygon',
-                 coordinates: p.coordinates as unknown as number[][][]
-               },
-               properties: {
-                 id: p.id,
-                 objectId: p.objectId,
-                 erfNumber: p.erfNumber,
-                 suburb: p.suburb,
-                 zoning: p.zoningDescription,
-                 valuation: p.valuationZar,
-                 address: p.address,
-                 tenantId: ''
-               }
-             });
-           }
-         }
-         
-         const geojson: GeoJSON.FeatureCollection = {
-            type: 'FeatureCollection',
-            features
-         };
-         
-         // Generate index up to zoom 20 for full cadastral resolution
-         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 });
-         tileCache[cacheKey] = tileIndex;
-         
-         // Setup cache expiration (15 mins)
-         setTimeout(() => {
-            delete tileCache[cacheKey];
-         }, 15 * 60 * 1000);
-      }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
-      }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ 'properties': tile }));
-      res.send(pbfBuffer);
-    } catch (err: any) {
-      console.error('Properties Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
-    }
+    void allowedTenant;
+    res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
+    return propertiesTileFallbackHandler(req, res, next);
   });
 
   // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
@@ -5884,6 +5763,40 @@ Your answers MUST adhere to the following rules:
       res.status(status).json({ error: message });
     }
   });
+
+  // Pre-built tenant property overlay descriptor & async rebuild endpoints.
+  // Enforces strict tenant isolation and mints short-lived read-only Azure Blob SAS URLs.
+  app.get(
+    '/api/tiles/tenant-overlay/descriptor',
+    azureStorageLimiter,
+    requireAuth(),
+    createTenantOverlayDescriptorHandler({
+      getDb: () => getDb() as any,
+      getAzureStorageConfig,
+    }),
+  );
+
+  app.post(
+    '/api/tiles/tenant-overlay/rebuild',
+    azureStorageLimiter,
+    requireAuth(),
+    createTenantOverlayRebuildHandler({
+      getDb: () => getDb() as any,
+    }),
+  );
+
+  // Start background worker for `_jobs` `tile_recompute` tasks when Firestore and Azure Blob are configured.
+  const overlayAzureCfg = getAzureStorageConfig();
+  const overlayDb = getDb();
+  if (overlayAzureCfg && overlayDb) {
+    startTenantOverlayWorker({
+      db: overlayDb as any,
+      blobStore: createAzureTenantOverlayBlobStore({
+        connectionString: overlayAzureCfg.connectionString,
+        container: overlayAzureCfg.container,
+      }),
+    });
+  }
 
   // ==========================================
   // CLOUD SQL & FIREBASE DUAL STORAGE ENDPOINTS
