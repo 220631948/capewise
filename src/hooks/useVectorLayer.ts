@@ -551,7 +551,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       setLoading(false);
       dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null });
     }
-  }, [isActive]);
+  }, [isActive, layerConfig.id]);
 
   useEffect(() => {
     if (!map) return;

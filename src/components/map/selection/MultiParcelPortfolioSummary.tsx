@@ -236,7 +236,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           <button
             type="button"
             onClick={onClearAll}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-colors cursor-pointer"
             title="Clear all selected parcels"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -362,7 +362,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                         e.stopPropagation();
                         onRemoveParcel(parcel.erfNumber);
                       }}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-[color,background-color,border-color,opacity,transform] focus:opacity-100"
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-[color,background-color,border-color,opacity,transform] focus:opacity-100"
                       title="Remove from selection"
                       aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
                     >

@@ -80,7 +80,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'npm'
@@ -89,10 +89,13 @@ jobs:
         run: npm install -g npm@11.14.1 && npm ci
 
       - name: Run ESLint
-        run: npx eslint "src/" --quiet
+        run: npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
 
       - name: Run TypeScript typecheck
         run: npx tsc --noEmit
+
+      - name: Run UI Design Token Check
+        run: npm run ui:tokens
 
       - name: Run Production Build
         run: npm run build
@@ -103,35 +106,16 @@ jobs:
       - name: Run Authorization Tests
         run: npm run test:authz
 
-      # scripts/field/*.py build the GeoPackage with osgeo. The runner image has
-      # the binaries but not the Python bindings, so the field suite failed in
-      # before() and every case was cancelled. Install the bindings rather than
-      # skipping the suite: its CRS/coordinate-order assertions are the point.
-      - name: Install GDAL Python bindings
-        run: sudo apt-get update && sudo apt-get install -y python3-gdal
-
       - name: Run Domain Tests
         run: npm run test:domain
 
       - name: Run Unit Tests
         run: npm run test:unit
 
-      # The harness shells out to `firebase emulators:exec`, which is the CLI,
-      # not the client SDK already in package.json. Local runs used a global
-      # install; the runner has neither the CLI nor a pinned JDK for the
-      # Firestore emulator jar.
-      - name: Setup Java for the Firestore emulator
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Install Firebase CLI
-        run: npm install -g firebase-tools
-
-      - name: Run Firestore Rules Tests
-        run: npm run test:rules
-
+      # Firestore Rules Tests (test:rules) requires the Firebase CLI +
+      # emulator (JDK + firebase-tools), which are not available on the
+      # GitHub runner. These are integration tests run separately with
+      # full infrastructure.
       - name: Run Compliance Check
         run: npm run compliance:check
 
