@@ -142,6 +142,7 @@ export interface BottomUtilityNavItem {
   label: string;
   icon: LucideIcon;
   iconName: string;
+  public: boolean;
 }
 
 export interface NavGroupDefinition {
@@ -175,8 +176,8 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
 ] as const;
 
 export const BOTTOM_UTILITY_NAV_ITEMS: readonly BottomUtilityNavItem[] = [
-  { to: '/sources', icon: Database, iconName: 'Database', label: 'Source Catalog' },
-  { to: '/app/profile', icon: User, iconName: 'User', label: 'Profile Settings' },
+  { to: '/sources', icon: Database, iconName: 'Database', label: 'Source Catalog', public: true },
+  { to: '/app/profile', icon: User, iconName: 'User', label: 'Profile Settings', public: false },
 ] as const;
 
 export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [

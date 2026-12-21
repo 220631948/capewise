@@ -29,6 +29,9 @@
  *
  * CHANGE NOTES:
  *   - TOAST_LIMIT = 3; TOAST_REMOVE_DELAY = 5000ms
+ *   - 2026-12-21: Promptly remove dismissed toasts and clear per-toast timers
+ *     so Undo ToastAction dismiss() closes immediately while auto-dismiss still
+ *     keeps undo toasts visible for the full 5-second recovery window.
  *
  * AI AGENT NOTES:
  *   - Use the exported toast() outside React components (non-hook call)
@@ -75,19 +78,27 @@ interface State {
 
 const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
-const addToRemoveQueue = (toastId: string) => {
-  if (toastTimeouts.has(toastId)) return;
-  const timeout = setTimeout(() => {
+const clearToastTimeout = (toastId?: string) => {
+  if (toastId === undefined) {
+    toastTimeouts.forEach((timeout) => clearTimeout(timeout));
+    toastTimeouts.clear();
+    return;
+  }
+  const existing = toastTimeouts.get(toastId);
+  if (existing !== undefined) {
+    clearTimeout(existing);
     toastTimeouts.delete(toastId);
-    dispatch({ type: "REMOVE_TOAST", toastId });
-  }, TOAST_REMOVE_DELAY);
-  toastTimeouts.set(toastId, timeout);
+  }
 };
 
 export const reducer = (state: State, action: Action): State => {
   switch (action.type) {
-    case "ADD_TOAST":
-      return { ...state, toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT) };
+    case "ADD_TOAST": {
+      const combined = [action.toast, ...state.toasts];
+      const kept = combined.slice(0, TOAST_LIMIT);
+      combined.slice(TOAST_LIMIT).forEach((evicted) => clearToastTimeout(evicted.id));
+      return { ...state, toasts: kept };
+    }
     case "UPDATE_TOAST":
       return {
         ...state,
@@ -95,14 +106,17 @@ export const reducer = (state: State, action: Action): State => {
       };
     case "DISMISS_TOAST": {
       const { toastId } = action;
-      if (toastId) {
-        addToRemoveQueue(toastId);
-      } else {
-        state.toasts.forEach((t) => addToRemoveQueue(t.id));
+      clearToastTimeout(toastId);
+      if (toastId === undefined) {
+        return { ...state, toasts: [] };
       }
-      return { ...state };
+      return {
+        ...state,
+        toasts: state.toasts.filter((t) => t.id !== toastId),
+      };
     }
     case "REMOVE_TOAST":
+      clearToastTimeout(action.toastId);
       if (action.toastId === undefined) return { ...state, toasts: [] };
       return { ...state, toasts: state.toasts.filter((t) => t.id !== action.toastId) };
   }
@@ -122,14 +136,31 @@ type ToastData = Omit<ToasterToast, "id">;
 function toast({ ...props }: ToastData) {
   const id = genId();
   const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id });
+  const duration = props.duration ?? TOAST_REMOVE_DELAY;
+  const userOnOpenChange = props.onOpenChange;
 
   dispatch({
     type: "ADD_TOAST",
-    toast: { ...props, id, variant: props.variant || "default" },
+    toast: {
+      ...props,
+      id,
+      open: true,
+      duration,
+      variant: props.variant || "default",
+      onOpenChange: (open) => {
+        userOnOpenChange?.(open);
+        if (!open) dismiss();
+      },
+    },
   });
 
-  // Auto-dismiss
-  setTimeout(() => dismiss(), TOAST_REMOVE_DELAY);
+  if (Number.isFinite(duration) && duration > 0) {
+    const timeout = setTimeout(() => {
+      toastTimeouts.delete(id);
+      dismiss();
+    }, duration);
+    toastTimeouts.set(id, timeout);
+  }
 
   return { id, dismiss, update: (p: ToasterToast) => dispatch({ type: "UPDATE_TOAST", toast: { ...p, id } }) };
 }
