@@ -168,7 +168,7 @@ export const PublicLayout: React.FC = () => {
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-4 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
-                  <Link to="/register-tenant">Get Started</Link>
+                  <Link to="/sign-up">Get Started</Link>
                 </Button>
               </>
             )}
