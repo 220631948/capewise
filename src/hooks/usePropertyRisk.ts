@@ -56,19 +56,22 @@ export function usePropertyRisk({
   disabled = false
 }: UsePropertyRiskProps): PropertyRiskResult | null {
   
+  const planningRestrictionsKey = JSON.stringify(planningRestrictions ?? null);
+
   const riskResult = useMemo(() => {
     if (disabled) return null;
+    const parsedRestrictions = JSON.parse(planningRestrictionsKey) ?? undefined;
     return calculatePropertyRisk(
       floodHazardArea,
       distanceToCoast,
       zoningCompliance,
-      planningRestrictions
+      parsedRestrictions
     );
   }, [
     floodHazardArea,
     distanceToCoast,
     zoningCompliance,
-    JSON.stringify(planningRestrictions),
+    planningRestrictionsKey,
     disabled
   ]);
 

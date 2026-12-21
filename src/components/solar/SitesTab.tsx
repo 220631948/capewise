@@ -86,7 +86,7 @@ export const MobileCaptureDialog: React.FC<MobileCaptureDialogProps> = ({ open, 
             <span className="font-semibold text-surface-900">USER_AUTHORED</span> provenance.
           </p>
           <div className="flex items-center gap-2">
-            <Camera className="h-5 w-5 text-amber-500" />
+            <Camera className="h-5 w-5 text-state-warning" />
             <span className="text-sm font-medium text-surface-800">Tap camera to capture roof photo</span>
           </div>
           <div className="h-32 bg-surface-200 rounded-lg border border-surface-300 flex items-center justify-center text-surface-500 text-xs">
@@ -123,13 +123,13 @@ export const SitesTab: React.FC = () => {
       <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-surface-200">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-600">
+            <span className="p-1.5 rounded-lg bg-state-warning/10 text-state-warning">
               <Sun className="h-5 w-5" aria-hidden="true" />
             </span>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
               Solar Sites & Rooftop Digitizer
             </h1>
-            <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-700 border-amber-300">
+            <Badge variant="outline" className="text-xs bg-state-warning/10 text-state-warning border-state-warning-border">
               PBI-046 · Authenticated
             </Badge>
           </div>
@@ -146,8 +146,8 @@ export const SitesTab: React.FC = () => {
             <span className="text-[10px] text-surface-500">(UTM Zone 34S)</span>
           </div>
 
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs font-semibold text-emerald-700">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-state-success/10 border border-state-success/20 text-xs font-semibold text-state-success">
+            <CheckCircle2 className="h-4 w-4 text-state-success" aria-hidden="true" />
             <span>Cape Town Bounds Validated</span>
           </div>
 
@@ -198,7 +198,7 @@ export const SitesTab: React.FC = () => {
               Roof Planes ({selectedSite.roofCaptures.length})
             </h2>
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1 border-surface-300" onClick={() => setMobileCaptureOpen(true)}>
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+              <Sparkles className="h-3.5 w-3.5 text-state-warning" />
               Add Plane
             </Button>
           </div>
@@ -300,7 +300,7 @@ export const SitesTab: React.FC = () => {
                 <div className="p-4 rounded-lg bg-surface-900 text-surface-100 font-mono text-xs space-y-2 flex-1 min-h-0 overflow-y-auto">
                   <div className="flex items-center justify-between text-surface-400 text-[11px] shrink-0">
                     <span>GeoJSON Polygon Exterior Ring Coordinates [lng, lat]</span>
-                    <span className="text-emerald-400 font-semibold">Closed & Valid</span>
+                    <span className="text-state-success font-semibold">Closed & Valid</span>
                   </div>
                   <div className="max-h-32 overflow-y-auto space-y-1">
                     {activeRoof.coordinates[0]?.map((pt, idx) => (

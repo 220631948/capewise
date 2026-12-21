@@ -243,7 +243,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
                 Comparable Market Analysis (CMA)
               </h3>
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 uppercase tracking-wider">
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 uppercase tracking-wider">
                 Demo
               </span>
             </div>
@@ -259,9 +259,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               className={cn(
                 'px-2.5 py-0.5 text-xs font-medium rounded-full',
                 analysis.confidenceCategory === 'High'
-                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                  ? 'bg-state-success/10 text-state-success border border-state-success/20'
                   : analysis.confidenceCategory === 'Moderate'
-                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                  ? 'bg-state-warning/10 text-state-warning border border-state-warning/20'
                   : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
               )}
             >
@@ -385,8 +385,8 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 className={cn(
                   'text-base font-bold',
                   analysis.valuationVariancePercent >= 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
+                    ? 'text-state-success'
+                    : 'text-state-warning'
                 )}
               >
                 {analysis.valuationVariancePercent >= 0 ? '+' : ''}
@@ -411,7 +411,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
         {analysis.comparables.length === 0 ? (
           <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-900 text-surface-500 text-xs flex flex-col items-center gap-1">
-            <AlertCircle className="w-4 h-4 text-amber-500" />
+            <AlertCircle className="w-4 h-4 text-state-warning" />
             <span>No comparable sales matched current filter options. Try expanding the radius or recency.</span>
           </div>
         ) : (
