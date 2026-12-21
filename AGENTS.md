@@ -18,7 +18,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run dev` — `tsx server.ts`; Vite middleware mounted inside Express (no separate dev server). HMR port follows `PORT`/`CLIENT_PORT`.
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
-- `npm run lint` — `eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
+- `npm run lint` — `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
 - `npm run test:discover` — deterministic CI test discovery runner (`scripts/qa/run-discovered-tests.mjs`; runs all CI-safe tracked `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.{ts,mjs}` suites in CI `validate` job; `--list` prints discovered and excluded files)
 - `npm run test:quality` — focused quality regression suite
 - `npm run test:all` — quality + authz + domain + unit suites
@@ -112,7 +112,7 @@ Run before push/merge; paste output tails.
 
 ```bash
 npx tsc --noEmit
-npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
+npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
 npm run test:discover
 npm --prefix functions ci && npm --prefix functions run build
 npm run security:scan
