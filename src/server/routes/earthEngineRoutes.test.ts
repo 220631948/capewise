@@ -353,3 +353,26 @@ test('all three earth-engine routes stay public and demand no authentication', a
     }
   }
 });
+
+test('tiles rejects traversal, query injection, and invalid coordinates with 400 and 0 outbound fetches', async () => {
+  clearCredentials();
+  process.env.GOOGLE_EARTH_ENGINE_API = 'TEST-EE-KEY';
+  await start();
+  const calls = stubHandlerFetch();
+
+  const maliciousPaths = [
+    '/api/earth-engine/tiles/%2E%2E%2F%2E%2E%2Fcanary-proj%2Fmaps%2Fcanary/1/2/3',
+    '/api/earth-engine/tiles/sentinel2-ndvi%3Fextra%3D1/1/2/3',
+    '/api/earth-engine/tiles/sentinel2-ndvi%26extra%3D1/1/2/3',
+    '/api/earth-engine/tiles/sentinel2-ndvi/25/1/1',
+    '/api/earth-engine/tiles/sentinel2-ndvi/-1/1/1',
+    '/api/earth-engine/tiles/sentinel2-ndvi/abc/1/1',
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/1%26x%3D2/3',
+  ];
+
+  for (const p of maliciousPaths) {
+    const res = await client(p);
+    assert.equal(res.status, 400, `expected HTTP 400 for ${p}`);
+  }
+  assert.equal(calls.length, 0, 'malformed tile requests must never invoke outbound fetch');
+});

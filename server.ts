@@ -328,6 +328,19 @@ import {
   buildSolarInsightsUrl,
   isSolarCacheFresh,
 } from './src/services/solar/solarProviderKey.ts';
+import {
+  GoogleApiValidationError,
+  validateSingleSegmentId,
+  validateTileCoords,
+  validateCoordinates,
+  validatePhotoMaxWidth,
+  resolveEarthEngineMapId,
+  buildMapsTileUrl,
+  buildElevationUrl,
+  buildPlaceDetailUrl,
+  buildPlacePhotoUrl,
+  buildEarthEngineTileUrl,
+} from './src/server/googleApiUrl.ts';
 import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
 import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
 import { LoadImportService } from './src/services/solar/loadImportService.ts';
@@ -4178,7 +4191,20 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, async (req, res) => {
-    const { session, z, x, y } = req.params;
+    let session: string;
+    let z: number;
+    let x: number;
+    let y: number;
+    try {
+      session = validateSingleSegmentId(req.params.session, 'session', 512);
+      ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
+    } catch (err: any) {
+      if (err instanceof GoogleApiValidationError) {
+        return res.status(400).json({ error: err.message });
+      }
+      return res.status(400).json({ error: 'Invalid map tile parameters.' });
+    }
+
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
       res.setHeader('Content-Type', 'image/png');
@@ -4186,7 +4212,7 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const url = `https://tile.googleapis.com/v1/2d-tiles/${z}/${x}/${y}?session=${session}&key=${apiKey}`;
+      const url = buildMapsTileUrl({ session, z, x, y, apiKey });
       const response = await fetch(url);
       
       if (!response.ok) {
@@ -4322,12 +4348,23 @@ Your answers MUST adhere to the following rules:
   });
 
   app.all('/api/maps/elevation', mapsLimiter, async (req, res) => {
-      const lat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
-      const lng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
+      const rawLat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
+      const rawLng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       
-      if (!lat || !lng) {
+      if (rawLat === undefined || rawLat === null || rawLat === '' || rawLng === undefined || rawLng === null || rawLng === '') {
           return res.status(400).json({ error: "Coordinates required" });
+      }
+
+      let lat: number;
+      let lng: number;
+      try {
+        ({ lat, lng } = validateCoordinates(rawLat, rawLng));
+      } catch (err: any) {
+        if (err instanceof GoogleApiValidationError) {
+          return res.status(400).json({ error: err.message });
+        }
+        return res.status(400).json({ error: "Invalid coordinates" });
       }
 
       if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -4335,14 +4372,14 @@ Your answers MUST adhere to the following rules:
           status: "OK",
           results: [{
             elevation: 32.5,
-            location: { lat: Number(lat), lng: Number(lng) },
+            location: { lat, lng },
             resolution: 4.77
           }]
         });
       }
       
       try {
-        const url = `https://maps.googleapis.com/maps/api/elevation/json?locations=${lat},${lng}&key=${apiKey}`;
+        const url = buildElevationUrl({ lat, lng, apiKey });
         const response = await fetch(url);
         
         const responseText = await response.text();
@@ -4352,7 +4389,7 @@ Your answers MUST adhere to the following rules:
              status: "OK",
              results: [{
                elevation: 32.5,
-               location: { lat: Number(lat), lng: Number(lng) },
+               location: { lat, lng },
                resolution: 4.77
              }]
            });
@@ -4365,7 +4402,7 @@ Your answers MUST adhere to the following rules:
            status: "OK",
            results: [{
              elevation: 32.5,
-             location: { lat: Number(lat), lng: Number(lng) },
+             location: { lat, lng },
              resolution: 4.77
            }]
          });
@@ -4577,7 +4614,18 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/maps/places/:placeId', mapsLimiter, async (req, res) => {
-      const { placeId } = req.params;
+      let placeId: string;
+      let placeUrl: string;
+      try {
+        placeId = validateSingleSegmentId(req.params.placeId, 'placeId', 256);
+        placeUrl = buildPlaceDetailUrl({ placeId });
+      } catch (err: any) {
+        if (err instanceof GoogleApiValidationError) {
+          return res.status(400).json({ error: err.message });
+        }
+        return res.status(400).json({ error: "Invalid placeId parameter." });
+      }
+
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
 
@@ -4598,7 +4646,7 @@ Your answers MUST adhere to the following rules:
       }
 
       try {
-        const response = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+        const response = await fetch(placeUrl, {
            method: 'GET',
            headers: {
               'X-Goog-Api-Key': apiKey,
@@ -4627,13 +4675,23 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/maps/places/photo/:photoName', mapsLimiter, async (req, res) => {
-      const { photoName } = req.params;
-      const { maxwidth = 800 } = req.query;
+      let photoName: string;
+      let maxwidth: number;
+      try {
+        photoName = validateSingleSegmentId(req.params.photoName, 'photoName', 512);
+        maxwidth = validatePhotoMaxWidth(req.query.maxwidth);
+      } catch (err: any) {
+        if (err instanceof GoogleApiValidationError) {
+          return res.status(400).json({ error: err.message });
+        }
+        return res.status(400).json({ error: "Invalid place photo parameters." });
+      }
+
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
 
       try {
-        const url = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=${maxwidth}&photoreference=${photoName}&key=${apiKey}`;
+        const url = buildPlacePhotoUrl({ photoName, maxwidth, apiKey });
         const response = await fetch(url);
         
         if (!response.ok) {
@@ -5595,10 +5653,22 @@ Your answers MUST adhere to the following rules:
 
   // Earth Engine Tile Proxy (Landsat annual or specific raster layer)
   app.get(['/api/earth-engine/tiles/:layerOrYear/:z/:x/:y', '/api/earth-engine/tiles/:layerId/:z/:x/:y'], async (req, res) => {
-    const layerOrYear = req.params.layerOrYear || req.params.layerId;
-    const { z, x, y } = req.params;
-    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
+    const rawLayerOrYear = req.params.layerOrYear || req.params.layerId;
+    let mapId: string;
+    let z: number;
+    let x: number;
+    let y: number;
+    try {
+      mapId = resolveEarthEngineMapId(rawLayerOrYear);
+      ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
+    } catch (err: any) {
+      if (err instanceof GoogleApiValidationError) {
+        return res.status(400).json({ error: err.message });
+      }
+      return res.status(400).json({ error: 'Invalid Earth Engine tile parameters.' });
+    }
 
+    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
     if (!apiKey) {
       return res.status(503).json({
         error: 'Google Earth Engine unconfigured on server',
@@ -5608,15 +5678,7 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      // Determine upstream map id / path based on layer
-      const layerKey = Array.isArray(layerOrYear) ? layerOrYear[0] : String(layerOrYear || '');
-      const mapId = /^\d{4}$/.test(layerKey)
-        ? `landsat-annual-${layerKey}`
-        : layerKey === 'landsat-annual'
-        ? 'landsat-annual-2024'
-        : layerKey;
-
-      const eeUrl = `https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/${mapId}/tiles/${z}/${x}/${y}?key=${apiKey}`;
+      const eeUrl = buildEarthEngineTileUrl({ mapId, z, x, y, apiKey });
       const imgRes = await fetch(eeUrl);
       if (!imgRes.ok) throw new Error(`EE API returned HTTP ${imgRes.status}`);
 
