@@ -182,6 +182,9 @@ export const PlanningPage: React.FC = () => {
   const [isLoadingStudios, setIsLoadingStudios] = useState<boolean>(true);
   const [studiosError, setStudiosError] = useState<string | null>(null);
 
+  const studioInputsRef = React.useRef({ activeParcel, housingWeights, infraUnitsInput });
+  studioInputsRef.current = { activeParcel, housingWeights, infraUnitsInput };
+
   // Load initial data for the studios with loading/empty/error states
   useEffect(() => {
     let cancelled = false;
@@ -189,6 +192,12 @@ export const PlanningPage: React.FC = () => {
     setStudiosError(null);
     const load = async () => {
       try {
+        const {
+          activeParcel: currentParcel,
+          housingWeights: currentWeights,
+          infraUnitsInput: currentInfraUnits,
+        } = studioInputsRef.current;
+
         // 1. Observatory Metrics
         const observatory = await UrbanObservatoryService.getObservatoryMetrics('suburb', selectedGeography);
         if (cancelled) return;
@@ -196,7 +205,7 @@ export const PlanningPage: React.FC = () => {
 
         // 2. Housing Suitability: bounded to top-25 ranked parcels (no city-scale raw GeoJSON in browser)
         const scoredParcels = CADASTRE_PARCELS_STORE.map(p =>
-          HousingSuitabilityService.evaluateParcelSuitability(p as any, housingWeights)
+          HousingSuitabilityService.evaluateParcelSuitability(p as any, currentWeights)
         ).sort((a, b) => b.compositeScore - a.compositeScore).slice(0, 25);
         if (cancelled) return;
         setHousingScores(scoredParcels);
@@ -205,8 +214,8 @@ export const PlanningPage: React.FC = () => {
         const infra = InfrastructureDemandService.simulateDemand({
           scenarioName: 'Infill Densification Assessment',
           targetSuburbOrDistrict: selectedGeography,
-          projectedNewUnits: infraUnitsInput,
-          projectedNewPopulation: Math.round(infraUnitsInput * 3.4),
+          projectedNewUnits: currentInfraUnits,
+          projectedNewPopulation: Math.round(currentInfraUnits * 3.4),
           targetDensityUnitsPerHa: 55,
           implementationYear: 2026
         });
@@ -225,16 +234,16 @@ export const PlanningPage: React.FC = () => {
         setCommunityPosts(posts);
 
         // 5. Active Erf Planning Profiles
-        const lng = activeParcel.center?.lng || 18.4720;
-        const lat = activeParcel.center?.lat || -34.0580;
+        const lng = currentParcel.center?.lng || 18.4720;
+        const lat = currentParcel.center?.lat || -34.0580;
         const [access, climate] = await Promise.all([
-          FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], activeParcel.id),
-          ClimateResilienceService.assessParcelResilience(activeParcel as any),
+          FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], currentParcel.id),
+          ClimateResilienceService.assessParcelResilience(currentParcel as any),
         ]);
         if (cancelled) return;
         setAccessProfile(access);
         setClimateProfile(climate);
-        setScreeningResult(PlanningScreeningService.evaluateProposal(activeParcel as any, {
+        setScreeningResult(PlanningScreeningService.evaluateProposal(currentParcel as any, {
           proposedLandUse: 'Residential Multi-Unit',
           estimatedFloorAreaM2: 350,
           estimatedUnits: 3,
