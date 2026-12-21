@@ -134,6 +134,16 @@ export const Map3DPage: React.FC = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
 
+  // High-performance 3D Camera State
+  const [camera, setCamera] = useState({
+    center: { lat: -33.9249, lng: 18.4241 }, // Cape Town City Bowl
+    tilt: 55,
+    heading: 0,
+    range: 1500
+  });
+
+  const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
+
   const openWorkspaceMenu = () => {
     window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));
   };
@@ -193,16 +203,6 @@ export const Map3DPage: React.FC = () => {
       </div>
     );
   }
-
-  // High-performance 3D Camera State
-  const [camera, setCamera] = useState({
-    center: { lat: -33.9249, lng: 18.4241 }, // Cape Town City Bowl
-    tilt: 55,
-    heading: 0,
-    range: 1500
-  });
-
-  const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
 
   const handleSelectViewpoint = (vp: Viewpoint) => {
     setCamera({

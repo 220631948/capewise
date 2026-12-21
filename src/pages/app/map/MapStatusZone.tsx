@@ -70,7 +70,7 @@ import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
 import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
-import { useMapWorkspace } from "./MapWorkspaceContext";
+import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
 
 export interface MapStatusZoneProps {
@@ -147,13 +147,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   onLocateUser,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
-  const workspace = (() => {
-    try {
-      return useMapWorkspace();
-    } catch {
-      return null;
-    }
-  })();
+  const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
 
   // If mobile sheet is open (<1024px), hide floating HUDs per INV-04 mobile policy

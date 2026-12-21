@@ -607,7 +607,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     return () => {
       if (erfTimerRef.current) window.clearTimeout(erfTimerRef.current);
     };
-  }, [query, filterMode, results.length, googleResults.length, biasCenter.latitude, biasCenter.longitude]);
+  }, [query, filterMode, results.length, googleResults.length, biasCenter.latitude, biasCenter.longitude, erfSearchSuggestions]);
 
   // Merge erfResults into display when supplementing
   const erfHitsNormalized = (erfResults || []).map((r: any) => {
