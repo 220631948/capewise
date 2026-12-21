@@ -34,7 +34,10 @@ for (const theme of ['light', 'dark']) {
       expect(results.violations, JSON.stringify(results.violations)).toEqual([]);
     }
     await expect(page.getByRole('button', { name: 'Loading action' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Loading action' })).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('button', { name: 'Loading action' })).toHaveAttribute(
+      'aria-busy',
+      'true'
+    );
     await expect(page.getByRole('button', { name: 'Disabled action' })).toBeDisabled();
   });
 
@@ -50,8 +53,14 @@ for (const theme of ['light', 'dark']) {
     await expect(opener).toBeFocused();
   });
 
-  for (const viewport of [{ width: 320, height: 320 }, { width: 667, height: 320 }, { width: 1440, height: 900 }]) {
-    test(`${theme}: export remains readable and reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  for (const viewport of [
+    { width: 320, height: 320 },
+    { width: 667, height: 320 },
+    { width: 1440, height: 900 },
+  ]) {
+    test(`${theme}: export remains readable and reachable at ${viewport.width}x${viewport.height}`, async ({
+      page,
+    }) => {
       await page.setViewportSize(viewport);
       await page.goto(`${fixture}?theme=${theme}`);
       await page.getByRole('button', { name: 'Open export fixture', exact: true }).click();
@@ -62,7 +71,10 @@ for (const theme of ['light', 'dark']) {
       expect(bounds!.y).toBeGreaterThanOrEqual(0);
       expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport.height);
       expect(bounds!.width).toBeLessThanOrEqual(viewport.width);
-      const results = await new AxeBuilder({ page }).include('[role="dialog"]').withRules(['color-contrast']).analyze();
+      const results = await new AxeBuilder({ page })
+        .include('[role="dialog"]')
+        .withRules(['color-contrast'])
+        .analyze();
       expect(results.violations, JSON.stringify(results.violations)).toEqual([]);
       const csv = page.getByRole('button', { name: /Export 2 records as CSV/ });
       await csv.scrollIntoViewIfNeeded();
@@ -93,12 +105,16 @@ for (const width of [320, 390, 768]) {
 test('guest map exposes narrow discovery without authenticated fixtures', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/app/map');
-  await expect(page.getByRole('region', { name: 'Interactive Spatial Intelligence Map', exact: true })).toBeVisible({ timeout: 45000 });
+  await expect(
+    page.getByRole('region', { name: 'Interactive Spatial Intelligence Map', exact: true })
+  ).toBeVisible({ timeout: 45000 });
   await page.getByRole('button', { name: 'Open discovery panel', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Discovery & Intelligence' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Discovery & Intelligence' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open discovery panel', exact: true })).toBeFocused();
+  await expect(
+    page.getByRole('button', { name: 'Open discovery panel', exact: true })
+  ).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -110,10 +126,12 @@ for (const width of [320, 1440]) {
     await select.click();
     const single = page.getByRole('menuitem', { name: 'Single Parcel', exact: true });
     await expect(single).toBeVisible();
-    expect(await single.evaluate(element => {
-      const r = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-    })).toBe(true);
+    expect(
+      await single.evaluate((element) => {
+        const r = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })
+    ).toBe(true);
     await page.getByRole('menuitem', { name: 'Box Rectangle', exact: true }).click();
     await expect(page.locator('output')).toHaveText('box:select');
     await expect(page.getByRole('menu')).toHaveCount(0);

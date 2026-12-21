@@ -71,7 +71,7 @@ export function useAutoSaveProjectMap(currentMapState: MapState) {
     if (activeProject && debouncedMapState) {
       const s1 = lastSavedStateRef.current || (activeProject.mapState as unknown as MapState);
       const s2 = debouncedMapState;
-      
+
       if (!s1) {
         // Initial baseline capture without triggering write unless user actually moves
         lastSavedStateRef.current = s2;
@@ -86,7 +86,7 @@ export function useAutoSaveProjectMap(currentMapState: MapState) {
       const latDiff = Math.abs((s1?.center?.lat || 0) - (s2.center?.lat || 0));
       const lngDiff = Math.abs((s1?.center?.lng || 0) - (s2.center?.lng || 0));
 
-      const isChanged = 
+      const isChanged =
         zoomDiff > 0.2 ||
         pitchDiff > 2.0 ||
         bearingDiff > 2.0 ||
@@ -95,11 +95,18 @@ export function useAutoSaveProjectMap(currentMapState: MapState) {
         latDiff > 0.0005 ||
         lngDiff > 0.0005;
 
-      if (isChanged && activeProject.id && !activeProject.id.startsWith('proj-default-') && activeProject.id !== 'default-workspace') {
+      if (
+        isChanged &&
+        activeProject.id &&
+        !activeProject.id.startsWith('proj-default-') &&
+        activeProject.id !== 'default-workspace'
+      ) {
         lastSavedStateRef.current = s2;
         updateProject(activeProject.id, {
-          mapState: debouncedMapState as any
-        }).catch(err => console.warn("[AutoSave] Map state auto-save note:", err?.message || err));
+          mapState: debouncedMapState as any,
+        }).catch((err) =>
+          console.warn('[AutoSave] Map state auto-save note:', err?.message || err)
+        );
       }
     }
   }, [debouncedMapState, activeProject?.id, updateProject]);

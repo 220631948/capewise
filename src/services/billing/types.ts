@@ -16,7 +16,12 @@
 export const VALID_PLAN_TIERS = ['free', 'pro', 'team', 'enterprise'] as const;
 export type PlanTier = (typeof VALID_PLAN_TIERS)[number];
 
-export const VALID_SUBSCRIPTION_STATUSES = ['active', 'past_due', 'canceled', 'incomplete'] as const;
+export const VALID_SUBSCRIPTION_STATUSES = [
+  'active',
+  'past_due',
+  'canceled',
+  'incomplete',
+] as const;
 export type SubscriptionStatus = (typeof VALID_SUBSCRIPTION_STATUSES)[number];
 
 export type PaymentGatewayId = string;
@@ -53,7 +58,10 @@ export interface WebhookVerificationResult {
 export interface PaymentGateway {
   readonly id: PaymentGatewayId;
   createCheckoutSession(params: CheckoutParams): Promise<CheckoutResult>;
-  verifyWebhook(rawBody: Buffer | string, headers: Record<string, string>): WebhookVerificationResult;
+  verifyWebhook(
+    rawBody: Buffer | string,
+    headers: Record<string, string>
+  ): WebhookVerificationResult;
 }
 
 export function isPlanTier(val: unknown): val is PlanTier {

@@ -115,7 +115,7 @@ function requireEnvCredential(name: string): string {
 
 async function testDevLoginFlow(): Promise<boolean> {
   console.log('\n--- [FLOW 1] Dev-Login & Custom Token Generation ---');
-  
+
   const superAdminPassword = requireEnvCredential('VERIFY_SUPER_ADMIN_PASSWORD');
   const standardUserPassword = requireEnvCredential('VERIFY_STANDARD_USER_PASSWORD');
   const superAdminEmail = process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local';
@@ -128,23 +128,27 @@ async function testDevLoginFlow(): Promise<boolean> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: superAdminEmail,
-      password: superAdminPassword
-    })
+      password: superAdminPassword,
+    }),
   });
-  
+
   if (!superAdminRes.ok) {
     console.error(`❌ SuperAdmin dev-login failed: HTTP ${superAdminRes.status}`);
     return false;
   }
-  
+
   const superAdminData: DevLoginResponse = await superAdminRes.json();
   if (!superAdminData.success || !superAdminData.devUser) {
     console.error('❌ SuperAdmin dev-login returned invalid payload:', superAdminData);
     return false;
   }
-  
-  console.log(`✅ SuperAdmin dev-login successful: UID ${superAdminData.devUser.uid}, Role: ${superAdminData.devUser.role}`);
-  console.log(`   Custom Token returned: ${superAdminData.customToken ? 'YES (Length: ' + superAdminData.customToken.length + ')' : 'NO (Graceful fallback)'}`);
+
+  console.log(
+    `✅ SuperAdmin dev-login successful: UID ${superAdminData.devUser.uid}, Role: ${superAdminData.devUser.role}`
+  );
+  console.log(
+    `   Custom Token returned: ${superAdminData.customToken ? 'YES (Length: ' + superAdminData.customToken.length + ')' : 'NO (Graceful fallback)'}`
+  );
 
   // 2. Test Standard User Login
   console.log(`Testing Standard User dev-login: ${standardUserEmail}`);
@@ -153,30 +157,32 @@ async function testDevLoginFlow(): Promise<boolean> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: standardUserEmail,
-      password: standardUserPassword
-    })
+      password: standardUserPassword,
+    }),
   });
-  
+
   if (!userRes.ok) {
     console.error(`❌ Standard User dev-login failed: HTTP ${userRes.status}`);
     return false;
   }
-  
+
   const userData: DevLoginResponse = await userRes.json();
   if (!userData.success || userData.devUser?.role !== 'standard_user') {
     console.error('❌ Standard User payload invalid:', userData);
     return false;
   }
-  console.log(`✅ Standard User dev-login successful: UID ${userData.devUser.uid}, Tenant: ${userData.devUser.tenantId}`);
-  
+  console.log(
+    `✅ Standard User dev-login successful: UID ${userData.devUser.uid}, Tenant: ${userData.devUser.tenantId}`
+  );
+
   // 3. Test Invalid Credentials Rejection
   const invalidRes = await fetch(`${BASE_URL}/api/auth/dev-login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: 'does-not-exist@example.invalid',
-      password: 'WrongPassword!'
-    })
+      password: 'WrongPassword!',
+    }),
   });
   if (invalidRes.status === 401) {
     console.log('✅ Invalid credentials correctly rejected with HTTP 401');
@@ -190,11 +196,13 @@ async function testDevLoginFlow(): Promise<boolean> {
 
 async function testSuperAdminDiagnosticsFlow(): Promise<boolean> {
   console.log('\n--- [FLOW 2] SuperAdmin Diagnostics & RBAC Gates ---');
-  
+
   // 1. Test unauthenticated request to /api/admin/user-mismatch-report
   const unauthRes = await fetch(`${BASE_URL}/api/admin/user-mismatch-report`);
   if (unauthRes.status === 401) {
-    console.log('✅ Unauthenticated request to /api/admin/user-mismatch-report rejected with HTTP 401');
+    console.log(
+      '✅ Unauthenticated request to /api/admin/user-mismatch-report rejected with HTTP 401'
+    );
   } else {
     console.warn(`⚠️ Expected HTTP 401, got ${unauthRes.status}`);
   }
@@ -203,10 +211,12 @@ async function testSuperAdminDiagnosticsFlow(): Promise<boolean> {
   const unauthSyncRes = await fetch(`${BASE_URL}/api/admin/sync-user-roles`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({})
+    body: JSON.stringify({}),
   });
   if (unauthSyncRes.status === 401 || unauthSyncRes.status === 403) {
-    console.log(`✅ Unauthenticated request to /api/admin/sync-user-roles rejected with HTTP ${unauthSyncRes.status}`);
+    console.log(
+      `✅ Unauthenticated request to /api/admin/sync-user-roles rejected with HTTP ${unauthSyncRes.status}`
+    );
   } else {
     console.warn(`⚠️ Expected HTTP 401/403, got ${unauthSyncRes.status}`);
   }
@@ -216,18 +226,22 @@ async function testSuperAdminDiagnosticsFlow(): Promise<boolean> {
 
 async function testImpersonationFlow(): Promise<boolean> {
   console.log('\n--- [FLOW 3] SuperAdmin Impersonation Security Gates ---');
-  
+
   // 1. Unauthenticated impersonation attempt
   const unauthImpRes = await fetch(`${BASE_URL}/api/auth/impersonate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ targetUid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' })
+    body: JSON.stringify({ targetUid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' }),
   });
-  
+
   if (unauthImpRes.status === 400 || unauthImpRes.status === 401) {
-    console.log(`✅ Unauthenticated impersonation correctly blocked with HTTP ${unauthImpRes.status}`);
+    console.log(
+      `✅ Unauthenticated impersonation correctly blocked with HTTP ${unauthImpRes.status}`
+    );
   } else {
-    console.error(`❌ Expected HTTP 400/401 for unauthenticated impersonation, got HTTP ${unauthImpRes.status}`);
+    console.error(
+      `❌ Expected HTTP 400/401 for unauthenticated impersonation, got HTTP ${unauthImpRes.status}`
+    );
     return false;
   }
 
@@ -236,21 +250,25 @@ async function testImpersonationFlow(): Promise<boolean> {
 
 function testSpatialAndTaxInvariants(): boolean {
   console.log('\n--- [FLOW 4] Spatial Invariants & CoCT Statutory Rate Formulas ---');
-  
+
   // 1. Null Island rejection check
-  const isNullIsland = (lng: number, lat: number) => Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001;
-  const isValidWGS84 = (lng: number, lat: number) => lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90 && !isNullIsland(lng, lat);
-  
+  const isNullIsland = (lng: number, lat: number) =>
+    Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001;
+  const isValidWGS84 = (lng: number, lat: number) =>
+    lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90 && !isNullIsland(lng, lat);
+
   const capeTownCoords = { lng: 18.4241, lat: -33.9249 };
   const nullCoords = { lng: 0.0, lat: 0.0 };
-  
+
   if (isValidWGS84(capeTownCoords.lng, capeTownCoords.lat)) {
-    console.log(`✅ Cape Town coordinates [${capeTownCoords.lng}, ${capeTownCoords.lat}] validated under EPSG:4326`);
+    console.log(
+      `✅ Cape Town coordinates [${capeTownCoords.lng}, ${capeTownCoords.lat}] validated under EPSG:4326`
+    );
   } else {
     console.error('❌ Cape Town coordinates failed validation');
     return false;
   }
-  
+
   if (!isValidWGS84(nullCoords.lng, nullCoords.lat)) {
     console.log('✅ Null Island [0, 0] coordinates correctly rejected by spatial guardrail');
   } else {
@@ -264,15 +282,19 @@ function testSpatialAndTaxInvariants(): boolean {
   const residentialExemptionZar = 300000;
   const residentialRateFactor = 0.006344;
   const testValuationZar = 2500000;
-  
+
   const taxableValuation = Math.max(0, testValuationZar - residentialExemptionZar);
   const monthlyPropertyRatesZar = (taxableValuation * residentialRateFactor) / 12;
   const expectedMonthlyRates = (2200000 * 0.006344) / 12; // R 1,163.07
-  
+
   if (Math.abs(monthlyPropertyRatesZar - expectedMonthlyRates) < 0.01) {
-    console.log(`✅ CoCT Residential rate calculated accurately: R ${monthlyPropertyRatesZar.toFixed(2)}/mo for R ${testValuationZar.toLocaleString()} property`);
+    console.log(
+      `✅ CoCT Residential rate calculated accurately: R ${monthlyPropertyRatesZar.toFixed(2)}/mo for R ${testValuationZar.toLocaleString()} property`
+    );
   } else {
-    console.error(`❌ Rate mismatch: got ${monthlyPropertyRatesZar}, expected ${expectedMonthlyRates}`);
+    console.error(
+      `❌ Rate mismatch: got ${monthlyPropertyRatesZar}, expected ${expectedMonthlyRates}`
+    );
     return false;
   }
 
@@ -283,14 +305,14 @@ async function runAllVerifications() {
   console.log('====================================================');
   console.log('  CapeWise Autonomous Quality Verification Suite   ');
   console.log('====================================================');
-  
+
   const results = [
     await testDevLoginFlow(),
     await testSuperAdminDiagnosticsFlow(),
     await testImpersonationFlow(),
-    testSpatialAndTaxInvariants()
+    testSpatialAndTaxInvariants(),
   ];
-  
+
   const allPassed = results.every(Boolean);
   console.log('\n====================================================');
   if (allPassed) {
@@ -304,7 +326,7 @@ async function runAllVerifications() {
   }
 }
 
-runAllVerifications().catch(err => {
+runAllVerifications().catch((err) => {
   console.error('Unexpected runner error:', err);
   process.exit(1);
 });

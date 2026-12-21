@@ -63,14 +63,7 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import {
-  ShieldCheck,
-  Layers,
-  X,
-  Sliders,
-  ChevronUp,
-  ChevronDown
-} from 'lucide-react';
+import { ShieldCheck, Layers, X, Sliders, ChevronUp, ChevronDown } from 'lucide-react';
 import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -98,27 +91,27 @@ export interface LayerAttributionBarProps {
 const PROVENANCE_LABELS: Record<ProvenanceType, { label: string; badgeClass: string }> = {
   live_external_layer: {
     label: 'LIVE UPSTREAM',
-    badgeClass: 'bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-500/30'
+    badgeClass: 'bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-500/30',
   },
   cached_layer: {
     label: 'CACHED (TIER 1)',
-    badgeClass: 'bg-state-success/10 text-state-success border-state-success/30'
+    badgeClass: 'bg-state-success/10 text-state-success border-state-success/30',
   },
   persisted_import: {
     label: 'IMPORTED FEED',
-    badgeClass: 'bg-state-info/10 text-primary-700 dark:text-primary-400 border-state-info/30'
+    badgeClass: 'bg-state-info/10 text-primary-700 dark:text-primary-400 border-state-info/30',
   },
   derived_layer: {
     label: 'AI / SPATIAL DERIVED',
-    badgeClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30'
-  }
+    badgeClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30',
+  },
 };
 
 export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
   activeLayers,
   onRemoveLayer,
   onUpdateOpacity,
-  className
+  className,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
@@ -128,7 +121,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
     return null;
   }
 
-  const selectedLayer = activeLayers.find(l => l.id === selectedLayerId) || activeLayers[0];
+  const selectedLayer = activeLayers.find((l) => l.id === selectedLayerId) || activeLayers[0];
 
   return (
     <div
@@ -146,11 +139,12 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             <span className="font-semibold text-surface-100 flex items-center gap-1.5 truncate">
               <Layers className="w-3.5 h-3.5 text-primary-400" />
-              <span>{activeLayers.length} Active Spatial {activeLayers.length === 1 ? 'Layer' : 'Layers'}</span>
+              <span>
+                {activeLayers.length} Active Spatial{' '}
+                {activeLayers.length === 1 ? 'Layer' : 'Layers'}
+              </span>
             </span>
-            <span className="text-surface-400 text-[10px] hidden sm:inline">
-              (EPSG:4326 WGS84)
-            </span>
+            <span className="text-surface-400 text-[10px] hidden sm:inline">(EPSG:4326 WGS84)</span>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -175,8 +169,9 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
 
         {/* Horizontal Chip Summary */}
         <div className="flex items-center gap-1.5 px-3 py-1.5 overflow-x-auto scrollbar-none">
-          {activeLayers.map(layer => {
-            const provConfig = PROVENANCE_LABELS[layer.provenance] || PROVENANCE_LABELS.live_external_layer;
+          {activeLayers.map((layer) => {
+            const provConfig =
+              PROVENANCE_LABELS[layer.provenance] || PROVENANCE_LABELS.live_external_layer;
             const isSelected = selectedLayerId === layer.id;
 
             return (
@@ -199,15 +194,12 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                 />
                 <span className="font-medium truncate max-w-[130px]">{layer.title}</span>
                 <span
-                  className={cn(
-                    'text-[11px] font-mono px-1 rounded border',
-                    provConfig.badgeClass
-                  )}
+                  className={cn('text-[11px] font-mono px-1 rounded border', provConfig.badgeClass)}
                 >
                   {provConfig.label}
                 </span>
                 <button
-                  onClick={e => {
+                  onClick={(e) => {
                     e.stopPropagation();
                     onRemoveLayer(layer.id);
                   }}
@@ -239,7 +231,8 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     <span>{selectedLayer.title}</span>
                   </h4>
                   <p className="text-[11px] text-surface-400 mt-0.5">
-                    Attribution: <span className="text-surface-200">{selectedLayer.attribution}</span>
+                    Attribution:{' '}
+                    <span className="text-surface-200">{selectedLayer.attribution}</span>
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
@@ -280,7 +273,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     max="1.0"
                     step="0.05"
                     value={selectedLayer.opacity ?? 0.35}
-                    onChange={e => onUpdateOpacity(selectedLayer.id, parseFloat(e.target.value))}
+                    onChange={(e) => onUpdateOpacity(selectedLayer.id, parseFloat(e.target.value))}
                     className="w-32 h-6 py-2.5 bg-transparent cursor-pointer accent-primary-500"
                     aria-label={`Adjust opacity for ${selectedLayer.title}`}
                   />

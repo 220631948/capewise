@@ -89,7 +89,13 @@ function toRow(feature: unknown): IntersectionRow {
   const f = feature as GeoJSON.Feature & { properties?: Record<string, unknown> };
   const props = (f.properties ?? {}) as Record<string, unknown>;
   const geomType = (f.geometry as GeoJSON.Geometry)?.type ?? 'Unknown';
-  const id = String((f.id as string) ?? props.OBJECTID ?? props.ERF_NO ?? props.erfNumber ?? Math.random().toString(36).slice(2, 8));
+  const id = String(
+    (f.id as string) ??
+      props.OBJECTID ??
+      props.ERF_NO ??
+      props.erfNumber ??
+      Math.random().toString(36).slice(2, 8)
+  );
   return {
     id,
     erfNo: String(props.ERF_NO ?? props.erfNumber ?? props.TAG_VALUE ?? id),
@@ -97,12 +103,19 @@ function toRow(feature: unknown): IntersectionRow {
     zoning: String(props.ZONING ?? props.zoning ?? props.ZONING_CODE ?? ''),
     geometryType: geomType,
     category: String(props.category ?? (f as { layer?: { id: string } }).layer?.id ?? 'General'),
-    feature
+    feature,
   };
 }
 
 function GeometryBadge({ type }: { type?: string }) {
-  const label = type === 'Point' ? 'Point' : type === 'LineString' || type === 'MultiLineString' ? 'Line' : type === 'Polygon' || type === 'MultiPolygon' ? 'Polygon' : type ?? 'Feature';
+  const label =
+    type === 'Point'
+      ? 'Point'
+      : type === 'LineString' || type === 'MultiLineString'
+        ? 'Line'
+        : type === 'Polygon' || type === 'MultiPolygon'
+          ? 'Polygon'
+          : (type ?? 'Feature');
   return (
     <span className="inline-flex items-center rounded-full border border-surface-200 bg-surface-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300">
       {label}
@@ -122,7 +135,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
   onRowClick,
   onShowInTable,
   onClear,
-  className
+  className,
 }) => {
   const total = flat.length;
   const hasResults = total > 0;
@@ -131,7 +144,12 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
   const typeCounts = React.useMemo(() => {
     const counts: Record<string, number> = {};
     rows.forEach((r) => {
-      const key = r.geometryType === 'Point' ? 'points' : r.geometryType === 'LineString' || r.geometryType === 'MultiLineString' ? 'lines' : 'polygons';
+      const key =
+        r.geometryType === 'Point'
+          ? 'points'
+          : r.geometryType === 'LineString' || r.geometryType === 'MultiLineString'
+            ? 'lines'
+            : 'polygons';
       counts[key] = (counts[key] ?? 0) + 1;
     });
     return counts;
@@ -152,8 +170,12 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             <Layers className="h-4 w-4" aria-hidden />
           </span>
           <div>
-            <h3 className="text-sm font-bold leading-none text-surface-900 dark:text-surface-50">Intersection Results</h3>
-            <p className="mt-0.5 text-[11px] font-medium text-surface-500">Turf booleanIntersects • centroid fallback</p>
+            <h3 className="text-sm font-bold leading-none text-surface-900 dark:text-surface-50">
+              Intersection Results
+            </h3>
+            <p className="mt-0.5 text-[11px] font-medium text-surface-500">
+              Turf booleanIntersects • centroid fallback
+            </p>
             {typeof overlapPercent === 'number' && Number.isFinite(overlapPercent) && (
               <p
                 role="status"
@@ -182,19 +204,37 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
       <div className="max-h-[50vh] flex-1 overflow-y-auto p-4">
         {isAnalyzing && (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-            <span className="h-8 w-8 animate-spin rounded-full border-2 border-surface-200 border-t-primary-500" aria-hidden />
-            <p className="text-sm font-medium text-surface-700 dark:text-surface-200">Analyzing spatial intersection…</p>
-            <p className="max-w-[260px] text-xs leading-relaxed text-surface-500">Checking point vs polygon vs line geometries with true predicates.</p>
+            <span
+              className="h-8 w-8 animate-spin rounded-full border-2 border-surface-200 border-t-primary-500"
+              aria-hidden
+            />
+            <p className="text-sm font-medium text-surface-700 dark:text-surface-200">
+              Analyzing spatial intersection…
+            </p>
+            <p className="max-w-[260px] text-xs leading-relaxed text-surface-500">
+              Checking point vs polygon vs line geometries with true predicates.
+            </p>
           </div>
         )}
 
         {!isAnalyzing && error && (
-          <div role="alert" className="flex gap-3 rounded-xl border border-state-error/20 bg-state-error/5 px-3.5 py-3">
+          <div
+            role="alert"
+            className="flex gap-3 rounded-xl border border-state-error/20 bg-state-error/5 px-3.5 py-3"
+          >
             <AlertTriangle className="h-5 w-5 shrink-0 text-state-error" aria-hidden />
             <div className="min-w-0">
-              <p className="text-sm font-semibold leading-tight text-state-error">Intersection failed</p>
-              <p className="mt-1 text-xs leading-relaxed text-surface-700 dark:text-surface-300">{error}</p>
-              {!bufferPresent && <p className="mt-1 text-xs text-surface-500">Generate a buffer or draw a lasso polygon first.</p>}
+              <p className="text-sm font-semibold leading-tight text-state-error">
+                Intersection failed
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-surface-700 dark:text-surface-300">
+                {error}
+              </p>
+              {!bufferPresent && (
+                <p className="mt-1 text-xs text-surface-500">
+                  Generate a buffer or draw a lasso polygon first.
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -204,9 +244,12 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             <div className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-surface-300 bg-surface-100 dark:border-surface-700 dark:bg-surface-800">
               <Search className="h-6 w-6 text-surface-400" aria-hidden />
             </div>
-            <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">No geometry to intersect</p>
+            <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+              No geometry to intersect
+            </p>
             <p className="max-w-[280px] text-xs leading-relaxed text-surface-500">
-              Generate a parametric buffer or draw a lasso/box selection. Intersecting parcels, points, and lines will appear here and in the attribute table.
+              Generate a parametric buffer or draw a lasso/box selection. Intersecting parcels,
+              points, and lines will appear here and in the attribute table.
             </p>
           </div>
         )}
@@ -216,9 +259,13 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-100 dark:bg-surface-800">
               <Info className="h-6 w-6 text-surface-400" aria-hidden />
             </div>
-            <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">No intersecting features</p>
+            <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+              No intersecting features
+            </p>
             <p className="max-w-[280px] text-xs leading-relaxed text-surface-500">
-              No parcels or infrastructure intersect the current buffer/geometry. Try a larger radius or a different location. Handling covers Point, LineString, and Polygon — centroid fallback applied where needed.
+              No parcels or infrastructure intersect the current buffer/geometry. Try a larger
+              radius or a different location. Handling covers Point, LineString, and Polygon —
+              centroid fallback applied where needed.
             </p>
           </div>
         )}
@@ -227,15 +274,25 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
           <>
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 px-3 py-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400">Total</p>
-                <p className="mt-0.5 font-mono text-xl font-bold leading-none text-primary-700 dark:text-primary-300">{total}</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400">
+                  Total
+                </p>
+                <p className="mt-0.5 font-mono text-xl font-bold leading-none text-primary-700 dark:text-primary-300">
+                  {total}
+                </p>
               </div>
               <div className="rounded-xl border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-800 dark:bg-surface-800/50">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Categories</p>
-                <p className="mt-0.5 font-mono text-xl font-bold leading-none text-surface-700 dark:text-surface-200">{grouped.length}</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">
+                  Categories
+                </p>
+                <p className="mt-0.5 font-mono text-xl font-bold leading-none text-surface-700 dark:text-surface-200">
+                  {grouped.length}
+                </p>
               </div>
               <div className="rounded-xl border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-800 dark:bg-surface-800/50">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Types</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">
+                  Types
+                </p>
                 <p className="mt-0.5 font-mono text-xs font-bold leading-tight text-surface-700 dark:text-surface-200">
                   {typeCounts.polygons ? `${typeCounts.polygons} poly` : ''}
                   {typeCounts.polygons && (typeCounts.points || typeCounts.lines) ? ' · ' : ''}
@@ -262,7 +319,9 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             )}
 
             <div className="mt-4 space-y-2">
-              <p className="px-1 text-[11px] font-bold uppercase tracking-widest text-surface-500">Features</p>
+              <p className="px-1 text-[11px] font-bold uppercase tracking-widest text-surface-500">
+                Features
+              </p>
               <div className="space-y-1.5">
                 {rows.slice(0, 50).map((row) => (
                   <button
@@ -289,11 +348,15 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
                         {[row.suburb, row.zoning].filter(Boolean).join(' • ') || row.category}
                       </p>
                     </div>
-                    <span className="shrink-0 text-[11px] font-semibold text-primary-600 dark:text-primary-400">Locate →</span>
+                    <span className="shrink-0 text-[11px] font-semibold text-primary-600 dark:text-primary-400">
+                      Locate →
+                    </span>
                   </button>
                 ))}
                 {rows.length > 50 && (
-                  <p className="px-1 pt-1 text-center font-mono text-[11px] text-surface-500">Showing 50 of {rows.length} — use table for full list.</p>
+                  <p className="px-1 pt-1 text-center font-mono text-[11px] text-surface-500">
+                    Showing 50 of {rows.length} — use table for full list.
+                  </p>
                 )}
               </div>
             </div>

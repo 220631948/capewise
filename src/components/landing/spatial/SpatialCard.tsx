@@ -48,10 +48,10 @@
  * ============================================================
  */
 
-import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 
-type AccentVariant = "primary" | "cyan" | "emerald" | "amber" | "none";
+type AccentVariant = 'primary' | 'cyan' | 'emerald' | 'amber' | 'none';
 
 export interface SpatialCardProps {
   children: React.ReactNode;
@@ -62,37 +62,36 @@ export interface SpatialCardProps {
 }
 
 const ACCENT_CLASSES: Record<AccentVariant, string> = {
-  primary: "border-primary-500/25 hover:border-primary-500/50 bg-gradient-to-b from-primary-500/5 to-transparent",
-  cyan: "border-accent-cyan-500/25 hover:border-accent-cyan-500/50 bg-gradient-to-b from-accent-cyan-500/5 to-transparent",
-  emerald: "border-accent-emerald-500/25 hover:border-accent-emerald-500/50 bg-gradient-to-b from-accent-emerald-500/5 to-transparent",
-  amber: "border-accent-amber-500/25 hover:border-accent-amber-500/50 bg-gradient-to-b from-accent-amber-500/5 to-transparent",
-  none: "border-surface-700/60 hover:border-surface-600/60",
+  primary:
+    'border-primary-500/25 hover:border-primary-500/50 bg-gradient-to-b from-primary-500/5 to-transparent',
+  cyan: 'border-accent-cyan-500/25 hover:border-accent-cyan-500/50 bg-gradient-to-b from-accent-cyan-500/5 to-transparent',
+  emerald:
+    'border-accent-emerald-500/25 hover:border-accent-emerald-500/50 bg-gradient-to-b from-accent-emerald-500/5 to-transparent',
+  amber:
+    'border-accent-amber-500/25 hover:border-accent-amber-500/50 bg-gradient-to-b from-accent-amber-500/5 to-transparent',
+  none: 'border-surface-700/60 hover:border-surface-600/60',
 };
 
 export const SpatialCard: React.FC<SpatialCardProps> = ({
   children,
-  accent = "none",
+  accent = 'none',
   delay = 0,
-  className = "",
+  className = '',
   animate = true,
 }) => {
   const reduceMotion = useReducedMotion();
   const base =
-    "relative rounded-2xl border bg-surface-900/60 backdrop-blur-md shadow-xl transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl";
+    'relative rounded-2xl border bg-surface-900/60 backdrop-blur-md shadow-xl transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl';
 
   if (!animate) {
-    return (
-      <div className={`${base} ${ACCENT_CLASSES[accent]} ${className}`}>
-        {children}
-      </div>
-    );
+    return <div className={`${base} ${ACCENT_CLASSES[accent]} ${className}`}>{children}</div>;
   }
 
   return (
     <motion.div
       initial={reduceMotion ? false : { opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-40px" }}
+      viewport={{ once: true, margin: '-40px' }}
       transition={reduceMotion ? { duration: 0 } : { delay, duration: 0.45 }}
       className={`${base} ${ACCENT_CLASSES[accent]} ${className}`}
     >

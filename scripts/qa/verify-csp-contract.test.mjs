@@ -70,7 +70,7 @@ function directives(policy) {
       .map((entry) => {
         const [name, ...values] = entry.split(/\s+/);
         return [name, values];
-      }),
+      })
   );
 }
 
@@ -147,7 +147,10 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
 test('CSP keeps the hardening directives from the vulnerability report', () => {
   const policy = directives(hostedPolicy());
   assert.equal(policy.get('object-src')?.[0], "'none'");
-  assert.ok(policy.get('worker-src')?.includes('blob:'), 'worker-src must allow blob: for MapLibre workers');
+  assert.ok(
+    policy.get('worker-src')?.includes('blob:'),
+    'worker-src must allow blob: for MapLibre workers'
+  );
   assert.equal(policy.get('frame-ancestors')?.[0], "'none'");
   // Style attributes are allowed; whole <style> blocks are not.
   assert.deepEqual(policy.get('style-src-attr'), ["'unsafe-inline'"]);
@@ -196,12 +199,23 @@ test('index.html loads the boot shell and theme seed from external files', () =>
   const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
   const markup = html.replace(/<!--[\s\S]*?-->/g, '');
 
-  assert.match(markup, /<link[^>]+href="\/boot-shell\.css"/, 'public/boot-shell.css must be linked from <head>');
+  assert.match(
+    markup,
+    /<link[^>]+href="\/boot-shell\.css"/,
+    'public/boot-shell.css must be linked from <head>'
+  );
   // Must stay a classic script: type="module" defers it until after the Vite
   // entry bundle, which reintroduces the light flash it exists to remove.
-  assert.match(markup, /<script[^>]+src="\/theme-init\.js"[^>]*>/, 'public/theme-init.js must be referenced from <head>');
+  assert.match(
+    markup,
+    /<script[^>]+src="\/theme-init\.js"[^>]*>/,
+    'public/theme-init.js must be referenced from <head>'
+  );
   const themeScript = markup.match(/<script[^>]+src="\/theme-init\.js"[^>]*>/)?.[0] ?? '';
-  assert.ok(!/type\s*=\s*["']module["']/.test(themeScript), 'theme-init.js must stay a classic script');
+  assert.ok(
+    !/type\s*=\s*["']module["']/.test(themeScript),
+    'theme-init.js must stay a classic script'
+  );
 
   for (const asset of ['boot-shell.css', 'theme-init.js']) {
     assert.ok(existsSync(resolve(ROOT, 'public', asset)), `public/${asset} is missing`);

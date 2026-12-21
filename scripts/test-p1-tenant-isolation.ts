@@ -30,17 +30,11 @@ function readHook(name: string): string {
 }
 
 function assertContains(label: string, haystack: string, needle: string) {
-  assert.ok(
-    haystack.includes(needle),
-    `${label}: expected to find "${needle}"`
-  );
+  assert.ok(haystack.includes(needle), `${label}: expected to find "${needle}"`);
 }
 
 function assertNotContains(label: string, haystack: string, needle: string) {
-  assert.ok(
-    !haystack.includes(needle),
-    `${label}: expected NOT to find "${needle}"`
-  );
+  assert.ok(!haystack.includes(needle), `${label}: expected NOT to find "${needle}"`);
 }
 
 // ---------------------------------------------------------------------------
@@ -72,24 +66,13 @@ for (const coll of collections) {
       `${coll.name}: read must be scoped by isDocTenantMember() or isDocOwner()`
     );
     const needle = readScoped ? 'isDocTenantMember()' : 'isDocOwner()';
-    assertContains(
-      `${coll.name}: read is access-controlled`,
-      ruleBlock,
-      needle
-    );
+    assertContains(`${coll.name}: read is access-controlled`, ruleBlock, needle);
 
     // Create must require owner match; tenant-scoped collections also require tenant match
     const createHasOwner = ruleBlock.includes('isRequestOwnerMatch()');
     const createHasTenant = ruleBlock.includes('isRequestTenantMatch()');
-    assert.ok(
-      createHasOwner,
-      `${coll.name}: create must require isRequestOwnerMatch()`
-    );
-    assertContains(
-      `${coll.name}: create requires owner match`,
-      ruleBlock,
-      'isRequestOwnerMatch()'
-    );
+    assert.ok(createHasOwner, `${coll.name}: create must require isRequestOwnerMatch()`);
+    assertContains(`${coll.name}: create requires owner match`, ruleBlock, 'isRequestOwnerMatch()');
     // Only assert tenant match on tenant-scoped collections (not watchlists/tasks)
     if (readScoped) {
       assertContains(
@@ -121,7 +104,9 @@ const tenantRoutes = [
 for (const ep of tenantRoutes) {
   test(`P1-server: ${ep.method.toUpperCase()} ${ep.path} has requireAuth()`, () => {
     const escapedPath = ep.path.replace(/\//g, '\\/').replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
-    const regex = new RegExp(`app\\.${ep.method}\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`);
+    const regex = new RegExp(
+      `app\\.${ep.method}\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`
+    );
     const match = regex.exec(serverContent);
     assert.ok(match, `${ep.path}: route must exist in server.ts`);
     const middlewareChain = match[1];
@@ -167,11 +152,7 @@ for (const hp of hookProvenance) {
     }
     assert.ok(interfaceEnd !== -1, `${hp.file}: could not find end of ${hp.interface}`);
     const interfaceBlock = rest.slice(0, interfaceEnd + 1);
-    assertContains(
-      `${hp.file}: ${hp.interface} has provenance field`,
-      interfaceBlock,
-      hp.field
-    );
+    assertContains(`${hp.file}: ${hp.interface} has provenance field`, interfaceBlock, hp.field);
     assertContains(
       `${hp.file}: ${hp.interface} provenance has source`,
       interfaceBlock,

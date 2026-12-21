@@ -22,10 +22,7 @@
 
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  ANALYTICS_CONSENT_CACHE_KEY,
-  PARCEL_SALT_CACHE_KEY,
-} from '../../types/analytics';
+import { ANALYTICS_CONSENT_CACHE_KEY, PARCEL_SALT_CACHE_KEY } from '../../types/analytics';
 import {
   initAnalytics,
   setAnalyticsConsent,
@@ -165,10 +162,7 @@ test('initAnalytics() bootstraps GA4 successfully with valid measurement ID', ()
   // Script tag injected into head
   assert.equal(mockScripts.length, 1);
   assert.equal(mockScripts[0].dataset.ga4, testId);
-  assert.equal(
-    mockScripts[0].src,
-    `https://www.googletagmanager.com/gtag/js?id=${testId}`
-  );
+  assert.equal(mockScripts[0].src, `https://www.googletagmanager.com/gtag/js?id=${testId}`);
   assert.equal(mockScripts[0].async, true);
 
   // Default consent call emitted
@@ -351,9 +345,7 @@ test('emit() emits valid registered event when analytics is enabled and consente
   assert.ok(
     mockGtagCalls.some(
       (call) =>
-        call[0] === 'event' &&
-        call[1] === 'app_open' &&
-        (call[2] as any)?.entry_point === 'direct'
+        call[0] === 'event' && call[1] === 'app_open' && (call[2] as any)?.entry_point === 'direct'
     )
   );
 });
@@ -368,10 +360,7 @@ test('emit() rejects unregistered events or off-catalog parameters', () => {
   assert.equal(emit('unregistered_custom_event' as any), false);
 
   // Off-catalog parameter
-  assert.equal(
-    emit('app_open', { entry_point: 'direct', unexpected_param: 'foo' }),
-    false
-  );
+  assert.equal(emit('app_open', { entry_point: 'direct', unexpected_param: 'foo' }), false);
 });
 
 test('emit() rejects payloads containing PII parameters', () => {
@@ -457,9 +446,7 @@ test('setAnalyticsUser() binds user_id and user_properties when enabled', () => 
   assert.ok(
     mockGtagCalls.some(
       (call) =>
-        call[0] === 'config' &&
-        call[1] === testId &&
-        (call[2] as any)?.user_id === 'user-123'
+        call[0] === 'config' && call[1] === testId && (call[2] as any)?.user_id === 'user-123'
     )
   );
 

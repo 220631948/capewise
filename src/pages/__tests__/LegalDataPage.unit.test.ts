@@ -54,13 +54,19 @@ describe('Legal & data transparency surface invariants', () => {
 
   it('keeps statutory privacy and access-to-information disclosures in their owning pages', () => {
     const privacySource = readPageSource('PrivacyPage');
-    assert.ok(privacySource.includes('Section 72'), 'PrivacyPage must retain the POPIA Section 72 disclosure');
+    assert.ok(
+      privacySource.includes('Section 72'),
+      'PrivacyPage must retain the POPIA Section 72 disclosure'
+    );
     assert.ok(
       privacySource.includes('Information Regulator'),
       'PrivacyPage must retain Information Regulator guidance'
     );
 
     const paiaSource = readPageSource('PaiaPage');
-    assert.ok(paiaSource.includes('Section 51'), 'PaiaPage must retain the PAIA Section 51 manual disclosure');
+    assert.ok(
+      paiaSource.includes('Section 51'),
+      'PaiaPage must retain the PAIA Section 51 manual disclosure'
+    );
   });
 });

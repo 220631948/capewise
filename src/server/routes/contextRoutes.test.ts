@@ -78,8 +78,14 @@ function mountApp(deps: StacObservationProvider) {
   app.get('/api/context/air-quality', createAirQualityHandler());
   app.get('/api/context/fires', createFiresHandler());
   app.get('/api/context/seismic', createSeismicHandler());
-  app.get('/api/context/earth-observation', createEarthObservationGetHandler({ stacProvider: deps }));
-  app.post('/api/context/earth-observation', createEarthObservationPostHandler({ stacProvider: deps }));
+  app.get(
+    '/api/context/earth-observation',
+    createEarthObservationGetHandler({ stacProvider: deps })
+  );
+  app.post(
+    '/api/context/earth-observation',
+    createEarthObservationPostHandler({ stacProvider: deps })
+  );
   return app;
 }
 
@@ -117,7 +123,9 @@ afterEach(() => {
  * Replace only what the handlers see. Records the URLs they request so the
  * upstream query contracts stay under test, and replays canned responses.
  */
-function stubHandlerFetch(responses: Array<{ ok?: boolean; status?: number; json?: unknown; text?: string }>) {
+function stubHandlerFetch(
+  responses: Array<{ ok?: boolean; status?: number; json?: unknown; text?: string }>
+) {
   const calls: string[] = [];
   let i = 0;
   globalThis.fetch = (async (url: any) => {
@@ -184,11 +192,19 @@ test('all six context routes are mounted and none demands authentication', async
 
 test('weather rejects missing, non-numeric and out-of-range coordinates', async () => {
   await start(unusedProvider);
-  const cases = ['lat=abc&lon=abc', 'lat=&lon=', 'lat=91&lon=18', 'lat=-33.9&lon=181', 'lat=-91&lon=18'];
+  const cases = [
+    'lat=abc&lon=abc',
+    'lat=&lon=',
+    'lat=91&lon=18',
+    'lat=-33.9&lon=181',
+    'lat=-91&lon=18',
+  ];
   for (const q of cases) {
     const res = await client(`/api/context/weather?${q}`);
     assert.equal(res.status, 400, `expected 400 for ${q}`);
-    assert.deepEqual(await res.json(), { error: 'Missing or invalid geographic lat/lon parameters' });
+    assert.deepEqual(await res.json(), {
+      error: 'Missing or invalid geographic lat/lon parameters',
+    });
   }
 });
 
@@ -231,7 +247,10 @@ test('weather passes the provider payload through with a 5-minute public cache',
   assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
   assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
 
-  assert.match(calls[0], /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=-33\.9200&longitude=18\.4200/);
+  assert.match(
+    calls[0],
+    /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=-33\.9200&longitude=18\.4200/
+  );
   assert.match(calls[0], /timezone=Africa%2FJohannesburg$/);
 });
 
@@ -250,14 +269,22 @@ test('weather surfaces an upstream HTTP status instead of inventing data', async
 test('air-quality answers modelled tier-1 evidence with [lon, lat] center and no OpenAQ key', async () => {
   delete process.env.OPENAQ_API_KEY;
   await start(unusedProvider);
-  stubHandlerFetch([{
-    json: {
-      current: {
-        time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
-        nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+  stubHandlerFetch([
+    {
+      json: {
+        current: {
+          time: '2026-11-06T06:00',
+          us_aqi: 41,
+          pm2_5: 8.2,
+          pm10: 12.1,
+          nitrogen_dioxide: 5.0,
+          ozone: 60.4,
+          sulphur_dioxide: 1.1,
+          carbon_monoxide: 220,
+        },
       },
     },
-  }]);
+  ]);
 
   const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(res.status, 200);
@@ -267,8 +294,16 @@ test('air-quality answers modelled tier-1 evidence with [lon, lat] center and no
   assert.equal(body.status, 'available');
   assert.deepEqual(body.center, [18.42, -33.92], 'center must be EPSG:4326 [longitude, latitude]');
   assert.equal(body.measured, null, 'no OpenAQ key means no measured station');
-  assert.equal(body.current.dominantPollutant, 'carbon_monoxide', 'dominant is the highest finite value');
-  assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+  assert.equal(
+    body.current.dominantPollutant,
+    'carbon_monoxide',
+    'dominant is the highest finite value'
+  );
+  assert.deepEqual(body.evidenceBadge, {
+    tier: 1,
+    label: 'open-data',
+    source: 'open-meteo-air-quality',
+  });
   assert.deepEqual(body.warnings, []);
   assert.match(body.current.attribution, /Not a CoCT station reading/);
 });
@@ -312,39 +347,45 @@ test('air-quality swallows an upstream throw into a warning and still answers 20
 const STATION_ISO = (offsetMs: number) => new Date(Date.now() - offsetMs).toISOString();
 
 /** Canned triple: Open-Meteo modelled, OpenAQ location lookup, OpenAQ latest. */
-function stubAirQualityUpstream(opts: {
-  stationLat: number;
-  stationLon: number;
-  ageMs: number;
-}) {
+function stubAirQualityUpstream(opts: { stationLat: number; stationLon: number; ageMs: number }) {
   return stubHandlerFetch([
     {
       json: {
         current: {
-          time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
-          nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+          time: '2026-11-06T06:00',
+          us_aqi: 41,
+          pm2_5: 8.2,
+          pm10: 12.1,
+          nitrogen_dioxide: 5.0,
+          ozone: 60.4,
+          sulphur_dioxide: 1.1,
+          carbon_monoxide: 220,
         },
       },
     },
     {
       json: {
-        results: [{
-          id: 'loc-1',
-          name: 'Cape Town Station',
-          coordinates: { latitude: opts.stationLat, longitude: opts.stationLon },
-          datetimeLast: { utc: STATION_ISO(opts.ageMs) },
-        }],
+        results: [
+          {
+            id: 'loc-1',
+            name: 'Cape Town Station',
+            coordinates: { latitude: opts.stationLat, longitude: opts.stationLon },
+            datetimeLast: { utc: STATION_ISO(opts.ageMs) },
+          },
+        ],
       },
     },
     {
       json: {
-        results: [{
-          datetime: { utc: STATION_ISO(opts.ageMs) },
-          measurements: [
-            { parameter: 'pm25', value: 11.3 },
-            { parameter: 'no2', value: 14.0 },
-          ],
-        }],
+        results: [
+          {
+            datetime: { utc: STATION_ISO(opts.ageMs) },
+            measurements: [
+              { parameter: 'pm25', value: 11.3 },
+              { parameter: 'no2', value: 14.0 },
+            ],
+          },
+        ],
       },
     },
   ]);
@@ -354,7 +395,11 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
   process.env.OPENAQ_API_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
-    const calls = stubAirQualityUpstream({ stationLat: -33.92, stationLon: 18.42, ageMs: 60 * 60 * 1000 });
+    const calls = stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.42,
+      ageMs: 60 * 60 * 1000,
+    });
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     assert.equal(res.status, 200);
@@ -365,8 +410,9 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     assert.equal(body.measured.stationName, 'Cape Town Station');
     assert.equal(body.measured.distanceKm, 0);
     assert.deepEqual(
-      body.measured.coordinates, [18.42, -33.92],
-      'station coordinates must be emitted as EPSG:4326 [longitude, latitude]',
+      body.measured.coordinates,
+      [18.42, -33.92],
+      'station coordinates must be emitted as EPSG:4326 [longitude, latitude]'
     );
     assert.deepEqual(body.measured.parameters.pm25, 11.3);
     assert.deepEqual(body.measured.parameters.no2, 14.0);
@@ -374,14 +420,24 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     assert.equal(body.measured.unit, 'µg/m³');
     assert.equal(body.measured.role, 'measured');
     assert.equal(body.measured.attribution, 'OpenAQ measured station');
-    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
+    assert.deepEqual(body.evidenceBadge, {
+      tier: 1,
+      label: 'measured',
+      source: 'open-aq-measured',
+    });
     // Modelled base is still returned alongside the measured station.
     assert.equal(body.current.role, 'current');
     assert.equal(body.current.usAqi, 41);
 
     assert.equal(calls.length, 3, 'modelled + location + latest = three upstream calls');
-    assert.match(calls[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?coordinates=-33\.92,18\.42&radius=10000/);
-    assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/loc-1\/latest\?parameters=pm25,pm10,no2,o3,so2,co,bc$/);
+    assert.match(
+      calls[1],
+      /^https:\/\/api\.openaq\.org\/v3\/locations\?coordinates=-33\.92,18\.42&radius=10000/
+    );
+    assert.match(
+      calls[2],
+      /^https:\/\/api\.openaq\.org\/v3\/locations\/loc-1\/latest\?parameters=pm25,pm10,no2,o3,so2,co,bc$/
+    );
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -397,7 +453,11 @@ test('air-quality drops an OpenAQ station beyond the 10km merge radius', async (
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     const body: any = await res.json();
     assert.equal(body.measured, null, 'a station past 10km must not be merged');
-    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.deepEqual(body.evidenceBadge, {
+      tier: 1,
+      label: 'open-data',
+      source: 'open-meteo-air-quality',
+    });
     assert.equal(body.current.role, 'current', 'modelled data still answers');
   } finally {
     delete process.env.OPENAQ_API_KEY;
@@ -413,7 +473,11 @@ test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     const body: any = await res.json();
     assert.equal(body.measured, null, 'a station older than 24h must not be merged');
-    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.deepEqual(body.evidenceBadge, {
+      tier: 1,
+      label: 'open-data',
+      source: 'open-meteo-air-quality',
+    });
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -431,7 +495,16 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
           ok: true,
           status: 200,
           json: async () => ({
-            current: { time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1, nitrogen_dioxide: 5, ozone: 60, sulphur_dioxide: 1, carbon_monoxide: 220 },
+            current: {
+              time: '2026-11-06T06:00',
+              us_aqi: 41,
+              pm2_5: 8.2,
+              pm10: 12.1,
+              nitrogen_dioxide: 5,
+              ozone: 60,
+              sulphur_dioxide: 1,
+              carbon_monoxide: 220,
+            },
           }),
         };
       }
@@ -444,7 +517,11 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
     assert.equal(body.status, 'available');
     assert.equal(body.measured, null);
     assert.equal(body.current.usAqi, 41);
-    assert.deepEqual(body.warnings, [], 'an OpenAQ failure is swallowed, not surfaced as a modelled warning');
+    assert.deepEqual(
+      body.warnings,
+      [],
+      'an OpenAQ failure is swallowed, not surfaced as a modelled warning'
+    );
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -486,12 +563,16 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
     assert.equal(res.headers.get('cache-control'), 'public, max-age=1800');
     assert.equal(
       calls[0],
-      'https://firms.modaps.eosdis.nasa.gov/api/area/csv/TESTKEY/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1',
+      'https://firms.modaps.eosdis.nasa.gov/api/area/csv/TESTKEY/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1'
     );
 
     const body: any = await res.json();
     assert.equal(body.features.length, 2, 'the malformed row must be skipped');
-    assert.deepEqual(body.features[0].geometry.coordinates, [18.40, -33.90], 'Point coordinates must be [lon, lat]');
+    assert.deepEqual(
+      body.features[0].geometry.coordinates,
+      [18.4, -33.9],
+      'Point coordinates must be [lon, lat]'
+    );
     assert.equal(body.features[0].properties.brightness, 305.2);
     assert.equal(body.features[0].properties.confidence, 'high');
     assert.equal(body.features[0].properties.satellite, 'VIIRS_NOAA20');
@@ -519,17 +600,19 @@ test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', a
 
 test('seismic clips the USGS feed to the Southern Africa envelope and reports the count', async () => {
   await start(unusedProvider);
-  stubHandlerFetch([{
-    json: {
-      features: [
-        { geometry: { coordinates: [18.42, -33.92, 5] } },  // Cape Town — inside
-        { geometry: { coordinates: [28.0, -26.0, 10] } },    // Gauteng — inside
-        { geometry: { coordinates: [-122.0, 37.0, 8] } },    // California — outside
-        { geometry: { coordinates: [15.0, -36.0, 8] } },     // lon below 16 — outside
-        { geometry: {} },                                    // malformed — dropped
-      ],
+  stubHandlerFetch([
+    {
+      json: {
+        features: [
+          { geometry: { coordinates: [18.42, -33.92, 5] } }, // Cape Town — inside
+          { geometry: { coordinates: [28.0, -26.0, 10] } }, // Gauteng — inside
+          { geometry: { coordinates: [-122.0, 37.0, 8] } }, // California — outside
+          { geometry: { coordinates: [15.0, -36.0, 8] } }, // lon below 16 — outside
+          { geometry: {} }, // malformed — dropped
+        ],
+      },
     },
-  }]);
+  ]);
 
   const res = await client('/api/context/seismic');
   assert.equal(res.status, 200);
@@ -576,7 +659,8 @@ test('earth-observation GET rejects out-of-bounds and Null Island with the exact
   const oob = await client('/api/context/earth-observation?lat=95&lon=18');
   assert.equal(oob.status, 400);
   assert.deepEqual(await oob.json(), {
-    error: 'SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180].',
+    error:
+      'SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180].',
   });
 
   const ni = await client('/api/context/earth-observation?lat=0&lon=0');
@@ -595,7 +679,9 @@ test('earth-observation POST validates the body shape before touching the provid
     },
   });
 
-  const notArray = await jsonClient('/api/context/earth-observation', { coordinates: '18.42,-33.92' });
+  const notArray = await jsonClient('/api/context/earth-observation', {
+    coordinates: '18.42,-33.92',
+  });
   assert.equal(notArray.status, 400);
   assert.deepEqual(await notArray.json(), {
     error: 'Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format.',
@@ -607,13 +693,17 @@ test('earth-observation POST validates the body shape before touching the provid
     error: 'Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format.',
   });
 
-  const nonFinite = await jsonClient('/api/context/earth-observation', { coordinates: ['abc', 'def'] });
+  const nonFinite = await jsonClient('/api/context/earth-observation', {
+    coordinates: ['abc', 'def'],
+  });
   assert.equal(nonFinite.status, 400);
   assert.deepEqual(await nonFinite.json(), {
     error: 'SpatialBoundaryFailure: Coordinates must be valid finite numbers.',
   });
 
-  const nullIsland = await jsonClient('/api/context/earth-observation', { coordinates: [0.0001, 0.0001] });
+  const nullIsland = await jsonClient('/api/context/earth-observation', {
+    coordinates: [0.0001, 0.0001],
+  });
   assert.equal(nullIsland.status, 400);
   assert.deepEqual(await nullIsland.json(), {
     error: 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',

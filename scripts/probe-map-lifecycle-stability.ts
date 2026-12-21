@@ -19,12 +19,7 @@ async function runProbe() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu'
-    ]
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -35,20 +30,26 @@ async function runProbe() {
   const unloads: { type: string; time: number }[] = [];
   const routeChanges: { from: string; to: string; time: number }[] = [];
 
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     const text = msg.text();
     consoleLogs.push({ type: msg.type(), text, time: Date.now() });
-    if (msg.type() === 'error' || text.includes('remount') || text.includes('reload') || text.includes('[Style Rebuild]') || text.includes('reinit')) {
+    if (
+      msg.type() === 'error' ||
+      text.includes('remount') ||
+      text.includes('reload') ||
+      text.includes('[Style Rebuild]') ||
+      text.includes('reinit')
+    ) {
       console.log(`[BROWSER ${msg.type().toUpperCase()}] ${text}`);
     }
   });
 
-  page.on('request', req => {
+  page.on('request', (req) => {
     networkRequests.push({ url: req.url(), method: req.method(), time: Date.now() });
   });
 
-  page.on('response', res => {
-    const entry = networkRequests.find(r => r.url === res.url() && !r.status);
+  page.on('response', (res) => {
+    const entry = networkRequests.find((r) => r.url === res.url() && !r.status);
     if (entry) {
       entry.status = res.status();
     }
@@ -65,23 +66,23 @@ async function runProbe() {
       pushStateCalls: 0,
       replaceStateCalls: 0,
       reactMounts: 0,
-      startTime: Date.now()
+      startTime: Date.now(),
     };
 
     let _maplibreglInstance: any = w.maplibregl;
     const instrumentMapLibre = (val: any) => {
       if (val && val.Map && !val.Map.__instrumented) {
         const OrigMap = val.Map;
-        val.Map = function(...args: any[]) {
+        val.Map = function (...args: any[]) {
           w.__PROBE_TELEMETRY__.mapInstancesCreated++;
           const inst = new OrigMap(...args);
           const origRemove = inst.remove;
-          inst.remove = function() {
+          inst.remove = function () {
             w.__PROBE_TELEMETRY__.mapInstancesRemoved++;
             return origRemove.apply(this, arguments);
           };
           const origSetStyle = inst.setStyle;
-          inst.setStyle = function() {
+          inst.setStyle = function () {
             w.__PROBE_TELEMETRY__.setStyleCalls++;
             return origSetStyle.apply(this, arguments);
           };
@@ -102,7 +103,7 @@ async function runProbe() {
       set: (val) => {
         _maplibreglInstance = val;
         instrumentMapLibre(val);
-      }
+      },
     });
 
     window.addEventListener('beforeunload', (e) => {
@@ -116,13 +117,13 @@ async function runProbe() {
     });
 
     const origPushState = history.pushState;
-    history.pushState = function(...args) {
+    history.pushState = function (...args) {
       w.__PROBE_TELEMETRY__.pushStateCalls++;
       return origPushState.apply(this, args);
     };
 
     const origReplaceState = history.replaceState;
-    history.replaceState = function(...args) {
+    history.replaceState = function (...args) {
       w.__PROBE_TELEMETRY__.replaceStateCalls++;
       return origReplaceState.apply(this, args);
     };
@@ -135,8 +136,29 @@ async function runProbe() {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'tenant_admin', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'admin');
@@ -144,12 +166,15 @@ async function runProbe() {
     localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
     localStorage.setItem('capewise_tour_completed', 'true');
     localStorage.setItem('vite-ui-theme', 'dark');
-    localStorage.setItem('capewise_map_session_state', JSON.stringify({
-      center: { lat: -33.9249, lng: 18.4241 },
-      zoom: 14,
-      activeLayers: ['erf_boundaries', 'zoning_dms'],
-      baseMap: 'hybrid'
-    }));
+    localStorage.setItem(
+      'capewise_map_session_state',
+      JSON.stringify({
+        center: { lat: -33.9249, lng: 18.4241 },
+        zoom: 14,
+        activeLayers: ['erf_boundaries', 'zoning_dms'],
+        baseMap: 'hybrid',
+      })
+    );
   });
 
   const startTime = Date.now();
@@ -177,7 +202,9 @@ async function runProbe() {
       // Pan
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2 + 50, { steps: 10 });
+      await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2 + 50, {
+        steps: 10,
+      });
       await page.mouse.up();
       await page.waitForTimeout(1000);
 
@@ -189,20 +216,28 @@ async function runProbe() {
 
   // Interactive Test: MapLegend open & close with 44px close button
   console.log('🗺️ Testing MapLegend interactive open/close & persistence...');
-  const legendToggle = await page.$('button[aria-label="Expand map legend panel"], button[aria-label="Toggle map legend panel"]');
+  const legendToggle = await page.$(
+    'button[aria-label="Expand map legend panel"], button[aria-label="Toggle map legend panel"]'
+  );
   if (legendToggle) {
     await legendToggle.click();
     await page.waitForTimeout(500);
-    const legendOpenState = await page.evaluate(() => localStorage.getItem('capewise_map_legend_open'));
+    const legendOpenState = await page.evaluate(() =>
+      localStorage.getItem('capewise_map_legend_open')
+    );
     console.log(`  - Legend opened, localStorage state: ${legendOpenState}`);
 
     const closeBtn = await page.$('button[aria-label="Close Map Legend"]');
     if (closeBtn) {
       const closeBox = await closeBtn.boundingBox();
-      console.log(`  - Close button touch target: ${closeBox?.width}x${closeBox?.height}px (minimum 44x44px contract)`);
+      console.log(
+        `  - Close button touch target: ${closeBox?.width}x${closeBox?.height}px (minimum 44x44px contract)`
+      );
       await closeBtn.click();
       await page.waitForTimeout(500);
-      const legendClosedState = await page.evaluate(() => localStorage.getItem('capewise_map_legend_open'));
+      const legendClosedState = await page.evaluate(() =>
+        localStorage.getItem('capewise_map_legend_open')
+      );
       console.log(`  - Legend closed, localStorage state: ${legendClosedState}`);
     } else {
       console.warn('  ⚠️ Dedicated close button [aria-label="Close Map Legend"] not found');
@@ -236,8 +271,10 @@ async function runProbe() {
       url: window.location.href,
       pathname: window.location.pathname,
       canvasCount: document.querySelectorAll('.maplibregl-canvas').length,
-      hasErrorBanner: !!document.querySelector('[data-testid="error-banner"], .error-fallback, [role="alert"]'),
-      localStorageSessionState: localStorage.getItem('capewise_map_session_state')
+      hasErrorBanner: !!document.querySelector(
+        '[data-testid="error-banner"], .error-fallback, [role="alert"]'
+      ),
+      localStorageSessionState: localStorage.getItem('capewise_map_session_state'),
     };
   });
 
@@ -270,7 +307,7 @@ async function runProbe() {
   }
 
   // Check console errors
-  const errors = consoleLogs.filter(l => l.type === 'error');
+  const errors = consoleLogs.filter((l) => l.type === 'error');
   console.log(`\nTotal Console Errors: ${errors.length}`);
   if (errors.length > 0) {
     console.log('Sample errors:');
@@ -283,7 +320,9 @@ async function runProbe() {
   console.log(`\n======================================================`);
   console.log(`FAILURE SIGNATURE`);
   console.log(`======================================================`);
-  console.log(`Observed: ${errors.length > 0 ? errors[0].text.slice(0, 100) : 'Stable map display and pan/zoom'}`);
+  console.log(
+    `Observed: ${errors.length > 0 ? errors[0].text.slice(0, 100) : 'Stable map display and pan/zoom'}`
+  );
   console.log(`Interval: N/A`);
   console.log(`Browser reload: ${telemetry.probe?.unloads?.length > 0 ? 'YES' : 'NO'}`);
   console.log(`Document navigation: ${telemetry.url.includes('/app/map') ? 'NO' : 'YES'}`);
@@ -302,7 +341,7 @@ async function runProbe() {
   await browser.close();
 }
 
-runProbe().catch(err => {
+runProbe().catch((err) => {
   console.error('Probe fatal failure:', err);
   process.exit(1);
 });

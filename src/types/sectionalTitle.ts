@@ -43,9 +43,11 @@ export type SectionUseType = 'residential' | 'commercial' | 'retail' | 'industri
 
 export type EuaType = 'parking' | 'storeroom' | 'garden' | 'balcony' | 'terrace' | 'yard';
 
-export type RatesProvenance = 'PROVENANCE_MUNICIPAL_ROLL' | 'PROVENANCE_DERIVED_ESTIMATE' | 'PENDING';
+export type RatesProvenance =
+  'PROVENANCE_MUNICIPAL_ROLL' | 'PROVENANCE_DERIVED_ESTIMATE' | 'PENDING';
 
-export type PqIntegrityStatus = 'BALANCED' | 'PQ_ROUNDING_DISCREPANCY' | 'PQ_SUM_INTEGRITY_VIOLATION';
+export type PqIntegrityStatus =
+  'BALANCED' | 'PQ_ROUNDING_DISCREPANCY' | 'PQ_SUM_INTEGRITY_VIOLATION';
 
 export interface SectionalSchemeRecord {
   id: string;
@@ -159,11 +161,25 @@ export interface SectionalTitleIngestPayload {
  */
 export function scrubSectionalTitleFeed<T>(rawRecord: T): T {
   const FORBIDDEN_KEYS = new Set([
-    'ownerName', 'owner_name', 'buyerName', 'buyer_name',
-    'sellerName', 'seller_name', 'idNumber', 'id_number',
-    'idNumberHash', 'bondholder', 'bondAmount', 'conveyancer',
-    'contactNumber', 'email', 'cellPhone', 'telephone',
-    'id_document', 'passportNumber', 'identity_number'
+    'ownerName',
+    'owner_name',
+    'buyerName',
+    'buyer_name',
+    'sellerName',
+    'seller_name',
+    'idNumber',
+    'id_number',
+    'idNumberHash',
+    'bondholder',
+    'bondAmount',
+    'conveyancer',
+    'contactNumber',
+    'email',
+    'cellPhone',
+    'telephone',
+    'id_document',
+    'passportNumber',
+    'identity_number',
   ]);
 
   if (Array.isArray(rawRecord)) {

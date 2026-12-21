@@ -51,7 +51,11 @@
 
 import { UdzTaxService } from '../src/services/tax/UdzTaxService';
 import { createTaxUdzSimulatorTool } from '../src/agent-core/tools/taxUdzSimulator';
-import { classifyIntent, extractTaxInputs, plan } from '../src/agent-core/planner/deterministicPlanner';
+import {
+  classifyIntent,
+  extractTaxInputs,
+  plan,
+} from '../src/agent-core/planner/deterministicPlanner';
 
 let passed = 0;
 let failed = 0;
@@ -91,19 +95,31 @@ console.log('\n--- 2. CoCT UDZ Spatial Demarcation & Eligibility ---');
 // Cape Town CBD (Adderley St / Strand St area)
 const cbdResult = UdzTaxService.checkEligibility([18.4241, -33.9249]);
 assert(cbdResult.isEligible === true, 'Cape Town CBD [18.4241, -33.9249] is inside UDZ');
-assert(cbdResult.zoneName === 'Cape Town Inner City & Foreshore UDZ', 'CBD matches Inner City & Foreshore zone');
+assert(
+  cbdResult.zoneName === 'Cape Town Inner City & Foreshore UDZ',
+  'CBD matches Inner City & Foreshore zone'
+);
 assert(cbdResult.distanceMeters === 0, 'CBD distance to boundary is 0 meters');
 
 // Woodstock / Albert Road corridor
-const woodstockResult = UdzTaxService.checkEligibility([18.4500, -33.9300]);
+const woodstockResult = UdzTaxService.checkEligibility([18.45, -33.93]);
 assert(woodstockResult.isEligible === true, 'Woodstock [18.4500, -33.9300] is inside UDZ');
-assert(woodstockResult.zoneName === 'Woodstock & Salt River Corridor UDZ', 'Woodstock matches Woodstock & Salt River zone');
+assert(
+  woodstockResult.zoneName === 'Woodstock & Salt River Corridor UDZ',
+  'Woodstock matches Woodstock & Salt River zone'
+);
 
 // Retreat / Cafda Village (5 Retreat Road) - Must be outside
-const retreatResult = UdzTaxService.checkEligibility([18.4720, -34.0580]);
+const retreatResult = UdzTaxService.checkEligibility([18.472, -34.058]);
 assert(retreatResult.isEligible === false, '5 Retreat Road [18.4720, -34.0580] is outside UDZ');
-assert(retreatResult.distanceMeters > 10000, `Retreat distance to nearest UDZ is >10km (got ${retreatResult.distanceMeters}m)`);
-assert(retreatResult.nearestZoneName.length > 0, 'Identifies nearest UDZ zone for outside properties');
+assert(
+  retreatResult.distanceMeters > 10000,
+  `Retreat distance to nearest UDZ is >10km (got ${retreatResult.distanceMeters}m)`
+);
+assert(
+  retreatResult.nearestZoneName.length > 0,
+  'Identifies nearest UDZ zone for outside properties'
+);
 
 // 3. SARS Section 13quad Amortization Calculations
 console.log('\n--- 3. SARS Section 13quad Amortization Calculations ---');
@@ -113,51 +129,105 @@ const refurbCalc = UdzTaxService.calculateAmortization({
   capexZar: 10000000,
   projectType: 'refurbishment',
   marginalTaxRatePercent: 27,
-  discountRatePercent: 10
+  discountRatePercent: 10,
 });
 
 assert(refurbCalc.projectType === 'refurbishment', 'Refurbishment project type preserved');
-assert(refurbCalc.annualSchedule.length === 5, 'Refurbishment schedule has exactly 5 annual tranches');
-assert(refurbCalc.totalWriteOffZar === 10000000, 'Total write-off equals 100% of Capex (R10,000,000)');
-assert(refurbCalc.totalTaxSavingsZar === 2700000, 'Total tax cash savings is R2,700,000 (27% of R10m)');
+assert(
+  refurbCalc.annualSchedule.length === 5,
+  'Refurbishment schedule has exactly 5 annual tranches'
+);
+assert(
+  refurbCalc.totalWriteOffZar === 10000000,
+  'Total write-off equals 100% of Capex (R10,000,000)'
+);
+assert(
+  refurbCalc.totalTaxSavingsZar === 2700000,
+  'Total tax cash savings is R2,700,000 (27% of R10m)'
+);
 assert(refurbCalc.annualSchedule[0].ratePercent === 20, 'Year 1 write-off rate is 20%');
 assert(refurbCalc.annualSchedule[0].writeOffZar === 2000000, 'Year 1 write-off is R2,000,000');
-assert(refurbCalc.annualSchedule[0].taxSavingsZar === 540000, 'Year 1 tax savings is R540,000 (27% of R2m)');
-assert(refurbCalc.annualSchedule[4].cumulativeWriteOffZar === 10000000, 'Year 5 cumulative write-off is R10,000,000');
-assert(refurbCalc.npvTaxSavingsZar > 0 && refurbCalc.npvTaxSavingsZar < refurbCalc.totalTaxSavingsZar, `NPV of tax savings discounted properly (got R${refurbCalc.npvTaxSavingsZar.toLocaleString()})`);
+assert(
+  refurbCalc.annualSchedule[0].taxSavingsZar === 540000,
+  'Year 1 tax savings is R540,000 (27% of R2m)'
+);
+assert(
+  refurbCalc.annualSchedule[4].cumulativeWriteOffZar === 10000000,
+  'Year 5 cumulative write-off is R10,000,000'
+);
+assert(
+  refurbCalc.npvTaxSavingsZar > 0 && refurbCalc.npvTaxSavingsZar < refurbCalc.totalTaxSavingsZar,
+  `NPV of tax savings discounted properly (got R${refurbCalc.npvTaxSavingsZar.toLocaleString()})`
+);
 
 // Case B: New Building Erection (R50,000,000 Capex, Corporate 27%)
 const newErectionCalc = UdzTaxService.calculateAmortization({
   capexZar: 50000000,
   projectType: 'new_erection',
   marginalTaxRatePercent: 27,
-  discountRatePercent: 10
+  discountRatePercent: 10,
 });
 
 // Income Tax Act s13quat(3)(a): new erection — 20% in the year brought into use, then 8% in each of the 10 succeeding years (11-year schedule).
-assert(newErectionCalc.annualSchedule.length === 11, 'New erection schedule has exactly 11 annual tranches');
-assert(newErectionCalc.annualSchedule[0].ratePercent === 20, 'Year 1 write-off rate is 20% (R10,000,000)');
-assert(newErectionCalc.annualSchedule[1].ratePercent === 8, 'Year 2 write-off rate is 8% (R4,000,000)');
-assert(newErectionCalc.annualSchedule[10].ratePercent === 8, 'Year 11 (final) write-off rate is 8%');
-assert(newErectionCalc.totalWriteOffZar === 50000000, 'Total write-off equals 100% of Capex (R50,000,000)');
-assert(newErectionCalc.totalTaxSavingsZar === 13500000, 'Total tax savings equals R13,500,000 (27% of R50m)');
+assert(
+  newErectionCalc.annualSchedule.length === 11,
+  'New erection schedule has exactly 11 annual tranches'
+);
+assert(
+  newErectionCalc.annualSchedule[0].ratePercent === 20,
+  'Year 1 write-off rate is 20% (R10,000,000)'
+);
+assert(
+  newErectionCalc.annualSchedule[1].ratePercent === 8,
+  'Year 2 write-off rate is 8% (R4,000,000)'
+);
+assert(
+  newErectionCalc.annualSchedule[10].ratePercent === 8,
+  'Year 11 (final) write-off rate is 8%'
+);
+assert(
+  newErectionCalc.totalWriteOffZar === 50000000,
+  'Total write-off equals 100% of Capex (R50,000,000)'
+);
+assert(
+  newErectionCalc.totalTaxSavingsZar === 13500000,
+  'Total tax savings equals R13,500,000 (27% of R50m)'
+);
 
 // Case C: Low-Cost Residential Units (R20,000,000 Capex, 45% Individual Trust)
 const lowCostCalc = UdzTaxService.calculateAmortization({
   capexZar: 20000000,
   projectType: 'low_cost_residential',
   marginalTaxRatePercent: 45,
-  discountRatePercent: 10
+  discountRatePercent: 10,
 });
 
 // Income Tax Act s13quat(3A)(a): low-cost residential — 25% in year 1, then 13% in each of the 5 succeeding years, then 10% in the following year (7-year schedule).
-assert(lowCostCalc.annualSchedule.length === 7, 'Low-cost residential schedule has exactly 7 annual tranches');
-assert(lowCostCalc.annualSchedule[0].ratePercent === 25, 'Year 1 write-off rate is 25% (R5,000,000)');
-assert(lowCostCalc.annualSchedule[1].ratePercent === 13, 'Year 2 write-off rate is 13% (R2,600,000)');
-assert(lowCostCalc.annualSchedule[5].ratePercent === 13, 'Year 6 (final 13% year) write-off rate is 13%');
-assert(lowCostCalc.annualSchedule[6].ratePercent === 10, 'Year 7 (final) write-off rate is 10% (R2,000,000)');
+assert(
+  lowCostCalc.annualSchedule.length === 7,
+  'Low-cost residential schedule has exactly 7 annual tranches'
+);
+assert(
+  lowCostCalc.annualSchedule[0].ratePercent === 25,
+  'Year 1 write-off rate is 25% (R5,000,000)'
+);
+assert(
+  lowCostCalc.annualSchedule[1].ratePercent === 13,
+  'Year 2 write-off rate is 13% (R2,600,000)'
+);
+assert(
+  lowCostCalc.annualSchedule[5].ratePercent === 13,
+  'Year 6 (final 13% year) write-off rate is 13%'
+);
+assert(
+  lowCostCalc.annualSchedule[6].ratePercent === 10,
+  'Year 7 (final) write-off rate is 10% (R2,000,000)'
+);
 assert(lowCostCalc.totalWriteOffZar === 20000000, 'Total write-off equals R20,000,000');
-assert(lowCostCalc.totalTaxSavingsZar === 9000000, 'Total tax savings equals R9,000,000 (45% of R20m)');
+assert(
+  lowCostCalc.totalTaxSavingsZar === 9000000,
+  'Total tax savings equals R9,000,000 (45% of R20m)'
+);
 
 // Case D: Developer Purchase New Erection (§13quad(3)(a) - 55% deemed capex)
 const devNewCalc = UdzTaxService.calculateAmortization({
@@ -165,13 +235,19 @@ const devNewCalc = UdzTaxService.calculateAmortization({
   projectType: 'new_erection',
   acquisitionMode: 'developer_new',
   marginalTaxRatePercent: 27,
-  discountRatePercent: 10
+  discountRatePercent: 10,
 });
 assert(devNewCalc.acquisitionMode === 'developer_new', 'Developer new acquisition mode preserved');
 assert(devNewCalc.deemedQualifyingPercent === 55, 'Deemed qualifying ratio is 55%');
 assert(devNewCalc.rawExpenditureZar === 100000000, 'Raw expenditure recorded as R100,000,000');
-assert(devNewCalc.totalQualifyingCapexZar === 55000000, 'Qualifying capex is R55,000,000 (55% of R100m)');
-assert(devNewCalc.totalTaxSavingsZar === 14850000, 'Total tax savings is R14,850,000 (27% of R55m)');
+assert(
+  devNewCalc.totalQualifyingCapexZar === 55000000,
+  'Qualifying capex is R55,000,000 (55% of R100m)'
+);
+assert(
+  devNewCalc.totalTaxSavingsZar === 14850000,
+  'Total tax savings is R14,850,000 (27% of R55m)'
+);
 
 // Case E: Developer Purchase Refurbished Unit (§13quad(3)(b) - 30% deemed capex)
 const devRefurbCalc = UdzTaxService.calculateAmortization({
@@ -179,37 +255,46 @@ const devRefurbCalc = UdzTaxService.calculateAmortization({
   projectType: 'refurbishment',
   acquisitionMode: 'developer_refurb',
   marginalTaxRatePercent: 27,
-  discountRatePercent: 10
+  discountRatePercent: 10,
 });
-assert(devRefurbCalc.acquisitionMode === 'developer_refurb', 'Developer refurb acquisition mode preserved');
+assert(
+  devRefurbCalc.acquisitionMode === 'developer_refurb',
+  'Developer refurb acquisition mode preserved'
+);
 assert(devRefurbCalc.deemedQualifyingPercent === 30, 'Deemed qualifying ratio is 30%');
-assert(devRefurbCalc.totalQualifyingCapexZar === 3000000, 'Qualifying capex is R3,000,000 (30% of R10m)');
+assert(
+  devRefurbCalc.totalQualifyingCapexZar === 3000000,
+  'Qualifying capex is R3,000,000 (30% of R10m)'
+);
 
 // Case F: Robustness & Edge Inputs
 const zeroCalc = UdzTaxService.calculateAmortization({
   capexZar: 0,
-  projectType: 'refurbishment'
+  projectType: 'refurbishment',
 });
 assert(zeroCalc.totalQualifyingCapexZar === 0, 'Zero capex yields 0 qualifying capex');
 assert(zeroCalc.totalTaxSavingsZar === 0, 'Zero capex yields 0 tax savings');
 
 const negativeCalc = UdzTaxService.calculateAmortization({
   capexZar: -5000000,
-  projectType: 'refurbishment'
+  projectType: 'refurbishment',
 });
 assert(negativeCalc.totalQualifyingCapexZar === 0, 'Negative capex safely clamped to 0');
 
 const zeroTaxCalc = UdzTaxService.calculateAmortization({
   capexZar: 10000000,
   projectType: 'refurbishment',
-  marginalTaxRatePercent: 0
+  marginalTaxRatePercent: 0,
 });
 assert(zeroTaxCalc.marginalTaxRatePercent === 0, 'Zero tax rate preserved without fallback to 27%');
 assert(zeroTaxCalc.totalTaxSavingsZar === 0, 'Zero tax rate yields 0 cash tax savings');
 
 // Spatial Point-to-Polygon Distance Accuracy Check
-const voortrekkerPointResult = UdzTaxService.checkEligibility([18.5500, -33.9000]);
-assert(voortrekkerPointResult.isEligible === false, 'Point north of Voortrekker Road is outside zone');
+const voortrekkerPointResult = UdzTaxService.checkEligibility([18.55, -33.9]);
+assert(
+  voortrekkerPointResult.isEligible === false,
+  'Point north of Voortrekker Road is outside zone'
+);
 assert(
   voortrekkerPointResult.distanceMeters > 500 && voortrekkerPointResult.distanceMeters < 650,
   `Accurate geodesic pointToPolygon distance to Voortrekker Road edge (~568m, got ${voortrekkerPointResult.distanceMeters}m)`
@@ -221,25 +306,39 @@ const overlappingParcel: GeoJSON.Feature<GeoJSON.Polygon> = {
   properties: { erfNumber: '99999' },
   geometry: {
     type: 'Polygon',
-    coordinates: [[
-      [18.4200, -33.9200],
-      [18.4300, -33.9200],
-      [18.4300, -33.9300],
-      [18.4200, -33.9300],
-      [18.4200, -33.9200]
-    ]]
-  }
+    coordinates: [
+      [
+        [18.42, -33.92],
+        [18.43, -33.92],
+        [18.43, -33.93],
+        [18.42, -33.93],
+        [18.42, -33.92],
+      ],
+    ],
+  },
 };
 const polygonEligibility = UdzTaxService.checkEligibility(overlappingParcel);
-assert(polygonEligibility.isEligible === true, 'Polygon parcel overlapping UDZ evaluates as eligible via booleanIntersects');
+assert(
+  polygonEligibility.isEligible === true,
+  'Polygon parcel overlapping UDZ evaluates as eligible via booleanIntersects'
+);
 assert(polygonEligibility.distanceMeters === 0, 'Eligible polygon distance is 0');
 
 // 4. Compliance Checklist Verification
 console.log('\n--- 4. Statutory SARS Requirements & Disclaimers ---');
 assert(refurbCalc.sarsRequirements.length >= 4, 'Emits SARS statutory compliance requirements');
-assert(refurbCalc.sarsRequirements.some(r => r.code === 'UDZ-LOC-CERT'), 'Requires the municipal UDZ location certificate');
-assert(refurbCalc.sarsRequirements.some(r => r.code === 'TAX-PRAC'), 'Requires registered tax practitioner verification');
-assert(refurbCalc.sarsRequirements.some(r => r.code === 'LAND-EXCL'), 'Requires Statutory Exclusion of Land Cost (§13quad(1))');
+assert(
+  refurbCalc.sarsRequirements.some((r) => r.code === 'UDZ-LOC-CERT'),
+  'Requires the municipal UDZ location certificate'
+);
+assert(
+  refurbCalc.sarsRequirements.some((r) => r.code === 'TAX-PRAC'),
+  'Requires registered tax practitioner verification'
+);
+assert(
+  refurbCalc.sarsRequirements.some((r) => r.code === 'LAND-EXCL'),
+  'Requires Statutory Exclusion of Land Cost (§13quad(1))'
+);
 assert(refurbCalc.disclaimer.includes('Section 13quad'), 'Includes advisory statutory disclaimer');
 
 // 5. GeoJSON Boundary Integrity
@@ -275,7 +374,10 @@ const plannedRun = plan({
 });
 assert(plannedRun.intent === 'tax_udz_inquiry', 'Planner sets intent to tax_udz_inquiry');
 assert(plannedRun.steps.length === 2, 'Planner generates 2 steps (tool + evidence_compile)');
-assert(plannedRun.steps[0].toolName === 'tax_udz_simulator', 'First plan step invokes tax_udz_simulator');
+assert(
+  plannedRun.steps[0].toolName === 'tax_udz_simulator',
+  'First plan step invokes tax_udz_simulator'
+);
 assert(plannedRun.steps[1].toolName === 'evidence_compile', 'Second plan step is evidence_compile');
 
 // Tool execution
@@ -286,78 +388,159 @@ async function runToolAsync() {
       projectType: 'refurbishment',
       coord: [18.4241, -33.9249],
     },
-    { traceId: 'test-trace', userId: 'u1', tenantId: 't1', sessionId: 's1', budgetRemainingCent: 100 }
+    {
+      traceId: 'test-trace',
+      userId: 'u1',
+      tenantId: 't1',
+      sessionId: 's1',
+      budgetRemainingCent: 100,
+    }
   );
   assert(result.evidence.length === 1, 'Tool produces 1 evidence item');
   assert(result.evidence[0].tier === 0, 'Evidence item is Tier-0 computed');
-  assert(result.evidence[0].toolName === 'tax_udz_simulator', 'Evidence item tags tax_udz_simulator');
+  assert(
+    result.evidence[0].toolName === 'tax_udz_simulator',
+    'Evidence item tags tax_udz_simulator'
+  );
   assert(result.content.length === 2, 'Tool produces JSON and text content');
 }
 
-runToolAsync().then(() => {
-  console.log(`\n====================================================`);
-  console.log(`TEST SUMMARY: ${passed} PASSED, ${failed} FAILED`);
-  console.log(`====================================================\n`);
+runToolAsync()
+  .then(() => {
+    console.log(`\n====================================================`);
+    console.log(`TEST SUMMARY: ${passed} PASSED, ${failed} FAILED`);
+    console.log(`====================================================\n`);
 
-  if (failed > 0) {
+    if (failed > 0) {
+      process.exit(1);
+    }
+  })
+  .catch((err) => {
+    console.error('Fatal error in async tool test:', err);
     process.exit(1);
-  }
-}).catch((err) => {
-  console.error('Fatal error in async tool test:', err);
-  process.exit(1);
-});
+  });
 
 // 7. UDZ Boundary Provenance & Indicative Labeling (append-only, UDZ Task 2)
 console.log('\n--- 7. UDZ Boundary Provenance & Indicative Labeling ---');
 const allUdzZones = UdzTaxService.getAllBoundaries();
 assert(allUdzZones.length === 3, 'All 3 UDZ zones expose provenance metadata');
 for (const zone of allUdzZones) {
-  assert(zone.boundaryQuality === 'indicative-approximate', `Zone ${zone.id} carries boundaryQuality 'indicative-approximate'`);
-  assert(typeof zone.provenanceNote === 'string' && zone.provenanceNote.length > 0, `Zone ${zone.id} carries a non-empty provenance note`);
+  assert(
+    zone.boundaryQuality === 'indicative-approximate',
+    `Zone ${zone.id} carries boundaryQuality 'indicative-approximate'`
+  );
+  assert(
+    typeof zone.provenanceNote === 'string' && zone.provenanceNote.length > 0,
+    `Zone ${zone.id} carries a non-empty provenance note`
+  );
 }
-assert(cbdResult.boundaryQuality === 'indicative-approximate', 'Eligible checkEligibility result propagates boundaryQuality');
-assert(typeof cbdResult.provenanceNote === 'string' && cbdResult.provenanceNote.length > 0, 'Eligible checkEligibility result propagates provenanceNote');
-assert(retreatResult.boundaryQuality === 'indicative-approximate', 'Outside checkEligibility result propagates boundaryQuality');
-assert(typeof retreatResult.provenanceNote === 'string' && retreatResult.provenanceNote.length > 0, 'Outside checkEligibility result propagates provenanceNote');
+assert(
+  cbdResult.boundaryQuality === 'indicative-approximate',
+  'Eligible checkEligibility result propagates boundaryQuality'
+);
+assert(
+  typeof cbdResult.provenanceNote === 'string' && cbdResult.provenanceNote.length > 0,
+  'Eligible checkEligibility result propagates provenanceNote'
+);
+assert(
+  retreatResult.boundaryQuality === 'indicative-approximate',
+  'Outside checkEligibility result propagates boundaryQuality'
+);
+assert(
+  typeof retreatResult.provenanceNote === 'string' && retreatResult.provenanceNote.length > 0,
+  'Outside checkEligibility result propagates provenanceNote'
+);
 
 // 8. Planner NL Extraction — capex + project type (append-only, UDZ Task 3)
 console.log('\n--- 8. Planner NL Extraction (capex + project type) ---');
 const taxExtract1 = extractTaxInputs('What tax break for a R50m new building in the CBD?');
-assert(taxExtract1.capexZar === 50000000, `R50m new building extracts capex 50,000,000 (got ${taxExtract1.capexZar})`);
-assert(taxExtract1.projectType === 'new_erection', `R50m new building extracts project type new_erection (got ${taxExtract1.projectType})`);
+assert(
+  taxExtract1.capexZar === 50000000,
+  `R50m new building extracts capex 50,000,000 (got ${taxExtract1.capexZar})`
+);
+assert(
+  taxExtract1.projectType === 'new_erection',
+  `R50m new building extracts project type new_erection (got ${taxExtract1.projectType})`
+);
 
-const taxExtract2 = extractTaxInputs('Calculate UDZ depreciation to refurbish offices for R2.5 million');
-assert(taxExtract2.capexZar === 2500000, `refurbish R2.5 million extracts capex 2,500,000 (got ${taxExtract2.capexZar})`);
-assert(taxExtract2.projectType === 'refurbishment', `refurbish query extracts project type refurbishment (got ${taxExtract2.projectType})`);
+const taxExtract2 = extractTaxInputs(
+  'Calculate UDZ depreciation to refurbish offices for R2.5 million'
+);
+assert(
+  taxExtract2.capexZar === 2500000,
+  `refurbish R2.5 million extracts capex 2,500,000 (got ${taxExtract2.capexZar})`
+);
+assert(
+  taxExtract2.projectType === 'refurbishment',
+  `refurbish query extracts project type refurbishment (got ${taxExtract2.projectType})`
+);
 
 const taxExtract3 = extractTaxInputs('low-cost housing UDZ incentive for R20m development');
-assert(taxExtract3.capexZar === 20000000, `low-cost housing R20m extracts capex 20,000,000 (got ${taxExtract3.capexZar})`);
-assert(taxExtract3.projectType === 'low_cost_residential', `low-cost housing extracts project type low_cost_residential (got ${taxExtract3.projectType})`);
+assert(
+  taxExtract3.capexZar === 20000000,
+  `low-cost housing R20m extracts capex 20,000,000 (got ${taxExtract3.capexZar})`
+);
+assert(
+  taxExtract3.projectType === 'low_cost_residential',
+  `low-cost housing extracts project type low_cost_residential (got ${taxExtract3.projectType})`
+);
 
 const taxExtractDefault = extractTaxInputs('What is the UDZ tax incentive?');
-assert(taxExtractDefault.capexZar === 10000000, `Amount-less query keeps default capex 10,000,000 (got ${taxExtractDefault.capexZar})`);
-assert(taxExtractDefault.projectType === 'refurbishment', `Amount-less query keeps default project type refurbishment (got ${taxExtractDefault.projectType})`);
+assert(
+  taxExtractDefault.capexZar === 10000000,
+  `Amount-less query keeps default capex 10,000,000 (got ${taxExtractDefault.capexZar})`
+);
+assert(
+  taxExtractDefault.projectType === 'refurbishment',
+  `Amount-less query keeps default project type refurbishment (got ${taxExtractDefault.projectType})`
+);
 
 const taxExtractNeg = extractTaxInputs('UDZ tax on R-5m refurbishment');
-assert(taxExtractNeg.capexZar === 10000000, `Negative R-5m falls back to default capex (got ${taxExtractNeg.capexZar})`);
+assert(
+  taxExtractNeg.capexZar === 10000000,
+  `Negative R-5m falls back to default capex (got ${taxExtractNeg.capexZar})`
+);
 
 const taxExtractZero = extractTaxInputs('UDZ tax on R0 new erection');
-assert(taxExtractZero.capexZar === 10000000, `Zero R0 falls back to default capex (got ${taxExtractZero.capexZar})`);
-assert(taxExtractZero.projectType === 'new_erection', `R0 new erection still extracts project type new_erection (got ${taxExtractZero.projectType})`);
+assert(
+  taxExtractZero.capexZar === 10000000,
+  `Zero R0 falls back to default capex (got ${taxExtractZero.capexZar})`
+);
+assert(
+  taxExtractZero.projectType === 'new_erection',
+  `R0 new erection still extracts project type new_erection (got ${taxExtractZero.projectType})`
+);
 
 const taxExtractNoise = extractTaxInputs('');
-assert(taxExtractNoise.capexZar === 10000000 && taxExtractNoise.projectType === 'refurbishment', 'Empty string yields validated defaults');
+assert(
+  taxExtractNoise.capexZar === 10000000 && taxExtractNoise.projectType === 'refurbishment',
+  'Empty string yields validated defaults'
+);
 const taxExtractBareR = extractTaxInputs('R tax incentive?');
 assert(taxExtractBareR.capexZar === 10000000, 'Bare R with no digits yields default capex');
 const taxExtractHuge = extractTaxInputs('UDZ tax on R999 billion new erection');
-assert(taxExtractHuge.capexZar === 10000000, `Over-cap R999 billion falls back to default capex (got ${taxExtractHuge.capexZar})`);
-const taxExtractQuad = extractTaxInputs('What is the SARS Section 13quad tax incentive for Cape Town CBD?');
-assert(taxExtractQuad.capexZar === 10000000, `Section 13quad digits never parse as capex (got ${taxExtractQuad.capexZar})`);
+assert(
+  taxExtractHuge.capexZar === 10000000,
+  `Over-cap R999 billion falls back to default capex (got ${taxExtractHuge.capexZar})`
+);
+const taxExtractQuad = extractTaxInputs(
+  'What is the SARS Section 13quad tax incentive for Cape Town CBD?'
+);
+assert(
+  taxExtractQuad.capexZar === 10000000,
+  `Section 13quad digits never parse as capex (got ${taxExtractQuad.capexZar})`
+);
 
 const taxPlanE2E = plan({
   query: 'Calculate UDZ depreciation for a R50m new erection',
   center: [18.4241, -33.9249],
 });
 assert(taxPlanE2E.intent === 'tax_udz_inquiry', 'E2E plan keeps intent tax_udz_inquiry');
-assert((taxPlanE2E.steps[0].input as { capexZar: number }).capexZar === 50000000, `E2E plan step-1 input carries capex 50,000,000 (got ${(taxPlanE2E.steps[0].input as { capexZar: number }).capexZar})`);
-assert((taxPlanE2E.steps[0].input as { projectType: string }).projectType === 'new_erection', `E2E plan step-1 input carries new_erection (got ${(taxPlanE2E.steps[0].input as { projectType: string }).projectType})`);
+assert(
+  (taxPlanE2E.steps[0].input as { capexZar: number }).capexZar === 50000000,
+  `E2E plan step-1 input carries capex 50,000,000 (got ${(taxPlanE2E.steps[0].input as { capexZar: number }).capexZar})`
+);
+assert(
+  (taxPlanE2E.steps[0].input as { projectType: string }).projectType === 'new_erection',
+  `E2E plan step-1 input carries new_erection (got ${(taxPlanE2E.steps[0].input as { projectType: string }).projectType})`
+);

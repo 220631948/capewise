@@ -94,7 +94,9 @@ export interface BuildManifestInput {
  * Strips PII fields from the manifest input before assembly.
  * Returns a sanitized input with ownerName/contactNotes/privateAnnotations removed.
  */
-export function scrubManifestPii(input: BuildManifestInput): Omit<BuildManifestInput, 'ownerName' | 'contactNotes' | 'privateAnnotations'> {
+export function scrubManifestPii(
+  input: BuildManifestInput
+): Omit<BuildManifestInput, 'ownerName' | 'contactNotes' | 'privateAnnotations'> {
   const { ownerName, contactNotes, privateAnnotations, ...sanitized } = input;
   return sanitized;
 }

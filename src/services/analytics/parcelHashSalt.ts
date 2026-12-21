@@ -50,10 +50,7 @@ import type {
   ParcelSaltResponse,
   QuarterId,
 } from '../../types/analytics';
-import {
-  PARCEL_SALT_CACHE_KEY,
-  PARCEL_SALT_ENDPOINT,
-} from '../../types/analytics';
+import { PARCEL_SALT_CACHE_KEY, PARCEL_SALT_ENDPOINT } from '../../types/analytics';
 import { resolveApiUrl } from '../../utils/apiConfig';
 
 const QUARTER_PATTERN = /^\d{4}-Q[1-4]$/;
@@ -123,7 +120,7 @@ function asSaltResponse(payload: unknown): ParcelSaltResponse | null {
  */
 export async function fetchParcelSalt(
   getIdToken?: GetIdToken,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<CachedParcelSalt | null> {
   const cached = readCachedSalt();
   if (cached && isSaltUsable(cached)) return cached;
@@ -167,10 +164,7 @@ async function sha256Hex(input: string): Promise<string | null> {
 }
 
 /** Derive the salted hash for one parcel ref (canonical pre-image). */
-export async function hashParcelRef(
-  parcelRef: string,
-  salt: string,
-): Promise<string | null> {
+export async function hashParcelRef(parcelRef: string, salt: string): Promise<string | null> {
   const canonical = `${parcelRef.trim().toLowerCase()}|${salt}`;
   if (canonical === '|') return null;
   return sha256Hex(canonical);
@@ -182,7 +176,7 @@ export async function hashParcelRef(
  */
 export async function hashParcelRefWithQuarter(
   parcelRef: string,
-  getIdToken?: GetIdToken,
+  getIdToken?: GetIdToken
 ): Promise<{ parcel_hash: string; salt_quarter: QuarterId } | null> {
   const entry = await fetchParcelSalt(getIdToken);
   if (!entry) return null;

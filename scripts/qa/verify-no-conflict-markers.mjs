@@ -67,9 +67,7 @@ export function findConflictMarkers(text) {
 }
 
 function gitList(staged) {
-  const args = staged
-    ? ['diff', '--cached', '--name-only', '--diff-filter=ACM']
-    : ['ls-files'];
+  const args = staged ? ['diff', '--cached', '--name-only', '--diff-filter=ACM'] : ['ls-files'];
   return execFileSync('git', args, { encoding: 'utf8' })
     .split('\n')
     .map((s) => s.trim())
@@ -111,7 +109,9 @@ function main() {
     return;
   }
 
-  console.error(`FAIL: ${offenders.length} conflict marker(s) in ${new Set(offenders.map((o) => o.file)).size} file(s)`);
+  console.error(
+    `FAIL: ${offenders.length} conflict marker(s) in ${new Set(offenders.map((o) => o.file)).size} file(s)`
+  );
   for (const o of offenders) console.error(`  ${o.file}:${o.line}  ${o.text}`);
   console.error('\nResolve the merge and delete the markers before committing.');
   process.exit(1);

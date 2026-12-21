@@ -97,10 +97,24 @@ interface KanbanBoardProps {
 }
 
 function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
+  return new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+    maximumFractionDigits: 0,
+  }).format(val);
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filteredDeals, onStageChange, onLocate, onAdvance, onPrev, onSelect, onBulkMove }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({
+  stages,
+  deals,
+  filteredDeals,
+  onStageChange,
+  onLocate,
+  onAdvance,
+  onPrev,
+  onSelect,
+  onBulkMove,
+}) => {
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -118,22 +132,27 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
     if (!over) return;
     const activeId = String(active.id);
     const overId = String(over.id);
-    const activeDeal = visibleDeals.find(d => d.id === activeId);
+    const activeDeal = visibleDeals.find((d) => d.id === activeId);
     if (!activeDeal) return;
-    const overDeal = visibleDeals.find(d => d.id === overId);
+    const overDeal = visibleDeals.find((d) => d.id === overId);
     const targetStage = (overDeal ? overDeal.stage : overId) as DealStage;
-    if (!stages.some(s => s.id === targetStage)) return;
+    if (!stages.some((s) => s.id === targetStage)) return;
     if (activeDeal.stage === targetStage) return;
     await onStageChange(activeId, targetStage);
   };
 
-  const activeDragDeal = activeDragId ? visibleDeals.find(d => d.id === activeDragId) : null;
+  const activeDragDeal = activeDragId ? visibleDeals.find((d) => d.id === activeDragId) : null;
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+    >
       <div className="flex gap-4 items-start overflow-x-auto pb-6 scrollbar-thin snap-x">
-        {stages.map(stg => {
-          const stageDeals = visibleDeals.filter(d => d.stage === stg.id) as EnrichedDeal[];
+        {stages.map((stg) => {
+          const stageDeals = visibleDeals.filter((d) => d.stage === stg.id) as EnrichedDeal[];
           const stageValue = stageDeals.reduce((sum, d) => sum + (d.value || 0), 0);
           return (
             <KanbanColumn
@@ -144,7 +163,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
               stageValueZar={stageValue}
               onBulkMove={
                 onBulkMove
-                  ? target => onBulkMove(stg.id, target, stageDeals.map(d => d.id))
+                  ? (target) =>
+                      onBulkMove(
+                        stg.id,
+                        target,
+                        stageDeals.map((d) => d.id)
+                      )
                   : undefined
               }
             >
@@ -154,7 +178,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
                   <span className="text-[11px] text-surface-500">Drag cards here</span>
                 </div>
               ) : (
-                stageDeals.map(deal => (
+                stageDeals.map((deal) => (
                   <KanbanCard
                     key={deal.id}
                     deal={deal}
@@ -174,7 +198,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
         {activeDragDeal ? (
           <div className="w-[320px] rotate-2 shadow-2xl">
             <div className="bg-surface-800 border border-primary-500/40 rounded-xl p-3.5">
-              <p className="text-sm font-bold text-surface-100 line-clamp-1">{activeDragDeal.projectName}</p>
+              <p className="text-sm font-bold text-surface-100 line-clamp-1">
+                {activeDragDeal.projectName}
+              </p>
               <p className="text-xs text-surface-300">
                 {activeDragDeal.parcelId} · {formatZar(activeDragDeal.value)}
               </p>

@@ -61,18 +61,18 @@ export const GoogleMapsPlatformSource: MapSourceContract = {
   category: 'open-contextual',
   status: 'live',
   health: 'healthy',
-  
+
   mapLibreSource: null,
   mapLibreLayers: [],
-  
+
   license: 'Commercial',
   attribution: 'Google',
   coverage: 'Global',
-  
+
   isRenderable: true,
   isQueryable: true,
-  
-  userMessages: []
+
+  userMessages: [],
 };
 
 export const GoogleTrafficSource: MapSourceContract = {
@@ -81,14 +81,12 @@ export const GoogleTrafficSource: MapSourceContract = {
   category: 'open-contextual',
   status: 'live',
   health: 'healthy',
-  
+
   mapLibreSource: {
     type: 'raster',
-    tiles: [
-      resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}')
-    ],
+    tiles: [resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}')],
     tileSize: 256,
-    attribution: '© Google Traffic'
+    attribution: '© Google Traffic',
   },
   mapLibreLayers: [
     {
@@ -96,18 +94,17 @@ export const GoogleTrafficSource: MapSourceContract = {
       type: 'raster',
       source: 'google-traffic',
       paint: {
-        'raster-opacity': 0.85
-      }
-    }
+        'raster-opacity': 0.85,
+      },
+    },
   ],
-  
+
   license: 'Commercial',
   attribution: '© Google Traffic',
   coverage: 'Global / City of Cape Town',
-  
+
   isRenderable: true,
   isQueryable: false,
-  
-  userMessages: []
-};
 
+  userMessages: [],
+};

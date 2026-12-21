@@ -52,13 +52,7 @@
  */
 
 export type DataLifecycleState =
-  | 'LIVE'
-  | 'RECENT'
-  | 'CACHED'
-  | 'STALE'
-  | 'STATIC'
-  | 'SIMULATED'
-  | 'UNAVAILABLE';
+  'LIVE' | 'RECENT' | 'CACHED' | 'STALE' | 'STATIC' | 'SIMULATED' | 'UNAVAILABLE';
 
 export interface GovernedResponse<T> {
   data: T | null;
@@ -111,9 +105,12 @@ export class DataGovernor {
    */
   public roundCoordinateGrid(lon: number, lat: number, precisionDegrees: number = 0.01): string {
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`);
+      throw new Error(
+        `SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`
+      );
     }
-    const safePrecision = Number.isFinite(precisionDegrees) && precisionDegrees > 0 ? precisionDegrees : 0.01;
+    const safePrecision =
+      Number.isFinite(precisionDegrees) && precisionDegrees > 0 ? precisionDegrees : 0.01;
     const factor = 1 / safePrecision;
     let roundedLon = Math.round(lon * factor) / factor;
     let roundedLat = Math.round(lat * factor) / factor;
@@ -150,12 +147,12 @@ export class DataGovernor {
 
           return {
             data: existing.data,
-            state: (now - existing.retrievedAt) < 60000 ? 'LIVE' : 'CACHED',
+            state: now - existing.retrievedAt < 60000 ? 'LIVE' : 'CACHED',
             retrievedAt: existing.retrievedAt,
             expiresAt: existing.expiresAt,
             latencyMs: Date.now() - startMs,
             fromCache: true,
-            sourceAttribution: existing.sourceAttribution ?? options.sourceAttribution
+            sourceAttribution: existing.sourceAttribution ?? options.sourceAttribution,
           };
         }
       }
@@ -164,10 +161,12 @@ export class DataGovernor {
     // Check in-flight query deduplication: coalesces both successful and failing queries
     if (this.inFlightQueries.has(cacheKey)) {
       try {
-        const sharedResponse = await (this.inFlightQueries.get(cacheKey) as Promise<GovernedResponse<T>>);
+        const sharedResponse = await (this.inFlightQueries.get(cacheKey) as Promise<
+          GovernedResponse<T>
+        >);
         return {
           ...sharedResponse,
-          latencyMs: Date.now() - startMs
+          latencyMs: Date.now() - startMs,
         };
       } catch {
         // Handled by shared execution promise
@@ -189,7 +188,7 @@ export class DataGovernor {
         } catch (err) {
           lastError = err;
           if (attempt < maxRetries) {
-            await new Promise(res => setTimeout(res, delay));
+            await new Promise((res) => setTimeout(res, delay));
             delay *= 2;
           }
         }
@@ -204,7 +203,7 @@ export class DataGovernor {
           retrievedAt: now,
           expiresAt: now + ttlMs,
           staleGraceUntil: now + ttlMs + staleGraceMs,
-          sourceAttribution: options.sourceAttribution
+          sourceAttribution: options.sourceAttribution,
         });
 
         return {
@@ -214,7 +213,7 @@ export class DataGovernor {
           expiresAt: now + ttlMs,
           latencyMs: Date.now() - startMs,
           fromCache: false,
-          sourceAttribution: options.sourceAttribution
+          sourceAttribution: options.sourceAttribution,
         };
       }
 
@@ -233,8 +232,9 @@ export class DataGovernor {
           expiresAt: stale.expiresAt,
           latencyMs: Date.now() - startMs,
           fromCache: true,
-          error: (lastError as Error)?.message || 'Upstream provider unavailable; stale data served',
-          sourceAttribution: stale.sourceAttribution ?? options.sourceAttribution
+          error:
+            (lastError as Error)?.message || 'Upstream provider unavailable; stale data served',
+          sourceAttribution: stale.sourceAttribution ?? options.sourceAttribution,
         };
       }
 
@@ -247,7 +247,7 @@ export class DataGovernor {
         latencyMs: Date.now() - startMs,
         fromCache: false,
         error: (lastError as Error)?.message || 'Failed to retrieve data from provider',
-        sourceAttribution: options.sourceAttribution
+        sourceAttribution: options.sourceAttribution,
       };
     })();
 
@@ -290,7 +290,7 @@ export class DataGovernor {
     return {
       entryCount: this.cache.size,
       inFlightCount: this.inFlightQueries.size,
-      maxCapacity: this.maxCacheEntries
+      maxCapacity: this.maxCacheEntries,
     };
   }
 

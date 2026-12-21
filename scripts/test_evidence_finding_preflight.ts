@@ -120,7 +120,7 @@ async function runAllEvidencePipelineTests() {
       coordinates: [0, 0],
       sourceName: 'Field Surveyor Mobile',
       collectorUid: 'user-surveyor-01',
-      method: 'GPS Ping'
+      method: 'GPS Ping',
     });
   } catch (err: any) {
     nullIslandBlocked = true;
@@ -147,13 +147,14 @@ async function runAllEvidencePipelineTests() {
       erf: '1029',
       allotment: 'Cafda Village',
       officialValuationZar: 1450000,
-      zoning: 'SR1 Single Residential'
+      zoning: 'SR1 Single Residential',
     },
-    verified: true
+    verified: true,
   });
 
   assert(
-    valuationEvidence.id.startsWith('evid-') && valuationEvidence.provenance.sourceCrs === 'EPSG:4326',
+    valuationEvidence.id.startsWith('evid-') &&
+      valuationEvidence.provenance.sourceCrs === 'EPSG:4326',
     'Valid cadastre evidence item created with EPSG:4326 provenance and timestamp'
   );
 
@@ -169,7 +170,7 @@ async function runAllEvidencePipelineTests() {
     sourceCrs: 'EPSG:4326',
     collectorUid: 'analyst-gis-01',
     method: 'Geodesic Point Buffer',
-    verified: true
+    verified: true,
   });
 
   assert(
@@ -190,7 +191,8 @@ async function runAllEvidencePipelineTests() {
   );
 
   assert(
-    statutoryFinding.category === 'municipal_rates' && statutoryFinding.linkedEvidenceIds.includes(valuationEvidence.id),
+    statutoryFinding.category === 'municipal_rates' &&
+      statutoryFinding.linkedEvidenceIds.includes(valuationEvidence.id),
     'Statutory municipal rates finding compiled with valid evidence link',
     `Linked IDs: ${statutoryFinding.linkedEvidenceIds.join(', ')}`
   );
@@ -210,7 +212,8 @@ async function runAllEvidencePipelineTests() {
   );
 
   assert(
-    bufferFinding.category === 'spatial_suitability' && bufferFinding.deterministicCalculation?.outputMetrics?.amenityCount === 4,
+    bufferFinding.category === 'spatial_suitability' &&
+      bufferFinding.deterministicCalculation?.outputMetrics?.amenityCount === 4,
     'Spatial buffer finding records 4 amenities within 500m catchment'
   );
 
@@ -229,23 +232,26 @@ async function runAllEvidencePipelineTests() {
         question: 'What is the estimated monthly municipal rates liability for the property?',
         category: 'municipal_rates',
         requiredEvidenceTypes: ['statutory_cadastre'],
-        isResolved: false
+        isResolved: false,
       },
       {
         id: 'Q2',
         question: 'Does the site have adequate amenity and transit access within 500m?',
         category: 'spatial_suitability',
         requiredEvidenceTypes: ['spatial_buffer'],
-        isResolved: false
-      }
+        isResolved: false,
+      },
     ],
     createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
+    updatedAt: new Date().toISOString(),
   };
 
-  const evaluatedBrief = EvidenceFindingService.evaluateResearchBrief(researchBrief, [statutoryFinding, bufferFinding]);
+  const evaluatedBrief = EvidenceFindingService.evaluateResearchBrief(researchBrief, [
+    statutoryFinding,
+    bufferFinding,
+  ]);
   assert(
-    evaluatedBrief.questions.every(q => q.isResolved),
+    evaluatedBrief.questions.every((q) => q.isResolved),
     'All research questions in brief successfully resolved by compiled findings'
   );
 
@@ -256,7 +262,7 @@ async function runAllEvidencePipelineTests() {
   const orphanFinding = {
     ...statutoryFinding,
     id: 'find-orphan-01',
-    linkedEvidenceIds: [] // No evidence linked!
+    linkedEvidenceIds: [], // No evidence linked!
   };
 
   const failedPreflight = ReportPreflightService.runPreflight({
@@ -266,11 +272,13 @@ async function runAllEvidencePipelineTests() {
     coordinates: retreatCoords,
     findings: [orphanFinding],
     evidence: [valuationEvidence],
-    researchBrief: evaluatedBrief
+    researchBrief: evaluatedBrief,
   });
 
   assert(
-    failedPreflight.overallStatus === 'FAILED' && !failedPreflight.canPublish && failedPreflight.fatalErrorsCount > 0,
+    failedPreflight.overallStatus === 'FAILED' &&
+      !failedPreflight.canPublish &&
+      failedPreflight.fatalErrorsCount > 0,
     'Preflight correctly BLOCKS publication on orphan finding without verified evidence'
   );
 
@@ -284,11 +292,13 @@ async function runAllEvidencePipelineTests() {
     findings: [statutoryFinding, bufferFinding],
     evidence: [valuationEvidence, bufferEvidence],
     researchBrief: evaluatedBrief,
-    evaluatorUid: 'lead-analyst-01'
+    evaluatorUid: 'lead-analyst-01',
   });
 
   assert(
-    passedPreflight.overallStatus === 'PASSED' && passedPreflight.canPublish && passedPreflight.fatalErrorsCount === 0,
+    passedPreflight.overallStatus === 'PASSED' &&
+      passedPreflight.canPublish &&
+      passedPreflight.fatalErrorsCount === 0,
     'Preflight PASSES on verified findings, valid coordinates, and linked evidence'
   );
 
@@ -305,7 +315,7 @@ async function runAllEvidencePipelineTests() {
       municipality: 'City of Cape Town',
       zoning: 'SR1 Single Residential',
       valuationZar: 1450000,
-      coordinates: retreatCoords
+      coordinates: retreatCoords,
     },
     findings: [statutoryFinding, bufferFinding],
     evidence: [valuationEvidence, bufferEvidence],
@@ -316,8 +326,8 @@ async function runAllEvidencePipelineTests() {
       approverRole: 'tenant_admin',
       approvedAt: new Date().toISOString(),
       signatureSha256: 'a6c8e3f982b1d740c4e129f8a3d5b7c2e1f40928374a5b6c7d8e9f0123456789',
-      decisionNotes: 'Statutory valuation and spatial buffer confirmed against CoCT GV2025.'
-    }
+      decisionNotes: 'Statutory valuation and spatial buffer confirmed against CoCT GV2025.',
+    },
   });
 
   assert(
@@ -334,8 +344,8 @@ async function runAllEvidencePipelineTests() {
     ...snapshot,
     siteSummary: {
       ...snapshot.siteSummary,
-      valuationZar: 99999999 // Tampered value!
-    }
+      valuationZar: 99999999, // Tampered value!
+    },
   };
   const isTamperDetected = !ReportPreflightService.verifySnapshotIntegrity(tamperedSnapshot);
   assert(isTamperDetected, 'Tamper detection immediately flags modified snapshot content');

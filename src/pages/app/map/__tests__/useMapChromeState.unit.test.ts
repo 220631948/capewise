@@ -36,11 +36,7 @@ const EXPECTED_DEFAULTS = {
   leftDiscoveryTool: 'layers',
 };
 
-function Probe({
-  onRender,
-}: {
-  onRender?: (hook: ReturnType<typeof useMapChromeState>) => void;
-}) {
+function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useMapChromeState>) => void }) {
   const hook = useMapChromeState();
   onRender?.(hook);
   return React.createElement(
@@ -57,11 +53,7 @@ function Probe({
 }
 
 /** Records every media query the hook asks matchMedia about. */
-function installMatchMedia(
-  dom: JSDOM,
-  matches: boolean,
-  queries: string[]
-): void {
+function installMatchMedia(dom: JSDOM, matches: boolean, queries: string[]): void {
   dom.window.matchMedia = ((query: string) => {
     queries.push(query);
     return {
@@ -128,9 +120,11 @@ async function withDom(
 }
 
 /** Renders the probe and returns the parsed serialised state plus all hooks seen. */
-async function capture(
-  matches: boolean
-): Promise<{ parsed: Record<string, unknown>; hooks: Array<ReturnType<typeof useMapChromeState>>; queries: string[] }> {
+async function capture(matches: boolean): Promise<{
+  parsed: Record<string, unknown>;
+  hooks: Array<ReturnType<typeof useMapChromeState>>;
+  queries: string[];
+}> {
   const hooks: Array<ReturnType<typeof useMapChromeState>> = [];
   const queries: string[] = [];
   let parsed: Record<string, unknown> = {};
@@ -145,10 +139,7 @@ async function capture(
 describe('useMapChromeState (Slice 1, Stage 1 commit 1)', () => {
   it('renders the same initial values MapPage declared inline (wide viewport)', async () => {
     const { parsed, queries } = await capture(true);
-    assert.deepStrictEqual(
-      parsed,
-      { ...EXPECTED_DEFAULTS, isPanelExpanded: true }
-    );
+    assert.deepStrictEqual(parsed, { ...EXPECTED_DEFAULTS, isPanelExpanded: true });
     // The panel default must be decided by exactly the documented breakpoint.
     assert.deepStrictEqual(queries, [PANEL_QUERY]);
   });
@@ -186,28 +177,29 @@ describe('useMapChromeState (Slice 1, Stage 1 commit 1)', () => {
 
   it('returns exactly the ten members MapPage destructures', async () => {
     const { hooks } = await capture(true);
-    assert.deepStrictEqual(
-      Object.keys(hooks[0]).sort(),
-      [
-        'isPanelExpanded',
-        'isToolsOpen',
-        'leftDiscoveryTool',
-        'panelWidth',
-        'setIsPanelExpanded',
-        'setIsToolsOpen',
-        'setLeftDiscoveryTool',
-        'setPanelWidth',
-        'setSidebarCollapsed',
-        'sidebarCollapsed',
-      ]
-    );
+    assert.deepStrictEqual(Object.keys(hooks[0]).sort(), [
+      'isPanelExpanded',
+      'isToolsOpen',
+      'leftDiscoveryTool',
+      'panelWidth',
+      'setIsPanelExpanded',
+      'setIsToolsOpen',
+      'setLeftDiscoveryTool',
+      'setPanelWidth',
+      'setSidebarCollapsed',
+      'sidebarCollapsed',
+    ]);
   });
 
   it('provides live setters that update the owning state only', async () => {
     let latest: ReturnType<typeof useMapChromeState> | undefined;
     await withDom(true, async ({ container, mount }) => {
       await mount(
-        React.createElement(Probe, { onRender: (h) => { latest = h; } })
+        React.createElement(Probe, {
+          onRender: (h) => {
+            latest = h;
+          },
+        })
       );
 
       await act(async () => {

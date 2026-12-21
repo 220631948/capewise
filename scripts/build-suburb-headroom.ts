@@ -77,132 +77,144 @@ const CADASTRE_PARCELS_STORE: Array<{
   // P0 TRUST: deterministic synthetic DEMO fixtures (IDs preserved).
   // Primary Test Fixture: 5 Retreat Road, Cafda Village, Cape Town
   {
-    id: "wcgp-1029",
+    id: 'wcgp-1029',
     objectId: 1029,
-    erfNumber: "1029",
-    suburb: "Cafda Village, Retreat",
-    allotmentArea: "Cafda Village, Retreat",
-    municipality: "City of Cape Town",
-    address: "5 Retreat Road, Cafda Village, Cape Town",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1: Conventional Housing (SR1)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '1029',
+    suburb: 'Cafda Village, Retreat',
+    allotmentArea: 'Cafda Village, Retreat',
+    municipality: 'City of Cape Town',
+    address: '5 Retreat Road, Cafda Village, Cape Town',
+    zoningCode: 'SR1',
+    zoningDescription: 'Single Residential 1: Conventional Housing (SR1)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 1450000,
     extentM2: 495,
-    center: { lng: 18.4720, lat: -34.0580 },
-    coordinates: [[
-      [18.47175, -34.05785],
-      [18.47225, -34.05785],
-      [18.47225, -34.05815],
-      [18.47175, -34.05815],
-      [18.47175, -34.05785]
-    ]]
+    center: { lng: 18.472, lat: -34.058 },
+    coordinates: [
+      [
+        [18.47175, -34.05785],
+        [18.47225, -34.05785],
+        [18.47225, -34.05815],
+        [18.47175, -34.05815],
+        [18.47175, -34.05785],
+      ],
+    ],
   },
   {
-    id: "wcgp-2045",
+    id: 'wcgp-2045',
     objectId: 2045,
-    erfNumber: "2045",
-    suburb: "Green Point",
-    allotmentArea: "Green Point",
-    municipality: "City of Cape Town",
-    address: "42 Somerset Road, Green Point",
-    zoningCode: "GR4",
-    zoningDescription: "General Residential 4 (GR4)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '2045',
+    suburb: 'Green Point',
+    allotmentArea: 'Green Point',
+    municipality: 'City of Cape Town',
+    address: '42 Somerset Road, Green Point',
+    zoningCode: 'GR4',
+    zoningDescription: 'General Residential 4 (GR4)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 4850000,
     extentM2: 720,
-    center: { lng: 18.4110, lat: -33.9080 },
-    coordinates: [[
-      [18.4107, -33.9078],
-      [18.4113, -33.9078],
-      [18.4113, -33.9082],
-      [18.4107, -33.9082]
-    ]]
+    center: { lng: 18.411, lat: -33.908 },
+    coordinates: [
+      [
+        [18.4107, -33.9078],
+        [18.4113, -33.9078],
+        [18.4113, -33.9082],
+        [18.4107, -33.9082],
+      ],
+    ],
   },
   {
-    id: "wcgp-3112",
+    id: 'wcgp-3112',
     objectId: 3112,
-    erfNumber: "3112",
-    suburb: "Woodstock",
-    allotmentArea: "Woodstock",
-    municipality: "City of Cape Town",
-    address: "180 Albert Road, Woodstock",
-    zoningCode: "MU2",
-    zoningDescription: "Mixed Use 2 (MU2)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '3112',
+    suburb: 'Woodstock',
+    allotmentArea: 'Woodstock',
+    municipality: 'City of Cape Town',
+    address: '180 Albert Road, Woodstock',
+    zoningCode: 'MU2',
+    zoningDescription: 'Mixed Use 2 (MU2)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 3200000,
     extentM2: 380,
-    center: { lng: 18.4480, lat: -33.9270 },
-    coordinates: [[
-      [18.4477, -33.9268],
-      [18.4483, -33.9268],
-      [18.4483, -33.9272],
-      [18.4477, -33.9272]
-    ]]
+    center: { lng: 18.448, lat: -33.927 },
+    coordinates: [
+      [
+        [18.4477, -33.9268],
+        [18.4483, -33.9268],
+        [18.4483, -33.9272],
+        [18.4477, -33.9272],
+      ],
+    ],
   },
   {
-    id: "wcgp-4501",
+    id: 'wcgp-4501',
     objectId: 4501,
-    erfNumber: "4501",
-    suburb: "Rondebosch",
-    allotmentArea: "Rondebosch",
-    municipality: "City of Cape Town",
-    address: "12 Camp Ground Road, Rondebosch",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1 (SR1)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '4501',
+    suburb: 'Rondebosch',
+    allotmentArea: 'Rondebosch',
+    municipality: 'City of Cape Town',
+    address: '12 Camp Ground Road, Rondebosch',
+    zoningCode: 'SR1',
+    zoningDescription: 'Single Residential 1 (SR1)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 3950000,
     extentM2: 560,
-    center: { lng: 18.4610, lat: -33.9620 },
-    coordinates: [[
-      [18.4607, -33.9618],
-      [18.4613, -33.9618],
-      [18.4613, -33.9622],
-      [18.4607, -33.9622]
-    ]]
+    center: { lng: 18.461, lat: -33.962 },
+    coordinates: [
+      [
+        [18.4607, -33.9618],
+        [18.4613, -33.9618],
+        [18.4613, -33.9622],
+        [18.4607, -33.9622],
+      ],
+    ],
   },
   {
-    id: "wcgp-5890",
+    id: 'wcgp-5890',
     objectId: 5890,
-    erfNumber: "5890",
-    suburb: "Claremont",
-    allotmentArea: "Claremont",
-    municipality: "City of Cape Town",
-    address: "240 Main Road, Claremont",
-    zoningCode: "GB5",
-    zoningDescription: "General Business 5 (GB5)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '5890',
+    suburb: 'Claremont',
+    allotmentArea: 'Claremont',
+    municipality: 'City of Cape Town',
+    address: '240 Main Road, Claremont',
+    zoningCode: 'GB5',
+    zoningDescription: 'General Business 5 (GB5)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 6200000,
     extentM2: 890,
-    center: { lng: 18.4650, lat: -33.9840 },
-    coordinates: [[
-      [18.4647, -33.9838],
-      [18.4653, -33.9838],
-      [18.4653, -33.9842],
-      [18.4647, -33.9838]
-    ]]
+    center: { lng: 18.465, lat: -33.984 },
+    coordinates: [
+      [
+        [18.4647, -33.9838],
+        [18.4653, -33.9838],
+        [18.4653, -33.9842],
+        [18.4647, -33.9838],
+      ],
+    ],
   },
   {
-    id: "wcgp-6721",
+    id: 'wcgp-6721',
     objectId: 6721,
-    erfNumber: "6721",
-    suburb: "Cape Town CBD",
-    allotmentArea: "Cape Town Allotment Area",
-    municipality: "City of Cape Town",
-    address: "80 Buitengracht Street, Cape Town CBD",
-    zoningCode: "MU3",
-    zoningDescription: "Mixed Use 3 (MU3)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '6721',
+    suburb: 'Cape Town CBD',
+    allotmentArea: 'Cape Town Allotment Area',
+    municipality: 'City of Cape Town',
+    address: '80 Buitengracht Street, Cape Town CBD',
+    zoningCode: 'MU3',
+    zoningDescription: 'Mixed Use 3 (MU3)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 8500000,
     extentM2: 650,
-    center: { lng: 18.4200, lat: -33.9250 },
-    coordinates: [[
-      [18.4197, -33.9248],
-      [18.4203, -33.9248],
-      [18.4203, -33.9252],
-      [18.4197, -33.9248]
-    ]]
-  }
+    center: { lng: 18.42, lat: -33.925 },
+    coordinates: [
+      [
+        [18.4197, -33.9248],
+        [18.4203, -33.9248],
+        [18.4203, -33.9252],
+        [18.4197, -33.9248],
+      ],
+    ],
+  },
 ];
 
 const OUTPUT_DIR = path.resolve(process.cwd(), 'scripts/build-output');
@@ -325,14 +337,17 @@ function build(): void {
   }
 
   // --- Per-suburb aggregation ---
-  const suburbMap = new Map<string, {
-    parcels: number;
-    classified: number;
-    excluded: number;
-    exclusionReasons: string[];
-    valuations: number[];
-    additionalDwellings: number;
-  }>();
+  const suburbMap = new Map<
+    string,
+    {
+      parcels: number;
+      classified: number;
+      excluded: number;
+      exclusionReasons: string[];
+      valuations: number[];
+      additionalDwellings: number;
+    }
+  >();
 
   for (const p of parcels) {
     const key = p.suburb;
@@ -352,7 +367,7 @@ function build(): void {
       agg.valuations.push(p.valuationZar);
     }
 
-    const c = classified.find(c => c.suburb === key && c.parcelHash === hashParcel(p));
+    const c = classified.find((c) => c.suburb === key && c.parcelHash === hashParcel(p));
     if (c) {
       agg.classified += 1;
       agg.additionalDwellings += c.allowsAdditionalDwelling ? 1 : 0;
@@ -369,12 +384,10 @@ function build(): void {
 
   for (const [suburbName, agg] of suburbMap.entries()) {
     const classifiedPct = agg.parcels > 0 ? (agg.classified / agg.parcels) * 100 : 0;
-    const sufficientEvidence =
-      agg.parcels >= MIN_PARCELS && classifiedPct >= MIN_CLASSIFIED_PCT;
+    const sufficientEvidence = agg.parcels >= MIN_PARCELS && classifiedPct >= MIN_CLASSIFIED_PCT;
 
-    const shareWithAdditionalDwelling = agg.classified > 0
-      ? agg.additionalDwellings / agg.classified
-      : null;
+    const shareWithAdditionalDwelling =
+      agg.classified > 0 ? agg.additionalDwellings / agg.classified : null;
 
     const medianMunicipalValue = median(agg.valuations);
 
@@ -391,9 +404,10 @@ function build(): void {
         sufficientEvidence && shareWithAdditionalDwelling !== null
           ? Number(shareWithAdditionalDwelling.toFixed(3))
           : null,
-      medianMunicipalValueZar: sufficientEvidence && medianMunicipalValue !== null
-        ? Math.round(medianMunicipalValue)
-        : null,
+      medianMunicipalValueZar:
+        sufficientEvidence && medianMunicipalValue !== null
+          ? Math.round(medianMunicipalValue)
+          : null,
       buildableUnitMedianZar: null, // CAP-025 MISSING — no per-unit claims
       buildableUnitMedianAvailable: false,
       limitations: [
@@ -415,7 +429,7 @@ function build(): void {
       return x - Math.floor(x);
     })
     .slice(0, auditSampleSize)
-    .map(c => ({
+    .map((c) => ({
       hash: c.parcelHash,
       class: c.category ?? 'unknown',
       rule_version: c.ruleVersion,
@@ -427,7 +441,7 @@ function build(): void {
     generatedAt: GENERATED_AT,
     sourceDates: SOURCE_DATES,
     ruleSetVersion: RULE_SET_VERSION,
-    pilotSuburbs: PILOT_SUBURBS.map(s => normalizeSlug(s)),
+    pilotSuburbs: PILOT_SUBURBS.map((s) => normalizeSlug(s)),
     minParcels: MIN_PARCELS,
     minClassifiedPct: MIN_CLASSIFIED_PCT,
     totalParcels,
@@ -444,9 +458,13 @@ function build(): void {
 
   fs.writeFileSync(OUTPUT_FILE, JSON.stringify(artefact, null, 2));
   console.log(`[build-suburb-headroom] Wrote ${OUTPUT_FILE}`);
-  console.log(`[build-suburb-headroom] ${totalParcels} parcels, ${classified.length} classified, ${Object.keys(suburbs).length} suburbs`);
+  console.log(
+    `[build-suburb-headroom] ${totalParcels} parcels, ${classified.length} classified, ${Object.keys(suburbs).length} suburbs`
+  );
   for (const [slug, s] of Object.entries(suburbs)) {
-    console.log(`[build-suburb-headroom]   ${slug}: ${s.parcelCount} parcels, ${s.classifiedCount} classified (${s.classifiedPct}%), sufficient=${s.sufficientEvidence}`);
+    console.log(
+      `[build-suburb-headroom]   ${slug}: ${s.parcelCount} parcels, ${s.classifiedCount} classified (${s.classifiedPct}%), sufficient=${s.sufficientEvidence}`
+    );
   }
 }
 

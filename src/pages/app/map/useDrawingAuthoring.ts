@@ -49,7 +49,11 @@ import type { Annotation } from '@/hooks/useAnnotations';
 const turf = { area, feature, polygonToLine, length };
 
 export function useDrawingAuthoring() {
-  const [liveMeasurement, setLiveMeasurement] = useState<{ length?: number; area?: number; featureType: string } | null>(null);
+  const [liveMeasurement, setLiveMeasurement] = useState<{
+    length?: number;
+    area?: number;
+    featureType: string;
+  } | null>(null);
 
   // Live measurement calculator for shapes and polygons
   const calculateLiveMeasurement = useCallback((feature: any) => {
@@ -79,7 +83,7 @@ export function useDrawingAuthoring() {
     setLiveMeasurement({
       length,
       area,
-      featureType: geom.type
+      featureType: geom.type,
     });
   }, []);
 
@@ -93,9 +97,12 @@ export function useDrawingAuthoring() {
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
 
   return {
-    liveMeasurement, setLiveMeasurement,
+    liveMeasurement,
+    setLiveMeasurement,
     calculateLiveMeasurement,
-    editingDrawing, setEditingDrawing,
-    editingNote, setEditingNote,
+    editingDrawing,
+    setEditingDrawing,
+    editingNote,
+    setEditingNote,
   };
 }

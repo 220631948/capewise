@@ -46,7 +46,7 @@ const ROUTES_TO_TEST = [
   { path: '/app/map', name: 'Map Page', hasMap: true },
   { path: '/app/deals', name: 'Deals Pipeline' },
   { path: '/app/analytics', name: 'Analytics Dashboard' },
-  { path: '/admin-dashboard', name: 'SuperAdmin Dashboard' }
+  { path: '/admin-dashboard', name: 'SuperAdmin Dashboard' },
 ];
 
 async function injectAuth(page) {
@@ -56,7 +56,7 @@ async function injectAuth(page) {
       email: 'admin@capewise.co.za',
       displayName: 'QA Administrator',
       photoURL: null,
-      emailVerified: true
+      emailVerified: true,
     };
     const mockProfile = {
       uid: 'user_qa_zero_console',
@@ -65,7 +65,7 @@ async function injectAuth(page) {
       role: 'super_admin',
       tenantId: 'tenant_capewise_hq',
       tenantName: 'CapeWise HQ',
-      status: 'active'
+      status: 'active',
     };
     localStorage.setItem('capewise_mock_user', JSON.stringify(mockUser));
     localStorage.setItem('capewise_mock_profile', JSON.stringify(mockProfile));
@@ -81,7 +81,7 @@ async function main() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   let totalErrors = 0;
@@ -89,7 +89,7 @@ async function main() {
 
   for (const route of ROUTES_TO_TEST) {
     const context = await browser.newContext({
-      viewport: { width: 1440, height: 900 }
+      viewport: { width: 1440, height: 900 },
     });
     const page = await context.newPage();
     await injectAuth(page);
@@ -97,21 +97,28 @@ async function main() {
     const routeErrors = [];
     const routeWarnings = [];
 
-    page.on('console', msg => {
+    page.on('console', (msg) => {
       const type = msg.type();
       const text = msg.text();
       if (type === 'error') {
-        if (text.includes('ERR_CONNECTION_REFUSED') || text.includes('net::ERR_') || text.includes('Failed to load resource')) {
+        if (
+          text.includes('ERR_CONNECTION_REFUSED') ||
+          text.includes('net::ERR_') ||
+          text.includes('Failed to load resource')
+        ) {
           routeWarnings.push(`[Network Warn] ${text}`);
         } else {
           routeErrors.push(`[Console Error] ${text}`);
         }
-      } else if (type === 'warn' && (text.includes('Maximum update depth') || text.includes('RenderedTicksReporter'))) {
+      } else if (
+        type === 'warn' &&
+        (text.includes('Maximum update depth') || text.includes('RenderedTicksReporter'))
+      ) {
         routeErrors.push(`[React Loop Warning] ${text}`);
       }
     });
 
-    page.on('pageerror', err => {
+    page.on('pageerror', (err) => {
       routeErrors.push(`[Page Exception] ${err.message}\n${err.stack}`);
     });
 
@@ -136,10 +143,12 @@ async function main() {
         }
       }
 
-      console.log(`  -> Completed inspection. Errors: ${routeErrors.length}, Warnings: ${routeWarnings.length}`);
+      console.log(
+        `  -> Completed inspection. Errors: ${routeErrors.length}, Warnings: ${routeWarnings.length}`
+      );
       if (routeErrors.length > 0) {
         console.log('     Errors detected:');
-        routeErrors.forEach(err => console.log(`     ❌ ${err}`));
+        routeErrors.forEach((err) => console.log(`     ❌ ${err}`));
         totalErrors += routeErrors.length;
       } else {
         console.log(`  ✅ PASS: 0 console errors on ${route.name}`);
@@ -160,7 +169,7 @@ async function main() {
   console.log('\n------------------------------------------------------');
   console.log('  VERIFICATION SUMMARY');
   console.log('------------------------------------------------------');
-  results.forEach(r => {
+  results.forEach((r) => {
     console.log(`  ${r.route}: ${r.errors === 0 ? '✅ 0 Errors' : `❌ ${r.errors} Errors`}`);
   });
   console.log(`  Total Errors: ${totalErrors}`);
@@ -174,7 +183,7 @@ async function main() {
   }
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error('Fatal runner error:', err);
   process.exit(1);
 });

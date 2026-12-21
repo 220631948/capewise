@@ -65,25 +65,11 @@ export type MajorOverlayId =
   | 'market-chat'
   | 'none';
 
-export type PrimaryToolId =
-  | 'none'
-  | 'select'
-  | 'draw'
-  | 'measure'
-  | 'buffer'
-  | 'drag';
+export type PrimaryToolId = 'none' | 'select' | 'draw' | 'measure' | 'buffer' | 'drag';
 
-export type ContextualToolId =
-  | 'none'
-  | 'buffer'
-  | 'measurement'
-  | 'drawing'
-  | 'geoprocessing';
+export type ContextualToolId = 'none' | 'buffer' | 'measurement' | 'drawing' | 'geoprocessing';
 
-export type SearchSurfaceId =
-  | 'closed'
-  | 'omni'
-  | 'spatial-query';
+export type SearchSurfaceId = 'closed' | 'omni' | 'spatial-query';
 
 export type OverlayZone =
   | 'top-left'

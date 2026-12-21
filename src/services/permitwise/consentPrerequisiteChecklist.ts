@@ -77,7 +77,8 @@ export const CONSENT_USE_CHECKLIST: ChecklistItem[] = [
   {
     id: 'CHK-CONS-02',
     label: 'Town Planning Motivation Report',
-    description: 'Contextual motivation addressing MPBL Section 99 adjudication criteria (desirability, traffic, infrastructure, heritage).',
+    description:
+      'Contextual motivation addressing MPBL Section 99 adjudication criteria (desirability, traffic, infrastructure, heritage).',
     required: true,
     citation: createCitation('MPBL Section 99 Adjudication Criteria', 'CoCT MPBL 2015 s99'),
     guidanceNote: 'Address compatibility with adjacent land uses and general area character.',
@@ -85,14 +86,19 @@ export const CONSENT_USE_CHECKLIST: ChecklistItem[] = [
   {
     id: 'CHK-CONS-03',
     label: 'Site Development Plan (SDP)',
-    description: 'Architectural layout showing parking bays, access driveways, building envelopes, landscaping, and refuse areas.',
+    description:
+      'Architectural layout showing parking bays, access driveways, building envelopes, landscaping, and refuse areas.',
     required: true,
-    citation: createCitation('Site Development Plan Submission', 'CoCT MPBL Schedule 3 Condition Clause'),
+    citation: createCitation(
+      'Site Development Plan Submission',
+      'CoCT MPBL Schedule 3 Condition Clause'
+    ),
   },
   {
     id: 'CHK-CONS-04',
     label: 'Title Deed & Conveyancer Certificate',
-    description: 'Copy of current Deed of Transfer and conveyancer certificate confirming no restrictive title deed conditions conflict with the proposed consent.',
+    description:
+      'Copy of current Deed of Transfer and conveyancer certificate confirming no restrictive title deed conditions conflict with the proposed consent.',
     required: true,
     citation: createCitation('Title Deed Compliance', 'CoCT MPBL 2015 s38'),
   },
@@ -109,7 +115,8 @@ export const CONSENT_USE_CHECKLIST: ChecklistItem[] = [
     description: 'Signed owner authorisation if applicant is not the registered owner.',
     required: true,
     citation: null,
-    guidanceNote: 'Procedural mandate: required whenever applicant is a representative or professional consultant.',
+    guidanceNote:
+      'Procedural mandate: required whenever applicant is a representative or professional consultant.',
   },
 ];
 
@@ -124,28 +131,32 @@ export const REZONING_CHECKLIST: ChecklistItem[] = [
   {
     id: 'CHK-REZ-02',
     label: 'Comprehensive Planning Motivation Memorandum',
-    description: 'Detailed policy alignment with Municipal Spatial Development Framework (MSDF) and District SDF.',
+    description:
+      'Detailed policy alignment with Municipal Spatial Development Framework (MSDF) and District SDF.',
     required: true,
     citation: createCitation('Planning Policy Alignment', 'CoCT MPBL 2015 s99 / MSDF 2023'),
   },
   {
     id: 'CHK-REZ-03',
     label: 'Traffic Impact Assessment (TIA) / Statement (TIS)',
-    description: 'Professional transport engineering study evaluating trip generation and intersection capacity.',
+    description:
+      'Professional transport engineering study evaluating trip generation and intersection capacity.',
     required: true,
     citation: createCitation('Transport Assessment', 'CoCT MPBL 2015 s99(2)'),
   },
   {
     id: 'CHK-REZ-04',
     label: 'Engineering Services Report',
-    description: 'Civil engineering capacity calculations for bulk municipal reticulation and stormwater attenuation.',
+    description:
+      'Civil engineering capacity calculations for bulk municipal reticulation and stormwater attenuation.',
     required: true,
     citation: createCitation('Civil Infrastructure Services', 'CoCT MPBL 2015 s65-66'),
   },
   {
     id: 'CHK-REZ-05',
     label: 'Public Participation Plan',
-    description: 'Registered mail notification list, on-site notice board specifications, and provincial gazette advert draft.',
+    description:
+      'Registered mail notification list, on-site notice board specifications, and provincial gazette advert draft.',
     required: true,
     citation: createCitation('Public Participation Protocol', 'CoCT MPBL 2015 s79-82'),
   },
@@ -155,21 +166,27 @@ export const DEPARTURE_CHECKLIST: ChecklistItem[] = [
   {
     id: 'CHK-DEP-01',
     label: 'Regulation Departure Form (LUM01)',
-    description: 'Specific application under MPBL Section 42(b) for departure from development parameters.',
+    description:
+      'Specific application under MPBL Section 42(b) for departure from development parameters.',
     required: true,
-    citation: createCitation('Section 42(b) Permanent Departure Application', 'CoCT MPBL 2015 s42(b)'),
+    citation: createCitation(
+      'Section 42(b) Permanent Departure Application',
+      'CoCT MPBL 2015 s42(b)'
+    ),
   },
   {
     id: 'CHK-DEP-02',
     label: 'Focused Condition Motivation',
-    description: 'Concise motivation addressing why statutory use-condition ceiling cannot be met and demonstrating lack of adverse neighbor impact.',
+    description:
+      'Concise motivation addressing why statutory use-condition ceiling cannot be met and demonstrating lack of adverse neighbor impact.',
     required: true,
     citation: createCitation('Departure Assessment Criteria', 'CoCT MPBL 2015 s99(3)'),
   },
   {
     id: 'CHK-DEP-03',
     label: 'Mitigation Plan',
-    description: 'Operational management plan (e.g. guest noise management protocol, parking marshaling).',
+    description:
+      'Operational management plan (e.g. guest noise management protocol, parking marshaling).',
     required: true,
     citation: createCitation('Mitigation Measures', 'CoCT MPBL 2015 s99(2)'),
   },

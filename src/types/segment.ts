@@ -39,7 +39,7 @@
  *   - Do not duplicate segment types in service or panel.
  * ============================================================
  */
-export type MarketSegment = 
+export type MarketSegment =
   | 'High-Density Urban'
   | 'Suburban Family Housing'
   | 'Coastal Premium'

@@ -60,7 +60,11 @@ export class OsmQueryService {
   private static mirrors: OsmMirror[] = [
     { url: 'https://overpass-api.de/api/interpreter', cooldownUntil: 0, failureCount: 0 },
     { url: 'https://overpass.kumi.systems/api/interpreter', cooldownUntil: 0, failureCount: 0 },
-    { url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', cooldownUntil: 0, failureCount: 0 },
+    {
+      url: 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+      cooldownUntil: 0,
+      failureCount: 0,
+    },
   ];
 
   private static inFlightRequests = new Map<string, Promise<OsmQueryResponse>>();
@@ -98,7 +102,9 @@ export class OsmQueryService {
       for (let attempt = 0; attempt < this.mirrors.length; attempt++) {
         const mirror = this.getActiveMirror();
         if (!mirror) {
-          throw new Error('All Overpass API mirrors are currently in rate-limit cooldown. Please retry later.');
+          throw new Error(
+            'All Overpass API mirrors are currently in rate-limit cooldown. Please retry later.'
+          );
         }
 
         const controller = new AbortController();
@@ -172,14 +178,23 @@ export class OsmQueryService {
   public static async queryNearbyAmenities(
     center: [number, number], // [lon, lat]
     radiusMeters: number = 500,
-    amenityTypes: string[] = ['bus_station', 'railway_station', 'taxi_rank', 'school', 'hospital', 'clinic']
+    amenityTypes: string[] = [
+      'bus_station',
+      'railway_station',
+      'taxi_rank',
+      'school',
+      'hospital',
+      'clinic',
+    ]
   ): Promise<OsmAmenity[]> {
     const [lon, lat] = center;
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('Null-Island coordinates rejected');
     }
 
-    const typeFilter = amenityTypes.map((t) => `node["amenity"="${t}"](around:${radiusMeters},${lat},${lon});`).join('\n');
+    const typeFilter = amenityTypes
+      .map((t) => `node["amenity"="${t}"](around:${radiusMeters},${lat},${lon});`)
+      .join('\n');
     const ql = `[out:json][timeout:10];\n(\n${typeFilter}\n);\nout body 30;`;
 
     const response = await this.queryOverpass(ql);

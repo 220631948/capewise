@@ -50,10 +50,7 @@ export function planSync(request: RunRequest): AgentPlan {
   return planDeterministic(request);
 }
 
-export async function planHybrid(
-  request: RunRequest,
-  apiKey?: string
-): Promise<AgentPlan> {
+export async function planHybrid(request: RunRequest, apiKey?: string): Promise<AgentPlan> {
   const intent = classifyIntent(request.query);
 
   if (intent !== 'unknown') {

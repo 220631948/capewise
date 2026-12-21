@@ -50,7 +50,10 @@ if (!['mouse', 'key'].includes(VIA)) {
   process.exit(2);
 }
 
-const fail = (msg) => { console.log(`FAIL ${msg}`); process.exitCode = 1; };
+const fail = (msg) => {
+  console.log(`FAIL ${msg}`);
+  process.exitCode = 1;
+};
 const pass = (msg) => console.log(`PASS ${msg}`);
 
 async function probe(browser) {
@@ -81,9 +84,9 @@ async function probe(browser) {
   } else {
     await link.click();
   }
-  await page.waitForFunction(
-    (to) => location.pathname === to, TO, { timeout: 15000 },
-  ).catch(() => {});
+  await page
+    .waitForFunction((to) => location.pathname === to, TO, { timeout: 15000 })
+    .catch(() => {});
   const landed = await page.evaluate(() => location.pathname);
   const immediate = await page.evaluate(() => ({
     id: document.activeElement?.id || null,
@@ -109,13 +112,15 @@ async function probe(browser) {
   return { before, landed, immediate, settled, afterTab, consoleErrors };
 }
 
-const browser = await chromium.launch({
-  executablePath: EXECUTABLE,
-  args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
-}).catch((e) => {
-  console.error(`tooling: cannot launch ${EXECUTABLE}: ${e.message}`);
-  process.exit(2);
-});
+const browser = await chromium
+  .launch({
+    executablePath: EXECUTABLE,
+    args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+  })
+  .catch((e) => {
+    console.error(`tooling: cannot launch ${EXECUTABLE}: ${e.message}`);
+    process.exit(2);
+  });
 
 let r;
 try {
@@ -124,45 +129,69 @@ try {
   await browser.close();
 }
 
-if (r.fatal) { console.log(`FAIL ${r.fatal}`); process.exit(1); }
+if (r.fatal) {
+  console.log(`FAIL ${r.fatal}`);
+  process.exit(1);
+}
 
 console.log(`base=${BASE} from=${FROM} via=${VIA} landed=${r.landed}`);
 console.log(`  activeElement before nav : ${r.before.tag}${r.before.id ? `#${r.before.id}` : ''}`);
-console.log(`  activeElement after nav  : ${r.immediate.tag}${r.immediate.id ? `#${r.immediate.id}` : ''}`
-  + ` (settled: ${r.settled.tag}${r.settled.id ? `#${r.settled.id}` : ''})`);
-console.log(`  after one more Tab       : ${r.afterTab.tag}${r.afterTab.id ? `#${r.afterTab.id}` : ''}`);
+console.log(
+  `  activeElement after nav  : ${r.immediate.tag}${r.immediate.id ? `#${r.immediate.id}` : ''}` +
+    ` (settled: ${r.settled.tag}${r.settled.id ? `#${r.settled.id}` : ''})`
+);
+console.log(
+  `  after one more Tab       : ${r.afterTab.tag}${r.afterTab.id ? `#${r.afterTab.id}` : ''}`
+);
 
 const checks = [];
 if (r.landed !== TO) checks.push([false, `navigation did not land on ${TO} (got ${r.landed})`]);
 else checks.push([true, `client-side navigation reached ${TO}`]);
 
-if (!r.settled.hasMain) checks.push([false, 'no <main id="main-content"> in the DOM after navigation']);
+if (!r.settled.hasMain)
+  checks.push([false, 'no <main id="main-content"> in the DOM after navigation']);
 else checks.push([true, '<main id="main-content"> landmark present']);
 
 if (r.settled.tabIdx !== '-1') {
-  checks.push([false, `#main-content tabindex="${r.settled.tabIdx}" — must be -1 to receive programmatic focus`]);
+  checks.push([
+    false,
+    `#main-content tabindex="${r.settled.tabIdx}" — must be -1 to receive programmatic focus`,
+  ]);
 } else {
   checks.push([true, '#main-content is programmatically focusable (tabindex="-1")']);
 }
 
 const focused = r.immediate.id === 'main-content' || r.settled.id === 'main-content';
 if (!focused) {
-  checks.push([false, `focus is NOT on #main-content after navigation (stuck on `
-    + `${r.immediate.tag}${r.immediate.id ? `#${r.immediate.id}` : ''}) — A11Y-002 present`]);
+  checks.push([
+    false,
+    `focus is NOT on #main-content after navigation (stuck on ` +
+      `${r.immediate.tag}${r.immediate.id ? `#${r.immediate.id}` : ''}) — A11Y-002 present`,
+  ]);
 } else {
   checks.push([true, 'focus moved to #main-content on navigation']);
 }
 
 if (!focused) {
-  checks.push([false, 'Tab-advance check skipped: focus never reached #main-content to leave from']);
+  checks.push([
+    false,
+    'Tab-advance check skipped: focus never reached #main-content to leave from',
+  ]);
 } else if (r.afterTab.stillMain) {
-  checks.push([false, 'Tab from #main-content did not advance — the landmark behaves as a focus trap']);
+  checks.push([
+    false,
+    'Tab from #main-content did not advance — the landmark behaves as a focus trap',
+  ]);
 } else {
-  checks.push([true, `Tab from #main-content advances to ${r.afterTab.tag}`
-    + `${r.afterTab.id ? `#${r.afterTab.id}` : ''} (no trap)`]);
+  checks.push([
+    true,
+    `Tab from #main-content advances to ${r.afterTab.tag}` +
+      `${r.afterTab.id ? `#${r.afterTab.id}` : ''} (no trap)`,
+  ]);
 }
 
-if (r.consoleErrors.length) checks.push([false, `page errors during navigation: ${r.consoleErrors.join(' | ')}`]);
+if (r.consoleErrors.length)
+  checks.push([false, `page errors during navigation: ${r.consoleErrors.join(' | ')}`]);
 else checks.push([true, 'no uncaught page errors during navigation']);
 
 for (const [ok, msg] of checks) (ok ? pass : fail)(msg);

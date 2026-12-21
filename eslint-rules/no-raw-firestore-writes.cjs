@@ -7,7 +7,8 @@ module.exports = {
       recommended: true,
     },
     messages: {
-      useSafeFirestore: 'Use safeFirestore wrapper to prevent undefined writes. Do not import setDoc, addDoc, or updateDoc from "firebase/firestore".',
+      useSafeFirestore:
+        'Use safeFirestore wrapper to prevent undefined writes. Do not import setDoc, addDoc, or updateDoc from "firebase/firestore".',
     },
     schema: [],
   },
@@ -21,7 +22,7 @@ module.exports = {
     return {
       ImportDeclaration(node) {
         if (node.source.value === 'firebase/firestore') {
-          node.specifiers.forEach(specifier => {
+          node.specifiers.forEach((specifier) => {
             if (specifier.type === 'ImportSpecifier') {
               const name = specifier.imported.name;
               if (['setDoc', 'addDoc', 'updateDoc'].includes(name)) {

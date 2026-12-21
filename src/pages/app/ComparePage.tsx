@@ -50,7 +50,21 @@
  */
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info } from 'lucide-react';
+import {
+  ArrowLeft,
+  Trash2,
+  Map,
+  LayoutDashboard,
+  Component,
+  Bookmark,
+  Building2,
+  MapPin,
+  Tag,
+  MessageSquare,
+  Plus,
+  ShieldCheck,
+  Info,
+} from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
@@ -104,9 +118,13 @@ export function scoreCompareScenarios(
   const maxExtent = Math.max(0, ...rows.map((r) => r.extent ?? 0));
   const minVal = Math.min(...rows.map((r) => r.valuation ?? Number.POSITIVE_INFINITY));
   const scored = rows.map((r) => {
-    const extentScore = r.extent !== null && maxExtent > 0 ? Math.round((r.extent / maxExtent) * 100) : null;
+    const extentScore =
+      r.extent !== null && maxExtent > 0 ? Math.round((r.extent / maxExtent) * 100) : null;
     const affordScore =
-      r.valuation !== null && Number.isFinite(minVal) && minVal !== Number.POSITIVE_INFINITY && r.valuation > 0
+      r.valuation !== null &&
+      Number.isFinite(minVal) &&
+      minVal !== Number.POSITIVE_INFINITY &&
+      r.valuation > 0
         ? Math.round((minVal / r.valuation) * 100)
         : null;
     const wSum = weights.extent + weights.affordability + weights.evidence;
@@ -117,7 +135,10 @@ export function scoreCompareScenarios(
     ];
     const used = parts.filter((p) => p.s !== null && p.w > 0);
     const usedW = used.reduce((a, p) => a + p.w, 0);
-    const total = usedW > 0 && wSum > 0 ? Math.round(used.reduce((a, p) => a + (p.s as number) * p.w, 0) / wSum) : null;
+    const total =
+      usedW > 0 && wSum > 0
+        ? Math.round(used.reduce((a, p) => a + (p.s as number) * p.w, 0) / wSum)
+        : null;
     return { ...r, extentScore, affordScore, total };
   });
   const ranked = [...scored].sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
@@ -137,17 +158,39 @@ export const ComparePage = () => {
   const navigate = useNavigate();
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
   const { projects } = useProjects();
-  const [weights, setWeights] = useState<ScenarioWeights>({ extent: 4, affordability: 3, evidence: 3 });
+  const [weights, setWeights] = useState<ScenarioWeights>({
+    extent: 4,
+    affordability: 3,
+    evidence: 3,
+  });
 
   const scores = useMemo(
-    () => (compareItems.length >= 2 ? scoreCompareScenarios(compareItems as Array<{ id: string; title?: string; data?: unknown }>, weights) : []),
+    () =>
+      compareItems.length >= 2
+        ? scoreCompareScenarios(
+            compareItems as Array<{ id: string; title?: string; data?: unknown }>,
+            weights
+          )
+        : [],
     [compareItems, weights]
   );
   const leader = scores.length > 0 ? scores[0] : null;
 
   const exportCsv = () => {
     const header = 'rank,label,total,extent,affordability,evidence,missing\n';
-    const rows = scores.map((s) => [s.rank, `"${s.label.replace(/"/g, '""')}"`, s.total ?? '', s.extent ?? '', s.affordability ?? '', s.evidence ?? '', `"${s.missing.join(';')}"`].join(',')).join('\n');
+    const rows = scores
+      .map((s) =>
+        [
+          s.rank,
+          `"${s.label.replace(/"/g, '""')}"`,
+          s.total ?? '',
+          s.extent ?? '',
+          s.affordability ?? '',
+          s.evidence ?? '',
+          `"${s.missing.join(';')}"`,
+        ].join(',')
+      )
+      .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -159,21 +202,24 @@ export const ComparePage = () => {
     URL.revokeObjectURL(url);
   };
 
-
   const getIcon = (type: CompareItemType) => {
     switch (type) {
-      case 'parcel': return <Component className="w-5 h-5 text-primary-500" />;
-      case 'area': return <Map className="w-5 h-5 text-emerald-500" />;
-      case 'saved-map': return <LayoutDashboard className="w-5 h-5 text-blue-500" />;
-      case 'bookmark': return <Bookmark className="w-5 h-5 text-amber-500" />;
+      case 'parcel':
+        return <Component className="w-5 h-5 text-primary-500" />;
+      case 'area':
+        return <Map className="w-5 h-5 text-emerald-500" />;
+      case 'saved-map':
+        return <LayoutDashboard className="w-5 h-5 text-blue-500" />;
+      case 'bookmark':
+        return <Bookmark className="w-5 h-5 text-amber-500" />;
     }
   };
 
-  const hasBookmarks = compareItems.some(item => item.type === 'bookmark');
+  const hasBookmarks = compareItems.some((item) => item.type === 'bookmark');
 
   const getProjectName = (projectId?: string) => {
     if (!projectId) return 'Not associated';
-    return projects.find(p => p.id === projectId)?.title || 'Unknown Project';
+    return projects.find((p) => p.id === projectId)?.title || 'Unknown Project';
   };
 
   return (
@@ -182,16 +228,30 @@ export const ComparePage = () => {
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-               <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700">
-                 <ArrowLeft className="w-4 h-4 mr-2" /> Back
-               </Button>
-               <div>
-                  <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
-                  <p className="text-xs text-surface-600">Comparing {compareItems.length} of 4 items</p>
-               </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => navigate(-1)}
+                className="text-surface-700"
+              >
+                <ArrowLeft className="w-4 h-4 mr-2" /> Back
+              </Button>
+              <div>
+                <h1 className="text-xl font-bold text-surface-900 tracking-tight">
+                  Compare Targets
+                </h1>
+                <p className="text-xs text-surface-600">
+                  Comparing {compareItems.length} of 4 items
+                </p>
+              </div>
             </div>
             {compareItems.length > 0 && (
-              <Button variant="outline" size="sm" onClick={clearCompare} className="text-rose-600 hover:text-rose-700 hover:bg-rose-50">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={clearCompare}
+                className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+              >
                 <Trash2 className="w-4 h-4 mr-2" /> Clear All
               </Button>
             )}
@@ -199,136 +259,180 @@ export const ComparePage = () => {
         </div>
       </header>
 
-      <div role="region" aria-label="Comparison Matrix" className="flex-1 overflow-x-auto overflow-y-auto">
+      <div
+        role="region"
+        aria-label="Comparison Matrix"
+        className="flex-1 overflow-x-auto overflow-y-auto"
+      >
         <div className="min-w-fit max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-           {/* Global messaging */}
-           <div className="space-y-4">
-             <DataStatusBanner 
-               status="Data Integrity: Authoritative City of Cape Town and Western Cape Province layers are active. Performance caching enabled for large datasets."
-             />
-             
-             {hasBookmarks && (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 shadow-sm">
-                   <h3 className="text-sm font-semibold text-emerald-800 mb-1">Authoritative Data Linkage</h3>
-                   <p className="text-sm text-emerald-700">Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.</p>
-                </div>
-             )}
-           </div>
+          {/* Global messaging */}
+          <div className="space-y-4">
+            <DataStatusBanner status="Data Integrity: Authoritative City of Cape Town and Western Cape Province layers are active. Performance caching enabled for large datasets." />
 
-           {compareItems.length === 0 ? (
-             <EmptyState
-               icon={LayoutDashboard}
-               title="Nothing to compare yet"
-               description="Add items to compare from the map, parcel details, area details, or bookmarks. You can compare up to 4 items side-by-side."
-               actionLabel="Explore Map"
-               onAction={() => navigate('/app/map')}
-               className="min-h-[400px]"
-             />
-           ) : (
-              <div className="space-y-6">
-                  <AIComparisonSummary items={compareItems} />
+            {hasBookmarks && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 shadow-sm">
+                <h3 className="text-sm font-semibold text-emerald-800 mb-1">
+                  Authoritative Data Linkage
+                </h3>
+                <p className="text-sm text-emerald-700">
+                  Property details in your comparison view are synchronized with authoritative
+                  municipal records. Stale mocks have been purged in favor of live source
+                  verification.
+                </p>
+              </div>
+            )}
+          </div>
 
-                  {compareItems.length >= 2 ? (
-                    <section aria-label="Scenario weighting" className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">Scenario weighting (MVP)</h2>
-                          <p className="text-xs text-surface-500">Deterministic ranking from observed fields only. Missing fields show as insufficient data.</p>
-                        </div>
-                        <Button variant="outline" size="sm" onClick={exportCsv} aria-label="Export scenario scores as CSV">
-                          Export CSV
-                        </Button>
-                      </div>
-                      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                        {(['extent', 'affordability', 'evidence'] as const).map((k) => (
-                          <label key={k} className="block rounded-lg border border-surface-200 bg-surface-100 p-3 dark:border-surface-700 dark:bg-surface-800">
-                            <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500">
-                              <span>{k}</span>
-                              <span className="font-mono">{weights[k]}</span>
-                            </span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={5}
-                              step={1}
-                              value={weights[k]}
-                              onChange={(e) => setWeights({ ...weights, [k]: Number(e.target.value) })}
-                              aria-label={`${k} weight 0 to 5`}
-                              className="mt-2 w-full"
-                            />
-                          </label>
+          {compareItems.length === 0 ? (
+            <EmptyState
+              icon={LayoutDashboard}
+              title="Nothing to compare yet"
+              description="Add items to compare from the map, parcel details, area details, or bookmarks. You can compare up to 4 items side-by-side."
+              actionLabel="Explore Map"
+              onAction={() => navigate('/app/map')}
+              className="min-h-[400px]"
+            />
+          ) : (
+            <div className="space-y-6">
+              <AIComparisonSummary items={compareItems} />
+
+              {compareItems.length >= 2 ? (
+                <section
+                  aria-label="Scenario weighting"
+                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                        Scenario weighting (MVP)
+                      </h2>
+                      <p className="text-xs text-surface-500">
+                        Deterministic ranking from observed fields only. Missing fields show as
+                        insufficient data.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={exportCsv}
+                      aria-label="Export scenario scores as CSV"
+                    >
+                      Export CSV
+                    </Button>
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    {(['extent', 'affordability', 'evidence'] as const).map((k) => (
+                      <label
+                        key={k}
+                        className="block rounded-lg border border-surface-200 bg-surface-100 p-3 dark:border-surface-700 dark:bg-surface-800"
+                      >
+                        <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500">
+                          <span>{k}</span>
+                          <span className="font-mono">{weights[k]}</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={5}
+                          step={1}
+                          value={weights[k]}
+                          onChange={(e) => setWeights({ ...weights, [k]: Number(e.target.value) })}
+                          aria-label={`${k} weight 0 to 5`}
+                          className="mt-2 w-full"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  {leader && leader.total !== null ? (
+                    <div
+                      role="status"
+                      className="mt-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3"
+                    >
+                      <p className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                        Leading: {leader.label} — {leader.total}/100 (rank 1 of {scores.length})
+                      </p>
+                      <p className="mt-1 text-xs text-surface-600 dark:text-surface-300">
+                        Why: extent {leader.extent ?? 'insufficient data'} • affordability{' '}
+                        {leader.affordability ?? 'insufficient data'} • evidence{' '}
+                        {leader.evidence ?? 'insufficient data'}
+                        {leader.missing.length > 0
+                          ? ` • missing: ${leader.missing.join(', ')}`
+                          : ' • all key fields present'}
+                        . See Planning, Valuation and Environment tabs for source evidence.
+                      </p>
+                      <ol className="mt-2 space-y-1">
+                        {scores.map((s) => (
+                          <li
+                            key={s.id}
+                            className="font-mono text-xs text-surface-600 dark:text-surface-300"
+                          >
+                            #{s.rank} {s.label} — {s.total ?? 'insufficient data'}/100
+                            {s.missing.length > 0 ? ` (missing ${s.missing.join(', ')})` : ''}
+                          </li>
                         ))}
-                      </div>
-                      {leader && leader.total !== null ? (
-                        <div role="status" className="mt-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3">
-                          <p className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                            Leading: {leader.label} — {leader.total}/100 (rank 1 of {scores.length})
-                          </p>
-                          <p className="mt-1 text-xs text-surface-600 dark:text-surface-300">
-                            Why: extent {leader.extent ?? 'insufficient data'} • affordability {leader.affordability ?? 'insufficient data'} • evidence {leader.evidence ?? 'insufficient data'}
-                            {leader.missing.length > 0 ? ` • missing: ${leader.missing.join(', ')}` : ' • all key fields present'}.
-                            See Planning, Valuation and Environment tabs for source evidence.
-                          </p>
-                          <ol className="mt-2 space-y-1">
-                            {scores.map((s) => (
-                              <li key={s.id} className="font-mono text-xs text-surface-600 dark:text-surface-300">
-                                #{s.rank} {s.label} — {s.total ?? 'insufficient data'}/100
-                                {s.missing.length > 0 ? ` (missing ${s.missing.join(', ')})` : ''}
-                              </li>
-                            ))}
-                          </ol>
-                        </div>
-                      ) : (
-                        <p role="status" className="mt-3 text-xs text-surface-500">Insufficient data to rank: add at least 2 parcels with extent or valuation.</p>
-                      )}
-                    </section>
+                      </ol>
+                    </div>
                   ) : (
-                    <p role="status" className="rounded-lg border border-dashed border-surface-300 p-3 text-xs text-surface-500">
-                      Add at least 2 items to enable weighted scenario ranking.
+                    <p role="status" className="mt-3 text-xs text-surface-500">
+                      Insufficient data to rank: add at least 2 parcels with extent or valuation.
                     </p>
                   )}
-                  
-                 <div className="flex gap-6 pb-8 overflow-x-auto">
-                    {/* Left labels column */}
-                    <div className="w-48 shrink-0 flex flex-col gap-6 pt-[72px]">
-                    <SectionLabel icon={<Info />} label="Summary" />
-                    <SectionLabel icon={<Building2 />} label="Planning & Zoning" />
-                    <SectionLabel icon={<Tag />} label="Market & Activity" />
-                    <SectionLabel icon={<MapPin />} label="Context & Accessibility" />
-                    <SectionLabel icon={<MessageSquare />} label="User Notes" />
-                    <SectionLabel icon={<ShieldCheck />} label="Provenance" />
-                 </div>
+                </section>
+              ) : (
+                <p
+                  role="status"
+                  className="rounded-lg border border-dashed border-surface-300 p-3 text-xs text-surface-500"
+                >
+                  Add at least 2 items to enable weighted scenario ranking.
+                </p>
+              )}
 
-                 {/* Comparison Columns */}
-                 {compareItems.map(item => (
-                    <LiveCompareColumn 
-                       key={item.id}
-                       item={item}
-                       getIcon={getIcon}
-                       getProjectName={getProjectName}
-                       onRemove={removeFromCompare}
-                    />
-                 ))}
-                 
-                 {/* Add more column */}
-                 {compareItems.length < MAX_COMPARE_ITEMS && (
-                    <div className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer" onClick={() => navigate('/app/map')}>
-                       <Plus className="w-8 h-8 mb-2 text-surface-400" />
-                       <span className="font-medium text-sm">Add Item</span>
-                    </div>
-                 )}
-                 </div>
+              <div className="flex gap-6 pb-8 overflow-x-auto">
+                {/* Left labels column */}
+                <div className="w-48 shrink-0 flex flex-col gap-6 pt-[72px]">
+                  <SectionLabel icon={<Info />} label="Summary" />
+                  <SectionLabel icon={<Building2 />} label="Planning & Zoning" />
+                  <SectionLabel icon={<Tag />} label="Market & Activity" />
+                  <SectionLabel icon={<MapPin />} label="Context & Accessibility" />
+                  <SectionLabel icon={<MessageSquare />} label="User Notes" />
+                  <SectionLabel icon={<ShieldCheck />} label="Provenance" />
+                </div>
+
+                {/* Comparison Columns */}
+                {compareItems.map((item) => (
+                  <LiveCompareColumn
+                    key={item.id}
+                    item={item}
+                    getIcon={getIcon}
+                    getProjectName={getProjectName}
+                    onRemove={removeFromCompare}
+                  />
+                ))}
+
+                {/* Add more column */}
+                {compareItems.length < MAX_COMPARE_ITEMS && (
+                  <div
+                    className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer"
+                    onClick={() => navigate('/app/map')}
+                  >
+                    <Plus className="w-8 h-8 mb-2 text-surface-400" />
+                    <span className="font-medium text-sm">Add Item</span>
+                  </div>
+                )}
               </div>
-           )}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 };
 
-const SectionLabel = ({ icon, label }: { icon: React.ReactElement, label: string }) => (
+const SectionLabel = ({ icon, label }: { icon: React.ReactElement; label: string }) => (
   <div className="flex items-center gap-2 text-surface-900 font-semibold h-[200px] opacity-80 pt-4 px-2 select-none border-b border-transparent">
-     {React.cloneElement(icon, { className: 'w-5 h-5 text-surface-400' } as React.SVGProps<SVGSVGElement>)}
-     {label}
+    {React.cloneElement(icon, {
+      className: 'w-5 h-5 text-surface-400',
+    } as React.SVGProps<SVGSVGElement>)}
+    {label}
   </div>
 );

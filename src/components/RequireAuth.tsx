@@ -66,7 +66,7 @@ export const RequireAuth: React.FC<RequireAuthProps> = ({ children }) => {
 
   if (loading || !isAuthReady) {
     return (
-      <div 
+      <div
         role="status"
         aria-live="polite"
         aria-busy="true"

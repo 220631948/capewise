@@ -5,12 +5,12 @@ async function run() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     const t = msg.text();
     if (msg.type() === 'error' && !t.includes('Firestore') && !t.includes('favicon')) {
       console.error(`[PAGE ERROR] ${t}`);
@@ -28,8 +28,29 @@ async function run() {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'tenant_admin', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'admin');
@@ -39,12 +60,15 @@ async function run() {
     localStorage.setItem('vite-ui-theme', 'light');
 
     // Seed session at Cape Town City Bowl, zoom 14.5
-    localStorage.setItem('capewise_map_session_state', JSON.stringify({
-      center: { lat: -33.9249, lng: 18.4241 },
-      zoom: 14.5,
-      activeLayers: ['erf_boundaries', 'zoning_dms'],
-      baseMap: 'hybrid'
-    }));
+    localStorage.setItem(
+      'capewise_map_session_state',
+      JSON.stringify({
+        center: { lat: -33.9249, lng: 18.4241 },
+        zoom: 14.5,
+        activeLayers: ['erf_boundaries', 'zoning_dms'],
+        baseMap: 'hybrid',
+      })
+    );
   });
 
   console.log('[PROBE] Navigating to http://localhost:3000/app/map ...');
@@ -55,14 +79,16 @@ async function run() {
   const mapState = await page.evaluate(() => {
     const w = window as any;
     return {
-      session: localStorage.getItem('capewise_map_session_state')
+      session: localStorage.getItem('capewise_map_session_state'),
     };
   });
   console.log('[PROBE] Stored session:', mapState.session);
 
   await page.waitForTimeout(5000);
 
-  await page.screenshot({ path: path.join(process.cwd(), 'qa_artifacts/screenshots/04_city_bowl_initial.png') });
+  await page.screenshot({
+    path: path.join(process.cwd(), 'qa_artifacts/screenshots/04_city_bowl_initial.png'),
+  });
   console.log('[PROBE] Saved 04_city_bowl_initial.png');
 
   await browser.close();

@@ -25,11 +25,7 @@ test('MapWorkspaceProvider renders children properly', () => {
   };
 
   const html = renderToStaticMarkup(
-    React.createElement(
-      MapWorkspaceProvider,
-      null,
-      React.createElement(Consumer, null)
-    )
+    React.createElement(MapWorkspaceProvider, null, React.createElement(Consumer, null))
   );
 
   // suburb_boundaries joined the default active layer set after this test was

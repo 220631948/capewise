@@ -136,10 +136,7 @@ import type {
 } from './heroCanvasTypes';
 import type { FeatureCollection, Polygon } from 'geojson';
 import { heroSceneData } from './heroSceneData';
-import {
-  type HeroInspectPoint,
-  isValidLngLat,
-} from './heroInspectPoints';
+import { type HeroInspectPoint, isValidLngLat } from './heroInspectPoints';
 
 export interface TerrainHeroMapProps {
   visibleLayers?: LayerToggleId[];
@@ -198,15 +195,18 @@ const FLAT_FIT_CAMERA = {
 };
 
 export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
-  ({
-    visibleLayers = [],
-    onReady,
-    initialMode = 'orbit',
-    onActivePoint: _onActivePoint,
-    onModeChange,
-    onLayerVisibilityChange: _onLayerVisibilityChange,
-    enableCameraSweep: _enableCameraSweep,
-  }, ref) => {
+  (
+    {
+      visibleLayers = [],
+      onReady,
+      initialMode = 'orbit',
+      onActivePoint: _onActivePoint,
+      onModeChange,
+      onLayerVisibilityChange: _onLayerVisibilityChange,
+      enableCameraSweep: _enableCameraSweep,
+    },
+    ref
+  ) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<maplibregl.Map | null>(null);
     const isAnimatingRef = useRef(false);
@@ -217,15 +217,18 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
     const [heroReady, setHeroReady] = useState(false);
     const rafIdRef = useRef<number>(0);
 
-    const setSpatialMode = useCallback((mode: SpatialStageMode) => {
-      setSpatialModeState(mode);
-      onModeChange?.(mode);
-    }, [onModeChange]);
+    const setSpatialMode = useCallback(
+      (mode: SpatialStageMode) => {
+        setSpatialModeState(mode);
+        onModeChange?.(mode);
+      },
+      [onModeChange]
+    );
 
     const setLayerVisible = useCallback((id: LayerToggleId, visible: boolean) => {
-      setVisibleLayersState(prev => {
+      setVisibleLayersState((prev) => {
         if (visible && !prev.includes(id)) return [...prev, id];
-        if (!visible) return prev.filter(v => v !== id);
+        if (!visible) return prev.filter((v) => v !== id);
         return prev;
       });
     }, []);
@@ -255,37 +258,46 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
       if (map.getLayer(strokeId)) map.removeLayer(strokeId);
       if (map.getSource(sourceId)) map.removeSource(sourceId);
 
-      const data = polygon.type === 'FeatureCollection' ? polygon : {
-        type: 'Feature' as const,
-        geometry: polygon,
-        properties: {},
-      };
+      const data =
+        polygon.type === 'FeatureCollection'
+          ? polygon
+          : {
+              type: 'Feature' as const,
+              geometry: polygon,
+              properties: {},
+            };
 
       map.addSource(sourceId, {
         type: 'geojson',
         data,
       });
 
-      map.addLayer({
-        id: layerId,
-        type: 'fill',
-        source: sourceId,
-        paint: {
-          'fill-color': '#f59e0b',
-          'fill-opacity': 0.08,
+      map.addLayer(
+        {
+          id: layerId,
+          type: 'fill',
+          source: sourceId,
+          paint: {
+            'fill-color': '#f59e0b',
+            'fill-opacity': 0.08,
+          },
         },
-      }, 'hero-labels');
+        'hero-labels'
+      );
 
-      map.addLayer({
-        id: strokeId,
-        type: 'line',
-        source: sourceId,
-        paint: {
-          'line-color': '#f59e0b',
-          'line-width': 2,
-          'line-opacity': 0.7,
+      map.addLayer(
+        {
+          id: strokeId,
+          type: 'line',
+          source: sourceId,
+          paint: {
+            'line-color': '#f59e0b',
+            'line-width': 2,
+            'line-opacity': 0.7,
+          },
         },
-      }, 'hero-labels');
+        'hero-labels'
+      );
     }, []);
 
     const clearAnalysisRing = useCallback(() => {
@@ -302,22 +314,24 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
     }, []);
 
     const setInspectedFeature = useCallback((selection: InspectSelection | null) => {
-      inspectedPointRef.current = selection ? {
-        id: selection.erfNo,
-        label: selection.erfNo,
-        coordinates: [selection.lng, selection.lat],
-        zoom: 14,
-        pitch: 55,
-        bearing: 0,
-        // The clicked parcel comes from heroSceneData's generated grid: the erf number
-        // and street address are invented, but they render as a heading that looks like a
-        // real CoCT cadastral record. Labelling it here is what makes the card truthful;
-        // do not drop the prefix when reformatting this copy.
-        heading: `Sample parcel · ${selection.address}`,
-        body: selection.zoning,
-        stat: '',
-        statLabel: '',
-      } : null;
+      inspectedPointRef.current = selection
+        ? {
+            id: selection.erfNo,
+            label: selection.erfNo,
+            coordinates: [selection.lng, selection.lat],
+            zoom: 14,
+            pitch: 55,
+            bearing: 0,
+            // The clicked parcel comes from heroSceneData's generated grid: the erf number
+            // and street address are invented, but they render as a heading that looks like a
+            // real CoCT cadastral record. Labelling it here is what makes the card truthful;
+            // do not drop the prefix when reformatting this copy.
+            heading: `Sample parcel · ${selection.address}`,
+            body: selection.zoning,
+            stat: '',
+            statLabel: '',
+          }
+        : null;
       const map = mapRef.current;
       if (!map) return;
 
@@ -338,39 +352,56 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         },
       });
 
-      map.addLayer({
-        id: layerId,
-        type: 'circle',
-        source: sourceId,
-        paint: {
-          'circle-radius': 8,
-          'circle-color': '#f59e0b',
-          'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': 2,
+      map.addLayer(
+        {
+          id: layerId,
+          type: 'circle',
+          source: sourceId,
+          paint: {
+            'circle-radius': 8,
+            'circle-color': '#f59e0b',
+            'circle-stroke-color': '#ffffff',
+            'circle-stroke-width': 2,
+          },
         },
-      }, 'hero-labels');
+        'hero-labels'
+      );
     }, []);
 
-    useImperativeHandle(ref, () => ({
-      ready: isReadyRef.current,
-      mode: spatialMode,
-      layers: {
-        buildings: visibleLayersState.includes('buildings'),
-        parcels: visibleLayersState.includes('parcels'),
-        analysis: visibleLayersState.includes('analysis'),
-        flows: visibleLayersState.includes('flows'),
-      },
-      setSpatialMode,
-      setLayerVisible,
-      flyTo,
-      setAnalysisRing,
-      clearAnalysisRing,
-      setInspectedFeature,
-    }), [spatialMode, visibleLayersState, setSpatialMode, setLayerVisible, flyTo, setAnalysisRing, clearAnalysisRing, setInspectedFeature]);
+    useImperativeHandle(
+      ref,
+      () => ({
+        ready: isReadyRef.current,
+        mode: spatialMode,
+        layers: {
+          buildings: visibleLayersState.includes('buildings'),
+          parcels: visibleLayersState.includes('parcels'),
+          analysis: visibleLayersState.includes('analysis'),
+          flows: visibleLayersState.includes('flows'),
+        },
+        setSpatialMode,
+        setLayerVisible,
+        flyTo,
+        setAnalysisRing,
+        clearAnalysisRing,
+        setInspectedFeature,
+      }),
+      [
+        spatialMode,
+        visibleLayersState,
+        setSpatialMode,
+        setLayerVisible,
+        flyTo,
+        setAnalysisRing,
+        clearAnalysisRing,
+        setInspectedFeature,
+      ]
+    );
 
-    const prefersReducedMotion = typeof window !== 'undefined'
-      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      : false;
+    const prefersReducedMotion =
+      typeof window !== 'undefined'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        : false;
 
     useEffect(() => {
       const container = containerRef.current;
@@ -439,11 +470,16 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
                 'fill-color': [
                   'match',
                   ['get', 'zoning'],
-                  'MU', ZONING_COLOR.MU,
-                  'GB1', ZONING_COLOR.GB1,
-                  'GR1', ZONING_COLOR.GR1,
-                  'SR2', ZONING_COLOR.SR2,
-                  'GN1', ZONING_COLOR.GN1,
+                  'MU',
+                  ZONING_COLOR.MU,
+                  'GB1',
+                  ZONING_COLOR.GB1,
+                  'GR1',
+                  ZONING_COLOR.GR1,
+                  'SR2',
+                  ZONING_COLOR.SR2,
+                  'GN1',
+                  ZONING_COLOR.GN1,
                   ZONING_DEFAULT_COLOR,
                 ],
                 'fill-opacity': 0.35,
@@ -525,7 +561,11 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
 
         map.on('click', (e: maplibregl.MapMouseEvent) => {
           const clickedPoint = inspectedPointRef.current;
-          if (!clickedPoint || !isValidLngLat(clickedPoint.coordinates[0], clickedPoint.coordinates[1])) return;
+          if (
+            !clickedPoint ||
+            !isValidLngLat(clickedPoint.coordinates[0], clickedPoint.coordinates[1])
+          )
+            return;
 
           const toleranceDeg = 0.001;
           const dx = Math.abs(e.lngLat.lng - clickedPoint.coordinates[0]);
@@ -569,15 +609,15 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         map.remove();
         mapRef.current = null;
       };
-    }, []);  
+    }, []);
 
     useEffect(() => {
       const map = mapRef.current;
       if (!map) return;
 
-      TOGGLE_IDS.forEach(toggleId => {
+      TOGGLE_IDS.forEach((toggleId) => {
         const visible = visibleLayersState.includes(toggleId);
-        TOGGLE_LAYERS[toggleId].forEach(id => {
+        TOGGLE_LAYERS[toggleId].forEach((id) => {
           try {
             if (map.getLayer(id)) {
               map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');

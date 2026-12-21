@@ -76,9 +76,9 @@ interface AgenticGisDiagnosticProps {
   className?: string;
 }
 
-export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({ 
-  mapState = {}, 
-  className 
+export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({
+  mapState = {},
+  className,
 }) => {
   const [diagnostics, setDiagnostics] = useState<MapDiagnosticState>({
     hasScaleBar: false,
@@ -93,33 +93,83 @@ export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({
     appropriateZoom: true,
     interactivityEnabled: true,
     contextualBasemap: true,
-    ...mapState
+    ...mapState,
   });
 
   useEffect(() => {
-    setDiagnostics(prev => ({ ...prev, ...mapState }));
+    setDiagnostics((prev) => ({ ...prev, ...mapState }));
   }, [mapState]);
 
   const criteriaList = [
-    { id: 'hasScaleBar', label: '1. Scale Bar & Accuracy', desc: 'Ensures spatial distances can be accurately estimated.' },
-    { id: 'hasNorthArrow', label: '2. North Arrow / Orientation', desc: 'Crucial for spatial orientation unless universally understood (Web Mercator).' },
-    { id: 'projectionValid', label: '3. EPSG Projection Check', desc: 'Validates EPSG:3857 for web view, EPSG:4326 for storage.' },
-    { id: 'legendPresent', label: '4. Comprehensive Legend', desc: 'All thematic layers must be clearly explained.' },
-    { id: 'titlePresent', label: '5. Clear Map Title', desc: 'Contextualizes the spatial analysis being presented.' },
-    { id: 'dataAttribution', label: '6. Data Provenance & Attribution', desc: 'Citations for cadastral or satellite data sources.' },
-    { id: 'clearVisualHierarchy', label: '7. Visual Hierarchy', desc: 'Primary analysis layers stand out against the basemap.' },
-    { id: 'accessibleContrast', label: '8. Accessible Contrast (WCAG)', desc: 'Colors must be distinguishable for all users.' },
-    { id: 'contextualBasemap', label: '9. Contextual Basemap', desc: 'Basemap should support, not overwhelm, the data.' },
-    { id: 'decluttered', label: '10. Minimalist Decluttering', desc: 'Avoids label overlap and excessive noise.' },
-    { id: 'appropriateZoom', label: '11. Zoom / Bounds Constraints', desc: 'Map extent should frame the relevant data tightly.' },
-    { id: 'interactivityEnabled', label: '12. Agentic Interactivity', desc: 'Supports tooltips, popups, and spatial querying.' }
+    {
+      id: 'hasScaleBar',
+      label: '1. Scale Bar & Accuracy',
+      desc: 'Ensures spatial distances can be accurately estimated.',
+    },
+    {
+      id: 'hasNorthArrow',
+      label: '2. North Arrow / Orientation',
+      desc: 'Crucial for spatial orientation unless universally understood (Web Mercator).',
+    },
+    {
+      id: 'projectionValid',
+      label: '3. EPSG Projection Check',
+      desc: 'Validates EPSG:3857 for web view, EPSG:4326 for storage.',
+    },
+    {
+      id: 'legendPresent',
+      label: '4. Comprehensive Legend',
+      desc: 'All thematic layers must be clearly explained.',
+    },
+    {
+      id: 'titlePresent',
+      label: '5. Clear Map Title',
+      desc: 'Contextualizes the spatial analysis being presented.',
+    },
+    {
+      id: 'dataAttribution',
+      label: '6. Data Provenance & Attribution',
+      desc: 'Citations for cadastral or satellite data sources.',
+    },
+    {
+      id: 'clearVisualHierarchy',
+      label: '7. Visual Hierarchy',
+      desc: 'Primary analysis layers stand out against the basemap.',
+    },
+    {
+      id: 'accessibleContrast',
+      label: '8. Accessible Contrast (WCAG)',
+      desc: 'Colors must be distinguishable for all users.',
+    },
+    {
+      id: 'contextualBasemap',
+      label: '9. Contextual Basemap',
+      desc: 'Basemap should support, not overwhelm, the data.',
+    },
+    {
+      id: 'decluttered',
+      label: '10. Minimalist Decluttering',
+      desc: 'Avoids label overlap and excessive noise.',
+    },
+    {
+      id: 'appropriateZoom',
+      label: '11. Zoom / Bounds Constraints',
+      desc: 'Map extent should frame the relevant data tightly.',
+    },
+    {
+      id: 'interactivityEnabled',
+      label: '12. Agentic Interactivity',
+      desc: 'Supports tooltips, popups, and spatial querying.',
+    },
   ];
 
   const score = Object.values(diagnostics).filter(Boolean).length;
   const percentage = Math.round((score / 12) * 100);
 
   return (
-    <div className={cn("bg-surface-50 border border-surface-200 rounded-xl shadow-sm p-5", className)}>
+    <div
+      className={cn('bg-surface-50 border border-surface-200 rounded-xl shadow-sm p-5', className)}
+    >
       <div className="flex items-center justify-between mb-4 pb-4 border-b border-surface-100">
         <div className="flex items-center gap-2">
           <div className="p-2 bg-primary-50 text-primary-600 rounded-lg">
@@ -132,7 +182,9 @@ export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({
         </div>
         <div className="text-right">
           <div className="text-2xl font-black text-primary-600">{percentage}%</div>
-          <div className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Compliance Score</div>
+          <div className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">
+            Compliance Score
+          </div>
         </div>
       </div>
 
@@ -140,11 +192,11 @@ export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({
         {criteriaList.map((crit) => {
           const isPass = diagnostics[crit.id as keyof MapDiagnosticState];
           return (
-            <div 
-              key={crit.id} 
+            <div
+              key={crit.id}
               className={cn(
-                "flex items-start gap-3 p-3 rounded-lg border transition-colors",
-                isPass ? "bg-emerald-50/50 border-emerald-100" : "bg-rose-50/50 border-rose-100"
+                'flex items-start gap-3 p-3 rounded-lg border transition-colors',
+                isPass ? 'bg-emerald-50/50 border-emerald-100' : 'bg-rose-50/50 border-rose-100'
               )}
             >
               <div className="mt-0.5 shrink-0">
@@ -155,10 +207,20 @@ export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({
                 )}
               </div>
               <div>
-                <h4 className={cn("text-sm font-semibold", isPass ? "text-emerald-900" : "text-rose-900")}>
+                <h4
+                  className={cn(
+                    'text-sm font-semibold',
+                    isPass ? 'text-emerald-900' : 'text-rose-900'
+                  )}
+                >
                   {crit.label}
                 </h4>
-                <p className={cn("text-[11px] mt-0.5 leading-snug", isPass ? "text-emerald-700/80" : "text-rose-700/80")}>
+                <p
+                  className={cn(
+                    'text-[11px] mt-0.5 leading-snug',
+                    isPass ? 'text-emerald-700/80' : 'text-rose-700/80'
+                  )}
+                >
                   {crit.desc}
                 </p>
               </div>

@@ -64,12 +64,7 @@ export const AgentScratchpadLayers: React.FC = () => {
             '#06b6d4', // cyan-500 highlight
             '#0e98d9', // primary-500
           ],
-          'fill-opacity': [
-            'case',
-            ['==', ['get', 'id'], activeEvidenceId ?? ''],
-            0.45,
-            0.22,
-          ],
+          'fill-opacity': ['case', ['==', ['get', 'id'], activeEvidenceId ?? ''], 0.45, 0.22],
         }}
       />
 
@@ -85,12 +80,7 @@ export const AgentScratchpadLayers: React.FC = () => {
             '#0891b2', // cyan-600
             '#0284c7', // sky-600
           ],
-          'line-width': [
-            'case',
-            ['==', ['get', 'id'], activeEvidenceId ?? ''],
-            3,
-            2,
-          ],
+          'line-width': ['case', ['==', ['get', 'id'], activeEvidenceId ?? ''], 3, 2],
           'line-dasharray': [3, 2],
         }}
       />
@@ -107,12 +97,7 @@ export const AgentScratchpadLayers: React.FC = () => {
             '#06b6d4',
             '#0e98d9',
           ],
-          'circle-radius': [
-            'case',
-            ['==', ['get', 'id'], activeEvidenceId ?? ''],
-            8,
-            6,
-          ],
+          'circle-radius': ['case', ['==', ['get', 'id'], activeEvidenceId ?? ''], 8, 6],
           'circle-stroke-width': 2,
           'circle-stroke-color': '#ffffff',
           'circle-opacity': 0.9,

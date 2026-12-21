@@ -44,9 +44,15 @@ let mockCookies = '';
 (globalThis as any).window = {
   localStorage: {
     getItem: (key: string) => mockStorage.get(key) ?? null,
-    setItem: (key: string, val: string) => { mockStorage.set(key, val); },
-    removeItem: (key: string) => { mockStorage.delete(key); },
-    clear: () => { mockStorage.clear(); },
+    setItem: (key: string, val: string) => {
+      mockStorage.set(key, val);
+    },
+    removeItem: (key: string) => {
+      mockStorage.delete(key);
+    },
+    clear: () => {
+      mockStorage.clear();
+    },
   },
 };
 
@@ -104,7 +110,7 @@ async function runTests() {
     assert.ok(retrievedRaw, 'Storage should return retrieved string');
     const retrieved = JSON.parse(retrievedRaw);
     const layout = retrieved['left-discovery,map-viewport,detail-drawer'].layout;
-    
+
     // Total sum must be 100
     const sum = layout.reduce((acc: number, v: number) => acc + v, 0);
     assert.equal(Math.round(sum), 100, `Sum should be 100, got ${sum}`);
@@ -112,7 +118,9 @@ async function runTests() {
     assert.equal(layout[0], 22, 'left-discovery should remain exactly 22%');
     assert.equal(layout[1], 78, 'map-viewport should absorb 28% to become 78%');
     assert.equal(layout[2], 0, 'detail-drawer should remain 0%');
-    console.log('✔ Test 2 passed: Squeezed 3-panel [22, 50, 0] normalized to [22, 78, 0] with 100% width to map-viewport');
+    console.log(
+      '✔ Test 2 passed: Squeezed 3-panel [22, 50, 0] normalized to [22, 78, 0] with 100% width to map-viewport'
+    );
   }
 
   // Test 3: Squeezed 4-panel layout [20, 18, 32, 0] (sum 70)
@@ -130,7 +138,7 @@ async function runTests() {
     assert.ok(retrievedRaw);
     const retrieved = JSON.parse(retrievedRaw);
     const layout = retrieved['sidebar,layer-panel,map-viewport,detail-drawer'].layout;
-    
+
     const sum = layout.reduce((acc: number, v: number) => acc + v, 0);
     assert.equal(Math.round(sum), 100);
     assert.equal(layout[0], 20, 'sidebar should remain 20%');
@@ -155,7 +163,7 @@ async function runTests() {
     assert.ok(retrievedRaw);
     const retrieved = JSON.parse(retrievedRaw);
     const layout = retrieved['sidebar,layer-panel,map-viewport,detail-drawer'].layout;
-    
+
     const sum = layout.reduce((acc: number, v: number) => acc + v, 0);
     assert.equal(Math.round(sum), 100);
     assert.equal(layout[0], 0);

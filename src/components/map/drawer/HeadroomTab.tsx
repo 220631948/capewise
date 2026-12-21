@@ -109,7 +109,12 @@ export const HeadroomTab: React.FC<HeadroomTabProps> = ({ className, suburbHeadr
 
   if (!suburbHeadroom) {
     return (
-      <div className={cn("flex flex-col items-center justify-center text-center py-8 px-4 flex-1", className)}>
+      <div
+        className={cn(
+          'flex flex-col items-center justify-center text-center py-8 px-4 flex-1',
+          className
+        )}
+      >
         <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
           <Info className="h-5 w-5" />
         </div>
@@ -129,7 +134,10 @@ export const HeadroomTab: React.FC<HeadroomTabProps> = ({ className, suburbHeadr
       label: 'Median municipal value',
       value: formatCurrency(entry.medianMunicipalValueZar),
       subLabel: 'Roll GV2025 · effective 2025-07-01',
-      copyable: entry.medianMunicipalValueZar !== null ? entry.medianMunicipalValueZar.toLocaleString() : undefined,
+      copyable:
+        entry.medianMunicipalValueZar !== null
+          ? entry.medianMunicipalValueZar.toLocaleString()
+          : undefined,
     },
     {
       label: 'Parcels in suburb',
@@ -141,7 +149,10 @@ export const HeadroomTab: React.FC<HeadroomTabProps> = ({ className, suburbHeadr
       label: 'Share with additional dwelling',
       value: formatShare(entry.shareWithAdditionalDwelling),
       subLabel: 'of classified parcels',
-      copyable: entry.shareWithAdditionalDwelling !== null ? `${(entry.shareWithAdditionalDwelling * 100).toFixed(1)}%` : undefined,
+      copyable:
+        entry.shareWithAdditionalDwelling !== null
+          ? `${(entry.shareWithAdditionalDwelling * 100).toFixed(1)}%`
+          : undefined,
     },
     {
       label: 'Median value per buildable unit',
@@ -152,7 +163,7 @@ export const HeadroomTab: React.FC<HeadroomTabProps> = ({ className, suburbHeadr
   ];
 
   return (
-    <div className={cn("flex flex-col gap-4", className)}>
+    <div className={cn('flex flex-col gap-4', className)}>
       {/* Insufficient-evidence banner (first-class state, not an error) */}
       {!entry.sufficientEvidence && (
         <DataStatusBanner
@@ -184,11 +195,15 @@ export const HeadroomTab: React.FC<HeadroomTabProps> = ({ className, suburbHeadr
             {tile.copyable && (
               <button
                 type="button"
-                onClick={() => { if (tile.copyable) handleCopy(tile.copyable); }}
+                onClick={() => {
+                  if (tile.copyable) handleCopy(tile.copyable);
+                }}
                 className="mt-2 min-h-[44px] min-w-[44px] p-1.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring hover:bg-surface-100/50 dark:hover:bg-surface-800/50 cursor-pointer"
                 aria-label={`Copy ${tile.label} with provenance`}
               >
-                <Copy className={`h-3.5 w-3.5 shrink-0 ${copied ? 'text-primary-600 dark:text-primary-400' : 'text-surface-500 dark:text-surface-400'}`} />
+                <Copy
+                  className={`h-3.5 w-3.5 shrink-0 ${copied ? 'text-primary-600 dark:text-primary-400' : 'text-surface-500 dark:text-surface-400'}`}
+                />
               </button>
             )}
             <ProvenanceFooter

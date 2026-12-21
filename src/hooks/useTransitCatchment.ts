@@ -44,22 +44,29 @@ export interface TransitCatchmentResult {
 }
 
 // Known Cape Town Transit Anchor Stations (MyCiTi + Metrorail Southern/Northern/Central Lines)
-const CAPE_TOWN_TRANSIT_ANCHORS: { name: string; type: 'myciti' | 'metrorail' | 'intermodal'; lng: number; lat: number }[] = [
+const CAPE_TOWN_TRANSIT_ANCHORS: {
+  name: string;
+  type: 'myciti' | 'metrorail' | 'intermodal';
+  lng: number;
+  lat: number;
+}[] = [
   { name: 'Cape Town Station CBD', type: 'intermodal', lng: 18.4239, lat: -33.9219 },
   { name: 'Civic Centre MyCiTi Station', type: 'myciti', lng: 18.4285, lat: -33.9192 },
   { name: 'Thibault Square MyCiTi', type: 'myciti', lng: 18.4225, lat: -33.9185 },
   { name: 'Woodstock Station', type: 'metrorail', lng: 18.4485, lat: -33.9265 },
-  { name: 'Salt River Station', type: 'metrorail', lng: 18.4610, lat: -33.9312 },
+  { name: 'Salt River Station', type: 'metrorail', lng: 18.461, lat: -33.9312 },
   { name: 'Observatory Station', type: 'metrorail', lng: 18.4715, lat: -33.9378 },
   { name: 'Claremont Station', type: 'intermodal', lng: 18.4655, lat: -33.9815 },
-  { name: 'Wynberg Station & Interchange', type: 'intermodal', lng: 18.4680, lat: -34.0040 },
-  { name: 'Retreat Station & Interchange', type: 'intermodal', lng: 18.4735, lat: -34.0560 },
-  { name: 'Bellville Interchange', type: 'intermodal', lng: 18.6280, lat: -33.8990 },
-  { name: 'Table View MyCiTi Station', type: 'myciti', lng: 18.4980, lat: -33.8240 },
-  { name: 'Century City Station', type: 'intermodal', lng: 18.5130, lat: -33.8920 },
+  { name: 'Wynberg Station & Interchange', type: 'intermodal', lng: 18.468, lat: -34.004 },
+  { name: 'Retreat Station & Interchange', type: 'intermodal', lng: 18.4735, lat: -34.056 },
+  { name: 'Bellville Interchange', type: 'intermodal', lng: 18.628, lat: -33.899 },
+  { name: 'Table View MyCiTi Station', type: 'myciti', lng: 18.498, lat: -33.824 },
+  { name: 'Century City Station', type: 'intermodal', lng: 18.513, lat: -33.892 },
 ];
 
-export function useTransitCatchment(center?: { lat: number; lng: number } | null): TransitCatchmentResult {
+export function useTransitCatchment(
+  center?: { lat: number; lng: number } | null
+): TransitCatchmentResult {
   return useMemo(() => {
     if (!center || typeof center.lat !== 'number' || typeof center.lng !== 'number') {
       return {
@@ -118,7 +125,8 @@ export function useTransitCatchment(center?: { lat: number; lng: number } | null
       score = Math.min(100, score + stationsWithin800m.length * 5);
     }
 
-    let tier: 'High Transit Access' | 'Moderate Transit Access' | 'Limited Transit Access' = 'Limited Transit Access';
+    let tier: 'High Transit Access' | 'Moderate Transit Access' | 'Limited Transit Access' =
+      'Limited Transit Access';
     if (score >= 75) tier = 'High Transit Access';
     else if (score >= 50) tier = 'Moderate Transit Access';
 

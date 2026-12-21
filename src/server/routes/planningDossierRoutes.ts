@@ -53,7 +53,10 @@
 
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
-import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
+import {
+  HousingSuitabilityService,
+  DEFAULT_HOUSING_WEIGHTS,
+} from '../../services/planning/HousingSuitabilityService.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
@@ -70,17 +73,26 @@ export interface PlanningDossierDependencies {
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const {
+    getDb,
+    sanitizeAgentText,
+    clampInt,
+    planningError,
+    resolvePlanningTenant,
+    verificationLedger,
+  } = deps;
   return async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
-      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
+      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042')
+        .replace(/^erf\s*/i, '')
+        .trim();
       const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
       const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
       const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
       const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
-      
+
       let coordLng = 18.4241;
       let coordLat = -33.9249;
       if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
@@ -92,12 +104,16 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       }
 
       if (coordLng === 0 && coordLat === 0) {
-        return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
+        return res.status(400).json({
+          success: false,
+          error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+          code: 'NULL_ISLAND',
+        });
       }
 
       const mergedWeights = {
         ...DEFAULT_HOUSING_WEIGHTS,
-        ...(raw.weights || {})
+        ...(raw.weights || {}),
       };
 
       const parcelRecord: any = {
@@ -111,10 +127,13 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         zoningCategory: zoningCode,
         valuation: valuationZar,
         center: { lng: coordLng, lat: coordLat },
-        coordinates: []
+        coordinates: [],
       };
 
-      const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
+      const score = HousingSuitabilityService.evaluateParcelSuitability(
+        parcelRecord,
+        mergedWeights
+      );
 
       const valuationMatrix = coctFY2025(valuationZar, zoningCode);
       const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
@@ -135,7 +154,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         suitabilityTier: score.tier,
         coordinates: [coordLng, coordLat],
         tenantId,
-        timestamp
+        timestamp,
       };
 
       const canonicalJson = JSON.stringify(canonicalObject, Object.keys(canonicalObject).sort());
@@ -164,35 +183,86 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       const successColor = rgb(0.08, 0.62, 0.35);
 
       const margin = 28;
-      const drawText = (txt: string, x: number, y: number, size = 8, color = surface900, f = font) => {
+      const drawText = (
+        txt: string,
+        x: number,
+        y: number,
+        size = 8,
+        color = surface900,
+        f = font
+      ) => {
         page.drawText(txt, { x, y, size, font: f, color });
       };
 
       // Header Banner
       page.drawRectangle({ x: 0, y: 842 - 56, width: 595, height: 56, color: primary });
       drawText(agencyDisplayName.toUpperCase(), margin, 842 - 24, 13, rgb(1, 1, 1), fontBold);
-      drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', margin, 842 - 40, 7.5, rgb(0.9, 0.96, 1), fontBold);
+      drawText(
+        'CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT',
+        margin,
+        842 - 40,
+        7.5,
+        rgb(0.9, 0.96, 1),
+        fontBold
+      );
 
       let cursorY = 842 - 76;
 
       // Cryptographic Attestation Block
-      page.drawRectangle({ x: margin, y: cursorY - 58, width: 595 - margin * 2, height: 58, color: cardBg, borderColor: border, borderWidth: 1 });
-      drawText('IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL (SHA-256)', margin + 12, cursorY - 14, 7.5, primary, fontBold);
+      page.drawRectangle({
+        x: margin,
+        y: cursorY - 58,
+        width: 595 - margin * 2,
+        height: 58,
+        color: cardBg,
+        borderColor: border,
+        borderWidth: 1,
+      });
+      drawText(
+        'IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL (SHA-256)',
+        margin + 12,
+        cursorY - 14,
+        7.5,
+        primary,
+        fontBold
+      );
       drawText(`DIGEST: ${sha256Digest}`, margin + 12, cursorY - 27, 6.5, surface900, fontMono);
-      drawText(`ATTESTATION: VERIFIED AUTHENTIC · ISSUED AT: ${timestamp} · TENANT: ${tenantId}`, margin + 12, cursorY - 40, 6, successColor, fontBold);
-      drawText(`Verify integrity: /api/planning/dossier/verify/${sha256Digest.slice(0, 16)}...`, margin + 12, cursorY - 50, 5.5, surface500, fontMono);
+      drawText(
+        `ATTESTATION: VERIFIED AUTHENTIC · ISSUED AT: ${timestamp} · TENANT: ${tenantId}`,
+        margin + 12,
+        cursorY - 40,
+        6,
+        successColor,
+        fontBold
+      );
+      drawText(
+        `Verify integrity: /api/planning/dossier/verify/${sha256Digest.slice(0, 16)}...`,
+        margin + 12,
+        cursorY - 50,
+        5.5,
+        surface500,
+        fontMono
+      );
       cursorY -= 72;
 
       // Section 1: Cadastral & Statutory Property Profile
       drawText('1. CADASTRAL & STATUTORY PROFILE', margin, cursorY, 9, surface900, fontBold);
       cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
+      page.drawLine({
+        start: { x: margin, y: cursorY },
+        end: { x: 595 - margin, y: cursorY },
+        color: border,
+        thickness: 1,
+      });
       cursorY -= 14;
 
       const cadastreGrid = [
         { label: 'ERF NUMBER', val: `Erf ${erfNumber}` },
         { label: 'SUBURB / METRO', val: suburb },
-        { label: 'PARCEL EXTENT', val: `${extentM2.toLocaleString()} m² (${(extentM2 / 10000).toFixed(2)} ha)` },
+        {
+          label: 'PARCEL EXTENT',
+          val: `${extentM2.toLocaleString()} m² (${(extentM2 / 10000).toFixed(2)} ha)`,
+        },
         { label: 'ZONING CODE', val: zoningCode },
         { label: 'VALUATION (GV2025)', val: `R ${valuationZar.toLocaleString()}` },
         { label: 'EST. RATES / MO', val: `R ${monthlyRatesZar.toLocaleString()}` },
@@ -210,25 +280,87 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       cursorY -= Math.ceil(cadastreGrid.length / 2) * 22 + 14;
 
       // Section 2: Multi-Criteria Suitability (MCDA) Scorecard
-      drawText('2. MULTI-CRITERIA DECISION ANALYSIS (MCDA) SUITABILITY', margin, cursorY, 9, surface900, fontBold);
+      drawText(
+        '2. MULTI-CRITERIA DECISION ANALYSIS (MCDA) SUITABILITY',
+        margin,
+        cursorY,
+        9,
+        surface900,
+        fontBold
+      );
       cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
+      page.drawLine({
+        start: { x: margin, y: cursorY },
+        end: { x: 595 - margin, y: cursorY },
+        color: border,
+        thickness: 1,
+      });
       cursorY -= 18;
 
       // Score highlight box
-      page.drawRectangle({ x: margin, y: cursorY - 42, width: 595 - margin * 2, height: 42, color: cardBg, borderColor: border, borderWidth: 1 });
-      drawText(`COMPOSITE SCORE: ${score.compositeScore}/100`, margin + 12, cursorY - 16, 12, primary, fontBold);
-      drawText(`TIER: ${score.tier.toUpperCase()}  ·  PROJECTED YIELD: ${score.estimatedHousingYieldUnits} UNITS`, margin + 12, cursorY - 32, 8, surface900, fontBold);
+      page.drawRectangle({
+        x: margin,
+        y: cursorY - 42,
+        width: 595 - margin * 2,
+        height: 42,
+        color: cardBg,
+        borderColor: border,
+        borderWidth: 1,
+      });
+      drawText(
+        `COMPOSITE SCORE: ${score.compositeScore}/100`,
+        margin + 12,
+        cursorY - 16,
+        12,
+        primary,
+        fontBold
+      );
+      drawText(
+        `TIER: ${score.tier.toUpperCase()}  ·  PROJECTED YIELD: ${score.estimatedHousingYieldUnits} UNITS`,
+        margin + 12,
+        cursorY - 32,
+        8,
+        surface900,
+        fontBold
+      );
       cursorY -= 54;
 
       // Criteria Breakdown
-      drawText('CRITERIA CONTRIBUTIONS & CONSTRAINT EVALUATION:', margin, cursorY, 7, surface500, fontBold);
+      drawText(
+        'CRITERIA CONTRIBUTIONS & CONSTRAINT EVALUATION:',
+        margin,
+        cursorY,
+        7,
+        surface500,
+        fontBold
+      );
       cursorY -= 12;
 
       score.breakdown.forEach((b) => {
-        page.drawRectangle({ x: margin, y: cursorY - 18, width: 595 - margin * 2, height: 18, color: cardBg, borderColor: border, borderWidth: 0.5 });
-        drawText(String(b.criterion).toUpperCase(), margin + 8, cursorY - 12, 6.5, surface900, fontBold);
-        drawText(`Score: ${b.rawScore}/100 (Wt: ${b.weight})`, margin + 180, cursorY - 12, 6.5, surface500);
+        page.drawRectangle({
+          x: margin,
+          y: cursorY - 18,
+          width: 595 - margin * 2,
+          height: 18,
+          color: cardBg,
+          borderColor: border,
+          borderWidth: 0.5,
+        });
+        drawText(
+          String(b.criterion).toUpperCase(),
+          margin + 8,
+          cursorY - 12,
+          6.5,
+          surface900,
+          fontBold
+        );
+        drawText(
+          `Score: ${b.rawScore}/100 (Wt: ${b.weight})`,
+          margin + 180,
+          cursorY - 12,
+          6.5,
+          surface500
+        );
         drawText(b.contributionNote.slice(0, 52), margin + 280, cursorY - 12, 6, surface900);
         cursorY -= 21;
       });
@@ -238,17 +370,31 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       // Section 3: Statutory Compliance & Legal Disclaimer
       drawText('3. STATUTORY COMPLIANCE & LEGAL NOTICE', margin, cursorY, 9, surface900, fontBold);
       cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
+      page.drawLine({
+        start: { x: margin, y: cursorY },
+        end: { x: 595 - margin, y: cursorY },
+        color: border,
+        thickness: 1,
+      });
       cursorY -= 14;
 
-      const disclaimer = tenantBranding.customDisclaimer || 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
+      const disclaimer =
+        tenantBranding.customDisclaimer ||
+        'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
       drawText(disclaimer.slice(0, 110), margin, cursorY, 5.5, surface500);
       drawText(disclaimer.slice(110, 220), margin, cursorY - 8, 5.5, surface500);
       drawText(disclaimer.slice(220), margin, cursorY - 16, 5.5, surface500);
 
       // Footer with Non-Negotiable Cryptographic Seal Attestation Badge
       page.drawRectangle({ x: 0, y: 0, width: 595, height: 26, color: surface900 });
-      drawText(`${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (SHA-256: ${sha256Digest.slice(0, 16)}...)  ·  PAGE 1 OF 1`, margin, 10, 6, rgb(0.8, 0.84, 0.88), fontMono);
+      drawText(
+        `${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (SHA-256: ${sha256Digest.slice(0, 16)}...)  ·  PAGE 1 OF 1`,
+        margin,
+        10,
+        6,
+        rgb(0.8, 0.84, 0.88),
+        fontMono
+      );
 
       const pdfBytes = await pdfDoc.save();
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
@@ -274,17 +420,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             generatedByUserId: (req as any).auth?.identity?.uid,
             generatedAt: timestamp,
             expiresAt: null,
-            reportType: "due_diligence_dossier",
+            reportType: 'due_diligence_dossier',
             canonicalJson,
           });
 
           // Deduct quota if not super_admin
-          if ((req as any).auth?.identity?.role !== "super_admin") {
+          if ((req as any).auth?.identity?.role !== 'super_admin') {
             const subStore = new SubscriptionStore({ db });
             await subStore.recordExportUsage(tenantId);
           }
         } catch (sealErr) {
-          console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
+          console.warn('[SEAL] Failed to persist report seal to Firestore:', sealErr);
         }
       }
 
@@ -295,7 +441,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         canonicalPayload: canonicalJson,
         metadata: canonicalObject,
         createdAt: timestamp,
-        tenantId
+        tenantId,
       };
       verificationLedger.set(sha256Digest.toLowerCase(), record);
 
@@ -310,11 +456,11 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           status: 'valid',
           verifiedAt: new Date().toISOString(),
           payloadFingerprint: sha256Digest.slice(0, 16),
-          attestationText: 'Cryptographically registered and verified in CapeWise Ledger'
+          attestationText: 'Cryptographically registered and verified in CapeWise Ledger',
         },
         metadata: canonicalObject,
         suitabilityScore: score,
-        pdfBase64
+        pdfBase64,
       });
     } catch (err: any) {
       planningError(res, err);

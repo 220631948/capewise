@@ -100,7 +100,10 @@ async function testDagValidator(): Promise<void> {
   };
   const resCyclic = validateDagPlan(cyclicPlan);
   assert.strictEqual(resCyclic.valid, false, 'Cyclical plan should be rejected');
-  assert.ok(resCyclic.error?.includes('future or non-existent'), 'Should detect invalid future reference');
+  assert.ok(
+    resCyclic.error?.includes('future or non-existent'),
+    'Should detect invalid future reference'
+  );
 
   // Null-Island rejection
   const nullIslandPlan = {
@@ -117,7 +120,10 @@ async function testDagValidator(): Promise<void> {
   };
   const resNull = validateDagPlan(nullIslandPlan);
   assert.strictEqual(resNull.valid, false, 'Null-Island [0,0] should be rejected');
-  assert.ok(resNull.error?.includes('Null-Island'), 'Should explicitly mention Null-Island guardrail');
+  assert.ok(
+    resNull.error?.includes('Null-Island'),
+    'Should explicitly mention Null-Island guardrail'
+  );
 
   // Unregistered tool
   const rogueToolPlan = {
@@ -167,7 +173,10 @@ async function testStreamingExecution(): Promise<void> {
     }
   );
 
-  assert.ok(capturedEvents.length >= 3, 'Should capture at least run_start, step_start/complete, done');
+  assert.ok(
+    capturedEvents.length >= 3,
+    'Should capture at least run_start, step_start/complete, done'
+  );
   assert.strictEqual(capturedEvents[0].type, 'run_start');
   assert.strictEqual(capturedEvents[capturedEvents.length - 1].type, 'done');
 
@@ -184,7 +193,9 @@ async function testStreamingExecution(): Promise<void> {
     result.answer.includes('AI-generated insights are indicative and advisory'),
     'Synthesized answer must append statutory advisory notice'
   );
-  console.log(`✓ Streaming execution emitted ${capturedEvents.length} events across ${result.stepResults.length} steps`);
+  console.log(
+    `✓ Streaming execution emitted ${capturedEvents.length} events across ${result.stepResults.length} steps`
+  );
 }
 
 async function testStacSentinelTool(): Promise<void> {

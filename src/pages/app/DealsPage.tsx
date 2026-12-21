@@ -160,31 +160,198 @@ export interface PipelineStageConfig {
 }
 
 export const PIPELINE_STAGES: PipelineStageConfig[] = [
-  { id: 'lead', label: 'Discovery / Sourcing', badge: 'Sourcing', color: 'text-sky-400', border: 'border-sky-500/30', bg: 'bg-sky-500/10', text: 'text-sky-300' },
-  { id: 'qualified', label: 'Qualified Acquisition', badge: 'Qualified', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
-  { id: 'site_analysis', label: 'Site & Zoning Rights', badge: 'DMS Rights', color: 'text-cyan-400', border: 'border-cyan-500/30', bg: 'bg-cyan-500/10', text: 'text-cyan-300' },
-  { id: 'due_diligence', label: 'Due Diligence & Audit', badge: 'Audit / OSINT', color: 'text-purple-400', border: 'border-purple-500/30', bg: 'bg-purple-500/10', text: 'text-purple-300' },
-  { id: 'valuation', label: 'Valuation & Fiscal Review', badge: 'GV2025 Roll', color: 'text-amber-400', border: 'border-amber-500/30', bg: 'bg-amber-500/10', text: 'text-amber-300' },
-  { id: 'negotiation', label: 'Commercial Negotiation', badge: 'Negotiating', color: 'text-orange-400', border: 'border-orange-500/30', bg: 'bg-orange-500/10', text: 'text-orange-300' },
-  { id: 'offer', label: 'Offer / LOI Execution', badge: 'Offer / LOI', color: 'text-pink-400', border: 'border-pink-500/30', bg: 'bg-pink-500/10', text: 'text-pink-300' },
-  { id: 'under_contract', label: 'Under Contract / Escrow', badge: 'In Escrow', color: 'text-teal-400', border: 'border-teal-500/30', bg: 'bg-teal-500/10', text: 'text-teal-300' },
-  { id: 'closed', label: 'Closed Won / Registered', badge: 'Closed Won', color: 'text-emerald-400', border: 'border-emerald-500/30', bg: 'bg-emerald-500/15', text: 'text-emerald-300' },
-  { id: 'lost', label: 'Closed Lost / Archived', badge: 'Closed Lost', color: 'text-rose-400', border: 'border-rose-500/30', bg: 'bg-rose-500/10', text: 'text-rose-300' },
+  {
+    id: 'lead',
+    label: 'Discovery / Sourcing',
+    badge: 'Sourcing',
+    color: 'text-sky-400',
+    border: 'border-sky-500/30',
+    bg: 'bg-sky-500/10',
+    text: 'text-sky-300',
+  },
+  {
+    id: 'qualified',
+    label: 'Qualified Acquisition',
+    badge: 'Qualified',
+    color: 'text-primary-400',
+    border: 'border-primary-500/30',
+    bg: 'bg-primary-500/10',
+    text: 'text-primary-300',
+  },
+  {
+    id: 'site_analysis',
+    label: 'Site & Zoning Rights',
+    badge: 'DMS Rights',
+    color: 'text-cyan-400',
+    border: 'border-cyan-500/30',
+    bg: 'bg-cyan-500/10',
+    text: 'text-cyan-300',
+  },
+  {
+    id: 'due_diligence',
+    label: 'Due Diligence & Audit',
+    badge: 'Audit / OSINT',
+    color: 'text-purple-400',
+    border: 'border-purple-500/30',
+    bg: 'bg-purple-500/10',
+    text: 'text-purple-300',
+  },
+  {
+    id: 'valuation',
+    label: 'Valuation & Fiscal Review',
+    badge: 'GV2025 Roll',
+    color: 'text-amber-400',
+    border: 'border-amber-500/30',
+    bg: 'bg-amber-500/10',
+    text: 'text-amber-300',
+  },
+  {
+    id: 'negotiation',
+    label: 'Commercial Negotiation',
+    badge: 'Negotiating',
+    color: 'text-orange-400',
+    border: 'border-orange-500/30',
+    bg: 'bg-orange-500/10',
+    text: 'text-orange-300',
+  },
+  {
+    id: 'offer',
+    label: 'Offer / LOI Execution',
+    badge: 'Offer / LOI',
+    color: 'text-pink-400',
+    border: 'border-pink-500/30',
+    bg: 'bg-pink-500/10',
+    text: 'text-pink-300',
+  },
+  {
+    id: 'under_contract',
+    label: 'Under Contract / Escrow',
+    badge: 'In Escrow',
+    color: 'text-teal-400',
+    border: 'border-teal-500/30',
+    bg: 'bg-teal-500/10',
+    text: 'text-teal-300',
+  },
+  {
+    id: 'closed',
+    label: 'Closed Won / Registered',
+    badge: 'Closed Won',
+    color: 'text-emerald-400',
+    border: 'border-emerald-500/30',
+    bg: 'bg-emerald-500/15',
+    text: 'text-emerald-300',
+  },
+  {
+    id: 'lost',
+    label: 'Closed Lost / Archived',
+    badge: 'Closed Lost',
+    color: 'text-rose-400',
+    border: 'border-rose-500/30',
+    bg: 'bg-rose-500/10',
+    text: 'text-rose-300',
+  },
 ];
 
 const FALLBACK_FIXTURE_DEALS: Deal[] = [
   // P0 TRUST: deterministic DEMO fixtures — never present as production.
   // IDs preserved (deal-1029 etc.); UI must badge DEMO and suffix totals DEMO.
-  { id: 'deal-1029', parcelId: 'wcgp-1029', projectName: '5 Retreat Road Acquisition', address: '5 Retreat Road, Cafda Village, Retreat', stage: 'valuation' as DealStage, priority: 'Medium' as DealPriority, value: 1450000, notes: 'Zoning: SR1 • Extent: 492m² • Est. Rates: R 499/mo (GV2025 Roll) • Floor Factor: 1.0', expectedCloseDate: '2026-10-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-4410', parcelId: 'wcgp-4410', projectName: '14 Kloof Street Boutique Mixed-Use', address: '14 Kloof Street, Gardens, Cape Town', stage: 'site_analysis' as DealStage, priority: 'High' as DealPriority, value: 14800000, notes: 'Zoning: MU2 • Extent: 850m² • Floor Factor: 2.5 • High-density bulk potential • 38 proximate POIs', expectedCloseDate: '2026-11-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-6721', parcelId: 'wcgp-6721', projectName: '80 Buitengracht Commercial Hub', address: '80 Buitengracht Street, Cape Town CBD', stage: 'offer' as DealStage, priority: 'High' as DealPriority, value: 8500000, notes: 'Zoning: GB5 • Extent: 620m² • Floor Factor: 4.0 • Prime CBD arterial frontage • SHA-256 sealed due diligence', expectedCloseDate: '2026-09-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-1928', parcelId: 'wcgp-1928', projectName: '88 Victoria Road Luxury Site', address: '88 Victoria Road, Camps Bay', stage: 'closed' as DealStage, priority: 'High' as DealPriority, value: 28500000, notes: 'Zoning: GR4 • Extent: 1,200m² • Floor Factor: 1.5 • Coastal prime asset • Transfer registered', expectedCloseDate: '2026-08-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-3104', parcelId: 'wcgp-3104', projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  {
+    id: 'deal-1029',
+    parcelId: 'wcgp-1029',
+    projectName: '5 Retreat Road Acquisition',
+    address: '5 Retreat Road, Cafda Village, Retreat',
+    stage: 'valuation' as DealStage,
+    priority: 'Medium' as DealPriority,
+    value: 1450000,
+    notes: 'Zoning: SR1 • Extent: 492m² • Est. Rates: R 499/mo (GV2025 Roll) • Floor Factor: 1.0',
+    expectedCloseDate: '2026-10-15',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ownerUid: 'system',
+  },
+  {
+    id: 'deal-4410',
+    parcelId: 'wcgp-4410',
+    projectName: '14 Kloof Street Boutique Mixed-Use',
+    address: '14 Kloof Street, Gardens, Cape Town',
+    stage: 'site_analysis' as DealStage,
+    priority: 'High' as DealPriority,
+    value: 14800000,
+    notes:
+      'Zoning: MU2 • Extent: 850m² • Floor Factor: 2.5 • High-density bulk potential • 38 proximate POIs',
+    expectedCloseDate: '2026-11-30',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ownerUid: 'system',
+  },
+  {
+    id: 'deal-6721',
+    parcelId: 'wcgp-6721',
+    projectName: '80 Buitengracht Commercial Hub',
+    address: '80 Buitengracht Street, Cape Town CBD',
+    stage: 'offer' as DealStage,
+    priority: 'High' as DealPriority,
+    value: 8500000,
+    notes:
+      'Zoning: GB5 • Extent: 620m² • Floor Factor: 4.0 • Prime CBD arterial frontage • SHA-256 sealed due diligence',
+    expectedCloseDate: '2026-09-30',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ownerUid: 'system',
+  },
+  {
+    id: 'deal-1928',
+    parcelId: 'wcgp-1928',
+    projectName: '88 Victoria Road Luxury Site',
+    address: '88 Victoria Road, Camps Bay',
+    stage: 'closed' as DealStage,
+    priority: 'High' as DealPriority,
+    value: 28500000,
+    notes:
+      'Zoning: GR4 • Extent: 1,200m² • Floor Factor: 1.5 • Coastal prime asset • Transfer registered',
+    expectedCloseDate: '2026-08-15',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ownerUid: 'system',
+  },
+  {
+    id: 'deal-3104',
+    parcelId: 'wcgp-3104',
+    projectName: 'Durbanville Mixed-Use Redevelopment',
+    address: '12 Wellington Road, Durbanville',
+    stage: 'due_diligence' as DealStage,
+    priority: 'Medium' as DealPriority,
+    value: 6200000,
+    notes:
+      'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared',
+    expectedCloseDate: '2026-12-01',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ownerUid: 'system',
+  },
+  {
+    id: 'deal-5509',
+    parcelId: 'wcgp-5509',
+    projectName: 'Stellenbosch Winelands Boutique Reserve',
+    address: 'Helshoogte Pass, Stellenbosch',
+    stage: 'lead' as DealStage,
+    priority: 'Low' as DealPriority,
+    value: 19500000,
+    notes:
+      'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway',
+    expectedCloseDate: '2027-02-28',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ownerUid: 'system',
+  },
 ];
 
 function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
+  return new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+    maximumFractionDigits: 0,
+  }).format(val);
 }
 
 function nextActionForStage(stage: DealStage): string {
@@ -203,41 +370,74 @@ function nextActionForStage(stage: DealStage): string {
   return map[stage] ?? 'Update stage';
 }
 
-function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<Deal & { monthlyRatesZar: number; value: number }> }) {
+function PipelineFunnel({
+  stages,
+  enrichedDeals,
+}: {
+  stages: PipelineStageConfig[];
+  enrichedDeals: Array<Deal & { monthlyRatesZar: number; value: number }>;
+}) {
   const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;
-  const stageStats = stages.map(stg => {
-    const items = enrichedDeals.filter(d => d.stage === stg.id);
+  const stageStats = stages.map((stg) => {
+    const items = enrichedDeals.filter((d) => d.stage === stg.id);
     const val = items.reduce((s, d) => s + (d.value || 0), 0);
     const pct = (val / total) * 100;
     return { stg, count: items.length, value: val, pct };
   });
-  const maxVal = Math.max(...stageStats.map(s => s.value), 1);
+  const maxVal = Math.max(...stageStats.map((s) => s.value), 1);
   return (
     <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 backdrop-blur-xl">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2"><FolderKanban className="h-4 w-4 text-primary-400" aria-hidden /> Pipeline Funnel</h3>
-        <span className="text-[11px] font-mono text-surface-500">{enrichedDeals.length} deals · {formatZar(total)} total</span>
+        <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2">
+          <FolderKanban className="h-4 w-4 text-primary-400" aria-hidden /> Pipeline Funnel
+        </h3>
+        <span className="text-[11px] font-mono text-surface-500">
+          {enrichedDeals.length} deals · {formatZar(total)} total
+        </span>
       </div>
       <div className="flex gap-1.5 items-end h-20 sm:h-24 overflow-x-auto pb-1">
         {stageStats.map(({ stg, count, value, pct }) => (
           <div key={stg.id} className="flex flex-col items-center gap-1.5 flex-1 min-w-[72px]">
             <div className="w-full flex flex-col items-center">
               <span className="text-[10px] font-mono font-bold text-surface-700">{count}</span>
-              <div className="mt-1 w-full rounded-t-lg bg-surface-100 border border-surface-300 flex items-end justify-center overflow-hidden" style={{ height: '48px' }}>
-                <div className={cn('w-full transition-all', stg.bg, stg.border, 'border-t')} style={{ height: `${Math.max(8, (value / maxVal) * 44)}px` }} />
+              <div
+                className="mt-1 w-full rounded-t-lg bg-surface-100 border border-surface-300 flex items-end justify-center overflow-hidden"
+                style={{ height: '48px' }}
+              >
+                <div
+                  className={cn('w-full transition-all', stg.bg, stg.border, 'border-t')}
+                  style={{ height: `${Math.max(8, (value / maxVal) * 44)}px` }}
+                />
               </div>
             </div>
-            <span className={cn('text-[11px] font-bold uppercase tracking-widest text-center leading-tight', stg.color)}>{stg.badge}</span>
-            <span className="font-mono text-[10px] text-surface-600">{pct.toFixed(0)}% · {value ? formatZar(value) : '—'}</span>
+            <span
+              className={cn(
+                'text-[11px] font-bold uppercase tracking-widest text-center leading-tight',
+                stg.color
+              )}
+            >
+              {stg.badge}
+            </span>
+            <span className="font-mono text-[10px] text-surface-600">
+              {pct.toFixed(0)}% · {value ? formatZar(value) : '—'}
+            </span>
           </div>
         ))}
       </div>
       <div className="mt-3 h-2 w-full rounded-full bg-surface-100 overflow-hidden flex">
         {stageStats.map(({ stg, pct }) => (
-          <div key={stg.id} className={cn('h-full', stg.bg.replace('/10','').replace('/15',''))} style={{ width: `${pct}%`, opacity: 0.9 }} title={`${stg.badge}: ${pct.toFixed(1)}%`} />
+          <div
+            key={stg.id}
+            className={cn('h-full', stg.bg.replace('/10', '').replace('/15', ''))}
+            style={{ width: `${pct}%`, opacity: 0.9 }}
+            title={`${stg.badge}: ${pct.toFixed(1)}%`}
+          />
         ))}
       </div>
-      <p className="mt-2 text-[11px] text-surface-600">Segment width = share of total pipeline value. Bar height = absolute value per stage. Terminal stages (Closed/Lost) included.</p>
+      <p className="mt-2 text-[11px] text-surface-600">
+        Segment width = share of total pipeline value. Bar height = absolute value per stage.
+        Terminal stages (Closed/Lost) included.
+      </p>
     </div>
   );
 }
@@ -247,7 +447,10 @@ export default function DealsPage() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user, claims } = useAuth();
-  const tenantId = (claims?.tenantId as string | undefined) ?? ((user as unknown as { tenantId?: string })?.tenantId ?? null);
+  const tenantId =
+    (claims?.tenantId as string | undefined) ??
+    (user as unknown as { tenantId?: string })?.tenantId ??
+    null;
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('ALL');
@@ -255,19 +458,25 @@ export default function DealsPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isExportBusy, setIsExportBusy] = useState(false);
-  const [sortField, setSortField] = useState<'projectName' | 'stage' | 'value' | 'yield' | 'rates' | 'priority'>('value');
+  const [sortField, setSortField] = useState<
+    'projectName' | 'stage' | 'value' | 'yield' | 'rates' | 'priority'
+  >('value');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [activeDossierDeal, setActiveDossierDeal] = useState<(Deal & {
-    zoning: string;
-    floorFactor: number;
-    capRate: number;
-    monthlyRatesZar: number;
-    netAnnualYield: number;
-    priority: DealPriority;
-  }) | null>(null);
+  const [activeDossierDeal, setActiveDossierDeal] = useState<
+    | (Deal & {
+        zoning: string;
+        floorFactor: number;
+        capRate: number;
+        monthlyRatesZar: number;
+        netAnnualYield: number;
+        priority: DealPriority;
+      })
+    | null
+  >(null);
 
   // Professional Grid state
-  type DealColumnKey = 'address' | 'stage' | 'priority' | 'valuation' | 'rates' | 'yield' | 'assignee' | 'targetDate';
+  type DealColumnKey =
+    'address' | 'stage' | 'priority' | 'valuation' | 'rates' | 'yield' | 'assignee' | 'targetDate';
   const [visibleColumns, setVisibleColumns] = useState<Record<DealColumnKey, boolean>>({
     address: true,
     stage: true,
@@ -298,7 +507,7 @@ export default function DealsPage() {
   }, [isColMenuOpen]);
 
   const toggleColumn = (col: DealColumnKey) => {
-    setVisibleColumns(prev => ({ ...prev, [col]: !prev[col] }));
+    setVisibleColumns((prev) => ({ ...prev, [col]: !prev[col] }));
   };
 
   useEffect(() => {
@@ -308,12 +517,18 @@ export default function DealsPage() {
         try {
           await createDeal(detail);
           fetchDeals();
-          toast({ title: 'Deal Created From Map', description: `Added "${detail.projectName}" to pipeline.` });
-        } catch (err) { console.warn('Auto-create deal failed:', err); }
+          toast({
+            title: 'Deal Created From Map',
+            description: `Added "${detail.projectName}" to pipeline.`,
+          });
+        } catch (err) {
+          console.warn('Auto-create deal failed:', err);
+        }
       }
     };
     window.addEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
-    return () => window.removeEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
+    return () =>
+      window.removeEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
   }, [createDeal, fetchDeals, toast]);
 
   const baseDeals = useMemo(() => {
@@ -325,29 +540,66 @@ export default function DealsPage() {
   const isUsingFixtures = !deals || deals.length === 0;
 
   const enrichedDeals = useMemo(() => {
-    return baseDeals.map(deal => {
+    return baseDeals.map((deal) => {
       const notesLower = (deal.notes || '').toLowerCase();
       let zoning = 'SR1';
       let floorFactor = 1.0;
       let capRate = 8.2;
-      if (notesLower.includes('mu2') || notesLower.includes('mixed-use') || notesLower.includes('mu')) { zoning = 'MU2'; floorFactor = 2.5; capRate = 10.4; }
-      else if (notesLower.includes('gb5') || notesLower.includes('commercial') || notesLower.includes('gb1')) { zoning = 'GB5'; floorFactor = 4.0; capRate = 9.8; }
-      else if (notesLower.includes('gr4') || notesLower.includes('general residential')) { zoning = 'GR4'; floorFactor = 1.5; capRate = 8.8; }
-      else if (notesLower.includes('ag') || notesLower.includes('agriculture')) { zoning = 'AG'; floorFactor = 0.2; capRate = 6.5; }
+      if (
+        notesLower.includes('mu2') ||
+        notesLower.includes('mixed-use') ||
+        notesLower.includes('mu')
+      ) {
+        zoning = 'MU2';
+        floorFactor = 2.5;
+        capRate = 10.4;
+      } else if (
+        notesLower.includes('gb5') ||
+        notesLower.includes('commercial') ||
+        notesLower.includes('gb1')
+      ) {
+        zoning = 'GB5';
+        floorFactor = 4.0;
+        capRate = 9.8;
+      } else if (notesLower.includes('gr4') || notesLower.includes('general residential')) {
+        zoning = 'GR4';
+        floorFactor = 1.5;
+        capRate = 8.8;
+      } else if (notesLower.includes('ag') || notesLower.includes('agriculture')) {
+        zoning = 'AG';
+        floorFactor = 0.2;
+        capRate = 6.5;
+      }
       // P0 TRUST: single CoCT source — SpatialComputationService.computeValuationMatrix FY2025.
       // No hardcoded 0.0063/0.0126 here; formula (taxable*rateFactor)/12 lives in service.
-      const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
+      const coct = SpatialComputationService.computeValuationMatrix(
+        deal.value || 0,
+        zoning,
+        '2025'
+      );
       const monthlyRatesZar = coct.monthlyPropertyRatesZar;
       const estimatedGrossAnnualRent = Math.round((deal.value || 0) * (capRate / 100));
-      const netAnnualYield = (deal.value || 0) > 0 ? (((estimatedGrossAnnualRent - (monthlyRatesZar * 12)) / deal.value) * 100) : 0;
-      return { ...deal, zoning, floorFactor, capRate, monthlyRatesZar, priority: (deal as unknown as { priority?: DealPriority }).priority || 'Medium' as DealPriority, netAnnualYield: parseFloat(Number(netAnnualYield).toFixed(1)) };
+      const netAnnualYield =
+        (deal.value || 0) > 0
+          ? ((estimatedGrossAnnualRent - monthlyRatesZar * 12) / deal.value) * 100
+          : 0;
+      return {
+        ...deal,
+        zoning,
+        floorFactor,
+        capRate,
+        monthlyRatesZar,
+        priority:
+          (deal as unknown as { priority?: DealPriority }).priority || ('Medium' as DealPriority),
+        netAnnualYield: parseFloat(Number(netAnnualYield).toFixed(1)),
+      };
     });
   }, [baseDeals]);
 
   // Keep active dossier deal in sync with updates to enrichedDeals
   useEffect(() => {
     if (activeDossierDeal) {
-      const updated = enrichedDeals.find(d => d.id === activeDossierDeal.id);
+      const updated = enrichedDeals.find((d) => d.id === activeDossierDeal.id);
       if (updated) {
         setActiveDossierDeal(updated as any);
       }
@@ -355,12 +607,16 @@ export default function DealsPage() {
   }, [enrichedDeals]);
 
   const filteredDeals = useMemo(() => {
-    return enrichedDeals.filter(d => {
+    return enrichedDeals.filter((d) => {
       if (selectedStageFilter !== 'ALL' && d.stage !== selectedStageFilter) return false;
       if (selectedPriorityFilter !== 'ALL' && d.priority !== selectedPriorityFilter) return false;
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
-        const matches = d.projectName.toLowerCase().includes(q) || (d.address || '').toLowerCase().includes(q) || d.parcelId.toLowerCase().includes(q) || (d.notes || '').toLowerCase().includes(q);
+        const matches =
+          d.projectName.toLowerCase().includes(q) ||
+          (d.address || '').toLowerCase().includes(q) ||
+          d.parcelId.toLowerCase().includes(q) ||
+          (d.notes || '').toLowerCase().includes(q);
         if (!matches) return false;
       }
       return true;
@@ -371,9 +627,17 @@ export default function DealsPage() {
     return [...filteredDeals].sort((a, b) => {
       let aVal: unknown = (a as unknown as Record<string, unknown>)[sortField] ?? 0;
       let bVal: unknown = (b as unknown as Record<string, unknown>)[sortField] ?? 0;
-      if (sortField === 'yield') { aVal = a.netAnnualYield; bVal = b.netAnnualYield; }
-      else if (sortField === 'rates') { aVal = a.monthlyRatesZar; bVal = b.monthlyRatesZar; }
-      if (typeof aVal === 'string') { aVal = (aVal as string).toLowerCase(); bVal = String(bVal).toLowerCase(); }
+      if (sortField === 'yield') {
+        aVal = a.netAnnualYield;
+        bVal = b.netAnnualYield;
+      } else if (sortField === 'rates') {
+        aVal = a.monthlyRatesZar;
+        bVal = b.monthlyRatesZar;
+      }
+      if (typeof aVal === 'string') {
+        aVal = (aVal as string).toLowerCase();
+        bVal = String(bVal).toLowerCase();
+      }
       if ((aVal as number) < (bVal as number)) return sortOrder === 'asc' ? -1 : 1;
       if ((aVal as number) > (bVal as number)) return sortOrder === 'asc' ? 1 : -1;
       return 0;
@@ -387,7 +651,7 @@ export default function DealsPage() {
   }, [enrichedDeals, isUsingFixtures]);
   const activeDealsCount = useMemo(() => {
     if (isUsingFixtures) return 0;
-    return enrichedDeals.filter(d => d.stage !== 'closed' && d.stage !== 'lost').length;
+    return enrichedDeals.filter((d) => d.stage !== 'closed' && d.stage !== 'lost').length;
   }, [enrichedDeals, isUsingFixtures]);
   const avgDealValue = useMemo(() => {
     if (isUsingFixtures) return 0;
@@ -405,85 +669,118 @@ export default function DealsPage() {
     return enrichedDeals.reduce((sum, d) => sum + (d.value || 0), 0);
   }, [enrichedDeals, isUsingFixtures]);
 
-  const handleUpdateStage = async (dealId: string, currentStage: DealStage, direction: 'next' | 'prev') => {
-    const nextStage = direction === 'next' ? nextDealStage(currentStage) : prevDealStage(currentStage);
+  const handleUpdateStage = async (
+    dealId: string,
+    currentStage: DealStage,
+    direction: 'next' | 'prev'
+  ) => {
+    const nextStage =
+      direction === 'next' ? nextDealStage(currentStage) : prevDealStage(currentStage);
     if (!nextStage) return;
-    try { await updateDealStage(dealId, nextStage); toast({ title: 'Pipeline Stage Advanced', description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.` }); }
-    catch (err: unknown) { const msg = err instanceof Error ? err.message : 'Unable to persist stage change.'; toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' }); }
+    try {
+      await updateDealStage(dealId, nextStage);
+      toast({
+        title: 'Pipeline Stage Advanced',
+        description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to persist stage change.';
+      toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' });
+    }
   };
 
   const handleSetDirectStage = async (dealId: string, newStage: DealStage) => {
-    try { await updateDealStage(dealId, newStage); toast({ title: 'Stage Updated', description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.` }); }
-    catch (err: unknown) { const msg = err instanceof Error ? err.message : String(err); toast({ title: 'Update Failed', description: msg, variant: 'destructive' }); }
+    try {
+      await updateDealStage(dealId, newStage);
+      toast({
+        title: 'Stage Updated',
+        description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: 'Update Failed', description: msg, variant: 'destructive' });
+    }
   };
 
   const handleLocateOnMap = (deal: Deal) => {
-    const rawId = String(deal.parcelId || '').toLowerCase().trim();
-    const cleanId = rawId.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
+    const rawId = String(deal.parcelId || '')
+      .toLowerCase()
+      .trim();
+    const cleanId = rawId
+      .replace(/^erf\s*/, '')
+      .replace(/^mock-/, '')
+      .replace(/^wcgp-/, '');
     const matched = CADASTRE_PARCELS_STORE.find(
-      p => p.id === deal.parcelId || 
-           p.erfNumber === deal.parcelId ||
-           p.erfNumber === cleanId ||
-           p.id.endsWith(cleanId) ||
-           (p.address && deal.address && p.address.toLowerCase().includes(deal.address.toLowerCase().slice(0, 10)))
+      (p) =>
+        p.id === deal.parcelId ||
+        p.erfNumber === deal.parcelId ||
+        p.erfNumber === cleanId ||
+        p.id.endsWith(cleanId) ||
+        (p.address &&
+          deal.address &&
+          p.address.toLowerCase().includes(deal.address.toLowerCase().slice(0, 10)))
     );
 
-    const focusErf: any = matched ? {
-      id: matched.id,
-      erfNumber: matched.erfNumber,
-      allotmentArea: matched.allotmentArea,
-      suburb: matched.suburb,
-      municipality: matched.municipality,
-      address: deal.address || matched.address,
-      zoning: matched.zoningCode,
-      zoningCategory: matched.zoningCode,
-      lastValuation: deal.value || matched.valuationZar,
-      center: matched.center,
-      geometry: {
-        type: 'Polygon',
-        coordinates: matched.coordinates
-      },
-      areaSqm: matched.extentM2,
-      properties: {
-        'SHAPE.STArea()': matched.extentM2,
-        SHAPE_Area: matched.extentM2,
-        extentM2: matched.extentM2,
-        OBJECTID: matched.objectId,
-        ERF_NO: matched.erfNumber,
-        SUBURB: matched.suburb,
-        ZONING: matched.zoningDescription
-      }
-    } : {
-      id: deal.parcelId,
-      erfNumber: cleanId || deal.parcelId,
-      address: deal.address,
-      lastValuation: deal.value,
-      allotmentArea: 'Cafda Village, Retreat',
-      suburb: 'Cafda Village',
-      municipality: 'City of Cape Town',
-      zoning: 'SR1',
-      zoningCategory: 'SR1',
-      center: { lng: 18.4720, lat: -34.0580 },
-      geometry: {
-        type: 'Polygon',
-        coordinates: [[
-          [18.47175, -34.05785],
-          [18.47225, -34.05785],
-          [18.47225, -34.05815],
-          [18.47175, -34.05815],
-          [18.47175, -34.05785]
-        ]]
-      },
-      areaSqm: 495,
-      properties: {
-        'SHAPE.STArea()': 495,
-        SHAPE_Area: 495,
-        extentM2: 495,
-        ERF_NO: cleanId || deal.parcelId,
-        SUBURB: 'Cafda Village',
-        ZONING: 'Single Residential 1 (SR1)'
-      }
-    };
+    const focusErf: any = matched
+      ? {
+          id: matched.id,
+          erfNumber: matched.erfNumber,
+          allotmentArea: matched.allotmentArea,
+          suburb: matched.suburb,
+          municipality: matched.municipality,
+          address: deal.address || matched.address,
+          zoning: matched.zoningCode,
+          zoningCategory: matched.zoningCode,
+          lastValuation: deal.value || matched.valuationZar,
+          center: matched.center,
+          geometry: {
+            type: 'Polygon',
+            coordinates: matched.coordinates,
+          },
+          areaSqm: matched.extentM2,
+          properties: {
+            'SHAPE.STArea()': matched.extentM2,
+            SHAPE_Area: matched.extentM2,
+            extentM2: matched.extentM2,
+            OBJECTID: matched.objectId,
+            ERF_NO: matched.erfNumber,
+            SUBURB: matched.suburb,
+            ZONING: matched.zoningDescription,
+          },
+        }
+      : {
+          id: deal.parcelId,
+          erfNumber: cleanId || deal.parcelId,
+          address: deal.address,
+          lastValuation: deal.value,
+          allotmentArea: 'Cafda Village, Retreat',
+          suburb: 'Cafda Village',
+          municipality: 'City of Cape Town',
+          zoning: 'SR1',
+          zoningCategory: 'SR1',
+          center: { lng: 18.472, lat: -34.058 },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.47175, -34.05785],
+                [18.47225, -34.05785],
+                [18.47225, -34.05815],
+                [18.47175, -34.05815],
+                [18.47175, -34.05785],
+              ],
+            ],
+          },
+          areaSqm: 495,
+          properties: {
+            'SHAPE.STArea()': 495,
+            SHAPE_Area: 495,
+            extentM2: 495,
+            ERF_NO: cleanId || deal.parcelId,
+            SUBURB: 'Cafda Village',
+            ZONING: 'Single Residential 1 (SR1)',
+          },
+        };
 
     navigate('/app/map', { state: { focusErf } });
   };
@@ -492,7 +789,10 @@ export default function DealsPage() {
   const handleExportDealsCsv = (): void => {
     try {
       const filename = exportDealsCsv(filteredDeals as unknown as never, 'filtered');
-      toast({ title: 'Deals CSV exported', description: `${filename} — ${filteredDeals.length} deals.` });
+      toast({
+        title: 'Deals CSV exported',
+        description: `${filename} — ${filteredDeals.length} deals.`,
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast({ title: 'Export failed', description: msg, variant: 'destructive' });
@@ -509,7 +809,9 @@ export default function DealsPage() {
   };
   const handleExportDealsGeoJson = (): void => {
     try {
-      const filename = exportDealsGeoJson(filteredDeals as unknown as never, 'filtered', { tenantId });
+      const filename = exportDealsGeoJson(filteredDeals as unknown as never, 'filtered', {
+        tenantId,
+      });
       toast({ title: 'Deals GeoJSON exported', description: `${filename} — EPSG:4326.` });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -521,12 +823,12 @@ export default function DealsPage() {
     if (selectedDealIds.size === filteredDeals.length && filteredDeals.length > 0) {
       setSelectedDealIds(new Set());
     } else {
-      setSelectedDealIds(new Set(filteredDeals.map(d => d.id)));
+      setSelectedDealIds(new Set(filteredDeals.map((d) => d.id)));
     }
   };
 
   const handleToggleSelectDeal = (id: string) => {
-    setSelectedDealIds(prev => {
+    setSelectedDealIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -538,7 +840,7 @@ export default function DealsPage() {
     if (selectedDealIds.size === 0) return;
     let count = 0;
     for (const id of selectedDealIds) {
-      const deal = enrichedDeals.find(d => d.id === id);
+      const deal = enrichedDeals.find((d) => d.id === id);
       if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
         const next = nextDealStage(deal.stage as DealStage);
         if (next) {
@@ -553,45 +855,57 @@ export default function DealsPage() {
     }
     toast({
       title: 'Batch Advance Complete',
-      description: `Advanced ${count} deals to their subsequent stages.`
+      description: `Advanced ${count} deals to their subsequent stages.`,
     });
     fetchDeals();
   };
 
   const handleBatchLocate = () => {
-    const firstSelected = enrichedDeals.find(d => selectedDealIds.has(d.id));
+    const firstSelected = enrichedDeals.find((d) => selectedDealIds.has(d.id));
     if (!firstSelected) return;
     handleLocateOnMap(firstSelected);
     toast({
       title: 'Locating Deals on Map',
-      description: `Centered map on ${firstSelected.projectName} (${selectedDealIds.size} deals selected in pipeline).`
+      description: `Centered map on ${firstSelected.projectName} (${selectedDealIds.size} deals selected in pipeline).`,
     });
   };
 
   const handleDealExportConfirm = async (mode: ExportMode, format: ExportFormat): Promise<void> => {
     let rows = mode === 'full' ? enrichedDeals : filteredDeals;
     if (mode === 'selected') {
-      rows = enrichedDeals.filter(d => selectedDealIds.has(d.id));
+      rows = enrichedDeals.filter((d) => selectedDealIds.has(d.id));
     }
     if (rows.length === 0) {
-      toast({ title: 'Nothing to export', description: `No deals for ${mode} scope.`, variant: 'destructive' });
+      toast({
+        title: 'Nothing to export',
+        description: `No deals for ${mode} scope.`,
+        variant: 'destructive',
+      });
       return;
     }
     setIsExportBusy(true);
     try {
       let filename = '';
       if (format === 'csv') filename = exportDealsCsv(rows as unknown as never, mode);
-      else if (format === 'geojson') filename = exportDealsGeoJson(rows as unknown as never, mode, { tenantId });
+      else if (format === 'geojson')
+        filename = exportDealsGeoJson(rows as unknown as never, mode, { tenantId });
       else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
       else if (format === 'pdf') {
         // Deals has no GIS PDF; fallback to JSON for pdf request
         filename = exportDealsJson(rows as unknown as never, mode);
-        toast({ title: 'PDF not applicable to deals', description: `Exported ${filename} as JSON — deals are tabular.`, variant: 'default' });
+        toast({
+          title: 'PDF not applicable to deals',
+          description: `Exported ${filename} as JSON — deals are tabular.`,
+          variant: 'default',
+        });
         setIsExportBusy(false);
         setIsExportOpen(false);
         return;
       }
-      toast({ title: `${format.toUpperCase()} exported`, description: `${filename} — ${rows.length} deals · ${mode}.` });
+      toast({
+        title: `${format.toUpperCase()} exported`,
+        description: `${filename} — ${rows.length} deals · ${mode}.`,
+      });
       setIsExportOpen(false);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -603,55 +917,193 @@ export default function DealsPage() {
 
   return (
     <div className="min-h-screen bg-surface-50 text-surface-900 p-4 sm:p-6 md:p-8 transition-colors selection:bg-primary-500/30">
-      <a href="#deals-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-surface-900 focus:shadow-lg">Skip to deals content</a>
+      <a
+        href="#deals-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-surface-900 focus:shadow-lg"
+      >
+        Skip to deals content
+      </a>
       <div className="max-w-[1700px] mx-auto space-y-6 sm:space-y-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-surface-200 pb-6">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="p-2 rounded-xl bg-primary-500/10 text-primary-400 border border-primary-500/30"><FolderKanban className="h-5 w-5" aria-hidden /></span>
-              <span className="text-xs font-mono font-bold uppercase tracking-widest text-primary-400 bg-primary-500/10 px-2.5 py-0.5 rounded-md">Salesforce-Grade 10-Stage Pipeline</span>
-              <span className="hidden sm:inline-flex text-[11px] font-mono text-surface-500">Drag cards between columns to move stage · Tenant-isolated</span>
+              <span className="p-2 rounded-xl bg-primary-500/10 text-primary-400 border border-primary-500/30">
+                <FolderKanban className="h-5 w-5" aria-hidden />
+              </span>
+              <span className="text-xs font-mono font-bold uppercase tracking-widest text-primary-400 bg-primary-500/10 px-2.5 py-0.5 rounded-md">
+                Salesforce-Grade 10-Stage Pipeline
+              </span>
+              <span className="hidden sm:inline-flex text-[11px] font-mono text-surface-500">
+                Drag cards between columns to move stage · Tenant-isolated
+              </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-surface-900 font-display">Property Deal Pipeline & Acquisition Stages</h1>
-            <p className="text-xs sm:text-sm text-surface-700 font-light mt-1">City of Cape Town GV2025 · DMS 2015 zoning · CoCT rates (taxable×rate)/12 · MAP → TABLE → DETAIL → DEAL → EXPORT</p>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-surface-900 font-display">
+              Property Deal Pipeline & Acquisition Stages
+            </h1>
+            <p className="text-xs sm:text-sm text-surface-700 font-light mt-1">
+              City of Cape Town GV2025 · DMS 2015 zoning · CoCT rates (taxable×rate)/12 · MAP →
+              TABLE → DETAIL → DEAL → EXPORT
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
-            <div className="flex items-center bg-surface-100 border border-surface-200 rounded-xl p-1" role="group" aria-label="View mode">
-              <button type="button" onClick={() => setViewMode('kanban')} aria-label="Switch to Kanban Board View" aria-pressed={viewMode==='kanban'} className={cn('min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', viewMode === 'kanban' ? 'bg-primary-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-900')}><LayoutGrid className="h-3.5 w-3.5" aria-hidden /> Kanban</button>
-              <button type="button" onClick={() => setViewMode('table')} aria-label="Switch to Tabular Grid View" aria-pressed={viewMode==='table'} className={cn('min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', viewMode === 'table' ? 'bg-primary-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-900')}><TableIcon className="h-3.5 w-3.5" aria-hidden /> Tabular Grid</button>
+            <div
+              className="flex items-center bg-surface-100 border border-surface-200 rounded-xl p-1"
+              role="group"
+              aria-label="View mode"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('kanban')}
+                aria-label="Switch to Kanban Board View"
+                aria-pressed={viewMode === 'kanban'}
+                className={cn(
+                  'min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  viewMode === 'kanban'
+                    ? 'bg-primary-600 text-white shadow-sm'
+                    : 'text-surface-500 hover:text-surface-900'
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden /> Kanban
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-label="Switch to Tabular Grid View"
+                aria-pressed={viewMode === 'table'}
+                className={cn(
+                  'min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  viewMode === 'table'
+                    ? 'bg-primary-600 text-white shadow-sm'
+                    : 'text-surface-500 hover:text-surface-900'
+                )}
+              >
+                <TableIcon className="h-3.5 w-3.5" aria-hidden /> Tabular Grid
+              </button>
             </div>
-            <Button variant="outline" onClick={() => fetchDeals()} className="border-surface-300 bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 text-xs min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><RefreshCw className={cn('h-3.5 w-3.5 mr-1.5', isLoading && 'animate-spin')} aria-hidden /> Sync</Button>
-            <Button onClick={() => setShowAddModal(true)} className="bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs min-h-[44px] px-3.5 rounded-xl shadow-lg shadow-primary-600/25 cursor-pointer border-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Plus className="h-4 w-4" aria-hidden /> + New Deal</Button>
+            <Button
+              variant="outline"
+              onClick={() => fetchDeals()}
+              className="border-surface-300 bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 text-xs min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <RefreshCw
+                className={cn('h-3.5 w-3.5 mr-1.5', isLoading && 'animate-spin')}
+                aria-hidden
+              />{' '}
+              Sync
+            </Button>
+            <Button
+              onClick={() => setShowAddModal(true)}
+              className="bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs min-h-[44px] px-3.5 rounded-xl shadow-lg shadow-primary-600/25 cursor-pointer border-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Plus className="h-4 w-4" aria-hidden /> + New Deal
+            </Button>
           </div>
         </div>
 
         {isUsingFixtures && (
-          <div role="status" aria-label="Demo fixtures active" className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
-            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300">Demo</span>
+          <div
+            role="status"
+            aria-label="Demo fixtures active"
+            className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
+          >
+            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300">
+              Demo
+            </span>
             <p className="font-mono">
-              Showing {enrichedDeals.length} synthetic DEMO fixtures totaling {formatZar(demoPipelineValue)} DEMO — production pipeline {formatZar(totalPipelineValue)}. Fixtures excluded from production totals; create a deal to replace demo.
+              Showing {enrichedDeals.length} synthetic DEMO fixtures totaling{' '}
+              {formatZar(demoPipelineValue)} DEMO — production pipeline{' '}
+              {formatZar(totalPipelineValue)}. Fixtures excluded from production totals; create a
+              deal to replace demo.
             </p>
           </div>
         )}
 
-        <section aria-label="Pipeline metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Total Pipeline Value</span><DollarSign className="h-4 w-4 text-emerald-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{formatZar(totalPipelineValue)}</div><div className="text-[11px] text-emerald-400 mt-1 font-mono flex items-center gap-1"><Sparkles className="h-3 w-3" aria-hidden /> Indexed to GV2025 Roll</div></div>
-          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Active Parcels Under Review</span><Building2 className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{activeDealsCount} <span className="text-xs sm:text-sm font-normal text-surface-700">Active</span></div><div className="text-[11px] text-surface-500 mt-1 font-mono">Across Western Cape Metro · {filteredDeals.length} filtered</div></div>
-          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Acquisition Extent</span><TrendingUp className="h-4 w-4 text-purple-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{formatZar(avgDealValue)}</div><div className="text-[11px] text-purple-400 mt-1 font-mono flex items-center gap-1"><ShieldCheck className="h-3 w-3" aria-hidden /> 100% Provenance Audit Trail</div></div>
-          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-amber-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{avgYield}% <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span></div><div className="text-[11px] text-amber-400 mt-1 font-mono">Net of CoCT Rates & Services</div></div>
+        <section
+          aria-label="Pipeline metrics"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+        >
+          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs">
+            <div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2">
+              <span>Total Pipeline Value</span>
+              <DollarSign className="h-4 w-4 text-emerald-400" aria-hidden />
+            </div>
+            <div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">
+              {formatZar(totalPipelineValue)}
+            </div>
+            <div className="text-[11px] text-emerald-400 mt-1 font-mono flex items-center gap-1">
+              <Sparkles className="h-3 w-3" aria-hidden /> Indexed to GV2025 Roll
+            </div>
+          </div>
+          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs">
+            <div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2">
+              <span>Active Parcels Under Review</span>
+              <Building2 className="h-4 w-4 text-primary-400" aria-hidden />
+            </div>
+            <div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">
+              {activeDealsCount}{' '}
+              <span className="text-xs sm:text-sm font-normal text-surface-700">Active</span>
+            </div>
+            <div className="text-[11px] text-surface-500 mt-1 font-mono">
+              Across Western Cape Metro · {filteredDeals.length} filtered
+            </div>
+          </div>
+          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs">
+            <div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2">
+              <span>Average Acquisition Extent</span>
+              <TrendingUp className="h-4 w-4 text-purple-400" aria-hidden />
+            </div>
+            <div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">
+              {formatZar(avgDealValue)}
+            </div>
+            <div className="text-[11px] text-purple-400 mt-1 font-mono flex items-center gap-1">
+              <ShieldCheck className="h-3 w-3" aria-hidden /> 100% Provenance Audit Trail
+            </div>
+          </div>
+          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs">
+            <div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2">
+              <span>Average Projected Yield</span>
+              <Percent className="h-4 w-4 text-amber-400" aria-hidden />
+            </div>
+            <div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">
+              {avgYield}%{' '}
+              <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span>
+            </div>
+            <div className="text-[11px] text-amber-400 mt-1 font-mono">
+              Net of CoCT Rates & Services
+            </div>
+          </div>
         </section>
 
-        <PipelineFunnel stages={PIPELINE_STAGES} enrichedDeals={enrichedDeals as unknown as Array<Deal & { monthlyRatesZar: number; value: number }>} />
+        <PipelineFunnel
+          stages={PIPELINE_STAGES}
+          enrichedDeals={
+            enrichedDeals as unknown as Array<Deal & { monthlyRatesZar: number; value: number }>
+          }
+        />
 
-        <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-surface-100 p-3 rounded-2xl border border-surface-200">
+        <div
+          id="deals-main"
+          tabIndex={-1}
+          className="flex flex-col gap-3 bg-surface-100 p-3 rounded-2xl border border-surface-200"
+        >
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
             <div className="relative flex-1 min-w-0">
-              <Search className="h-4 w-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-surface-600 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
+              <Search
+                className="h-4 w-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden
+              />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                aria-label="Search deals by Erf, address, project name, or notes"
+                placeholder="Search deals by Erf, address, project name, or notes..."
+                className="w-full min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-surface-600 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono"
+              />
             </div>
             <select
               value={selectedPriorityFilter}
-              onChange={e => setSelectedPriorityFilter(e.target.value)}
+              onChange={(e) => setSelectedPriorityFilter(e.target.value)}
               aria-label="Filter deals by priority"
               className="min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
             >
@@ -669,16 +1121,69 @@ export default function DealsPage() {
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs px-3.5 py-2 shadow-md shadow-primary-600/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
-              <span className="hidden sm:inline font-mono text-[11px] font-normal text-primary-100">· {filteredDeals.length}/{enrichedDeals.length}</span>
+              <span className="hidden sm:inline font-mono text-[11px] font-normal text-primary-100">
+                · {filteredDeals.length}/{enrichedDeals.length}
+              </span>
             </button>
-            <button type="button" onClick={handleExportDealsCsv} aria-label="Export as CSV" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden />CSV</button>
-            <button type="button" onClick={handleExportDealsGeoJson} aria-label="Export as GeoJSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><MapIcon className="h-3.5 w-3.5" aria-hidden />GeoJSON</button>
-            <button type="button" onClick={handleExportDealsJson} aria-label="Export as JSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden />JSON</button>
+            <button
+              type="button"
+              onClick={handleExportDealsCsv}
+              aria-label="Export as CSV"
+              className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden />
+              CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleExportDealsGeoJson}
+              aria-label="Export as GeoJSON"
+              className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <MapIcon className="h-3.5 w-3.5" aria-hidden />
+              GeoJSON
+            </button>
+            <button
+              type="button"
+              onClick={handleExportDealsJson}
+              aria-label="Export as JSON"
+              className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden />
+              JSON
+            </button>
           </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full pb-1 scrollbar-hide -mx-3 px-3" role="group" aria-label="Filter by stage">
-            <button type="button" onClick={() => setSelectedStageFilter('ALL')} className={cn('min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0', selectedStageFilter === 'ALL' ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>All ({enrichedDeals.length})</button>
-            {PIPELINE_STAGES.map(stg => (
-              <button key={stg.id} type="button" onClick={() => setSelectedStageFilter(stg.id)} className={cn('min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedStageFilter === stg.id ? 'bg-primary-600 text-white' : 'text-surface-500 hover:text-surface-900 bg-surface-100')}>{stg.badge} ({enrichedDeals.filter(d => d.stage === stg.id).length})</button>
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto w-full pb-1 scrollbar-hide -mx-3 px-3"
+            role="group"
+            aria-label="Filter by stage"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedStageFilter('ALL')}
+              className={cn(
+                'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0',
+                selectedStageFilter === 'ALL'
+                  ? 'bg-primary-600 text-white'
+                  : 'text-surface-500 hover:text-surface-900 bg-surface-100'
+              )}
+            >
+              All ({enrichedDeals.length})
+            </button>
+            {PIPELINE_STAGES.map((stg) => (
+              <button
+                key={stg.id}
+                type="button"
+                onClick={() => setSelectedStageFilter(stg.id)}
+                className={cn(
+                  'min-h-[44px] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  selectedStageFilter === stg.id
+                    ? 'bg-primary-600 text-white'
+                    : 'text-surface-500 hover:text-surface-900 bg-surface-100'
+                )}
+              >
+                {stg.badge} ({enrichedDeals.filter((d) => d.stage === stg.id).length})
+              </button>
             ))}
           </div>
         </div>
@@ -686,14 +1191,36 @@ export default function DealsPage() {
         {viewMode === 'kanban' && (
           <KanbanBoard
             stages={PIPELINE_STAGES}
-            deals={enrichedDeals as unknown as Array<Deal & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
-            filteredDeals={filteredDeals as unknown as Array<Deal & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            deals={
+              enrichedDeals as unknown as Array<
+                Deal & {
+                  zoning: string;
+                  floorFactor: number;
+                  capRate: number;
+                  monthlyRatesZar: number;
+                  netAnnualYield: number;
+                  priority: DealPriority;
+                }
+              >
+            }
+            filteredDeals={
+              filteredDeals as unknown as Array<
+                Deal & {
+                  zoning: string;
+                  floorFactor: number;
+                  capRate: number;
+                  monthlyRatesZar: number;
+                  netAnnualYield: number;
+                  priority: DealPriority;
+                }
+              >
+            }
             onStageChange={handleSetDirectStage}
             onLocate={handleLocateOnMap}
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
             onPrev={(id, stage) => handleUpdateStage(id, stage, 'prev')}
             onSelect={(deal) => setActiveDossierDeal(deal as any)}
-            onBulkMove={(_from, to, ids) => ids.forEach(id => handleSetDirectStage(id, to))}
+            onBulkMove={(_from, to, ids) => ids.forEach((id) => handleSetDirectStage(id, to))}
           />
         )}
 
@@ -702,14 +1229,22 @@ export default function DealsPage() {
             {/* Grid Control Bar: Density, Column Visibility, Summary */}
             <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-100 border border-surface-200 rounded-2xl px-4 py-2.5 backdrop-blur-md">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-mono text-surface-500 uppercase tracking-wider">Density:</span>
-                <div className="inline-flex rounded-xl bg-surface-100 p-0.5 border border-surface-200" role="group" aria-label="Row density">
+                <span className="text-[11px] font-mono text-surface-500 uppercase tracking-wider">
+                  Density:
+                </span>
+                <div
+                  className="inline-flex rounded-xl bg-surface-100 p-0.5 border border-surface-200"
+                  role="group"
+                  aria-label="Row density"
+                >
                   <button
                     type="button"
                     onClick={() => setDensity('standard')}
                     className={cn(
                       'min-h-[36px] px-2.5 py-1 text-xs rounded-lg font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                      density === 'standard' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-500 hover:text-surface-900'
+                      density === 'standard'
+                        ? 'bg-primary-600 text-white shadow-xs'
+                        : 'text-surface-500 hover:text-surface-900'
                     )}
                     aria-pressed={density === 'standard'}
                   >
@@ -720,7 +1255,9 @@ export default function DealsPage() {
                     onClick={() => setDensity('compact')}
                     className={cn(
                       'min-h-[36px] px-2.5 py-1 text-xs rounded-lg font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                      density === 'compact' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-500 hover:text-surface-900'
+                      density === 'compact'
+                        ? 'bg-primary-600 text-white shadow-xs'
+                        : 'text-surface-500 hover:text-surface-900'
                     )}
                     aria-pressed={density === 'compact'}
                   >
@@ -734,7 +1271,7 @@ export default function DealsPage() {
                 <div className="relative" ref={colMenuRef}>
                   <button
                     type="button"
-                    onClick={() => setIsColMenuOpen(v => !v)}
+                    onClick={() => setIsColMenuOpen((v) => !v)}
                     aria-label="Toggle column visibility"
                     aria-expanded={isColMenuOpen}
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 border border-surface-200 hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-surface-700 hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -749,19 +1286,23 @@ export default function DealsPage() {
                   {isColMenuOpen && (
                     <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
                       <div className="flex items-center justify-between border-b border-surface-200 pb-2">
-                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-700">Visible Columns</span>
+                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-700">
+                          Visible Columns
+                        </span>
                         <button
                           type="button"
-                          onClick={() => setVisibleColumns({
-                            address: true,
-                            stage: true,
-                            priority: true,
-                            valuation: true,
-                            rates: true,
-                            yield: true,
-                            assignee: true,
-                            targetDate: true,
-                          })}
+                          onClick={() =>
+                            setVisibleColumns({
+                              address: true,
+                              stage: true,
+                              priority: true,
+                              valuation: true,
+                              rates: true,
+                              yield: true,
+                              assignee: true,
+                              targetDate: true,
+                            })
+                          }
                           className="text-[10px] text-primary-400 hover:text-primary-300 font-mono"
                         >
                           Reset
@@ -778,7 +1319,10 @@ export default function DealsPage() {
                           { key: 'assignee', label: 'Assignee / Owner' },
                           { key: 'targetDate', label: 'Target Date' },
                         ].map(({ key, label }) => (
-                          <label key={key} className="flex items-center gap-2 cursor-pointer text-surface-700 hover:text-surface-900 select-none py-0.5">
+                          <label
+                            key={key}
+                            className="flex items-center gap-2 cursor-pointer text-surface-700 hover:text-surface-900 select-none py-0.5"
+                          >
                             <input
                               type="checkbox"
                               checked={visibleColumns[key as DealColumnKey]}
@@ -794,7 +1338,8 @@ export default function DealsPage() {
                 </div>
 
                 <div className="text-[11px] font-mono text-surface-500">
-                  Showing <span className="text-surface-900 font-bold">{sortedDeals.length}</span> of {enrichedDeals.length}
+                  Showing <span className="text-surface-900 font-bold">{sortedDeals.length}</span>{' '}
+                  of {enrichedDeals.length}
                 </div>
               </div>
             </div>
@@ -831,7 +1376,8 @@ export default function DealsPage() {
                     onClick={() => setIsExportOpen(true)}
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
-                    <Download className="h-3.5 w-3.5 text-emerald-400" aria-hidden /> Export ({selectedDealIds.size})
+                    <Download className="h-3.5 w-3.5 text-emerald-400" aria-hidden /> Export (
+                    {selectedDealIds.size})
                   </button>
                   <button
                     type="button"
@@ -847,16 +1393,24 @@ export default function DealsPage() {
             <div className="bg-surface-100 border border-surface-200 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
               <div className="overflow-auto max-h-[70vh]">
                 <table className="w-full text-left text-xs tabular-nums">
-                  <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
+                  <caption className="sr-only">
+                    Property acquisition deals with stage, priority, valuation, monthly rates,
+                    yield, owner and target date. Activate column headers to sort.
+                  </caption>
                   <thead className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
                         <input
                           type="checkbox"
-                          checked={selectedDealIds.size === filteredDeals.length && filteredDeals.length > 0}
-                          ref={el => {
+                          checked={
+                            selectedDealIds.size === filteredDeals.length &&
+                            filteredDeals.length > 0
+                          }
+                          ref={(el) => {
                             if (el) {
-                              el.indeterminate = selectedDealIds.size > 0 && selectedDealIds.size < filteredDeals.length;
+                              el.indeterminate =
+                                selectedDealIds.size > 0 &&
+                                selectedDealIds.size < filteredDeals.length;
                             }
                           }}
                           onChange={handleToggleSelectAll}
@@ -866,35 +1420,77 @@ export default function DealsPage() {
                       </th>
                       <th
                         scope="col"
-                        aria-sort={sortField === 'projectName' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                        aria-sort={
+                          sortField === 'projectName'
+                            ? sortOrder === 'asc'
+                              ? 'ascending'
+                              : 'descending'
+                            : 'none'
+                        }
                         tabIndex={0}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSortField('projectName'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); } }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSortField('projectName');
+                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                          }
+                        }}
                         className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                        onClick={() => { setSortField('projectName'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
+                        onClick={() => {
+                          setSortField('projectName');
+                          setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                        }}
                       >
                         <div className="inline-flex items-center gap-1">
                           <span>Project / Opportunity</span>
                           {sortField === 'projectName' ? (
-                            sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                            sortOrder === 'asc' ? (
+                              <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                            )
                           ) : (
                             <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
                           )}
                         </div>
                       </th>
-                      {visibleColumns.address && <th scope="col" className="py-3 px-4">Address & Erf</th>}
+                      {visibleColumns.address && (
+                        <th scope="col" className="py-3 px-4">
+                          Address & Erf
+                        </th>
+                      )}
                       {visibleColumns.stage && (
                         <th
                           scope="col"
-                          aria-sort={sortField === 'stage' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                          aria-sort={
+                            sortField === 'stage'
+                              ? sortOrder === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
+                          }
                           tabIndex={0}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSortField('stage'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); } }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSortField('stage');
+                              setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                            }
+                          }}
                           className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => { setSortField('stage'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
+                          onClick={() => {
+                            setSortField('stage');
+                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                          }}
                         >
                           <div className="inline-flex items-center gap-1">
                             <span>Stage</span>
                             {sortField === 'stage' ? (
-                              sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              sortOrder === 'asc' ? (
+                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              )
                             ) : (
                               <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
                             )}
@@ -904,16 +1500,35 @@ export default function DealsPage() {
                       {visibleColumns.priority && (
                         <th
                           scope="col"
-                          aria-sort={sortField === 'priority' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                          aria-sort={
+                            sortField === 'priority'
+                              ? sortOrder === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
+                          }
                           tabIndex={0}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSortField('priority'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); } }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSortField('priority');
+                              setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                            }
+                          }}
                           className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => { setSortField('priority'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
+                          onClick={() => {
+                            setSortField('priority');
+                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                          }}
                         >
                           <div className="inline-flex items-center gap-1">
                             <span>Priority</span>
                             {sortField === 'priority' ? (
-                              sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              sortOrder === 'asc' ? (
+                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              )
                             ) : (
                               <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
                             )}
@@ -923,16 +1538,35 @@ export default function DealsPage() {
                       {visibleColumns.valuation && (
                         <th
                           scope="col"
-                          aria-sort={sortField === 'value' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                          aria-sort={
+                            sortField === 'value'
+                              ? sortOrder === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
+                          }
                           tabIndex={0}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSortField('value'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); } }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSortField('value');
+                              setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                            }
+                          }}
                           className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => { setSortField('value'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
+                          onClick={() => {
+                            setSortField('value');
+                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                          }}
                         >
                           <div className="inline-flex items-center gap-1">
                             <span>Valuation (ZAR)</span>
                             {sortField === 'value' ? (
-                              sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              sortOrder === 'asc' ? (
+                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              )
                             ) : (
                               <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
                             )}
@@ -942,16 +1576,35 @@ export default function DealsPage() {
                       {visibleColumns.rates && (
                         <th
                           scope="col"
-                          aria-sort={sortField === 'rates' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                          aria-sort={
+                            sortField === 'rates'
+                              ? sortOrder === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
+                          }
                           tabIndex={0}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSortField('rates'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); } }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSortField('rates');
+                              setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                            }
+                          }}
                           className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => { setSortField('rates'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
+                          onClick={() => {
+                            setSortField('rates');
+                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                          }}
                         >
                           <div className="inline-flex items-center gap-1">
                             <span>Rates / mo</span>
                             {sortField === 'rates' ? (
-                              sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              sortOrder === 'asc' ? (
+                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              )
                             ) : (
                               <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
                             )}
@@ -961,149 +1614,259 @@ export default function DealsPage() {
                       {visibleColumns.yield && (
                         <th
                           scope="col"
-                          aria-sort={sortField === 'yield' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                          aria-sort={
+                            sortField === 'yield'
+                              ? sortOrder === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
+                          }
                           tabIndex={0}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSortField('yield'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); } }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSortField('yield');
+                              setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                            }
+                          }}
                           className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => { setSortField('yield'); setSortOrder(v => v === 'asc' ? 'desc' : 'asc'); }}
+                          onClick={() => {
+                            setSortField('yield');
+                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                          }}
                         >
                           <div className="inline-flex items-center gap-1">
                             <span>Net Yield</span>
                             {sortField === 'yield' ? (
-                              sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-primary-400" /> : <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              sortOrder === 'asc' ? (
+                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              )
                             ) : (
                               <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
                             )}
                           </div>
                         </th>
                       )}
-                      {visibleColumns.assignee && <th scope="col" className="py-3 px-4">Assignee / Owner</th>}
-                      {visibleColumns.targetDate && <th scope="col" className="py-3 px-4">Target Date</th>}
-                      <th scope="col" className="py-3 px-4 text-right">Actions</th>
+                      {visibleColumns.assignee && (
+                        <th scope="col" className="py-3 px-4">
+                          Assignee / Owner
+                        </th>
+                      )}
+                      {visibleColumns.targetDate && (
+                        <th scope="col" className="py-3 px-4">
+                          Target Date
+                        </th>
+                      )}
+                      <th scope="col" className="py-3 px-4 text-right">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-200/60">
                     {sortedDeals.length === 0 ? (
-                      <tr><td colSpan={11} className="py-12 text-center text-surface-600 font-mono">No transactions match your search filter criteria.</td></tr>
-                    ) : sortedDeals.map((deal, idx) => {
-                      const stg = PIPELINE_STAGES.find(s => s.id === deal.stage) || PIPELINE_STAGES[0];
-                      const assignee = (deal.assignedTo ?? []).join(', ') || deal.ownerUid;
-                      const isSelected = selectedDealIds.has(deal.id);
-                      const rowPadding = density === 'compact' ? 'py-1.5 px-3' : 'py-3 px-4';
-                      const fontSize = density === 'compact' ? 'text-[11px]' : 'text-xs';
+                      <tr>
+                        <td colSpan={11} className="py-12 text-center text-surface-600 font-mono">
+                          No transactions match your search filter criteria.
+                        </td>
+                      </tr>
+                    ) : (
+                      sortedDeals.map((deal, idx) => {
+                        const stg =
+                          PIPELINE_STAGES.find((s) => s.id === deal.stage) || PIPELINE_STAGES[0];
+                        const assignee = (deal.assignedTo ?? []).join(', ') || deal.ownerUid;
+                        const isSelected = selectedDealIds.has(deal.id);
+                        const rowPadding = density === 'compact' ? 'py-1.5 px-3' : 'py-3 px-4';
+                        const fontSize = density === 'compact' ? 'text-[11px]' : 'text-xs';
 
-                      return (
-                        <tr
-                          key={deal.id}
-                          onClick={(e) => {
-                            if ((e.target as HTMLElement).closest('button, a, input, select')) return;
-                            setActiveDossierDeal(deal as any);
-                          }}
-                          className={cn(
-                            'transition-colors cursor-pointer',
-                            isSelected ? 'bg-primary-950/30 hover:bg-primary-950/50' : 'hover:bg-surface-200/50'
-                          )}
-                        >
-                          <td className={cn(rowPadding, 'w-12 text-center font-mono text-surface-600 text-[11px]')}>
-                            <div className="flex items-center justify-center gap-1">
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                onChange={() => handleToggleSelectDeal(deal.id)}
-                                aria-label={`Select deal ${deal.projectName}`}
-                                className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 cursor-pointer"
-                              />
-                              <span className="text-[10px] text-surface-600 w-4 text-right">{idx + 1}</span>
-                            </div>
-                          </td>
-                          <td className={cn(rowPadding, 'font-bold text-surface-700 font-display', fontSize)}>
-                            <div className="flex items-center gap-1.5">
-                              <GripVertical className="h-3.5 w-3.5 text-surface-600" aria-hidden />
-                              {deal.projectName}
-                            </div>
-                            {deal.notes && <div className="text-[10px] text-surface-500 font-normal font-sans truncate max-w-xs">{deal.notes}</div>}
-                            <div className="text-[10px] text-surface-600 font-mono mt-0.5">Next: {nextActionForStage(deal.stage as DealStage)}</div>
-                          </td>
-                          {visibleColumns.address && (
-                            <td className={cn(rowPadding, 'text-surface-700 font-mono', fontSize)}>
-                              <span className="text-primary-400">[{deal.parcelId}]</span> {deal.address || 'Cape Town Metro'}
+                        return (
+                          <tr
+                            key={deal.id}
+                            onClick={(e) => {
+                              if ((e.target as HTMLElement).closest('button, a, input, select'))
+                                return;
+                              setActiveDossierDeal(deal as any);
+                            }}
+                            className={cn(
+                              'transition-colors cursor-pointer',
+                              isSelected
+                                ? 'bg-primary-950/30 hover:bg-primary-950/50'
+                                : 'hover:bg-surface-200/50'
+                            )}
+                          >
+                            <td
+                              className={cn(
+                                rowPadding,
+                                'w-12 text-center font-mono text-surface-600 text-[11px]'
+                              )}
+                            >
+                              <div className="flex items-center justify-center gap-1">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => handleToggleSelectDeal(deal.id)}
+                                  aria-label={`Select deal ${deal.projectName}`}
+                                  className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 cursor-pointer"
+                                />
+                                <span className="text-[10px] text-surface-600 w-4 text-right">
+                                  {idx + 1}
+                                </span>
+                              </div>
                             </td>
-                          )}
-                          {visibleColumns.stage && (
-                            <td className={rowPadding}>
-                              <span className={cn('px-2 py-0.5 rounded text-[10px] font-mono font-bold border', stg.bg, stg.text, stg.border)}>{stg.badge}</span>
-                              <select
-                                value={deal.stage}
-                                onChange={e => handleSetDirectStage(deal.id, e.target.value as DealStage)}
-                                className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700"
-                                aria-label={`Move ${deal.projectName} stage`}
+                            <td
+                              className={cn(
+                                rowPadding,
+                                'font-bold text-surface-700 font-display',
+                                fontSize
+                              )}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <GripVertical
+                                  className="h-3.5 w-3.5 text-surface-600"
+                                  aria-hidden
+                                />
+                                {deal.projectName}
+                              </div>
+                              {deal.notes && (
+                                <div className="text-[10px] text-surface-500 font-normal font-sans truncate max-w-xs">
+                                  {deal.notes}
+                                </div>
+                              )}
+                              <div className="text-[10px] text-surface-600 font-mono mt-0.5">
+                                Next: {nextActionForStage(deal.stage as DealStage)}
+                              </div>
+                            </td>
+                            {visibleColumns.address && (
+                              <td
+                                className={cn(rowPadding, 'text-surface-700 font-mono', fontSize)}
                               >
-                                <option value={deal.stage} disabled>{stg.badge}</option>
-                                {PIPELINE_STAGES.map(s => <option key={s.id} value={s.id}>{s.badge}</option>)}
-                              </select>
-                            </td>
-                          )}
-                          {visibleColumns.priority && (
-                            <td className={rowPadding}>
-                              <span className={cn('text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border', deal.priority === 'High' ? 'bg-rose-500/20 text-rose-300 border-rose-500/30' : deal.priority === 'Medium' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-surface-200 text-surface-700 border-surface-400')}>{deal.priority}</span>
-                            </td>
-                          )}
-                          {visibleColumns.valuation && (
-                            <td className={cn(rowPadding, 'font-mono font-bold text-emerald-400', fontSize)}>
-                              {formatZar(deal.value)}
-                            </td>
-                          )}
-                          {visibleColumns.rates && (
-                            <td className={cn(rowPadding, 'font-mono text-sky-400', fontSize)}>
-                              {formatZar(deal.monthlyRatesZar)}/mo
-                            </td>
-                          )}
-                          {visibleColumns.yield && (
-                            <td className={cn(rowPadding, 'font-mono text-amber-400 font-semibold', fontSize)}>
-                              {deal.netAnnualYield}%
-                            </td>
-                          )}
-                          {visibleColumns.assignee && (
-                            <td className={cn(rowPadding, 'font-mono text-surface-500', fontSize)}>
-                              {assignee}
-                            </td>
-                          )}
-                          {visibleColumns.targetDate && (
-                            <td className={cn(rowPadding, 'font-mono text-surface-500', fontSize)}>
-                              {deal.expectedCloseDate ? String(deal.expectedCloseDate) : '—'}
-                            </td>
-                          )}
-                          <td className={cn(rowPadding, 'text-right')}>
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleLocateOnMap(deal)}
-                                className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                <span className="text-primary-400">[{deal.parcelId}]</span>{' '}
+                                {deal.address || 'Cape Town Metro'}
+                              </td>
+                            )}
+                            {visibleColumns.stage && (
+                              <td className={rowPadding}>
+                                <span
+                                  className={cn(
+                                    'px-2 py-0.5 rounded text-[10px] font-mono font-bold border',
+                                    stg.bg,
+                                    stg.text,
+                                    stg.border
+                                  )}
+                                >
+                                  {stg.badge}
+                                </span>
+                                <select
+                                  value={deal.stage}
+                                  onChange={(e) =>
+                                    handleSetDirectStage(deal.id, e.target.value as DealStage)
+                                  }
+                                  className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700"
+                                  aria-label={`Move ${deal.projectName} stage`}
+                                >
+                                  <option value={deal.stage} disabled>
+                                    {stg.badge}
+                                  </option>
+                                  {PIPELINE_STAGES.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {s.badge}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                            )}
+                            {visibleColumns.priority && (
+                              <td className={rowPadding}>
+                                <span
+                                  className={cn(
+                                    'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border',
+                                    deal.priority === 'High'
+                                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                      : deal.priority === 'Medium'
+                                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                                        : 'bg-surface-200 text-surface-700 border-surface-400'
+                                  )}
+                                >
+                                  {deal.priority}
+                                </span>
+                              </td>
+                            )}
+                            {visibleColumns.valuation && (
+                              <td
+                                className={cn(
+                                  rowPadding,
+                                  'font-mono font-bold text-emerald-400',
+                                  fontSize
+                                )}
                               >
-                                <MapIcon className="h-3 w-3" aria-hidden /> Map
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActiveDossierDeal(deal as any)}
-                                className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                                title="Open Deal Intelligence Dossier"
+                                {formatZar(deal.value)}
+                              </td>
+                            )}
+                            {visibleColumns.rates && (
+                              <td className={cn(rowPadding, 'font-mono text-sky-400', fontSize)}>
+                                {formatZar(deal.monthlyRatesZar)}/mo
+                              </td>
+                            )}
+                            {visibleColumns.yield && (
+                              <td
+                                className={cn(
+                                  rowPadding,
+                                  'font-mono text-amber-400 font-semibold',
+                                  fontSize
+                                )}
                               >
-                                <FileText className="h-3 w-3" aria-hidden /> Dossier
-                              </button>
-                              {deal.stage !== 'closed' && (
+                                {deal.netAnnualYield}%
+                              </td>
+                            )}
+                            {visibleColumns.assignee && (
+                              <td
+                                className={cn(rowPadding, 'font-mono text-surface-500', fontSize)}
+                              >
+                                {assignee}
+                              </td>
+                            )}
+                            {visibleColumns.targetDate && (
+                              <td
+                                className={cn(rowPadding, 'font-mono text-surface-500', fontSize)}
+                              >
+                                {deal.expectedCloseDate ? String(deal.expectedCloseDate) : '—'}
+                              </td>
+                            )}
+                            <td className={cn(rowPadding, 'text-right')}>
+                              <div className="flex items-center justify-end gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => handleUpdateStage(deal.id, deal.stage as DealStage, 'next')}
-                                  className="text-[11px] text-emerald-400 hover:text-emerald-300 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                  onClick={() => handleLocateOnMap(deal)}
+                                  className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                                 >
-                                  Advance →
+                                  <MapIcon className="h-3 w-3" aria-hidden /> Map
                                 </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveDossierDeal(deal as any)}
+                                  className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                  title="Open Deal Intelligence Dossier"
+                                >
+                                  <FileText className="h-3 w-3" aria-hidden /> Dossier
+                                </button>
+                                {deal.stage !== 'closed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateStage(deal.id, deal.stage as DealStage, 'next')
+                                    }
+                                    className="text-[11px] text-emerald-400 hover:text-emerald-300 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                  >
+                                    Advance →
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1111,7 +1874,11 @@ export default function DealsPage() {
           </div>
         )}
       </div>
-      <AddDealDialog isOpen={showAddModal} onClose={()=>setShowAddModal(false)} onSuccess={()=>fetchDeals()} />
+      <AddDealDialog
+        isOpen={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        onSuccess={() => fetchDeals()}
+      />
       <DealDossierDrawer
         deal={activeDossierDeal}
         isOpen={Boolean(activeDossierDeal)}
@@ -1134,7 +1901,14 @@ export default function DealsPage() {
         filteredCount={filteredDeals.length}
         selectedCount={selectedDealIds.size}
         columnsPreview={[...DEAL_CSV_HEADERS]}
-        geoJsonColumnsPreview={['parcelId','projectName','stage','priority','valueZar','coordinates EPSG:4326']}
+        geoJsonColumnsPreview={[
+          'parcelId',
+          'projectName',
+          'stage',
+          'priority',
+          'valueZar',
+          'coordinates EPSG:4326',
+        ]}
         tenantId={tenantId}
         isBusy={isExportBusy}
       />

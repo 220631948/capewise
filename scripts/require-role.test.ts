@@ -12,22 +12,38 @@
  * AI AGENT NOTES: Do not infer API or tenant isolation from client policy tests.
  * ============================================================
  */
-import {test} from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {hasAllowedRouteRole} from '../src/components/RequireRole';
+import { hasAllowedRouteRole } from '../src/components/RequireRole';
 
 test('platform administration rejects absent, malformed, standard and tenant roles', () => {
-  for (const claims of [null, undefined, {}, {role:'standard_user'}, {role:'tenant_admin'}, {role:'owner'}, {role:['super_admin']}, {superadmin:'true'}, {email:'admin@example.invalid'}]) {
+  for (const claims of [
+    null,
+    undefined,
+    {},
+    { role: 'standard_user' },
+    { role: 'tenant_admin' },
+    { role: 'owner' },
+    { role: ['super_admin'] },
+    { superadmin: 'true' },
+    { email: 'admin@example.invalid' },
+  ]) {
     assert.equal(hasAllowedRouteRole(claims, ['super_admin']), false);
   }
 });
 test('tenant administration admits tenant and super administrators only', () => {
-  assert.equal(hasAllowedRouteRole({role:'tenant_admin'}, ['tenant_admin','super_admin']), true);
-  assert.equal(hasAllowedRouteRole({role:'super_admin'}, ['tenant_admin','super_admin']), true);
-  assert.equal(hasAllowedRouteRole({role:'standard_user'}, ['tenant_admin','super_admin']), false);
+  assert.equal(
+    hasAllowedRouteRole({ role: 'tenant_admin' }, ['tenant_admin', 'super_admin']),
+    true
+  );
+  assert.equal(hasAllowedRouteRole({ role: 'super_admin' }, ['tenant_admin', 'super_admin']), true);
+  assert.equal(
+    hasAllowedRouteRole({ role: 'standard_user' }, ['tenant_admin', 'super_admin']),
+    false
+  );
 });
 test('existing trusted super-admin aliases remain permitted', () => {
-  for (const claims of [{role:'super_admin'}, {role:'superadmin'}, {superadmin:true}]) {
+  for (const claims of [{ role: 'super_admin' }, { role: 'superadmin' }, { superadmin: true }]) {
     assert.equal(hasAllowedRouteRole(claims, ['super_admin']), true);
   }
 });

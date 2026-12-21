@@ -29,10 +29,20 @@ import assert from 'node:assert/strict';
 import { findConflictMarkers } from './verify-no-conflict-markers.mjs';
 
 test('detects a START/END conflict marker pair with line numbers', () => {
-  const text = ['const a = 1;', '<<<<<<< HEAD', 'const b = 2;', '=======', 'const b = 3;', '>>>>>>> 0a781224 (sync)'].join('\n');
+  const text = [
+    'const a = 1;',
+    '<<<<<<< HEAD',
+    'const b = 2;',
+    '=======',
+    'const b = 3;',
+    '>>>>>>> 0a781224 (sync)',
+  ].join('\n');
   const hits = findConflictMarkers(text);
   assert.equal(hits.length, 2);
-  assert.deepEqual(hits.map((h) => h.line), [2, 6]);
+  assert.deepEqual(
+    hits.map((h) => h.line),
+    [2, 6]
+  );
 });
 
 test('ignores a Markdown setext heading underline', () => {

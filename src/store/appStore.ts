@@ -61,7 +61,7 @@ interface AppState {
   googleAccessToken: string | null;
   theme: Theme;
   isMapFullscreen: boolean;
-  
+
   // Actions
   setAuth: (user: User | null, googleAccessToken?: string | null) => void;
   setAuthLoading: (loading: boolean) => void;
@@ -75,15 +75,19 @@ export const useAppStore = create<AppState>((set) => ({
   isAuthenticated: false,
   authLoading: true,
   googleAccessToken: null,
-  theme: (typeof localStorage !== 'undefined' ? (localStorage.getItem('vite-ui-theme') as Theme) : undefined) || 'system',
+  theme:
+    (typeof localStorage !== 'undefined'
+      ? (localStorage.getItem('vite-ui-theme') as Theme)
+      : undefined) || 'system',
   isMapFullscreen: false,
 
-  setAuth: (user, googleAccessToken = null) => set({
-    user,
-    isAuthenticated: !!user,
-    googleAccessToken,
-    authLoading: false,
-  }),
+  setAuth: (user, googleAccessToken = null) =>
+    set({
+      user,
+      isAuthenticated: !!user,
+      googleAccessToken,
+      authLoading: false,
+    }),
   setAuthLoading: (loading) => set({ authLoading: loading }),
   setTheme: (theme) => {
     if (typeof localStorage !== 'undefined') {
@@ -92,11 +96,12 @@ export const useAppStore = create<AppState>((set) => ({
     set({ theme });
   },
   setIsMapFullscreen: (fullscreen) => set({ isMapFullscreen: fullscreen }),
-  logout: () => set({
-    user: null,
-    isAuthenticated: false,
-    googleAccessToken: null,
-  }),
+  logout: () =>
+    set({
+      user: null,
+      isAuthenticated: false,
+      googleAccessToken: null,
+    }),
 }));
 
 // Fine-grained selector hooks to avoid broad component re-renders (Phase 7)
@@ -104,4 +109,3 @@ export const useThemeSelector = () => useAppStore((s) => s.theme);
 export const useIsMapFullscreenSelector = () => useAppStore((s) => s.isMapFullscreen);
 export const useAuthUserSelector = () => useAppStore((s) => s.user);
 export const useAuthLoadingSelector = () => useAppStore((s) => s.authLoading);
-

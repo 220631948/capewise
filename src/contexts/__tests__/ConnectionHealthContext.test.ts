@@ -83,7 +83,9 @@ async function runCheckService(
         isOk = true;
       } catch (e: any) {
         errMsg = e.message || String(e);
-        if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e.code || e.message)) {
+        if (
+          ['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e.code || e.message)
+        ) {
           isOk = true;
         }
       }
@@ -165,7 +167,8 @@ async function runCheckService(
         ...service,
         status: 'degraded',
         lastChecked: new Date(),
-        errorMessage: e.name === 'AbortError' ? 'Probe timed out' : e.message || 'Network probe failed',
+        errorMessage:
+          e.name === 'AbortError' ? 'Probe timed out' : e.message || 'Network probe failed',
       };
     }
   } catch (error) {
@@ -410,8 +413,20 @@ async function runAllTests() {
   // Test 9: getServiceStatus resolves existing service status and defaults to offline
   await test('getServiceStatus - returns correct status for existing and unknown IDs', () => {
     const services: ServiceHealth[] = [
-      { id: 'firestore', name: 'Firebase', endpoint: 'Firestore', status: 'operational', lastChecked: null },
-      { id: 'cct-parcels', name: 'CCT Parcels', endpoint: '/parcels', status: 'degraded', lastChecked: null },
+      {
+        id: 'firestore',
+        name: 'Firebase',
+        endpoint: 'Firestore',
+        status: 'operational',
+        lastChecked: null,
+      },
+      {
+        id: 'cct-parcels',
+        name: 'CCT Parcels',
+        endpoint: '/parcels',
+        status: 'degraded',
+        lastChecked: null,
+      },
     ];
 
     assert.strictEqual(getServiceStatus(services, 'firestore'), 'operational');
@@ -439,7 +454,11 @@ async function runAllTests() {
     const p2 = runCheckAll(); // concurrency attempt should be ignored
     await Promise.all([p1, p2]);
 
-    assert.strictEqual(checkCount, 1, 'checkAllServices should skip execution when already checking');
+    assert.strictEqual(
+      checkCount,
+      1,
+      'checkAllServices should skip execution when already checking'
+    );
   });
 
   console.log(`\nSUMMARY: ${passed} passed, ${failed} failed.`);

@@ -59,7 +59,7 @@
  * ============================================================
  */
 
-import type * as maplibregl from "maplibre-gl";
+import type * as maplibregl from 'maplibre-gl';
 
 export const CAPE_TOWN_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -67,56 +67,55 @@ export const CAPE_TOWN_CENTER: [number, number] = [18.4241, -33.9249];
 export function buildStoryMapStyle(): maplibregl.StyleSpecification {
   return {
     version: 8,
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
     sources: {
       basemap: {
-        type: "raster",
+        type: 'raster',
         tiles: [
-          "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+          'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
-        attribution: "(c) Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+        attribution: '(c) Esri, HERE, Garmin, (c) OpenStreetMap contributors',
       },
       labels: {
-        type: "raster",
+        type: 'raster',
         tiles: [
-          "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+          'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
-        attribution: "(c) Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+        attribution: '(c) Esri, HERE, Garmin, (c) OpenStreetMap contributors',
       },
       hillshadeSrc: {
-        type: "raster-dem",
-        url: "https://demotiles.maplibre.org/terrain-tiles/tiles.json",
+        type: 'raster-dem',
+        url: 'https://demotiles.maplibre.org/terrain-tiles/tiles.json',
         tileSize: 256,
         maxzoom: 14,
-        attribution:
-          "DEM: MapLibre terrain tiles (preview); AWS Terrain Tiles contributors",
+        attribution: 'DEM: MapLibre terrain tiles (preview); AWS Terrain Tiles contributors',
       },
     },
     layers: [
       {
-        id: "basemap",
-        type: "raster",
-        source: "basemap",
-        paint: { "raster-opacity": 0.85 },
+        id: 'basemap',
+        type: 'raster',
+        source: 'basemap',
+        paint: { 'raster-opacity': 0.85 },
       },
       {
-        id: "hillshade",
-        type: "hillshade",
-        source: "hillshadeSrc",
+        id: 'hillshade',
+        type: 'hillshade',
+        source: 'hillshadeSrc',
         paint: {
-          "hillshade-exaggeration": 0.6,
-          "hillshade-shadow-color": "#0b1020",
-          "hillshade-highlight-color": "#3fb9f5",
-          "hillshade-accent-color": "#10243d",
+          'hillshade-exaggeration': 0.6,
+          'hillshade-shadow-color': '#0b1020',
+          'hillshade-highlight-color': '#3fb9f5',
+          'hillshade-accent-color': '#10243d',
         },
       },
       {
-        id: "labels",
-        type: "raster",
-        source: "labels",
-        paint: { "raster-opacity": 0.7 },
+        id: 'labels',
+        type: 'raster',
+        source: 'labels',
+        paint: { 'raster-opacity': 0.7 },
       },
     ],
   } as unknown as maplibregl.StyleSpecification;

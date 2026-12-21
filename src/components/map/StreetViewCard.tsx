@@ -80,7 +80,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
   heading = 0,
   pitch = 0,
   fov = 90,
-  className
+  className,
 }) => {
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -110,10 +110,12 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         const res = await fetch(`/api/property/streetview-availability?lat=${lat}&lng=${lng}`);
         if (!res.ok) throw new Error('Availability check failed');
         const data = await res.json();
-        
+
         if (data.available) {
           setAvailable(true);
-          setSrc(`/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`);
+          setSrc(
+            `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`
+          );
         } else {
           setAvailable(false);
           setLoading(false);
@@ -139,132 +141,150 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   return (
     <>
-    <div
-      role={available ? "button" : undefined}
-      tabIndex={available ? 0 : undefined}
-      aria-label={available ? "Expand Street View preview" : "Street View preview"}
-      className={cn(
-        "relative group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
-        className
-      )}
-      onClick={() => { if (available) setExpanded(true); }}
-      onKeyDown={(e) => {
-        if (available && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          setExpanded(true);
-        }
-      }}
-    >
-      <AnimatePresence mode="wait">
-        {loading && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-surface-50/80 backdrop-blur-sm"
-          >
-            <Loader2 className="w-6 h-6 animate-spin text-primary-500 mb-2" />
-            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">Scanning Frontage</span>
-          </motion.div>
+      <div
+        role={available ? 'button' : undefined}
+        tabIndex={available ? 0 : undefined}
+        aria-label={available ? 'Expand Street View preview' : 'Street View preview'}
+        className={cn(
+          'relative group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2',
+          className
         )}
-      </AnimatePresence>
+        onClick={() => {
+          if (available) setExpanded(true);
+        }}
+        onKeyDown={(e) => {
+          if (available && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            setExpanded(true);
+          }
+        }}
+      >
+        <AnimatePresence mode="wait">
+          {loading && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-surface-50/80 backdrop-blur-sm"
+            >
+              <Loader2 className="w-6 h-6 animate-spin text-primary-500 mb-2" />
+              <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">
+                Scanning Frontage
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      {!available && !loading ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-          <div className="w-12 h-12 rounded-full bg-surface-200 flex items-center justify-center mb-3">
-             <Camera className="w-6 h-6 text-surface-400" />
+        {!available && !loading ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
+            <div className="w-12 h-12 rounded-full bg-surface-200 flex items-center justify-center mb-3">
+              <Camera className="w-6 h-6 text-surface-400" />
+            </div>
+            <h4 className="text-sm font-bold text-surface-900 mb-1">Street View Unavailable</h4>
+            <p className="text-xs text-surface-500">
+              No panoramic data collected for this exact coordinate.
+            </p>
           </div>
-          <h4 className="text-sm font-bold text-surface-900 mb-1">Street View Unavailable</h4>
-          <p className="text-xs text-surface-500">No panoramic data collected for this exact coordinate.</p>
-        </div>
-      ) : available && src ? (
-        <>
-          <img 
-            src={src} 
-            alt="Street View" 
-            className={cn("w-full h-full object-cover transition-transform duration-700 group-", loading ? "opacity-0" : "opacity-100")}
-            onLoad={handleImageLoad}
-            onError={handleImageError}
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
-             <div className="flex items-center justify-between w-full">
+        ) : available && src ? (
+          <>
+            <img
+              src={src}
+              alt="Street View"
+              className={cn(
+                'w-full h-full object-cover transition-transform duration-700 group-',
+                loading ? 'opacity-0' : 'opacity-100'
+              )}
+              onLoad={handleImageLoad}
+              onError={handleImageError}
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
+              <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
-                   <div className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
-                      <MapPin className="w-3.5 h-3.5 text-primary-400" />
-                   </div>
-                   <span className="text-[10px] font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
+                  <div className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
+                    <MapPin className="w-3.5 h-3.5 text-primary-400" />
+                  </div>
+                  <span className="text-[10px] font-bold text-surface-100 uppercase tracking-wider">
+                    Property POV (Click to Expand)
+                  </span>
                 </div>
-                <button 
+                <button
                   type="button"
                   aria-label="Expand Street View preview"
                   title="Expand Street View preview"
                   className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center bg-surface-900/60 hover:bg-surface-900/80 text-surface-100 border border-surface-700/60 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer transition-colors"
-                  onClick={(e) => { e.stopPropagation(); setExpanded(true); }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpanded(true);
+                  }}
                 >
-                   <Maximize2 className="h-4 w-4" />
+                  <Maximize2 className="h-4 w-4" />
                 </button>
-             </div>
-          </div>
-        </>
-      ) : null}
-    </div>
-
-    {/* Immersive Lightbox Modal Container */}
-    <AnimatePresence>
-      {expanded && src && (
-        <motion.div
-          key="streetview-lightbox"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
-          onClick={() => setExpanded(false)}
-        >
-          <motion.div 
-            initial={{ scale: 0.95, y: 15 }}
-            animate={{ scale: 1, y: 0 }}
-            exit={{ scale: 0.95, y: 15 }}
-            className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200/70 dark:border-surface-700/60 rounded-2xl overflow-hidden shadow-2xl p-2.5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
-                  <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
-                </div>
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Ground-Level Visual Reference</h3>
-                  <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
-                </div>
               </div>
-              <button 
-                type="button"
-                aria-label="Close Street View preview"
-                onClick={() => setExpanded(false)}
-                className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
-              </button>
             </div>
+          </>
+        ) : null}
+      </div>
 
-            {/* Img Body */}
-            <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
-              <img 
-                src={`${src}&size=1024x768`} // Upgrade size for maximum detail
-                alt="Expanded Street View" 
-                className="w-full h-full object-contain"
-              />
-            </div>
+      {/* Immersive Lightbox Modal Container */}
+      <AnimatePresence>
+        {expanded && src && (
+          <motion.div
+            key="streetview-lightbox"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
+            onClick={() => setExpanded(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, y: 15 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.95, y: 15 }}
+              className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200/70 dark:border-surface-700/60 rounded-2xl overflow-hidden shadow-2xl p-2.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
+                    <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
+                      Ground-Level Visual Reference
+                    </h3>
+                    <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">
+                      Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close Street View preview"
+                  onClick={() => setExpanded(false)}
+                  className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
+                </button>
+              </div>
 
-            {/* Footer detail */}
-            <div className="p-3 bg-surface-100/70 dark:bg-surface-900/90 text-center text-[10px] text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 uppercase tracking-wider font-semibold font-mono">
-              Authorized static panoramas proxied securely via CoCT municipal registries
-            </div>
+              {/* Img Body */}
+              <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
+                <img
+                  src={`${src}&size=1024x768`} // Upgrade size for maximum detail
+                  alt="Expanded Street View"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+
+              {/* Footer detail */}
+              <div className="p-3 bg-surface-100/70 dark:bg-surface-900/90 text-center text-[10px] text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 uppercase tracking-wider font-semibold font-mono">
+                Authorized static panoramas proxied securely via CoCT municipal registries
+              </div>
+            </motion.div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
     </>
   );
 };

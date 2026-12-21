@@ -161,7 +161,8 @@ export function isNullIsland(coords: LngLatTuple): boolean {
 /** Range + Null-Island + NaN check. */
 export function isValidLngLat(coords: LngLatTuple): boolean {
   const [lng, lat] = coords;
-  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) return false;
+  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat))
+    return false;
   if (isNullIsland(coords)) return false;
   return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
 }
@@ -170,7 +171,10 @@ export function isValidLngLat(coords: LngLatTuple): boolean {
  * Throws structured error when coordinate violates AGENTS.md §2 guardrails.
  * Use in SpatialComputationService.calculateBuffer and cctOpenDataClient entry points.
  */
-export function assertValidLngLat(coords: LngLatTuple, context = 'coordinate'): asserts coords is LngLatTuple {
+export function assertValidLngLat(
+  coords: LngLatTuple,
+  context = 'coordinate'
+): asserts coords is LngLatTuple {
   const [lng, lat] = coords;
   if (Number.isNaN(lng) || Number.isNaN(lat)) {
     throw new Error(`[EPSG:4326] ${context} [${lng}, ${lat}] contains NaN — rejected.`);
@@ -179,7 +183,9 @@ export function assertValidLngLat(coords: LngLatTuple, context = 'coordinate'): 
     throw new Error(`[EPSG:4326] ${context} is Null Island [0, 0] — spatial calculation rejected.`);
   }
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    throw new Error(`[EPSG:4326] ${context} [${lng}, ${lat}] violates range lng[-180,180] lat[-90,90].`);
+    throw new Error(
+      `[EPSG:4326] ${context} [${lng}, ${lat}] violates range lng[-180,180] lat[-90,90].`
+    );
   }
 }
 
@@ -614,7 +620,8 @@ export function toFlatMapViewState(state: MapViewState): FlatMapViewState {
 }
 
 export function fromFlatMapViewState(flat: FlatMapViewState): MapViewState {
-  const { latitude, longitude, zoom, pitch, bearing, mapTheme, baseMap, defaultViews, opacities } = flat;
+  const { latitude, longitude, zoom, pitch, bearing, mapTheme, baseMap, defaultViews, opacities } =
+    flat;
   return {
     viewState: { latitude, longitude, zoom, pitch, bearing },
     mapTheme,
@@ -628,7 +635,16 @@ export function fromFlatMapViewState(flat: FlatMapViewState): MapViewState {
 // Feature selection & buffer state
 // ============================================================
 
-export type SelectionSource = 'click' | 'search' | 'buffer' | 'manual' | 'box' | 'lasso' | 'radius' | 'attribute' | 'intersection';
+export type SelectionSource =
+  | 'click'
+  | 'search'
+  | 'buffer'
+  | 'manual'
+  | 'box'
+  | 'lasso'
+  | 'radius'
+  | 'attribute'
+  | 'intersection';
 
 /**
  * Canonical feature/selection state — replaces fragmented
@@ -665,10 +681,34 @@ export function createBufferState(center: LngLatTuple, radiusKm: number): Buffer
     const reason = isNullIsland(center)
       ? 'Null Island [0,0] rejected: not a valid coordinate.'
       : `Center [${center[0]}, ${center[1]}] violates lng[-180,180] lat[-90,90].`;
-    return { center, radiusKm, unit: 'kilometers', geometry: null, isValid: false, error: reason, computedAt: new Date().toISOString() };
+    return {
+      center,
+      radiusKm,
+      unit: 'kilometers',
+      geometry: null,
+      isValid: false,
+      error: reason,
+      computedAt: new Date().toISOString(),
+    };
   }
   if (radiusKm <= 0) {
-    return { center, radiusKm, unit: 'kilometers', geometry: null, isValid: false, error: 'Radius must be > 0.', computedAt: new Date().toISOString() };
+    return {
+      center,
+      radiusKm,
+      unit: 'kilometers',
+      geometry: null,
+      isValid: false,
+      error: 'Radius must be > 0.',
+      computedAt: new Date().toISOString(),
+    };
   }
-  return { center, radiusKm, unit: 'kilometers', geometry: null, isValid: true, error: null, computedAt: new Date().toISOString() };
+  return {
+    center,
+    radiusKm,
+    unit: 'kilometers',
+    geometry: null,
+    isValid: true,
+    error: null,
+    computedAt: new Date().toISOString(),
+  };
 }

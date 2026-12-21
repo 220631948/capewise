@@ -49,9 +49,9 @@
  * ============================================================
  */
 
-import { execSync } from "node:child_process";
-import * as fs from "node:fs";
-import * as path from "node:path";
+import { execSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 interface PRLabel {
   id: string;
@@ -68,17 +68,17 @@ interface PRItem {
   baseRefName: string;
   isDraft: boolean;
   state: string;
-  mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   labels: PRLabel[];
   author?: {
     login: string;
     id: string;
   };
   files?: Array<{ path: string }>;
-  riskTier?: "LOW" | "MEDIUM" | "HIGH_RISK";
+  riskTier?: 'LOW' | 'MEDIUM' | 'HIGH_RISK';
   riskReasons?: string[];
-  provenance?: "Jules/Automated" | "Dependabot" | "Human/Manual";
-  localValidation?: "PASS" | "FAIL" | "SKIPPED" | "BLOCKED";
+  provenance?: 'Jules/Automated' | 'Dependabot' | 'Human/Manual';
+  localValidation?: 'PASS' | 'FAIL' | 'SKIPPED' | 'BLOCKED';
   recommendation?: string;
 }
 
@@ -88,8 +88,8 @@ interface ReconcileCache {
   prs: PRItem[];
 }
 
-const CACHE_DIR = ".ai-memory";
-const CACHE_FILE = path.join(CACHE_DIR, "jules-reconcile-cache.json");
+const CACHE_DIR = '.ai-memory';
+const CACHE_FILE = path.join(CACHE_DIR, 'jules-reconcile-cache.json');
 
 // Sensitive paths requiring manual security audit
 const SENSITIVE_PATTERNS = [
@@ -126,8 +126,8 @@ const JULES_BRANCH_PATTERNS = [
 function execCommand(cmd: string): string {
   try {
     return execSync(cmd, {
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
       maxBuffer: 10 * 1024 * 1024,
     }).trim();
   } catch (error: any) {
@@ -136,19 +136,22 @@ function execCommand(cmd: string): string {
   }
 }
 
-function classifyProvenance(pr: PRItem): "Jules/Automated" | "Dependabot" | "Human/Manual" {
-  if (pr.headRefName.includes("dependabot")) {
-    return "Dependabot";
+function classifyProvenance(pr: PRItem): 'Jules/Automated' | 'Dependabot' | 'Human/Manual' {
+  if (pr.headRefName.includes('dependabot')) {
+    return 'Dependabot';
   }
   for (const pattern of JULES_BRANCH_PATTERNS) {
     if (pattern.test(pr.headRefName)) {
-      return "Jules/Automated";
+      return 'Jules/Automated';
     }
   }
-  return "Human/Manual";
+  return 'Human/Manual';
 }
 
-function classifySecurityRisk(files: string[]): { riskTier: "LOW" | "MEDIUM" | "HIGH_RISK"; reasons: string[] } {
+function classifySecurityRisk(files: string[]): {
+  riskTier: 'LOW' | 'MEDIUM' | 'HIGH_RISK';
+  reasons: string[];
+} {
   const reasons: string[] = [];
 
   for (const file of files) {
@@ -161,14 +164,14 @@ function classifySecurityRisk(files: string[]): { riskTier: "LOW" | "MEDIUM" | "
   }
 
   if (reasons.length > 0) {
-    return { riskTier: "HIGH_RISK", reasons };
+    return { riskTier: 'HIGH_RISK', reasons };
   }
 
-  return { riskTier: "LOW", reasons: [] };
+  return { riskTier: 'LOW', reasons: [] };
 }
 
 function fetchOpenPullRequests(): PRItem[] {
-  console.log("Fetching open pull requests via GitHub CLI...");
+  console.log('Fetching open pull requests via GitHub CLI...');
   const raw = execCommand(
     'env -u GH_TOKEN -u GITHUB_TOKEN gh pr list --state open --limit 50 --json number,title,headRefName,headRefOid,baseRefName,isDraft,state,mergeable,labels,author'
   );
@@ -199,22 +202,22 @@ function enrichPullRequest(pr: PRItem): PRItem {
   pr.riskReasons = reasons;
 
   // Determine recommendation
-  const hasAutoMergeLabel = pr.labels.some((l) => l.name === "auto-merge");
-  const hasManualReviewLabel = pr.labels.some((l) => l.name === "manual-review");
-  const hasDoNotMergeLabel = pr.labels.some((l) => l.name === "do-not-merge");
+  const hasAutoMergeLabel = pr.labels.some((l) => l.name === 'auto-merge');
+  const hasManualReviewLabel = pr.labels.some((l) => l.name === 'manual-review');
+  const hasDoNotMergeLabel = pr.labels.some((l) => l.name === 'do-not-merge');
 
   if (hasDoNotMergeLabel) {
     pr.recommendation = "BLOCKED: 'do-not-merge' label present";
-  } else if (hasManualReviewLabel || pr.riskTier === "HIGH_RISK") {
-    pr.recommendation = "HOLD: Requires explicit human security review";
-  } else if (pr.mergeable === "CONFLICTING") {
-    pr.recommendation = "BLOCKED: Merge conflict with base branch";
+  } else if (hasManualReviewLabel || pr.riskTier === 'HIGH_RISK') {
+    pr.recommendation = 'HOLD: Requires explicit human security review';
+  } else if (pr.mergeable === 'CONFLICTING') {
+    pr.recommendation = 'BLOCKED: Merge conflict with base branch';
   } else if (pr.isDraft) {
-    pr.recommendation = "HOLD: Draft PR (needs promote after local check)";
-  } else if (hasAutoMergeLabel && pr.mergeable === "MERGEABLE") {
-    pr.recommendation = "ELIGIBLE: Ready for Gate M1 merge approval";
+    pr.recommendation = 'HOLD: Draft PR (needs promote after local check)';
+  } else if (hasAutoMergeLabel && pr.mergeable === 'MERGEABLE') {
+    pr.recommendation = 'ELIGIBLE: Ready for Gate M1 merge approval';
   } else {
-    pr.recommendation = "PENDING: Needs triage label (auto-merge or manual-review)";
+    pr.recommendation = 'PENDING: Needs triage label (auto-merge or manual-review)';
   }
 
   return pr;
@@ -223,72 +226,76 @@ function enrichPullRequest(pr: PRItem): PRItem {
 function generateReport(prs: PRItem[], masterSha: string): string {
   const lines: string[] = [];
 
-  lines.push("# CapeWise Local PR Reconciliation & Merge-Readiness Report");
-  lines.push(`> **Generated:** ${new Date().toISOString()} | **Base SHA:** \`${masterSha.slice(0, 7)}\``);
-  lines.push("> **Execution Mode:** Strict Zero-Cost (R0) Local Automation");
-  lines.push("");
+  lines.push('# CapeWise Local PR Reconciliation & Merge-Readiness Report');
+  lines.push(
+    `> **Generated:** ${new Date().toISOString()} | **Base SHA:** \`${masterSha.slice(0, 7)}\``
+  );
+  lines.push('> **Execution Mode:** Strict Zero-Cost (R0) Local Automation');
+  lines.push('');
 
   // Summary statistics
   const total = prs.length;
-  const eligible = prs.filter((p) => p.recommendation?.startsWith("ELIGIBLE")).length;
-  const highRisk = prs.filter((p) => p.riskTier === "HIGH_RISK").length;
-  const conflicting = prs.filter((p) => p.mergeable === "CONFLICTING").length;
+  const eligible = prs.filter((p) => p.recommendation?.startsWith('ELIGIBLE')).length;
+  const highRisk = prs.filter((p) => p.riskTier === 'HIGH_RISK').length;
+  const conflicting = prs.filter((p) => p.mergeable === 'CONFLICTING').length;
   const draft = prs.filter((p) => p.isDraft).length;
 
-  lines.push("## Summary");
+  lines.push('## Summary');
   lines.push(`- **Total Open PRs:** ${total}`);
   lines.push(`- **Eligible for Approval (Gate M1):** ${eligible}`);
   lines.push(`- **High Risk / Security Hold:** ${highRisk}`);
   lines.push(`- **Conflicting (Needs Update/Rebase):** ${conflicting}`);
   lines.push(`- **Draft PRs:** ${draft}`);
-  lines.push("");
+  lines.push('');
 
-  lines.push("## Detailed PR Inventory & Disposition Table");
-  lines.push("");
-  lines.push("| PR# | Title | Provenance | Risk | Mergeable | Draft | Labels | Recommendation |");
-  lines.push("|:---:|:------|:----------:|:----:|:---------:|:-----:|:------:|:---------------|");
+  lines.push('## Detailed PR Inventory & Disposition Table');
+  lines.push('');
+  lines.push('| PR# | Title | Provenance | Risk | Mergeable | Draft | Labels | Recommendation |');
+  lines.push('|:---:|:------|:----------:|:----:|:---------:|:-----:|:------:|:---------------|');
 
   for (const pr of prs) {
-    const titleSnippet = pr.title.replace(/\|/g, "-").slice(0, 48);
-    const labelNames = pr.labels.map((l) => `\`${l.name}\``).join(" ") || "*(none)*";
-    const riskBadge = pr.riskTier === "HIGH_RISK" ? "🔴 High" : "🟢 Low";
+    const titleSnippet = pr.title.replace(/\|/g, '-').slice(0, 48);
+    const labelNames = pr.labels.map((l) => `\`${l.name}\``).join(' ') || '*(none)*';
+    const riskBadge = pr.riskTier === 'HIGH_RISK' ? '🔴 High' : '🟢 Low';
     const mergeableBadge =
-      pr.mergeable === "MERGEABLE"
-        ? "✅ Clean"
-        : pr.mergeable === "CONFLICTING"
-        ? "⚠️ Conflict"
-        : "❓ Unknown";
+      pr.mergeable === 'MERGEABLE'
+        ? '✅ Clean'
+        : pr.mergeable === 'CONFLICTING'
+          ? '⚠️ Conflict'
+          : '❓ Unknown';
 
     lines.push(
       `| [#${pr.number}](https://github.com/220631948/capewise/pull/${pr.number}) | ${titleSnippet} | ${pr.provenance} | ${riskBadge} | ${mergeableBadge} | ${pr.isDraft} | ${labelNames} | ${pr.recommendation} |`
     );
   }
 
-  lines.push("");
-  lines.push("## Gate M1: Human Approval Gate");
-  lines.push("Per repository safety invariant, no PR may be merged without explicit maintainer authorization.");
-  lines.push("To merge eligible low-risk PRs after inspecting this report:");
-  lines.push("```bash");
-  lines.push("# Single PR squash merge after manual verification:");
-  lines.push("env -u GH_TOKEN -u GITHUB_TOKEN gh pr merge <PR_NUM> --squash");
-  lines.push("```");
+  lines.push('');
+  lines.push('## Gate M1: Human Approval Gate');
+  lines.push(
+    'Per repository safety invariant, no PR may be merged without explicit maintainer authorization.'
+  );
+  lines.push('To merge eligible low-risk PRs after inspecting this report:');
+  lines.push('```bash');
+  lines.push('# Single PR squash merge after manual verification:');
+  lines.push('env -u GH_TOKEN -u GITHUB_TOKEN gh pr merge <PR_NUM> --squash');
+  lines.push('```');
 
-  return lines.join("\n");
+  return lines.join('\n');
 }
 
 function main() {
   const args = process.argv.slice(2);
-  const jsonOnly = args.includes("--json");
-  const reportPath = args.find((a) => a.startsWith("--output="))?.split("=")[1];
+  const jsonOnly = args.includes('--json');
+  const reportPath = args.find((a) => a.startsWith('--output='))?.split('=')[1];
 
-  console.log("=== CapeWise Jules Local Reconcile Tool (R0 Mode) ===");
+  console.log('=== CapeWise Jules Local Reconcile Tool (R0 Mode) ===');
 
   // Get current master SHA
-  let masterSha = "unknown";
+  let masterSha = 'unknown';
   try {
-    masterSha = execCommand("git rev-parse origin/master");
+    masterSha = execCommand('git rev-parse origin/master');
   } catch {
-    masterSha = execCommand("git rev-parse HEAD");
+    masterSha = execCommand('git rev-parse HEAD');
   }
 
   // Fetch open PRs
@@ -310,20 +317,20 @@ function main() {
     prs: enrichedPrs,
   };
 
-  fs.writeFileSync(CACHE_FILE, JSON.stringify(cacheData, null, 2), "utf-8");
+  fs.writeFileSync(CACHE_FILE, JSON.stringify(cacheData, null, 2), 'utf-8');
   console.log(`✓ Reconciliation state cached to ${CACHE_FILE}`);
 
   const report = generateReport(enrichedPrs, masterSha);
 
   if (reportPath) {
-    fs.writeFileSync(reportPath, report, "utf-8");
+    fs.writeFileSync(reportPath, report, 'utf-8');
     console.log(`✓ Markdown readiness report written to ${reportPath}`);
   }
 
   if (jsonOnly) {
     console.log(JSON.stringify(enrichedPrs, null, 2));
   } else {
-    console.log("\n" + report);
+    console.log('\n' + report);
   }
 }
 

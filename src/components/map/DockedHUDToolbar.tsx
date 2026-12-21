@@ -146,7 +146,14 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         }
       }
     },
-    [activePrimaryTool, setActivePrimaryTool, setBufferPanelOpen, setShowBuffer, onToggleBuffer, onToggleMeasure]
+    [
+      activePrimaryTool,
+      setActivePrimaryTool,
+      setBufferPanelOpen,
+      setShowBuffer,
+      onToggleBuffer,
+      onToggleMeasure,
+    ]
   );
 
   const handleToggleLegend = useCallback(() => {
@@ -247,7 +254,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       <DropdownMenu open={selectMenuOpen} onOpenChange={setSelectMenuOpen}>
         {onSelectionModeChange ? (
           <DropdownMenuTrigger asChild>{selectButton}</DropdownMenuTrigger>
-        ) : selectButton}
+        ) : (
+          selectButton
+        )}
         {onSelectionModeChange && (
           <DropdownMenuContent
             align="start"
@@ -261,7 +270,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                selectionMode === 'single' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                selectionMode === 'single'
+                  ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white'
+                  : 'text-surface-900'
               )}
             >
               <MousePointer className="w-3.5 h-3.5" />
@@ -274,7 +285,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                selectionMode === 'multi' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                selectionMode === 'multi'
+                  ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white'
+                  : 'text-surface-900'
               )}
             >
               <Users className="w-3.5 h-3.5" />
@@ -287,7 +300,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                selectionMode === 'lasso' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                selectionMode === 'lasso'
+                  ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white'
+                  : 'text-surface-900'
               )}
             >
               <Hexagon className="w-3.5 h-3.5" />
@@ -300,7 +315,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                selectionMode === 'box' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                selectionMode === 'box'
+                  ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white'
+                  : 'text-surface-900'
               )}
             >
               <Square className="w-3.5 h-3.5" />
@@ -313,7 +330,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       {/* Selected Count Badge & Clear */}
       {selectedCount > 0 && (
         <div className="flex shrink-0 items-center gap-1 pl-1 pr-1.5 bg-primary-950/80 border border-primary-500/40 rounded-lg text-primary-300 text-xs font-bold">
-          <span className="px-1.5 py-0.5 rounded bg-primary-500/20 text-[11px]">{selectedCount}</span>
+          <span className="px-1.5 py-0.5 rounded bg-primary-500/20 text-[11px]">
+            {selectedCount}
+          </span>
           {onClearSelection && (
             <button
               type="button"
@@ -368,7 +387,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       <DropdownMenu open={drawMenuOpen} onOpenChange={setDrawMenuOpen}>
         {onDrawModeChange ? (
           <DropdownMenuTrigger asChild>{drawButton}</DropdownMenuTrigger>
-        ) : drawButton}
+        ) : (
+          drawButton
+        )}
         {onDrawModeChange && (
           <DropdownMenuContent
             align="start"
@@ -382,7 +403,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                drawMode === 'draw_point' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                drawMode === 'draw_point'
+                  ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white'
+                  : 'text-surface-900'
               )}
             >
               <Pencil className="w-3.5 h-3.5" />
@@ -395,7 +418,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                drawMode === 'draw_line_string' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                drawMode === 'draw_line_string'
+                  ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white'
+                  : 'text-surface-900'
               )}
             >
               <Ruler className="w-3.5 h-3.5" />
@@ -408,7 +433,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                drawMode === 'draw_polygon' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                drawMode === 'draw_polygon'
+                  ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white'
+                  : 'text-surface-900'
               )}
             >
               <Hexagon className="w-3.5 h-3.5" />
@@ -421,7 +448,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                drawMode === 'draw_rectangle' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                drawMode === 'draw_rectangle'
+                  ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white'
+                  : 'text-surface-900'
               )}
             >
               <Square className="w-3.5 h-3.5" />

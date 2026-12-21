@@ -97,42 +97,48 @@ export function useWatchlists() {
       return;
     }
 
-    const qw = query(
-      collection(db, 'watchlists'),
-      where('ownerUid', '==', user.uid)
-    );
+    const qw = query(collection(db, 'watchlists'), where('ownerUid', '==', user.uid));
 
-    const qm = query(
-      collection(db, 'match_logs'),
-      where('ownerUid', '==', user.uid)
-    );
+    const qm = query(collection(db, 'match_logs'), where('ownerUid', '==', user.uid));
 
     const unsubs: (() => void)[] = [];
 
     unsubs.push(
-      onSnapshot(qw, (snap) => {
-        setWatchlists(snap.docs.map(d => ({ id: d.id, ...d.data() } as Watchlist)));
-      }, (err) => {
-        console.warn("Watchlists listener error:", err.message);
-      })
+      onSnapshot(
+        qw,
+        (snap) => {
+          setWatchlists(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Watchlist));
+        },
+        (err) => {
+          console.warn('Watchlists listener error:', err.message);
+        }
+      )
     );
 
     unsubs.push(
-      onSnapshot(qm, (snap) => {
-        setMatchLogs(snap.docs.map(d => ({ id: d.id, ...d.data() } as MatchLog)));
-        setIsLoading(false);
-      }, (err) => {
-        console.warn("Match logs listener error:", err.message);
-        setIsLoading(false);
-      })
+      onSnapshot(
+        qm,
+        (snap) => {
+          setMatchLogs(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as MatchLog));
+          setIsLoading(false);
+        },
+        (err) => {
+          console.warn('Match logs listener error:', err.message);
+          setIsLoading(false);
+        }
+      )
     );
 
     return () => {
-      unsubs.forEach(fn => fn());
+      unsubs.forEach((fn) => fn());
     };
   }, [user?.uid]);
 
-  const createWatchlist = async (name: string, filters: WatchlistFilters, alertsEnabled = false): Promise<string> => {
+  const createWatchlist = async (
+    name: string,
+    filters: WatchlistFilters,
+    alertsEnabled = false
+  ): Promise<string> => {
     if (!user) throw new Error('Not authenticated');
 
     // Optimistic add
@@ -146,34 +152,43 @@ export function useWatchlists() {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    setWatchlists(prev => [...prev, optimisticWatchlist]);
+    setWatchlists((prev) => [...prev, optimisticWatchlist]);
 
     try {
       const newDocRef = doc(collection(db, 'watchlists'));
       await setDoc(newDocRef, { ...optimisticWatchlist, id: newDocRef.id });
       // Replace optimistic placeholder with the real server-assigned id
-      setWatchlists(prev => prev.map(w => w.id === optimisticId ? { ...w, id: newDocRef.id } : w));
+      setWatchlists((prev) =>
+        prev.map((w) => (w.id === optimisticId ? { ...w, id: newDocRef.id } : w))
+      );
       return newDocRef.id;
     } catch (err) {
       // Rollback: remove the optimistic entry
-      setWatchlists(prev => prev.filter(w => w.id !== optimisticId));
+      setWatchlists((prev) => prev.filter((w) => w.id !== optimisticId));
       throw err;
     }
   };
 
   const updateWatchlist = async (id: string, updates: Partial<Watchlist>): Promise<void> => {
     if (!user) throw new Error('Not authenticated');
-    const prevData = watchlists.find(w => w.id === id) ? { ...watchlists.find(w => w.id === id)! } : null;
+    const prevData = watchlists.find((w) => w.id === id)
+      ? { ...watchlists.find((w) => w.id === id)! }
+      : null;
 
     // Optimistic update
-    setWatchlists(prev => prev.map(w => w.id === id ? { ...w, ...updates, updatedAt: new Date().toISOString() } : w));
+    setWatchlists((prev) =>
+      prev.map((w) => (w.id === id ? { ...w, ...updates, updatedAt: new Date().toISOString() } : w))
+    );
 
     try {
-      await updateDoc(doc(db, 'watchlists', id), { ...updates, updatedAt: new Date().toISOString() });
+      await updateDoc(doc(db, 'watchlists', id), {
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      });
     } catch (err) {
       // Rollback: restore previous snapshot
       if (prevData) {
-        setWatchlists(prev => prev.map(w => w.id === id ? prevData : w));
+        setWatchlists((prev) => prev.map((w) => (w.id === id ? prevData : w)));
       }
       throw err;
     }
@@ -182,10 +197,10 @@ export function useWatchlists() {
   const deleteWatchlist = async (id: string): Promise<void> => {
     if (!user) throw new Error('Not authenticated');
     const prev = watchlists;
-    const removed = prev.find(w => w.id === id);
+    const removed = prev.find((w) => w.id === id);
 
     // Optimistic delete
-    setWatchlists(prev => prev.filter(w => w.id !== id));
+    setWatchlists((prev) => prev.filter((w) => w.id !== id));
 
     try {
       await deleteDoc(doc(db, 'watchlists', id));

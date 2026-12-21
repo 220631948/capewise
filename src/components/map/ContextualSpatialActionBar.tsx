@@ -52,17 +52,17 @@
  */
 
 import React, { useState } from 'react';
-import { 
-  Compass, 
-  Layers, 
-  Calculator, 
-  Loader2, 
-  MapPin, 
+import {
+  Compass,
+  Layers,
+  Calculator,
+  Loader2,
+  MapPin,
   X,
   Briefcase,
   Sliders,
   ShieldCheck,
-  Scale
+  Scale,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -93,7 +93,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
   projectId = 'proj-active',
   onClose,
   onEvidenceCreated,
-  onOpenSuitability
+  onOpenSuitability,
 }) => {
   const [activeCalculation, setActiveCalculation] = useState<string | null>(null);
   const { user } = useAuth();
@@ -104,8 +104,11 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
     setActiveCalculation(`buffer-${radiusMeters}`);
     try {
       // 1. Deterministic buffer execution
-      const bufferPolygon = SpatialComputationService.calculateBuffer(coordinates, radiusMeters / 1000);
-      
+      const bufferPolygon = SpatialComputationService.calculateBuffer(
+        coordinates,
+        radiusMeters / 1000
+      );
+
       // 2. Register evidence item
       const newEv = EvidenceFindingService.createEvidenceItem({
         projectId,
@@ -117,22 +120,22 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
         sourceName: 'Turf.js Geodesic Point Buffer',
         collectorUid: user?.uid || 'analyst-authenticated',
         method: 'Turf.js Point Buffer',
-        verified: true
+        verified: true,
       });
 
       if (onEvidenceCreated) {
         onEvidenceCreated(newEv);
       }
       toast({
-        title: "Spatial Buffer Computed",
-        description: `Created ${radiusMeters}m geodesic buffer for Erf ${selectedParcel.erfNumber}.`
+        title: 'Spatial Buffer Computed',
+        description: `Created ${radiusMeters}m geodesic buffer for Erf ${selectedParcel.erfNumber}.`,
       });
       setTimeout(() => setActiveCalculation(null), 1500);
     } catch (err: any) {
       toast({
-        title: "Buffer Calculation Failed",
-        description: err.message || "An unexpected spatial error occurred.",
-        variant: "destructive"
+        title: 'Buffer Calculation Failed',
+        description: err.message || 'An unexpected spatial error occurred.',
+        variant: 'destructive',
       });
       setActiveCalculation(null);
     }
@@ -143,7 +146,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
     try {
       const valZar = selectedParcel.valuationZar || 1450000;
       const zoning = selectedParcel.zoningCode || 'SR1';
-      
+
       // 1. Deterministic CoCT calculation
       const valMatrix = SpatialComputationService.computeValuationMatrix(valZar, zoning, '2025');
 
@@ -158,22 +161,22 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
         sourceName: 'CoCT Statutory Valuation Roll',
         collectorUid: user?.uid || 'analyst-authenticated',
         method: 'CoCT Sliding-Tier Rates Formula',
-        verified: true
+        verified: true,
       });
 
       if (onEvidenceCreated) {
         onEvidenceCreated(newEv);
       }
       toast({
-        title: "Municipal Valuation Processed",
-        description: `Calculated monthly rates (R${valMatrix.monthlyPropertyRatesZar.toFixed(0)}/mo) under ${valMatrix.band.tier}.`
+        title: 'Municipal Valuation Processed',
+        description: `Calculated monthly rates (R${valMatrix.monthlyPropertyRatesZar.toFixed(0)}/mo) under ${valMatrix.band.tier}.`,
       });
       setTimeout(() => setActiveCalculation(null), 1500);
     } catch (err: any) {
       toast({
-        title: "Valuation Calculation Failed",
-        description: err.message || "An unexpected valuation error occurred.",
-        variant: "destructive"
+        title: 'Valuation Calculation Failed',
+        description: err.message || 'An unexpected valuation error occurred.',
+        variant: 'destructive',
       });
       setActiveCalculation(null);
     }
@@ -190,7 +193,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
         value: valZar,
         stage: 'lead' as const,
         priority: 'Medium' as const,
-        notes: `Zoning: ${selectedParcel.zoningCode || 'SR1'} • Extent: ${selectedParcel.extentM2 || (selectedParcel as any).areaSqm || 0}m²`
+        notes: `Zoning: ${selectedParcel.zoningCode || 'SR1'} • Extent: ${selectedParcel.extentM2 || (selectedParcel as any).areaSqm || 0}m²`,
       };
 
       try {
@@ -202,15 +205,15 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
       window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealPayload }));
 
       toast({
-        title: "Deal Added to Pipeline",
-        description: `Created acquisition deal for Erf ${selectedParcel.erfNumber} (${selectedParcel.suburb}).`
+        title: 'Deal Added to Pipeline',
+        description: `Created acquisition deal for Erf ${selectedParcel.erfNumber} (${selectedParcel.suburb}).`,
       });
       setTimeout(() => setActiveCalculation(null), 1500);
     } catch (err: any) {
       toast({
-        title: "Failed to Create Deal",
+        title: 'Failed to Create Deal',
         description: err.message,
-        variant: "destructive"
+        variant: 'destructive',
       });
       setActiveCalculation(null);
     }
@@ -224,9 +227,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           <MapPin className="w-4 h-4" />
         </div>
         <div>
-          <div className="font-bold text-surface-50">
-            Erf {selectedParcel.erfNumber}
-          </div>
+          <div className="font-bold text-surface-50">Erf {selectedParcel.erfNumber}</div>
           <div className="text-[10px] text-surface-300 font-mono">
             {selectedParcel.suburb} • {selectedParcel.zoningCode || 'SR1'}
           </div>
@@ -294,9 +295,11 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           variant="outline"
           onClick={() => {
             if (onOpenSuitability) onOpenSuitability();
-            window.dispatchEvent(new CustomEvent('capewise:open-suitability-studio', { 
-              detail: { selectedParcel, coordinates } 
-            }));
+            window.dispatchEvent(
+              new CustomEvent('capewise:open-suitability-studio', {
+                detail: { selectedParcel, coordinates },
+              })
+            );
           }}
           className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-primary-600/20 text-primary-300 border-primary-500/40 cursor-pointer font-semibold shadow-sm"
         >
@@ -308,9 +311,11 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           size="sm"
           variant="outline"
           onClick={() => {
-            window.dispatchEvent(new CustomEvent('capewise:open-valuation-appeal', { 
-              detail: { selectedParcel, coordinates } 
-            }));
+            window.dispatchEvent(
+              new CustomEvent('capewise:open-valuation-appeal', {
+                detail: { selectedParcel, coordinates },
+              })
+            );
           }}
           className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-state-warning/20 text-state-warning border-state-warning/40 cursor-pointer font-semibold shadow-sm"
         >

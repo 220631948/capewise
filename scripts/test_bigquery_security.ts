@@ -23,11 +23,23 @@ describe('BigQuery Area Summary Security Fix', () => {
     const serverCode = fs.readFileSync('server.ts', 'utf8');
 
     // Verify parameterized query usage
-    assert.match(serverCode, /ST_GEOGPOINT\(@minLng, @minLat\)/, 'Query must use named parameters @minLng, @minLat');
-    assert.match(serverCode, /params:\s*\{\s*minLng,\s*minLat,\s*maxLng,\s*maxLat\s*\}/, 'bqClient.query options must pass params object');
+    assert.match(
+      serverCode,
+      /ST_GEOGPOINT\(@minLng, @minLat\)/,
+      'Query must use named parameters @minLng, @minLat'
+    );
+    assert.match(
+      serverCode,
+      /params:\s*\{\s*minLng,\s*minLat,\s*maxLng,\s*maxLat\s*\}/,
+      'bqClient.query options must pass params object'
+    );
 
     // Verify string interpolation was removed from query
-    assert.doesNotMatch(serverCode, /ST_GEOGPOINT\(\$\{bbox\[0\]\}, \$\{bbox\[1\]\}\)/, 'Interpolated bbox string coordinates must be removed');
+    assert.doesNotMatch(
+      serverCode,
+      /ST_GEOGPOINT\(\$\{bbox\[0\]\}, \$\{bbox\[1\]\}\)/,
+      'Interpolated bbox string coordinates must be removed'
+    );
 
     // Verify spatial bbox validation checks
     assert.match(serverCode, /SpatialBoundaryFailure/, 'Must check EPSG:4326 bounds');

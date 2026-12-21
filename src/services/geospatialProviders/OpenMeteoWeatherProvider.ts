@@ -51,7 +51,7 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   GeospatialLayerMetadata,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
 
@@ -74,35 +74,37 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
   public readonly id = 'open-meteo-weather-provider';
   public readonly name = 'Open-Meteo Weather Intelligence';
   public readonly sourceType = 'open_meteo' as const;
-  public readonly description = 'Real-time hyper-local atmospheric conditions and flood-risk precipitation indicators.';
+  public readonly description =
+    'Real-time hyper-local atmospheric conditions and flood-risk precipitation indicators.';
   public readonly defaultAttribution = 'Weather data by Open-Meteo.com (CC BY 4.0)';
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const start = Date.now();
     try {
       // Probe with Cape Town City Bowl coordinates [-18.4241, -33.9249]
-      const url = 'https://api.open-meteo.com/v1/forecast?latitude=-33.9249&longitude=18.4241&current=temperature_2m';
+      const url =
+        'https://api.open-meteo.com/v1/forecast?latitude=-33.9249&longitude=18.4241&current=temperature_2m';
       const response = await fetch(url);
       if (!response.ok) {
         return {
           status: 'degraded',
           message: `Open-Meteo returned HTTP ${response.status}`,
           lastChecked: new Date().toISOString(),
-          latencyMs: Date.now() - start
+          latencyMs: Date.now() - start,
         };
       }
       return {
         status: 'ready',
         message: 'Open-Meteo API is responsive and healthy',
         lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - start
+        latencyMs: Date.now() - start,
       };
     } catch (err: unknown) {
       return {
         status: 'offline',
         message: (err as Error)?.message || 'Network failure reaching Open-Meteo API',
         lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - start
+        latencyMs: Date.now() - start,
       };
     }
   }
@@ -122,7 +124,7 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
       spatialCoverage: 'City of Cape Town & Western Cape',
       updateFrequency: '15 minutes',
       documentationUrl: 'https://open-meteo.com/en/docs',
-      tags: ['weather', 'temperature', 'precipitation', 'flood-risk', 'wind']
+      tags: ['weather', 'temperature', 'precipitation', 'flood-risk', 'wind'],
     };
 
     return [
@@ -138,14 +140,14 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
         renderType: 'vector_geojson',
         metadata: meta,
         isConfigured: true,
-        featured: true
-      }
+        featured: true,
+      },
     ];
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
     const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
+    const match = layers.find((l) => l.id === layerId);
     return match ? match.metadata : null;
   }
 
@@ -155,13 +157,17 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
   public async getObservation(lon: number, lat: number) {
     // Null-Island and spatial boundary guardrails
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
+      throw new Error(
+        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`
+      );
     }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
     }
     if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`);
+      throw new Error(
+        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`
+      );
     }
 
     const gridKey = `weather_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}`;
@@ -196,40 +202,61 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
           conditionDescription: this.translateWmoCode(weatherCode),
           isDay: Boolean(current.is_day),
           timestamp: current.time ?? new Date().toISOString(),
-          stationCoordinates: [lon, lat]
+          stationCoordinates: [lon, lat],
         };
       },
       {
         ttlMs: 5 * 60 * 1000, // 5 minutes fresh
         staleWhileRevalidateMs: 30 * 60 * 1000, // 30 minutes stale grace
-        sourceAttribution: this.defaultAttribution
+        sourceAttribution: this.defaultAttribution,
       }
     );
   }
 
   public translateWmoCode(code: number): string {
     switch (code) {
-      case 0: return 'Clear sky';
-      case 1: return 'Mainly clear';
-      case 2: return 'Partly cloudy';
-      case 3: return 'Overcast';
-      case 45: return 'Fog';
-      case 48: return 'Depositing rime fog';
-      case 51: return 'Light drizzle';
-      case 53: return 'Moderate drizzle';
-      case 55: return 'Dense drizzle';
-      case 61: return 'Slight rain';
-      case 63: return 'Moderate rain';
-      case 65: return 'Heavy rain';
-      case 71: return 'Slight snow';
-      case 77: return 'Snow grains';
-      case 80: return 'Slight rain showers';
-      case 81: return 'Moderate rain showers';
-      case 82: return 'Violent rain showers';
-      case 95: return 'Thunderstorm';
-      case 96: return 'Thunderstorm with slight hail';
-      case 99: return 'Thunderstorm with heavy hail';
-      default: return 'Variable conditions';
+      case 0:
+        return 'Clear sky';
+      case 1:
+        return 'Mainly clear';
+      case 2:
+        return 'Partly cloudy';
+      case 3:
+        return 'Overcast';
+      case 45:
+        return 'Fog';
+      case 48:
+        return 'Depositing rime fog';
+      case 51:
+        return 'Light drizzle';
+      case 53:
+        return 'Moderate drizzle';
+      case 55:
+        return 'Dense drizzle';
+      case 61:
+        return 'Slight rain';
+      case 63:
+        return 'Moderate rain';
+      case 65:
+        return 'Heavy rain';
+      case 71:
+        return 'Slight snow';
+      case 77:
+        return 'Snow grains';
+      case 80:
+        return 'Slight rain showers';
+      case 81:
+        return 'Moderate rain showers';
+      case 82:
+        return 'Violent rain showers';
+      case 95:
+        return 'Thunderstorm';
+      case 96:
+        return 'Thunderstorm with slight hail';
+      case 99:
+        return 'Thunderstorm with heavy hail';
+      default:
+        return 'Variable conditions';
     }
   }
 }

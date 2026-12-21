@@ -125,13 +125,16 @@ export async function buildSampleSeaPointPdfBytes(): Promise<Uint8Array> {
     color: rgb(1, 1, 1),
   });
 
-  page1.drawText('SAMPLE - REDACTED SEA POINT EXAMPLE (NON-STATUTORY)  |  PAGE 1: TIER 1 FACT PACK (R199)', {
-    x: 36,
-    y: pageHeight - 52,
-    size: 8.5,
-    font: fontRegular,
-    color: rgb(0.95, 0.98, 1),
-  });
+  page1.drawText(
+    'SAMPLE - REDACTED SEA POINT EXAMPLE (NON-STATUTORY)  |  PAGE 1: TIER 1 FACT PACK (R199)',
+    {
+      x: 36,
+      y: pageHeight - 52,
+      size: 8.5,
+      font: fontRegular,
+      color: rgb(0.95, 0.98, 1),
+    }
+  );
 
   let y = pageHeight - 104;
 
@@ -159,7 +162,12 @@ export async function buildSampleSeaPointPdfBytes(): Promise<Uint8Array> {
     ['Registered Owner:', 'REDACTED (SAMPLE - No owner PI displayed)'],
     ['Illustrative Extent:', '480 m2 (Illustrative residential parcel extent)'],
     ['DMS 2015 Zoning:', 'SR1 / GR2 Illustrative Sample Precinct'],
-    ['POPIA Status Gate:', WD_STAT_01_NO_PI_CLEARED ? 'Legal clearance recorded' : 'Owner details redacted in sample preview (WD-STAT-01 pending counsel sign-off)'],
+    [
+      'POPIA Status Gate:',
+      WD_STAT_01_NO_PI_CLEARED
+        ? 'Legal clearance recorded'
+        : 'Owner details redacted in sample preview (WD-STAT-01 pending counsel sign-off)',
+    ],
   ];
 
   let rowY = y - 40;
@@ -253,13 +261,16 @@ export async function buildSampleSeaPointPdfBytes(): Promise<Uint8Array> {
     color: rgb(1, 1, 1),
   });
 
-  page2.drawText('SAMPLE - REDACTED SEA POINT EXAMPLE (NON-STATUTORY)  |  PAGE 2: PERMITWISE FEASIBILITY', {
-    x: 36,
-    y: pageHeight - 52,
-    size: 8.5,
-    font: fontRegular,
-    color: rgb(0.85, 0.9, 0.96),
-  });
+  page2.drawText(
+    'SAMPLE - REDACTED SEA POINT EXAMPLE (NON-STATUTORY)  |  PAGE 2: PERMITWISE FEASIBILITY',
+    {
+      x: 36,
+      y: pageHeight - 52,
+      size: 8.5,
+      font: fontRegular,
+      color: rgb(0.85, 0.9, 0.96),
+    }
+  );
 
   let y2 = pageHeight - 108;
   page2.drawText('INCLUDED IN TIER 2 BEYOND TIER 1 (ERF 0000-SAMPLE ILLUSTRATION)', {

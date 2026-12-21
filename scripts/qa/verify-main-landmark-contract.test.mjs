@@ -75,7 +75,7 @@ const MAIN_ROLE = /role=(?:"main"|'main')/;
  */
 function componentBody(source, identifier) {
   const declaration = new RegExp(
-    `(?:const|function|let|var)\\s+${identifier}\\s*(?::[^=]*)?=`,
+    `(?:const|function|let|var)\\s+${identifier}\\s*(?::[^=]*)?=`
   ).exec(source);
   if (!declaration) return '';
 
@@ -131,18 +131,14 @@ test('LoadingFallback renders no landmark', () => {
   assert.match(
     body,
     /animate-spin|role="status"|aria-live/,
-    'LoadingFallback should still communicate a loading state accessibly',
+    'LoadingFallback should still communicate a loading state accessibly'
   );
   assert.doesNotMatch(
     body,
     MAIN_ELEMENT,
-    'LoadingFallback must render a <div>, not a <main>: it is the fallback of the outer <Suspense> that wraps <Routes>, so a landmark here nests inside the layout landmark',
+    'LoadingFallback must render a <div>, not a <main>: it is the fallback of the outer <Suspense> that wraps <Routes>, so a landmark here nests inside the layout landmark'
   );
-  assert.doesNotMatch(
-    body,
-    MAIN_ROLE,
-    'LoadingFallback must not claim role="main"',
-  );
+  assert.doesNotMatch(body, MAIN_ROLE, 'LoadingFallback must not claim role="main"');
 });
 
 test('each public and authenticated layout still owns exactly one <main>', () => {
@@ -154,12 +150,12 @@ test('each public and authenticated layout still owns exactly one <main>', () =>
   assert.match(
     publicLayout,
     MAIN_ELEMENT,
-    'PublicLayout must own the landmark for every public route',
+    'PublicLayout must own the landmark for every public route'
   );
   assert.match(
     appLayout,
     MAIN_ELEMENT,
-    'AppLayout must own the landmark for every authenticated route',
+    'AppLayout must own the landmark for every authenticated route'
   );
 
   // The layouts target the same skip-link destination id.
@@ -175,7 +171,7 @@ test('AppLayout suspends inside its landmark with a non-landmark fallback', () =
   assert.ok(mainIndex !== -1, 'AppLayout must render <main>');
   assert.ok(
     suspenseIndex !== -1 && suspenseIndex > mainIndex,
-    'AppLayout should nest its <Suspense> INSIDE its <main>, so its fallback never duplicates the landmark',
+    'AppLayout should nest its <Suspense> INSIDE its <main>, so its fallback never duplicates the landmark'
   );
 
   const afterMain = appLayout.slice(mainIndex);
@@ -185,7 +181,7 @@ test('AppLayout suspends inside its landmark with a non-landmark fallback', () =
     assert.doesNotMatch(
       fallbackSource,
       MAIN_ELEMENT,
-      'AppLayout inner Suspense fallback must be a plain <div>',
+      'AppLayout inner Suspense fallback must be a plain <div>'
     );
   }
 });
@@ -200,7 +196,7 @@ test('no loading/fallback/skeleton component in src/ renders a <main>', () => {
 
     const declarations = [
       ...source.matchAll(
-        /(?:const|function|let|var)\s+([A-Za-z0-9_]*(?:Fallback|Skeleton|Spinner|Loader|Loading)[A-Za-z0-9_]*)\s*(?::[^=]*)?=/g,
+        /(?:const|function|let|var)\s+([A-Za-z0-9_]*(?:Fallback|Skeleton|Spinner|Loader|Loading)[A-Za-z0-9_]*)\s*(?::[^=]*)?=/g
       ),
     ].map((match) => match[1]);
 
@@ -212,11 +208,7 @@ test('no loading/fallback/skeleton component in src/ renders a <main>', () => {
     }
   }
 
-  assert.deepEqual(
-    offenders,
-    [],
-    'a fallback must never own a landmark — the layout does',
-  );
+  assert.deepEqual(offenders, [], 'a fallback must never own a landmark — the layout does');
 });
 
 function relativeTo(path, root) {

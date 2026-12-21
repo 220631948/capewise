@@ -63,7 +63,7 @@ function setupCollectors(page: Page): Collector {
     pageErrors: [],
   };
 
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     if (msg.type() === 'error') {
       const text = msg.text();
       // Filter out benign browser network errors for external mock services if any
@@ -73,7 +73,7 @@ function setupCollectors(page: Page): Collector {
     }
   });
 
-  page.on('pageerror', err => {
+  page.on('pageerror', (err) => {
     c.pageErrors.push(err.message);
   });
 
@@ -88,7 +88,9 @@ async function injectAuth(page: Page): Promise<void> {
 }
 
 test.describe('Spatial-to-CRM Deal Pipeline & Underwriting Journey', () => {
-  test('Complete Map -> Detail -> Deal Underwriting -> Kanban -> Return Journey', async ({ page }) => {
+  test('Complete Map -> Detail -> Deal Underwriting -> Kanban -> Return Journey', async ({
+    page,
+  }) => {
     const collectors = setupCollectors(page);
     await injectAuth(page);
 
@@ -109,7 +111,10 @@ test.describe('Spatial-to-CRM Deal Pipeline & Underwriting Journey', () => {
     await page.fill('#modal-deal-parcelId', '1029');
     await page.fill('#modal-deal-address', '5 Retreat Road, Cafda Village, Retreat');
     await page.fill('#modal-deal-value', '1450000');
-    await page.fill('#modal-deal-notes', 'SR1 Single Residential 1 • Extent 518m² • Statutory R300k deduction applied');
+    await page.fill(
+      '#modal-deal-notes',
+      'SR1 Single Residential 1 • Extent 518m² • Statutory R300k deduction applied'
+    );
 
     // Verify statutory underwriting breakdown is computed live in modal
     await expect(page.locator('text=CoCT Valuation (ZAR):')).toBeVisible();

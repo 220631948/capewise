@@ -45,7 +45,7 @@ async function runTests() {
     coordinates: validCoords,
     sourceName: 'City of Cape Town Open Data Portal',
     collectorUid: 'usr-agent-01',
-    method: 'ArcGIS REST FeatureServer Query'
+    method: 'ArcGIS REST FeatureServer Query',
   });
 
   assert(item1.id.startsWith('evid-'), 'Generated evidence ID carries evid- prefix');
@@ -64,7 +64,7 @@ async function runTests() {
       coordinates: [0, 0],
       sourceName: 'Test Source',
       collectorUid: 'usr-agent-01',
-      method: 'Test'
+      method: 'Test',
     });
   } catch (err: any) {
     if (err.message.includes('Null Island')) {
@@ -85,7 +85,7 @@ async function runTests() {
       coordinates: [200, -95],
       sourceName: 'Test Source',
       collectorUid: 'usr-agent-01',
-      method: 'Test'
+      method: 'Test',
     });
   } catch (err: any) {
     caughtOutOfRange = true;
@@ -101,10 +101,16 @@ async function runTests() {
     item1
   );
 
-  assert(finding1.category === 'municipal_rates', 'Statutory finding categorized under municipal_rates');
+  assert(
+    finding1.category === 'municipal_rates',
+    'Statutory finding categorized under municipal_rates'
+  );
   assert(finding1.confidenceScore === 1.0, 'Statutory finding has 1.0 confidence score');
   assert(finding1.linkedEvidenceIds.includes(item1.id), 'Finding links evidence item ID');
-  assert(finding1.deterministicCalculation?.outputMetrics.taxableValueZar === 2200000, 'Taxable value reflects R300,000 exemption');
+  assert(
+    finding1.deterministicCalculation?.outputMetrics.taxableValueZar === 2200000,
+    'Taxable value reflects R300,000 exemption'
+  );
 
   // 5. Spatial Buffer Finding Compilation
   const finding2 = EvidenceFindingService.compileSpatialBufferFinding(
@@ -116,8 +122,14 @@ async function runTests() {
     item1
   );
 
-  assert(finding2.category === 'spatial_suitability', 'Buffer finding categorized under spatial_suitability');
-  assert(finding2.severityOrImpact === 'positive', 'Buffer with 4 amenities flagged as positive impact');
+  assert(
+    finding2.category === 'spatial_suitability',
+    'Buffer finding categorized under spatial_suitability'
+  );
+  assert(
+    finding2.severityOrImpact === 'positive',
+    'Buffer with 4 amenities flagged as positive impact'
+  );
 
   // 6. Zoning Finding Compilation
   const finding3 = EvidenceFindingService.compileZoningFinding(
@@ -128,11 +140,20 @@ async function runTests() {
     item1
   );
 
-  assert(finding3.category === 'development_density', 'Zoning finding categorized under development_density');
-  assert(finding3.deterministicCalculation?.inputParameters.zoningCode === 'SR1', 'Input zoningCode captured in calculation metrics');
+  assert(
+    finding3.category === 'development_density',
+    'Zoning finding categorized under development_density'
+  );
+  assert(
+    finding3.deterministicCalculation?.inputParameters.zoningCode === 'SR1',
+    'Input zoningCode captured in calculation metrics'
+  );
 
   // 7. EvidenceEngine Coordinate Validation Direct Checks
-  assert(typeof EvidenceEngine.validateCoordinates === 'function', 'EvidenceEngine exposes validateCoordinates utility');
+  assert(
+    typeof EvidenceEngine.validateCoordinates === 'function',
+    'EvidenceEngine exposes validateCoordinates utility'
+  );
   let validValidation = true;
   try {
     EvidenceEngine.validateCoordinates([18.4241, -33.9249]);
@@ -144,7 +165,7 @@ async function runTests() {
   console.log('\nAll EvidenceEngine & EvidenceFindingService checks passed successfully!');
 }
 
-runTests().catch(err => {
+runTests().catch((err) => {
   console.error('Test execution failed:', err);
   process.exit(1);
 });

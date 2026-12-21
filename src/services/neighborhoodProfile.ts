@@ -182,11 +182,11 @@ export function buildCategorySummaries(
 
   const categories = Object.keys(CATEGORY_PLACE_TYPES) as AmenityCategory[];
 
-  return categories.map(cat => {
+  return categories.map((cat) => {
     const label = CATEGORY_LABELS[cat] || cat;
     const catPlaces = places
-      .filter(p => p.category === cat)
-      .map(p => {
+      .filter((p) => p.category === cat)
+      .map((p) => {
         // Recalculate straight-line distance relative to parcel center
         const straightDist = calculateStraightLineDistanceMeters(center, p.location);
         return {
@@ -200,7 +200,9 @@ export function buildCategorySummaries(
       .sort((a, b) => a.straightLineDistanceMeters - b.straightLineDistanceMeters);
 
     const nearestPlace = catPlaces[0] || null;
-    const nearestStraightLineDistanceMeters = nearestPlace ? nearestPlace.straightLineDistanceMeters : null;
+    const nearestStraightLineDistanceMeters = nearestPlace
+      ? nearestPlace.straightLineDistanceMeters
+      : null;
 
     return {
       category: cat,
@@ -223,7 +225,7 @@ export function buildCategorySummaries(
 export function buildNearestCategoryIndicators(
   summaries: CategorySummary[]
 ): NearestCategoryIndicator[] {
-  return summaries.map(s => ({
+  return summaries.map((s) => ({
     category: s.category,
     label: s.label,
     nearestPlaceName: s.nearestPlace ? s.nearestPlace.name : null,
@@ -237,12 +239,10 @@ export function buildNearestCategoryIndicators(
 /**
  * Generates a GeoJSON FeatureCollection of Point features from places for MapLibre rendering.
  */
-export function buildAmenityGeoJson(
-  places: PlaceRecord[]
-): FeatureCollection<Point> {
+export function buildAmenityGeoJson(places: PlaceRecord[]): FeatureCollection<Point> {
   return {
     type: 'FeatureCollection',
-    features: places.map(p => ({
+    features: places.map((p) => ({
       type: 'Feature',
       id: p.id,
       geometry: {
@@ -282,7 +282,9 @@ export function calculateNeighborhoodProfile(
 ): NeighborhoodProfileResult {
   assertValidWgs84Coord(center);
   if (!isAllowedRadius(radiusMeters)) {
-    throw new Error(`Invalid radius ${radiusMeters}. Allowed search radii are: ${ALLOWED_RADII.join(', ')}`);
+    throw new Error(
+      `Invalid radius ${radiusMeters}. Allowed search radii are: ${ALLOWED_RADII.join(', ')}`
+    );
   }
 
   const summaries = buildCategorySummaries(center, places);

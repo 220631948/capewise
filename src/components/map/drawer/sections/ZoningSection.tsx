@@ -60,20 +60,26 @@ const SCHEME_DEFAULT = 'DMS 2015';
  * zoning string (`zoningRaw`), so the category is never conveyed by hue alone.
  */
 function zoningCategoryToken(zoningCode: string | undefined): string {
-  const neutral = 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300 border-surface-200 dark:border-surface-700';
+  const neutral =
+    'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300 border-surface-200 dark:border-surface-700';
   if (!zoningCode) return neutral;
   const code = zoningCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
   // Residential and general residential.
-  if (code.startsWith('SR') || code.startsWith('GR')) return 'bg-zoning-residential/10 text-zoning-residential border-zoning-residential/20';
+  if (code.startsWith('SR') || code.startsWith('GR'))
+    return 'bg-zoning-residential/10 text-zoning-residential border-zoning-residential/20';
   // General business, mixed use, local business.
-  if (code.startsWith('GB') || code.startsWith('MU') || code.startsWith('LB')) return 'bg-zoning-mixed-use/10 text-zoning-mixed-use border-zoning-mixed-use/20';
+  if (code.startsWith('GB') || code.startsWith('MU') || code.startsWith('LB'))
+    return 'bg-zoning-mixed-use/10 text-zoning-mixed-use border-zoning-mixed-use/20';
   // Community / commercial.
-  if (code.startsWith('CO')) return 'bg-zoning-commercial/10 text-zoning-commercial border-zoning-commercial/20';
+  if (code.startsWith('CO'))
+    return 'bg-zoning-commercial/10 text-zoning-commercial border-zoning-commercial/20';
   // Open space, conservation — a distinct land use from commercial, which the
   // former shared state-success fallback had collapsed together.
-  if (code.startsWith('OS')) return 'bg-zoning-open-space/10 text-zoning-open-space border-zoning-open-space/20';
+  if (code.startsWith('OS'))
+    return 'bg-zoning-open-space/10 text-zoning-open-space border-zoning-open-space/20';
   // General industry, mining, industrial.
-  if (code.startsWith('GI') || code.startsWith('ME') || code.startsWith('MI')) return 'bg-zoning-industrial/10 text-zoning-industrial border-zoning-industrial/20';
+  if (code.startsWith('GI') || code.startsWith('ME') || code.startsWith('MI'))
+    return 'bg-zoning-industrial/10 text-zoning-industrial border-zoning-industrial/20';
   return neutral;
 }
 
@@ -88,7 +94,10 @@ function asNumber(value: unknown): number | undefined {
 }
 
 /** Split a zoning description like "Single Residential 1: Conventional Housing (SR1)" into code. */
-function extractBaseCode(zoning: string | undefined, category: string | undefined): string | undefined {
+function extractBaseCode(
+  zoning: string | undefined,
+  category: string | undefined
+): string | undefined {
   const candidates = [zoning, category];
   for (const c of candidates) {
     if (!c) continue;
@@ -107,15 +116,14 @@ export interface ZoningSectionProps {
   className?: string;
 }
 
-export const ZoningSection: React.FC<ZoningSectionProps> = ({
-  tabContext,
-  className,
-}) => {
+export const ZoningSection: React.FC<ZoningSectionProps> = ({ tabContext, className }) => {
   const { feature, zoningEnvelope } = tabContext;
 
   if (!feature) {
     return (
-      <div className={cn('flex flex-col items-center justify-center text-center py-8 px-4', className)}>
+      <div
+        className={cn('flex flex-col items-center justify-center text-center py-8 px-4', className)}
+      >
         <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-3">
           <Scale className="h-5 w-5" aria-hidden="true" />
         </div>
@@ -123,8 +131,8 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
           No parcel selected
         </h3>
         <p className="text-xs text-surface-500 leading-relaxed max-w-[220px]">
-          Select a land parcel on the map to view its indicative zoning classification and
-          DMS 2015 development parameters.
+          Select a land parcel on the map to view its indicative zoning classification and DMS 2015
+          development parameters.
         </p>
       </div>
     );
@@ -136,10 +144,14 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
   const baseCode = extractBaseCode(zoningRaw, zoningCategory) ?? zoningEnvelope.zoningCode;
   const envelopeCode = zoningEnvelope.zoningCode || baseCode;
 
-  const marketValuation = feature.lastValuation ?? feature.marketValuation ?? feature.valuationZar ?? null;
+  const marketValuation =
+    feature.lastValuation ?? feature.marketValuation ?? feature.valuationZar ?? null;
   const extentM2 = feature.areaSqm ?? feature.extentSqm ?? feature.extentM2 ?? null;
   const usesRaw = zoningEnvelope.primaryUses;
-  const permittedUses = usesRaw.split(',').map((u: string) => u.trim()).filter(Boolean);
+  const permittedUses = usesRaw
+    .split(',')
+    .map((u: string) => u.trim())
+    .filter(Boolean);
 
   const zoningFeaturePresent = feature.zoningFeature != null;
 
@@ -149,15 +161,20 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Scale className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+            <Scale
+              className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0"
+              aria-hidden="true"
+            />
             <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider truncate">
               Zoning Classification
             </h4>
           </div>
-          <span className={cn(
-            'text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border shrink-0',
-            zoningCategoryToken(baseCode)
-          )}>
+          <span
+            className={cn(
+              'text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border shrink-0',
+              zoningCategoryToken(baseCode)
+            )}
+          >
             {baseCode ?? envelopeCode ?? '—'}
           </span>
         </div>
@@ -192,7 +209,9 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       {/* ── Development parameters grid ── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <div className="col-span-2 sm:col-span-3 bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Floor Factor</div>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">
+            Floor Factor
+          </div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.floorFactor.toFixed(1)}
           </div>
@@ -202,7 +221,9 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Max Height</div>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">
+            Max Height
+          </div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.maxHeightM.toFixed(1)}m
           </div>
@@ -210,7 +231,9 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Coverage</div>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">
+            Coverage
+          </div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.coveragePct}%
           </div>
@@ -220,15 +243,24 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">2nd Dwelling</div>
-          <div className={cn('text-xs font-bold pt-0.5', zoningEnvelope.secondDwellingAllowed ? 'text-state-success' : 'text-state-warning')}>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">
+            2nd Dwelling
+          </div>
+          <div
+            className={cn(
+              'text-xs font-bold pt-0.5',
+              zoningEnvelope.secondDwellingAllowed ? 'text-state-success' : 'text-state-warning'
+            )}
+          >
             {zoningEnvelope.secondDwellingAllowed ? 'Permitted' : 'Consent'}
           </div>
           <div className="text-[10px] text-surface-500">As of right</div>
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Street Setback</div>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">
+            Street Setback
+          </div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.streetSetbackM.toFixed(1)}m
           </div>
@@ -236,7 +268,9 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
         </div>
 
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Common Setback</div>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">
+            Common Setback
+          </div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.boundarySetbackM.toFixed(1)}m
           </div>
@@ -247,13 +281,17 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       {/* ── Extent & valuation strip ── */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         <div className="sm:col-span-3 bg-surface-50/60 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/40 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Extent</div>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">
+            Extent
+          </div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {extentM2 != null ? `${Number(extentM2).toLocaleString()} m²` : '—'}
           </div>
         </div>
         <div className="sm:col-span-2 bg-surface-50/60 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/40 text-center">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Market Value</div>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">
+            Market Value
+          </div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {marketValuation != null ? `R ${Number(marketValuation).toLocaleString()}` : '—'}
           </div>
@@ -263,10 +301,15 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       {/* ── Primary permitted uses ── */}
       {permittedUses.length > 0 && (
         <div className="space-y-1.5">
-          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Primary Permitted Uses</div>
+          <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+            Primary Permitted Uses
+          </div>
           <ul className="flex flex-col gap-1">
             {permittedUses.map((u: string) => (
-              <li key={u} className="text-xs text-surface-800 dark:text-surface-200 bg-surface-100/60 dark:bg-surface-800/40 px-2.5 py-1.5 rounded-md border border-surface-200/40 dark:border-surface-700/40">
+              <li
+                key={u}
+                className="text-xs text-surface-800 dark:text-surface-200 bg-surface-100/60 dark:bg-surface-800/40 px-2.5 py-1.5 rounded-md border border-surface-200/40 dark:border-surface-700/40"
+              >
                 {u}
               </li>
             ))}
@@ -277,7 +320,9 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       {/* ── Source provenance strip ── */}
       <div className="space-y-1 border-t border-surface-200/60 dark:border-surface-800/60 pt-3">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0 text-xs text-surface-600 dark:text-surface-400">
-          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">Source:</span>
+          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">
+            Source:
+          </span>
           <span className="font-medium text-surface-800 dark:text-surface-200 break-words min-w-0">
             City of Cape Town Open Data (CoCT ODP)
           </span>
@@ -289,7 +334,9 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
           )}
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0 text-xs text-surface-600 dark:text-surface-400">
-          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">Retrieved:</span>
+          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">
+            Retrieved:
+          </span>
           <span className="font-mono text-surface-700 dark:text-surface-300">
             {feature.provenance?.fetchedAt
               ? new Date(feature.provenance.fetchedAt).toLocaleDateString('en-ZA')
@@ -298,9 +345,9 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
         </div>
         <p className="text-[11px] text-surface-500 dark:text-surface-400 leading-relaxed pt-1 flex items-start gap-1.5">
           <Info className="h-3 w-3 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
-          Indicative only. This is NOT a municipal zoning certificate. Bulk parameters are
-          derived from the DMS 2015 rule table — verify rights, consent uses, and any
-          scheme amendments with CoCT Planning & Building Directorate before relying on them.
+          Indicative only. This is NOT a municipal zoning certificate. Bulk parameters are derived
+          from the DMS 2015 rule table — verify rights, consent uses, and any scheme amendments with
+          CoCT Planning & Building Directorate before relying on them.
         </p>
       </div>
     </div>

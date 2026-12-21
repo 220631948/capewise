@@ -33,9 +33,12 @@
  */
 
 export const CCT_OPEN_DATA_CONFIG = {
-  parcelsEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
-  zoningEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
+  parcelsEndpoint:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
+  zoningEndpoint:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
   openDataPortalQueryUrl: 'https://opendata.arcgis.com/api/v3/datasets',
   // ODP_SPLIT_5/layer 6: Cape Town wards / suburb boundaries (118 wards), esriGeometryPolygon
-  suburbWardsEndpoint: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6',
+  suburbWardsEndpoint:
+    'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6',
 } as const;

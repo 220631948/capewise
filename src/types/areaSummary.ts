@@ -88,9 +88,9 @@ export interface DemographicsWardRecord {
   medianAge?: number;
   employmentRate?: number;
   censusYear: number;
-  attribution: string;        // 'StatsSA Census 2022'
+  attribution: string; // 'StatsSA Census 2022'
   role: 'summary-fuel';
-  unavailable?: string;       // set when ward data unavailable
+  unavailable?: string; // set when ward data unavailable
 }
 
 /**
@@ -98,9 +98,9 @@ export interface DemographicsWardRecord {
  * Eliminates client-authored evidence laundering surface.
  */
 export interface AreaSummaryRequest {
-  center: Wgs84Coord;                    // parcel/geometry centroid [lon,lat] EPSG:4326
-  erfNumber?: string;                    // optional CoCT erf identifier
-  parcelRef?: string;                    // alternative parcel identifier
+  center: Wgs84Coord; // parcel/geometry centroid [lon,lat] EPSG:4326
+  erfNumber?: string; // optional CoCT erf identifier
+  parcelRef?: string; // alternative parcel identifier
   include?: ('parcel' | 'zoning' | 'osm' | 'environmental' | 'valuation' | 'demographics')[];
 }
 
@@ -132,10 +132,10 @@ export interface EvidenceRow {
 export interface AreaSummaryCacheDoc {
   tenantId: string;
   parcelRef: string;
-  evidenceHash: string;              // SHA-256 of canonical pack
+  evidenceHash: string; // SHA-256 of canonical pack
   evidencePacket: AreaSummaryEvidencePacket;
   summary: AreaSummaryResult;
-  createdAt: string;                 // ISO 8601
+  createdAt: string; // ISO 8601
   classFreshness: Record<string, string>; // per-class ISO timestamps
   accessCount: number;
 }
@@ -156,7 +156,7 @@ export interface CitationValidationError {
   error: 'unknown-evidence-id' | 'malformed-evidence-table' | 'schema-violation';
   offendingRow?: EvidenceRow;
   message: string;
-  retryPrompt?: string;              // one corrective retry prompt for Gemini
+  retryPrompt?: string; // one corrective retry prompt for Gemini
 }
 
 export type CitationValidationResult = ValidatedSummary | CitationValidationError;

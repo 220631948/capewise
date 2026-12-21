@@ -55,7 +55,7 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   GeospatialLayerMetadata,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
 
@@ -84,7 +84,8 @@ export class FirmsFireProvider implements GeospatialDataProvider {
   public readonly id = 'firms-fire-provider';
   public readonly name = 'NASA FIRMS & Western Cape Fire Watch';
   public readonly sourceType = 'nasa_firms' as const;
-  public readonly description = 'Active satellite thermal anomalies and Fynbos wildfire risk monitoring.';
+  public readonly description =
+    'Active satellite thermal anomalies and Fynbos wildfire risk monitoring.';
   public readonly defaultAttribution = 'NASA FIRMS (EOSDIS) / CSIR AFIS';
 
   // Western Cape Bounding Box: [minLon, minLat, maxLon, maxLat]
@@ -95,7 +96,7 @@ export class FirmsFireProvider implements GeospatialDataProvider {
       status: 'ready',
       message: 'FIRMS Western Cape active fire monitoring service operational',
       lastChecked: new Date().toISOString(),
-      latencyMs: 12
+      latencyMs: 12,
     };
   }
 
@@ -103,7 +104,8 @@ export class FirmsFireProvider implements GeospatialDataProvider {
     const meta: GeospatialLayerMetadata = {
       id: 'firms-active-fires-wc',
       title: 'Active Fires & Thermal Anomalies (VIIRS)',
-      description: 'Trailing 24-hour active fire hotspots detected by NOAA-20 and Suomi-NPP VIIRS instruments.',
+      description:
+        'Trailing 24-hour active fire hotspots detected by NOAA-20 and Suomi-NPP VIIRS instruments.',
       source: 'nasa_firms',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
@@ -114,7 +116,7 @@ export class FirmsFireProvider implements GeospatialDataProvider {
       spatialCoverage: 'Western Cape Province',
       updateFrequency: '3 hours',
       documentationUrl: 'https://earthdata.nasa.gov/firms',
-      tags: ['fire', 'wildfire', 'hazard', 'wui', 'fynbos', 'viirs']
+      tags: ['fire', 'wildfire', 'hazard', 'wui', 'fynbos', 'viirs'],
     };
 
     return [
@@ -130,14 +132,14 @@ export class FirmsFireProvider implements GeospatialDataProvider {
         renderType: 'vector_geojson',
         metadata: meta,
         isConfigured: true,
-        featured: true
-      }
+        featured: true,
+      },
     ];
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
     const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
+    const match = layers.find((l) => l.id === layerId);
     return match ? match.metadata : null;
   }
 
@@ -147,7 +149,9 @@ export class FirmsFireProvider implements GeospatialDataProvider {
   public async getPropertyFireRisk(lon: number, lat: number) {
     // Null-Island and finite coordinate guardrails
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
+      throw new Error(
+        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`
+      );
     }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
@@ -198,13 +202,13 @@ export class FirmsFireProvider implements GeospatialDataProvider {
             ? 'Summer Dry Season: High Fynbos flammable fuel loads; southeaster gale risk active.'
             : 'Winter Wet Season: Elevated ground moisture; low regional baseline ignition risk.',
           retrievedAt: new Date().toISOString(),
-          attribution: this.defaultAttribution
+          attribution: this.defaultAttribution,
         };
       },
       {
         ttlMs: 30 * 60 * 1000, // 30 minutes TTL
         staleWhileRevalidateMs: 2 * 60 * 60 * 1000, // 2 hours stale grace
-        sourceAttribution: this.defaultAttribution
+        sourceAttribution: this.defaultAttribution,
       }
     );
   }
@@ -221,7 +225,9 @@ export class FirmsFireProvider implements GeospatialDataProvider {
         // seasonal monitoring rather than silently querying a developer machine.
         const apiBase = process.env.API_BASE_URL || process.env.VITE_API_BASE_URL || '';
         if (!apiBase) {
-          throw new Error('[FirmsFireProvider] API_BASE_URL is not configured; skipping server-side hotspot fetch.');
+          throw new Error(
+            '[FirmsFireProvider] API_BASE_URL is not configured; skipping server-side hotspot fetch.'
+          );
         }
         targetUrl = `${apiBase}/api/context/fires`;
       }
@@ -231,19 +237,23 @@ export class FirmsFireProvider implements GeospatialDataProvider {
         const data = await res.json();
         if (Array.isArray(data.features)) {
           return data.features
-            .filter((f: any) =>
-              Array.isArray(f.geometry?.coordinates) &&
-              f.geometry.coordinates.length >= 2 &&
-              Number.isFinite(f.geometry.coordinates[0]) &&
-              Number.isFinite(f.geometry.coordinates[1])
+            .filter(
+              (f: any) =>
+                Array.isArray(f.geometry?.coordinates) &&
+                f.geometry.coordinates.length >= 2 &&
+                Number.isFinite(f.geometry.coordinates[0]) &&
+                Number.isFinite(f.geometry.coordinates[1])
             )
             .map((f: any, idx: number) => ({
               id: f.id || `hotspot_${idx}`,
-              coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
+              coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [
+                number,
+                number,
+              ],
               brightnessKelvin: f.properties?.brightness || 320,
               confidence: f.properties?.confidence || 'nominal',
               acquisitionDate: f.properties?.acq_date || new Date().toISOString(),
-              satellite: f.properties?.satellite || 'VIIRS'
+              satellite: f.properties?.satellite || 'VIIRS',
             }));
         }
       }
@@ -261,8 +271,10 @@ export class FirmsFireProvider implements GeospatialDataProvider {
     const dLon = (lon2 - lon1) * (Math.PI / 180);
     const a =
       Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      Math.cos(lat1 * (Math.PI / 180)) *
+        Math.cos(lat2 * (Math.PI / 180)) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return R * c;
   }

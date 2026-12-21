@@ -47,45 +47,263 @@ const MAP_ROUTES = [
 
 // Authenticated routes (inside TenantAuthGuard). Role restrictions from App.tsx.
 const AUTH_ROUTES = [
-  { path: '/app/dashboard', label: 'dashboard', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/planning', label: 'planning', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/projects', label: 'projects', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/tasks', label: 'tasks', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/team', label: 'team', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/roles', label: 'roles', auth: 'RequireAuth+RequireRole', roles: ['tenant_admin','super_admin'], expected: 'renders/forbidden' },
-  { path: '/app/permissions', label: 'permissions', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/settings', label: 'settings', auth: 'RequireAuth+RequireRole', roles: ['tenant_admin','super_admin'], expected: 'renders/forbidden' },
-  { path: '/app/drawings', label: 'drawings', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/annotations', label: 'annotations', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/bookmarks', label: 'bookmarks', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/watchlists', label: 'watchlists', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/import', label: 'import', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/saved-maps', label: 'saved-maps', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/deals', label: 'deals', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/areas', label: 'areas', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/analytics', label: 'analytics', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/compare', label: 'compare', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/verification', label: 'verification', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/profile', label: 'profile', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/data-status', label: 'data-status', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/library', label: 'library', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/heritage', label: 'heritage', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/appeals', label: 'appeals', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/solar', label: 'solar', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/rezoning-wizard', label: 'rezoning-wizard', auth: 'RequireAuth', roles: ['super_admin','tenant_admin','standard_user'], expected: 'renders' },
-  { path: '/app/admin-dashboard', label: 'admin-dashboard', auth: 'RequireAuth+RequireRole(super_admin)', roles: ['super_admin'], expected: 'renders/forbidden' },
-  { path: '/app/admin-tenants', label: 'admin-tenants', auth: 'RequireAuth+RequireRole(super_admin)', roles: ['super_admin'], expected: 'renders/forbidden' },
-  { path: '/app/admin-users', label: 'admin-users', auth: 'RequireAuth+RequireRole(super_admin)', roles: ['super_admin'], expected: 'renders/forbidden' },
-  { path: '/app/admin-roles', label: 'admin-roles', auth: 'RequireAuth+RequireRole(super_admin)', roles: ['super_admin'], expected: 'renders/forbidden' },
-  { path: '/app/admin-impersonation-logs', label: 'admin-impersonation-logs', auth: 'RequireAuth+RequireRole(super_admin)', roles: ['super_admin'], expected: 'renders/forbidden' },
-  { path: '/app/tenant-dashboard', label: 'tenant-dashboard', auth: 'RequireAuth+RequireRole', roles: ['tenant_admin','super_admin'], expected: 'renders/forbidden' },
-  { path: '/app/workspaces', label: 'workspaces', auth: 'RequireAuth+RequireRole', roles: ['tenant_admin','super_admin'], expected: 'renders/forbidden' },
+  {
+    path: '/app/dashboard',
+    label: 'dashboard',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/planning',
+    label: 'planning',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/projects',
+    label: 'projects',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/tasks',
+    label: 'tasks',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/team',
+    label: 'team',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/roles',
+    label: 'roles',
+    auth: 'RequireAuth+RequireRole',
+    roles: ['tenant_admin', 'super_admin'],
+    expected: 'renders/forbidden',
+  },
+  {
+    path: '/app/permissions',
+    label: 'permissions',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/settings',
+    label: 'settings',
+    auth: 'RequireAuth+RequireRole',
+    roles: ['tenant_admin', 'super_admin'],
+    expected: 'renders/forbidden',
+  },
+  {
+    path: '/app/drawings',
+    label: 'drawings',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/annotations',
+    label: 'annotations',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/bookmarks',
+    label: 'bookmarks',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/watchlists',
+    label: 'watchlists',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/import',
+    label: 'import',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/saved-maps',
+    label: 'saved-maps',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/deals',
+    label: 'deals',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/areas',
+    label: 'areas',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/analytics',
+    label: 'analytics',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/compare',
+    label: 'compare',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/verification',
+    label: 'verification',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/profile',
+    label: 'profile',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/data-status',
+    label: 'data-status',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/library',
+    label: 'library',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/heritage',
+    label: 'heritage',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/appeals',
+    label: 'appeals',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/solar',
+    label: 'solar',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/rezoning-wizard',
+    label: 'rezoning-wizard',
+    auth: 'RequireAuth',
+    roles: ['super_admin', 'tenant_admin', 'standard_user'],
+    expected: 'renders',
+  },
+  {
+    path: '/app/admin-dashboard',
+    label: 'admin-dashboard',
+    auth: 'RequireAuth+RequireRole(super_admin)',
+    roles: ['super_admin'],
+    expected: 'renders/forbidden',
+  },
+  {
+    path: '/app/admin-tenants',
+    label: 'admin-tenants',
+    auth: 'RequireAuth+RequireRole(super_admin)',
+    roles: ['super_admin'],
+    expected: 'renders/forbidden',
+  },
+  {
+    path: '/app/admin-users',
+    label: 'admin-users',
+    auth: 'RequireAuth+RequireRole(super_admin)',
+    roles: ['super_admin'],
+    expected: 'renders/forbidden',
+  },
+  {
+    path: '/app/admin-roles',
+    label: 'admin-roles',
+    auth: 'RequireAuth+RequireRole(super_admin)',
+    roles: ['super_admin'],
+    expected: 'renders/forbidden',
+  },
+  {
+    path: '/app/admin-impersonation-logs',
+    label: 'admin-impersonation-logs',
+    auth: 'RequireAuth+RequireRole(super_admin)',
+    roles: ['super_admin'],
+    expected: 'renders/forbidden',
+  },
+  {
+    path: '/app/tenant-dashboard',
+    label: 'tenant-dashboard',
+    auth: 'RequireAuth+RequireRole',
+    roles: ['tenant_admin', 'super_admin'],
+    expected: 'renders/forbidden',
+  },
+  {
+    path: '/app/workspaces',
+    label: 'workspaces',
+    auth: 'RequireAuth+RequireRole',
+    roles: ['tenant_admin', 'super_admin'],
+    expected: 'renders/forbidden',
+  },
 ];
 
 // ── Defect register ─────────────────────────────────────────────────────────
-type Defect = { id: string; severity: 'blocker' | 'critical' | 'major' | 'minor' | 'nit'; route: string; viewport?: string; role?: string; title: string; description: string; repro: string; evidence?: string };
+type Defect = {
+  id: string;
+  severity: 'blocker' | 'critical' | 'major' | 'minor' | 'nit';
+  route: string;
+  viewport?: string;
+  role?: string;
+  title: string;
+  description: string;
+  repro: string;
+  evidence?: string;
+};
 const defects: Defect[] = [];
-function defect(id: string, sev: Defect['severity'], route: string, title: string, description: string, repro: string, viewport?: string, role?: string, evidence?: string) {
+function defect(
+  id: string,
+  sev: Defect['severity'],
+  route: string,
+  title: string,
+  description: string,
+  repro: string,
+  viewport?: string,
+  role?: string,
+  evidence?: string
+) {
   defects.push({ id, severity: sev, route, viewport, role, title, description, repro, evidence });
 }
 
@@ -135,7 +353,10 @@ function setupCollectors(page: Page): Collector {
     const status = res.status();
     if (status >= 400) {
       if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
-      const isTile = /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url);
+      const isTile =
+        /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(
+          url
+        );
       if (isTile) return;
       const isAzure = /capewise-fd-dev-api\.azurewebsites\.net/.test(url);
       if (isAzure && (status === 401 || status === 503 || status === 403)) return;
@@ -165,8 +386,14 @@ async function captureRenderProbe(page: Page) {
       const cs = getComputedStyle(cv);
       return {
         cls: String(cv.className || '').slice(0, 90),
-        w: Math.round(r.width), h: Math.round(r.height),
-        visible: r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0,
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        visible:
+          r.width > 0 &&
+          r.height > 0 &&
+          cs.display !== 'none' &&
+          cs.visibility !== 'hidden' &&
+          Number(cs.opacity) > 0,
       };
     });
     return {
@@ -188,13 +415,25 @@ test.describe('Agent F — Public route render inventory', () => {
       const resp = await page.goto(`${BASE}${r.path}`, { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(1000);
       const title = await page.title().catch(() => 'unknown');
-      const hasHeader = await page.locator('header, [role="banner"]').first().isVisible().catch(() => false);
+      const hasHeader = await page
+        .locator('header, [role="banner"]')
+        .first()
+        .isVisible()
+        .catch(() => false);
       const hasCrash = c.pageErrors.length > 0;
       writeArtifact(`public_${r.label}_${Date.now()}.json`, {
-        route: r.path, status: resp?.status(), title, hasHeader, hasCrash,
-        consoleErrors: c.consoleErrors, pageErrors: c.pageErrors, networkFails: c.networkFails,
+        route: r.path,
+        status: resp?.status(),
+        title,
+        hasHeader,
+        hasCrash,
+        consoleErrors: c.consoleErrors,
+        pageErrors: c.pageErrors,
+        networkFails: c.networkFails,
       });
-      expect(hasCrash, `page crash on ${r.path}: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(false);
+      expect(hasCrash, `page crash on ${r.path}: ${JSON.stringify(c.pageErrors.slice(0, 3))}`).toBe(
+        false
+      );
       expect(resp?.status(), `${r.path} did not return 200`).toBe(200);
     });
   }
@@ -225,12 +464,27 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
       if (!gl) return { ok: false, reason: 'no webgl context' };
       return { ok: true };
     });
-    writeArtifact('w1_map_init.json', { render, webgl, consoleErrors: c.consoleErrors, pageErrors: c.pageErrors, networkFails: c.networkFails });
+    writeArtifact('w1_map_init.json', {
+      render,
+      webgl,
+      consoleErrors: c.consoleErrors,
+      pageErrors: c.pageErrors,
+      networkFails: c.networkFails,
+    });
     expect(render.mapLibreNodeFound, 'no .maplibregl-map node').toBe(true);
-    expect(render.canvases.some((k: any) => k.visible && k.w > 200 && k.h > 200), 'no visible map canvas >=200px').toBe(true);
+    expect(
+      render.canvases.some((k: any) => k.visible && k.w > 200 && k.h > 200),
+      'no visible map canvas >=200px'
+    ).toBe(true);
     expect(webgl.ok, `WebGL unavailable: ${JSON.stringify(webgl)}`).toBe(true);
-    expect(c.pageErrors.length, `uncaught exceptions: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(0);
-    expect(c.consoleErrors.length, `unexpected console errors: ${JSON.stringify(c.consoleErrors.slice(0,5))}`).toBe(0);
+    expect(
+      c.pageErrors.length,
+      `uncaught exceptions: ${JSON.stringify(c.pageErrors.slice(0, 3))}`
+    ).toBe(0);
+    expect(
+      c.consoleErrors.length,
+      `unexpected console errors: ${JSON.stringify(c.consoleErrors.slice(0, 5))}`
+    ).toBe(0);
   });
 
   test('W2: search for a parcel / erf', async ({ page }) => {
@@ -246,7 +500,11 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
       await page.waitForTimeout(1000);
       searchOpened = true;
       // After opening, look for the actual input field in the palette
-      const searchInput = page.locator('input[placeholder*="search" i], input[aria-label*="search" i], [role="searchbox"]').first();
+      const searchInput = page
+        .locator(
+          'input[placeholder*="search" i], input[aria-label*="search" i], [role="searchbox"]'
+        )
+        .first();
       const inputVisible = await searchInput.isVisible().catch(() => false);
       if (inputVisible) {
         await searchInput.fill('Cape Town');
@@ -256,8 +514,18 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
       }
     }
     const render = await captureRenderProbe(page);
-    writeArtifact('w2_search_parcel.json', { hasSearch, searchOpened, render, consoleErrors: c.consoleErrors, pageErrors: c.pageErrors, networkFails: c.networkFails });
-    expect(c.pageErrors.length, `page errors during search: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(0);
+    writeArtifact('w2_search_parcel.json', {
+      hasSearch,
+      searchOpened,
+      render,
+      consoleErrors: c.consoleErrors,
+      pageErrors: c.pageErrors,
+      networkFails: c.networkFails,
+    });
+    expect(
+      c.pageErrors.length,
+      `page errors during search: ${JSON.stringify(c.pageErrors.slice(0, 3))}`
+    ).toBe(0);
   });
 
   test('W3: RightDetailDrawer open + all 5 tabs switch', async ({ page }) => {
@@ -272,9 +540,19 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
       await page.mouse.click(box.width / 2, box.height / 2);
       await page.waitForTimeout(1500);
     }
-    const drawer = page.locator('[role="tab"], [aria-label*="Overview"], [aria-label*="Planning"], [aria-label*="Valuation"], [aria-label*="Environment"], [aria-label*="Deals"]').first();
+    const drawer = page
+      .locator(
+        '[role="tab"], [aria-label*="Overview"], [aria-label*="Planning"], [aria-label*="Valuation"], [aria-label*="Environment"], [aria-label*="Deals"]'
+      )
+      .first();
     const drawerVisible = await drawer.isVisible().catch(() => false);
-    const tabs = ['Overview', 'Planning & Rights', 'Valuation & Rates', 'Environment', 'Deals & Notes'];
+    const tabs = [
+      'Overview',
+      'Planning & Rights',
+      'Valuation & Rates',
+      'Environment',
+      'Deals & Notes',
+    ];
     const tabResults: Record<string, boolean> = {};
     for (const t of tabs) {
       const el = page.getByRole('tab', { name: t }).first();
@@ -285,8 +563,18 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
         await page.waitForTimeout(500);
       }
     }
-    writeArtifact('w3_drawer_tabs.json', { drawerVisible, tabs, tabResults, consoleErrors: c.consoleErrors, pageErrors: c.pageErrors, networkFails: c.networkFails });
-    expect(c.pageErrors.length, `page errors in drawer tabs: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(0);
+    writeArtifact('w3_drawer_tabs.json', {
+      drawerVisible,
+      tabs,
+      tabResults,
+      consoleErrors: c.consoleErrors,
+      pageErrors: c.pageErrors,
+      networkFails: c.networkFails,
+    });
+    expect(
+      c.pageErrors.length,
+      `page errors in drawer tabs: ${JSON.stringify(c.pageErrors.slice(0, 3))}`
+    ).toBe(0);
     // Log whether drawer opened; not a hard fail since parcel selection may need specific coords
     console.log(`[W3] drawerVisible=${drawerVisible} tabResults=${JSON.stringify(tabResults)}`);
   });
@@ -303,8 +591,17 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
       await page.waitForTimeout(800);
     }
     const render = await captureRenderProbe(page);
-    writeArtifact('w4_layers_basemap.json', { hasLayers, render, consoleErrors: c.consoleErrors, pageErrors: c.pageErrors, networkFails: c.networkFails });
-    expect(c.pageErrors.length, `page errors in layers/basemap: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(0);
+    writeArtifact('w4_layers_basemap.json', {
+      hasLayers,
+      render,
+      consoleErrors: c.consoleErrors,
+      pageErrors: c.pageErrors,
+      networkFails: c.networkFails,
+    });
+    expect(
+      c.pageErrors.length,
+      `page errors in layers/basemap: ${JSON.stringify(c.pageErrors.slice(0, 3))}`
+    ).toBe(0);
   });
 
   test('W5: drawing tools + measurement tools', async ({ page }) => {
@@ -318,8 +615,17 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
       await page.waitForTimeout(800);
     }
     const render = await captureRenderProbe(page);
-    writeArtifact('w5_draw_measure.json', { hasDraw, render, consoleErrors: c.consoleErrors, pageErrors: c.pageErrors, networkFails: c.networkFails });
-    expect(c.pageErrors.length, `page errors in draw/measure: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(0);
+    writeArtifact('w5_draw_measure.json', {
+      hasDraw,
+      render,
+      consoleErrors: c.consoleErrors,
+      pageErrors: c.pageErrors,
+      networkFails: c.networkFails,
+    });
+    expect(
+      c.pageErrors.length,
+      `page errors in draw/measure: ${JSON.stringify(c.pageErrors.slice(0, 3))}`
+    ).toBe(0);
   });
 
   test('W6: AI panel open/close', async ({ page }) => {
@@ -339,7 +645,9 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(500);
       // Check if modal backdrop still present
-      const backdrop = page.locator('[data-overlay-modal-lock="true"], [role="dialog"], .fixed.inset-0').first();
+      const backdrop = page
+        .locator('[data-overlay-modal-lock="true"], [role="dialog"], .fixed.inset-0')
+        .first();
       const backdropVisible = await backdrop.isVisible().catch(() => false);
       if (backdropVisible) {
         closeBlocked = true;
@@ -353,10 +661,31 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
       }
     }
     const render = await captureRenderProbe(page);
-    writeArtifact('w6_ai_panel.json', { hasAI, aiOpened, aiClosed, closeBlocked, render, consoleErrors: c.consoleErrors, pageErrors: c.pageErrors, networkFails: c.networkFails });
-    expect(c.pageErrors.length, `page errors in AI panel: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(0);
+    writeArtifact('w6_ai_panel.json', {
+      hasAI,
+      aiOpened,
+      aiClosed,
+      closeBlocked,
+      render,
+      consoleErrors: c.consoleErrors,
+      pageErrors: c.pageErrors,
+      networkFails: c.networkFails,
+    });
+    expect(
+      c.pageErrors.length,
+      `page errors in AI panel: ${JSON.stringify(c.pageErrors.slice(0, 3))}`
+    ).toBe(0);
     if (closeBlocked) {
-      defect('DEF-AI-001', 'major', '/app/map', 'AI panel close blocked by modal backdrop', 'Opening the AI panel produces a modal overlay whose backdrop intercepts pointer events, preventing the close button from being clicked. Escape key also does not dismiss it.', 'Open /app/map, click AI/GisAgent button, attempt to close via close button or Escape.', 'desktop-1280x720', 'guest');
+      defect(
+        'DEF-AI-001',
+        'major',
+        '/app/map',
+        'AI panel close blocked by modal backdrop',
+        'Opening the AI panel produces a modal overlay whose backdrop intercepts pointer events, preventing the close button from being clicked. Escape key also does not dismiss it.',
+        'Open /app/map, click AI/GisAgent button, attempt to close via close button or Escape.',
+        'desktop-1280x720',
+        'guest'
+      );
     }
   });
 
@@ -378,20 +707,39 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
           const r = el.getBoundingClientRect();
           if (r.width === 0 || r.height === 0) continue;
           const cs = getComputedStyle(el);
-          if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) continue;
+          if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0)
+            continue;
           if (r.right > vw + 2 || r.left < -2) {
-            offenders.push({ tag: el.tagName, cls: String(el.className || '').slice(0, 110), over: Math.round(Math.max(r.right - vw, -r.left)) });
+            offenders.push({
+              tag: el.tagName,
+              cls: String(el.className || '').slice(0, 110),
+              over: Math.round(Math.max(r.right - vw, -r.left)),
+            });
           }
         }
         offenders.sort((a, b) => b.over - a.over);
-        return { viewport: vw, scrollWidth: document.documentElement.scrollWidth, horizontalOverflow: document.documentElement.scrollWidth > vw + 2, offenders: offenders.slice(0, 10) };
+        return {
+          viewport: vw,
+          scrollWidth: document.documentElement.scrollWidth,
+          horizontalOverflow: document.documentElement.scrollWidth > vw + 2,
+          offenders: offenders.slice(0, 10),
+        };
       });
-      rows.push({ viewport: v.name, width: v.w, height: v.h, mapCanvasOk: render.canvases.some((k: any) => k.visible && k.w > 150 && k.h > 150), ...overflow });
+      rows.push({
+        viewport: v.name,
+        width: v.w,
+        height: v.h,
+        mapCanvasOk: render.canvases.some((k: any) => k.visible && k.w > 150 && k.h > 150),
+        ...overflow,
+      });
     }
     writeArtifact('w7_responsive.json', rows);
     const bad = rows.filter((r) => r.horizontalOverflow || !r.mapCanvasOk);
     expect(bad.length, `bad viewports: ${JSON.stringify(bad)}`).toBe(0);
-    expect(c.pageErrors.length, `page errors in responsive: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(0);
+    expect(
+      c.pageErrors.length,
+      `page errors in responsive: ${JSON.stringify(c.pageErrors.slice(0, 3))}`
+    ).toBe(0);
   });
 });
 
@@ -400,15 +748,27 @@ test.describe('Agent F — /app/map critical workflows (guest)', () => {
 // ============================================================================
 test.describe('Agent F — Authenticated routes (per role)', () => {
   const roles: Array<{ role: string; emailEnv: string; passEnv: string }> = [
-    { role: 'super_admin', emailEnv: 'DEV_TEST_SUPERADMIN_EMAIL', passEnv: 'DEV_TEST_SUPERADMIN_PASSWORD' },
-    { role: 'tenant_admin', emailEnv: 'DEV_TEST_TENANT_ADMIN_EMAIL', passEnv: 'DEV_TEST_TENANT_ADMIN_PASSWORD' },
+    {
+      role: 'super_admin',
+      emailEnv: 'DEV_TEST_SUPERADMIN_EMAIL',
+      passEnv: 'DEV_TEST_SUPERADMIN_PASSWORD',
+    },
+    {
+      role: 'tenant_admin',
+      emailEnv: 'DEV_TEST_TENANT_ADMIN_EMAIL',
+      passEnv: 'DEV_TEST_TENANT_ADMIN_PASSWORD',
+    },
     { role: 'standard_user', emailEnv: 'DEV_TEST_USER_EMAIL', passEnv: 'DEV_TEST_USER_PASSWORD' },
   ];
 
-  const credsAvailable = roles.every((r) => Boolean(process.env[r.emailEnv] && process.env[r.passEnv]));
+  const credsAvailable = roles.every((r) =>
+    Boolean(process.env[r.emailEnv] && process.env[r.passEnv])
+  );
   if (!credsAvailable) {
     test('authenticated routes skipped — DEV_TEST_* env vars not set', async () => {
-      console.log('[AUTH] Skipping authenticated route tests: DEV_TEST_*_EMAIL/PASSWORD env vars not configured');
+      console.log(
+        '[AUTH] Skipping authenticated route tests: DEV_TEST_*_EMAIL/PASSWORD env vars not configured'
+      );
     });
     return;
   }
@@ -424,28 +784,50 @@ test.describe('Agent F — Authenticated routes (per role)', () => {
         if (await emailInput.isVisible().catch(() => false)) {
           await emailInput.fill(email);
           await page.locator('#password, input[type="password"]').first().fill(pass);
-          await page.getByRole('button', { name: /sign in|log in|initialize session|decrypting/i }).first().click();
+          await page
+            .getByRole('button', { name: /sign in|log in|initialize session|decrypting/i })
+            .first()
+            .click();
           await page.waitForURL(/\/app/, { timeout: 30000 }).catch(() => {});
         }
       });
 
       for (const r of AUTH_ROUTES) {
         const allowed = r.roles.includes(role.role);
-        test(`${role.role} — ${r.label} (${r.path}) ${allowed ? 'loads' : 'forbidden/redirects'}`, async ({ page }) => {
+        test(`${role.role} — ${r.label} (${r.path}) ${allowed ? 'loads' : 'forbidden/redirects'}`, async ({
+          page,
+        }) => {
           const c = setupCollectors(page);
           await page.goto(`${BASE}${r.path}`, { waitUntil: 'domcontentloaded' });
           await page.waitForTimeout(1000);
           const url = page.url();
           const hasCrash = c.pageErrors.length > 0;
-          const headerVisible = await page.locator('header').first().isVisible().catch(() => false);
+          const headerVisible = await page
+            .locator('header')
+            .first()
+            .isVisible()
+            .catch(() => false);
           writeArtifact(`auth_${role.role}_${r.label}_${Date.now()}.json`, {
-            route: r.path, role: role.role, url, allowed, headerVisible, hasCrash,
-            consoleErrors: c.consoleErrors, pageErrors: c.pageErrors, networkFails: c.networkFails,
+            route: r.path,
+            role: role.role,
+            url,
+            allowed,
+            headerVisible,
+            hasCrash,
+            consoleErrors: c.consoleErrors,
+            pageErrors: c.pageErrors,
+            networkFails: c.networkFails,
           });
-          expect(hasCrash, `page crash on ${r.path} as ${role.role}: ${JSON.stringify(c.pageErrors.slice(0,3))}`).toBe(false);
+          expect(
+            hasCrash,
+            `page crash on ${r.path} as ${role.role}: ${JSON.stringify(c.pageErrors.slice(0, 3))}`
+          ).toBe(false);
           if (!allowed) {
-            const redirected = /\/sign-in/.test(url) || url.includes('forbidden') || url.includes('403');
-            console.log(`[AUTH ${role.role}] ${r.path} -> ${url} redirected/forbidden=${redirected}`);
+            const redirected =
+              /\/sign-in/.test(url) || url.includes('forbidden') || url.includes('403');
+            console.log(
+              `[AUTH ${role.role}] ${r.path} -> ${url} redirected/forbidden=${redirected}`
+            );
           } else {
             console.log(`[AUTH ${role.role}] ${r.path} -> ${url} headerVisible=${headerVisible}`);
           }
@@ -468,6 +850,8 @@ test('Agent F — emit defect register + console error log artifact', async ({ p
   });
   console.log(`[AGENT-F] Defects recorded: ${defects.length}`);
   for (const d of defects) {
-    console.log(`  [${d.severity}] ${d.id} ${d.route}${d.viewport ? ' @'+d.viewport : ''}: ${d.title}`);
+    console.log(
+      `  [${d.severity}] ${d.id} ${d.route}${d.viewport ? ' @' + d.viewport : ''}: ${d.title}`
+    );
   }
 });

@@ -17,7 +17,7 @@ import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { cn } from '@/lib/utils';
 
 const ValuationTabLazy = lazy(() =>
-  import('@/components/map/drawer/ValuationTab').then((m) => ({ default: m.ValuationTab })),
+  import('@/components/map/drawer/ValuationTab').then((m) => ({ default: m.ValuationTab }))
 );
 
 export interface ValuationSectionProps {
@@ -25,18 +25,17 @@ export interface ValuationSectionProps {
   className?: string;
 }
 
-export const ValuationSection: React.FC<ValuationSectionProps> = ({
-  tabContext,
-  className,
-}) => {
+export const ValuationSection: React.FC<ValuationSectionProps> = ({ tabContext, className }) => {
   return (
-    <Suspense fallback={
-      <div className={cn('flex flex-col gap-4', className)}>
-        <SkeletonBlock className="h-20 w-full rounded-lg" />
-        <SkeletonBlock className="h-32 w-3/4 rounded-lg" />
-        <SkeletonBlock className="h-16 w-1/2 rounded-lg" />
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className={cn('flex flex-col gap-4', className)}>
+          <SkeletonBlock className="h-20 w-full rounded-lg" />
+          <SkeletonBlock className="h-32 w-3/4 rounded-lg" />
+          <SkeletonBlock className="h-16 w-1/2 rounded-lg" />
+        </div>
+      }
+    >
       <ValuationTabLazy {...tabContext} />
     </Suspense>
   );

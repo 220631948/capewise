@@ -41,7 +41,7 @@ describe('fetchArcGISLayerAsGeoJSON 429 handling', () => {
       if (body.includes('returnIdsOnly')) {
         return new Response(
           JSON.stringify({ objectIds: Array.from({ length: 2000 }, (_, i) => i + 1) }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
+          { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
       return new Response(JSON.stringify({ code: 'RATE_LIMITED' }), {
@@ -54,7 +54,7 @@ describe('fetchArcGISLayerAsGeoJSON 429 handling', () => {
       'https://example.com/arcgis/rest/services/Test/FeatureServer/0',
       '*',
       undefined,
-      null,
+      null
     );
 
     const chunkCalls = bodies.filter((b) => b.includes('objectIds'));

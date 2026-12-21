@@ -34,11 +34,11 @@ const ctx = {
 } as const;
 
 // Table Bay / Woodbridge Island area (~coastline point)
-const COASTAL_CENTER: [number, number] = [18.4160, -33.9130];
+const COASTAL_CENTER: [number, number] = [18.416, -33.913];
 // Cape Flats centroid area
-const CAPE_FLATS_CENTER: [number, number] = [18.5500, -34.0000];
+const CAPE_FLATS_CENTER: [number, number] = [18.55, -34.0];
 // Inland, far from coast and flats
-const INLAND_CENTER: [number, number] = [18.4000, -33.8500];
+const INLAND_CENTER: [number, number] = [18.4, -33.85];
 
 describe('flood_risk — Null-Island / range guards', () => {
   it('rejects Null-Island [0,0] center', async () => {
@@ -80,14 +80,8 @@ describe('flood_risk — quad-state verdicts', () => {
     const data = json?.data as Record<string, unknown>;
     assert.equal(data.verdict, 'HAZARD_INTERSECTS');
     assert.equal(data.floodVulnerabilityIndex, 'HIGH');
-    assert.ok(
-      typeof data.distanceToCoastKm === 'number' &&
-        data.distanceToCoastKm! <= 2
-    );
-    assert.ok(
-      data.advisory.includes('indicative') ||
-        data.advisory.includes('pre-screen')
-    );
+    assert.ok(typeof data.distanceToCoastKm === 'number' && data.distanceToCoastKm! <= 2);
+    assert.ok(data.advisory.includes('indicative') || data.advisory.includes('pre-screen'));
   });
 
   it('Cape Flats proximity (<=5km) yields BUFFER_PROXIMITY / ELEVATED', async () => {
@@ -99,10 +93,7 @@ describe('flood_risk — quad-state verdicts', () => {
     const data = json?.data as Record<string, unknown>;
     assert.equal(data.verdict, 'BUFFER_PROXIMITY');
     assert.equal(data.floodVulnerabilityIndex, 'ELEVATED');
-    assert.ok(
-      typeof data.distanceToCapeFlatsKm === 'number' &&
-        data.distanceToCapeFlatsKm! <= 5
-    );
+    assert.ok(typeof data.distanceToCapeFlatsKm === 'number' && data.distanceToCapeFlatsKm! <= 5);
   });
 
   it('inland far from both yields NO_MAPPED_INTERSECTION', async () => {
@@ -119,20 +110,13 @@ describe('flood_risk — quad-state verdicts', () => {
 
 describe('flood_risk — evidence and advisory', () => {
   it('tags Tier-0 evidence with computed source and low confidence', async () => {
-    const result = await floodRiskTool.handler(
-      { center: COASTAL_CENTER },
-      ctx
-    );
+    const result = await floodRiskTool.handler({ center: COASTAL_CENTER }, ctx);
     const ev = result.evidence[0];
     assert.equal(ev.tier, 0);
     assert.equal(ev.source, 'computed');
     assert.equal(ev.confidence, 'low');
     assert.ok(ev.assertions.some((a) => a.includes('verdict')));
-    assert.ok(
-      ev.assertions.some((a) =>
-        a.includes('not an authoritative flood certificate')
-      )
-    );
+    assert.ok(ev.assertions.some((a) => a.includes('not an authoritative flood certificate')));
   });
 
   it('declares no egress hosts', () => {
@@ -143,15 +127,9 @@ describe('flood_risk — evidence and advisory', () => {
   });
 
   it('advisory never claims authoritative flood certificate', async () => {
-    const result = await floodRiskTool.handler(
-      { center: COASTAL_CENTER },
-      ctx
-    );
+    const result = await floodRiskTool.handler({ center: COASTAL_CENTER }, ctx);
     const text = result.content.find((c) => c.type === 'text')?.text ?? '';
-    assert.ok(
-      !/authoritative flood certificate/i.test(text) ||
-        /not an authoritative/.test(text)
-    );
+    assert.ok(!/authoritative flood certificate/i.test(text) || /not an authoritative/.test(text));
     assert.ok(/indicative/.test(text) || /pre-screen/.test(text));
   });
 });

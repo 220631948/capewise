@@ -78,7 +78,8 @@ export function wgs84ToLo19(lng: number, lat: number): Lo19Coordinates {
   const m =
     A *
     ((1.0 - E2 / 4.0 - (3.0 * E2 * E2) / 64.0 - (5.0 * Math.pow(E2, 3)) / 256.0) * latRad -
-      ((3.0 * E2) / 8.0 + (3.0 * E2 * E2) / 32.0 + (45.0 * Math.pow(E2, 4)) / 1024.0) * Math.sin(2.0 * latRad) +
+      ((3.0 * E2) / 8.0 + (3.0 * E2 * E2) / 32.0 + (45.0 * Math.pow(E2, 4)) / 1024.0) *
+        Math.sin(2.0 * latRad) +
       ((15.0 * E2 * E2) / 256.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) * Math.sin(4.0 * latRad) -
       ((35.0 * Math.pow(E2, 3)) / 3072.0) * Math.sin(6.0 * latRad));
 
@@ -87,18 +88,23 @@ export function wgs84ToLo19(lng: number, lat: number): Lo19Coordinates {
     nu *
     (dLngRad * cosLat +
       (Math.pow(dLngRad, 3) * Math.pow(cosLat, 3) * (1.0 - t + c)) / 6.0 +
-      (Math.pow(dLngRad, 5) * Math.pow(cosLat, 5) * (5.0 - 18.0 * t + t * t + 72.0 * c - 58.0 * E_PRIME2)) / 120.0);
+      (Math.pow(dLngRad, 5) *
+        Math.pow(cosLat, 5) *
+        (5.0 - 18.0 * t + t * t + 72.0 * c - 58.0 * E_PRIME2)) /
+        120.0);
 
   // Southing (X) in metres (negative of northing)
-  const x =
-    -(
-      m +
-      nu *
-        tanLat *
-        ((dLngRad * dLngRad * cosLat * cosLat) / 2.0 +
-          (Math.pow(dLngRad, 4) * Math.pow(cosLat, 4) * (5.0 - t + 9.0 * c + 4.0 * c * c)) / 24.0 +
-          (Math.pow(dLngRad, 6) * Math.pow(cosLat, 6) * (61.0 - 58.0 * t + t * t + 600.0 * c - 330.0 * E_PRIME2)) / 720.0)
-    );
+  const x = -(
+    m +
+    nu *
+      tanLat *
+      ((dLngRad * dLngRad * cosLat * cosLat) / 2.0 +
+        (Math.pow(dLngRad, 4) * Math.pow(cosLat, 4) * (5.0 - t + 9.0 * c + 4.0 * c * c)) / 24.0 +
+        (Math.pow(dLngRad, 6) *
+          Math.pow(cosLat, 6) *
+          (61.0 - 58.0 * t + t * t + 600.0 * c - 330.0 * E_PRIME2)) /
+          720.0)
+  );
 
   return {
     y: Math.round(y * 100) / 100,
@@ -144,13 +150,15 @@ export function lo19ToWgs84(y: number, x: number): Wgs84Coordinates {
     ((n1 * tanPhi1) / r1) *
       ((d * d) / 2.0 -
         ((5.0 + 3.0 * t1 + 10.0 * c1 - 4.0 * c1 * c1 - 9.0 * E_PRIME2) * Math.pow(d, 4)) / 24.0 +
-        ((61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 - 252.0 * E_PRIME2 - 3.0 * c1 * c1) * Math.pow(d, 6)) /
+        ((61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 - 252.0 * E_PRIME2 - 3.0 * c1 * c1) *
+          Math.pow(d, 6)) /
           720.0);
 
   const lngRad =
     (d -
       ((1.0 + 2.0 * t1 + c1) * Math.pow(d, 3)) / 6.0 +
-      ((5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * E_PRIME2 + 24.0 * t1 * t1) * Math.pow(d, 5)) /
+      ((5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * E_PRIME2 + 24.0 * t1 * t1) *
+        Math.pow(d, 5)) /
         120.0) /
     cosPhi1;
 

@@ -45,8 +45,16 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  deleteDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
@@ -108,10 +116,18 @@ export function useAnnotations(projectId?: string, targetId?: string) {
         baseQ = query(baseQ, where('targetId', '==', targetId));
       }
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Annotation));
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as Annotation);
       data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        const timeA = a.updatedAt?.toMillis
+          ? a.updatedAt.toMillis()
+          : a.updatedAt?.seconds
+            ? a.updatedAt.seconds * 1000
+            : 0;
+        const timeB = b.updatedAt?.toMillis
+          ? b.updatedAt.toMillis()
+          : b.updatedAt?.seconds
+            ? b.updatedAt.seconds * 1000
+            : 0;
         return timeB - timeA;
       });
       setAnnotations(data);
@@ -132,30 +148,42 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     }
   }, [user, projectId, targetId, fetchAnnotations]);
 
-  const q = user ? (() => {
-    let baseQ = query(
-      collection(db, 'annotations'),
-      where('tenantId', '==', user.tenantId || user.uid)
-    );
-    if (projectId) {
-      baseQ = query(baseQ, where('projectId', '==', projectId));
-    }
-    if (targetId) {
-      baseQ = query(baseQ, where('targetId', '==', targetId));
-    }
-    return baseQ;
-  })() : null;
+  const q = user
+    ? (() => {
+        let baseQ = query(
+          collection(db, 'annotations'),
+          where('tenantId', '==', user.tenantId || user.uid)
+        );
+        if (projectId) {
+          baseQ = query(baseQ, where('projectId', '==', projectId));
+        }
+        if (targetId) {
+          baseQ = query(baseQ, where('targetId', '==', targetId));
+        }
+        return baseQ;
+      })()
+    : null;
 
-  const listenerId = user ? `annotations-${user.tenantId || user.uid}-${projectId || 'all'}-${targetId || 'all'}` : '';
+  const listenerId = user
+    ? `annotations-${user.tenantId || user.uid}-${projectId || 'all'}-${targetId || 'all'}`
+    : '';
 
   useSafeFirestoreListener(
     listenerId,
     q,
     (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Annotation));
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as Annotation);
       data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        const timeA = a.updatedAt?.toMillis
+          ? a.updatedAt.toMillis()
+          : a.updatedAt?.seconds
+            ? a.updatedAt.seconds * 1000
+            : 0;
+        const timeB = b.updatedAt?.toMillis
+          ? b.updatedAt.toMillis()
+          : b.updatedAt?.seconds
+            ? b.updatedAt.seconds * 1000
+            : 0;
         return timeB - timeA;
       });
       setAnnotations(data);
@@ -168,10 +196,15 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     [user?.uid, user?.tenantId, projectId, targetId]
   );
 
-  const createAnnotation = async (annotation: Omit<Annotation, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId' | 'parcelId'> & { projectId?: string | null, parcelId?: string | null }) => {
-    if (!user) throw new Error("Must be logged in.");
+  const createAnnotation = async (
+    annotation: Omit<
+      Annotation,
+      'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId' | 'parcelId'
+    > & { projectId?: string | null; parcelId?: string | null }
+  ) => {
+    if (!user) throw new Error('Must be logged in.');
     const id = crypto.randomUUID();
-     
+
     const newAnnotation: Annotation = {
       ...annotation,
       id,
@@ -182,8 +215,7 @@ export function useAnnotations(projectId?: string, targetId?: string) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    
-     
+
     await setDoc(doc(db, 'annotations', id), sanitizeForFirestore(newAnnotation));
     await fetchAnnotations();
     return id;
@@ -191,11 +223,14 @@ export function useAnnotations(projectId?: string, targetId?: string) {
 
   const updateAnnotation = async (id: string, updates: Partial<Annotation>) => {
     if (!user) return;
-     
-    await updateDoc(doc(db, 'annotations', id), sanitizeForFirestore({
-      ...updates,
-      updatedAt: serverTimestamp()
-    }));
+
+    await updateDoc(
+      doc(db, 'annotations', id),
+      sanitizeForFirestore({
+        ...updates,
+        updatedAt: serverTimestamp(),
+      })
+    );
     await fetchAnnotations();
   };
 
@@ -205,5 +240,13 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     await fetchAnnotations();
   };
 
-  return { annotations, isLoading, error, fetchAnnotations, createAnnotation, updateAnnotation, deleteAnnotation };
+  return {
+    annotations,
+    isLoading,
+    error,
+    fetchAnnotations,
+    createAnnotation,
+    updateAnnotation,
+    deleteAnnotation,
+  };
 }

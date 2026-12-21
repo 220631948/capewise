@@ -21,11 +21,11 @@ async function run() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 }
+    viewport: { width: 1440, height: 900 },
   });
 
   const page = await context.newPage();
@@ -39,21 +39,33 @@ async function run() {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({
-      uid: devUser.uid,
-      email: devUser.email,
-      displayName: devUser.displayName,
-      role: 'tenant_admin',
-      tenantId: 'tenant_companya',
-      organizationName: 'Company A',
-      activeTenantId: 'tenant_companya',
-      permissions: ['*'],
-      defaultZoom: 15,
-      defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-      theme: 'analyst-neutral',
-      defaultBasemap: 'maplibre-streets'
-    }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+        defaultZoom: 15,
+        defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+        theme: 'analyst-neutral',
+        defaultBasemap: 'maplibre-streets',
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'admin');
@@ -61,14 +73,17 @@ async function run() {
     localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
     localStorage.setItem('capewise_tour_completed', 'true');
     localStorage.setItem('vite-ui-theme', 'light');
-    localStorage.setItem('capewise_map_session_state', JSON.stringify({
-      center: { lat: -33.9249, lng: 18.4241 },
-      zoom: 15,
-      pitch: 0,
-      bearing: 0,
-      activeLayers: ['erf_boundaries', 'zoning_dms'],
-      baseMap: 'maplibre-streets'
-    }));
+    localStorage.setItem(
+      'capewise_map_session_state',
+      JSON.stringify({
+        center: { lat: -33.9249, lng: 18.4241 },
+        zoom: 15,
+        pitch: 0,
+        bearing: 0,
+        activeLayers: ['erf_boundaries', 'zoning_dms'],
+        baseMap: 'maplibre-streets',
+      })
+    );
   });
 
   await page.goto('http://localhost:3000/app/map', { waitUntil: 'domcontentloaded' });
@@ -86,7 +101,7 @@ async function run() {
       erfFeatures: layerData?.['erf_boundaries']?.features?.length ?? 0,
       zoningFeatures: layerData?.['zoning_dms']?.features?.length ?? 0,
       erfSample: layerData?.['erf_boundaries']?.features?.[0]?.properties,
-      hasMapContainer: !!mapContainer
+      hasMapContainer: !!mapContainer,
     };
   });
 

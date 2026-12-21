@@ -74,8 +74,9 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     coverage: 'Global',
     qualityBadge: 'Primary Engine',
     isPublic: true,
-    purposeDesc: 'Primary GIS ecosystem providing high-resolution satellite imagery, road networks, and elevation data.',
-    verificationStatus: 'verified-integration'
+    purposeDesc:
+      'Primary GIS ecosystem providing high-resolution satellite imagery, road networks, and elevation data.',
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'google_places_api',
@@ -88,7 +89,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Standard for local POI intelligence, autocomplete, and place details.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'google_street_view',
@@ -101,7 +102,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Primary Perspective',
     isPublic: true,
     purposeDesc: 'Static 360° panoramas for frontage verification and site context.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'google_solar_api',
@@ -114,7 +115,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Primary Energy Intel',
     isPublic: true,
     purposeDesc: 'Highly granular rooftop solar potential and environmental intelligence.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'cct_open_data_portal',
@@ -127,7 +128,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Authoritative public municipal data catalog for spatial base layers.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'cct_zoning',
@@ -140,7 +141,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Zoning layer reference to determine permissible land uses.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'cct_land_parcels',
@@ -153,7 +154,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Cadastre/parcel layer reference for geographical boundaries.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'wcgp-cadastre-vector',
@@ -166,7 +167,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Province-wide cadastral and contextual layers.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'wcgp-zoning',
@@ -179,7 +180,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Province-wide zoning information.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'osm_overpass_transit_amenities',
@@ -191,8 +192,9 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     coverage: 'Cape Town Metro (Transit points & public spaces)',
     qualityBadge: 'Real-Time Transit',
     isPublic: true,
-    purposeDesc: 'Client-side Overpass QL bounding box spatial query stream for railway stations, transit hubs, and public amenities.',
-    verificationStatus: 'verified-integration'
+    purposeDesc:
+      'Client-side Overpass QL bounding box spatial query stream for railway stations, transit hubs, and public amenities.',
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'open_meteo_flood_risk',
@@ -204,8 +206,9 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     coverage: 'Global Grid (CoCT Centroids)',
     qualityBadge: 'Environmental Intel',
     isPublic: true,
-    purposeDesc: 'Captures centroid coordinates of active property polygons on-the-fly to calculate real-time precipitation, moisture vectors, and flash-flood index ratings.',
-    verificationStatus: 'verified-integration'
+    purposeDesc:
+      'Captures centroid coordinates of active property polygons on-the-fly to calculate real-time precipitation, moisture vectors, and flash-flood index ratings.',
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'sanbi_bgis_biodiversity',
@@ -217,8 +220,9 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     coverage: 'Western Cape Province',
     qualityBadge: 'Critical Biodiversity Overlay',
     isPublic: true,
-    purposeDesc: 'WMS Raster Tile Source integrating high-performance biodiversity buffers and ecological protection scheme rules natively with the client map canvas.',
-    verificationStatus: 'verified-integration'
+    purposeDesc:
+      'WMS Raster Tile Source integrating high-performance biodiversity buffers and ecological protection scheme rules natively with the client map canvas.',
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'coct_municipal_infrastructure',
@@ -230,8 +234,9 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     coverage: 'Cape Town Metro',
     qualityBadge: 'Proxied Infrastructure',
     isPublic: true,
-    purposeDesc: 'Proxied ArcGIS REST FeatureServer queries serving cached spatial collections to client symbol maps, dodging municipal CORS blocks and system timeouts.',
-    verificationStatus: 'verified-integration'
+    purposeDesc:
+      'Proxied ArcGIS REST FeatureServer queries serving cached spatial collections to client symbol maps, dodging municipal CORS blocks and system timeouts.',
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'wcg_spatial_portal_facilities',
@@ -243,8 +248,9 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     coverage: 'Western Cape Province',
     qualityBadge: 'Provincial Facility Clusters',
     isPublic: true,
-    purposeDesc: 'Server-side aggregated, client-side clustered diagnostic facility points compiled via Web Feature Service responses for extreme rendering fidelity.',
-    verificationStatus: 'verified-integration'
+    purposeDesc:
+      'Server-side aggregated, client-side clustered diagnostic facility points compiled via Web Feature Service responses for extreme rendering fidelity.',
+    verificationStatus: 'verified-integration',
   },
   {
     id: 'deeds_registration',
@@ -257,7 +263,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Official registry reference for future lawful verification workflows.',
-    verificationStatus: 'metadata-only'
+    verificationStatus: 'metadata-only',
   },
   {
     id: 'property24_property_data',
@@ -270,7 +276,7 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Commercial / Reference',
     isPublic: false,
     purposeDesc: 'Commercial market-data reference for contextual analysis.',
-    verificationStatus: 'metadata-only'
+    verificationStatus: 'metadata-only',
   },
   {
     id: 'property24_development_api',
@@ -283,8 +289,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Sandbox Environment',
     isPublic: false,
     purposeDesc: 'Integration sandbox for commercial development API.',
-    verificationStatus: 'pending-integration'
-  }
+    verificationStatus: 'pending-integration',
+  },
 ];
 
 export function useSourceCatalog() {
@@ -304,10 +310,13 @@ export function useSourceCatalog() {
       }
       const snap = await getDocs(collection(db, 'source_catalog'));
       if (!snap.empty) {
-         setSources(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as SourceRecord)));
+        setSources(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as SourceRecord));
       }
     } catch (err: any) {
-      console.warn("Using fallback source layout. Firestore collection missing or empty:", err.message);
+      console.warn(
+        'Using fallback source layout. Firestore collection missing or empty:',
+        err.message
+      );
     } finally {
       setIsLoading(false);
     }
@@ -318,7 +327,7 @@ export function useSourceCatalog() {
   }, [fetchSources]);
 
   const getSourceById = (id: string) => {
-    return sources.find(s => s.sourceId === id || s.id === id);
+    return sources.find((s) => s.sourceId === id || s.id === id);
   };
 
   return { sources, isLoading, fetchSources, getSourceById };

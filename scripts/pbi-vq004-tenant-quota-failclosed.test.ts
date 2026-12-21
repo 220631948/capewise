@@ -113,9 +113,6 @@ describe('VQ-004 - response bodies', () => {
   });
 
   it('uses a distinct code for an unrecorded increment', () => {
-    assert.notEqual(
-      QUOTA_RESPONSES.recordFailed.code,
-      QUOTA_RESPONSES.lookupUnavailable.code,
-    );
+    assert.notEqual(QUOTA_RESPONSES.recordFailed.code, QUOTA_RESPONSES.lookupUnavailable.code);
   });
 });

@@ -57,16 +57,10 @@
  */
 
 import React, { useMemo } from 'react';
-import {
-  Waves,
-  Droplets,
-  ShieldAlert,
-  CheckCircle2,
-  FileText
-} from 'lucide-react';
+import { Waves, Droplets, ShieldAlert, CheckCircle2, FileText } from 'lucide-react';
 import {
   evaluateFloodAndWaterTableRisk,
-  type FloodAndWaterTableRiskResult
+  type FloodAndWaterTableRiskResult,
 } from '@/services/riskService';
 import { cn } from '@/lib/utils';
 
@@ -85,7 +79,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
   risk: propRisk,
   feature,
   elevationM,
-  className
+  className,
 }) => {
   const risk = useMemo(() => {
     if (propRisk) return propRisk;
@@ -93,9 +87,12 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
     const sub = String(feature.suburb || feature.allotmentArea || feature.address || '');
     const featAny = feature as Record<string, unknown>;
-    const elevation = typeof elevationM === 'number' && !isNaN(elevationM)
-      ? elevationM
-      : (typeof featAny.elevationM === 'number' ? featAny.elevationM : null);
+    const elevation =
+      typeof elevationM === 'number' && !isNaN(elevationM)
+        ? elevationM
+        : typeof featAny.elevationM === 'number'
+          ? featAny.elevationM
+          : null;
 
     const isFlood = Boolean(
       feature.floodHazardArea ||
@@ -103,11 +100,21 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       (featAny.properties as Record<string, unknown> | undefined)?.FLOOD_HAZARD
     );
 
-    const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : undefined);
-    const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : undefined);
-    const coords: [number, number] | null = (typeof lng === 'number' && typeof lat === 'number' && Number.isFinite(lng) && Number.isFinite(lat))
-      ? [lng, lat]
-      : null;
+    const lng =
+      feature.center?.lng ??
+      (featAny.centroidLng as number | undefined) ??
+      (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : undefined);
+    const lat =
+      feature.center?.lat ??
+      (featAny.centroidLat as number | undefined) ??
+      (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : undefined);
+    const coords: [number, number] | null =
+      typeof lng === 'number' &&
+      typeof lat === 'number' &&
+      Number.isFinite(lng) &&
+      Number.isFinite(lat)
+        ? [lng, lat]
+        : null;
 
     return evaluateFloodAndWaterTableRisk(sub, elevation, isFlood, coords);
   }, [propRisk, feature, elevationM]);
@@ -169,7 +176,10 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           <span className="text-[11px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
             Stormwater Basin
           </span>
-          <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block truncate" title={risk.catchmentName}>
+          <span
+            className="text-xs font-bold text-surface-900 dark:text-surface-100 block truncate"
+            title={risk.catchmentName}
+          >
             {risk.catchmentName}
           </span>
           <span className="text-[10px] text-surface-400 block mt-0.5">
@@ -187,12 +197,14 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
               <span className="inline-flex h-2 w-2 rounded-full bg-state-info" />
             )}
           </div>
-          <span className={cn(
-            'text-xs font-bold block',
-            risk.waterTableDepthEstimate === '< 1.5m (Shallow)'
-              ? 'text-state-info'
-              : 'text-surface-900 dark:text-surface-100'
-          )}>
+          <span
+            className={cn(
+              'text-xs font-bold block',
+              risk.waterTableDepthEstimate === '< 1.5m (Shallow)'
+                ? 'text-state-info'
+                : 'text-surface-900 dark:text-surface-100'
+            )}
+          >
             {risk.waterTableDepthEstimate}
           </span>
           <span className="text-[10px] text-surface-400 block mt-0.5">
@@ -205,12 +217,12 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           <span className="text-[11px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
             Floodline Status
           </span>
-          <span className={cn(
-            'text-xs font-bold block',
-            risk.isFloodHazardArea
-              ? 'text-state-error'
-              : 'text-state-success'
-          )}>
+          <span
+            className={cn(
+              'text-xs font-bold block',
+              risk.isFloodHazardArea ? 'text-state-error' : 'text-state-success'
+            )}
+          >
             {risk.isFloodHazardArea ? '1:50 / 1:100yr Line' : 'Outside Floodline'}
           </span>
           <span className="text-[10px] text-surface-400 block mt-0.5">
@@ -227,9 +239,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             <span className="text-[10px] font-bold text-state-error uppercase tracking-wider block">
               Statutory Flood Line Notice
             </span>
-            <p className="text-xs text-state-error leading-relaxed">
-              {risk.statutoryWarning}
-            </p>
+            <p className="text-xs text-state-error leading-relaxed">{risk.statutoryWarning}</p>
           </div>
         </div>
       )}
@@ -242,9 +252,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             <span className="text-[10px] font-bold text-state-info uppercase tracking-wider block">
               Seasonal Shallow Water Table Alert
             </span>
-            <p className="text-xs text-state-info leading-relaxed">
-              {risk.waterTableAlert}
-            </p>
+            <p className="text-xs text-state-info leading-relaxed">{risk.waterTableAlert}</p>
           </div>
         </div>
       )}
@@ -256,7 +264,10 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         </span>
         <ul className="space-y-1.5">
           {risk.recommendations.map((rec, idx) => (
-            <li key={idx} className="flex items-start gap-2 text-xs text-surface-700 dark:text-surface-300 leading-snug">
+            <li
+              key={idx}
+              className="flex items-start gap-2 text-xs text-surface-700 dark:text-surface-300 leading-snug"
+            >
               <CheckCircle2 className="w-3.5 h-3.5 text-primary-500 shrink-0 mt-0.5" />
               <span>{rec}</span>
             </li>
@@ -268,7 +279,8 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       <div className="pt-2 border-t border-surface-200/60 dark:border-surface-800/60 flex items-center gap-1.5 text-[10px] text-surface-400 dark:text-surface-500">
         <FileText className="w-3.5 h-3.5 shrink-0" />
         <span>
-          Statutory Authority: City of Cape Town Stormwater Management By-Law (2005) & Management of Urban Stormwater Impacts Policy.
+          Statutory Authority: City of Cape Town Stormwater Management By-Law (2005) & Management of
+          Urban Stormwater Impacts Policy.
         </span>
       </div>
     </div>

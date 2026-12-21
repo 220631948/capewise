@@ -54,11 +54,11 @@ import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
-import type { 
-  AssembledParcel, 
-  BulkScenario, 
-  ScenarioComparison, 
-  StatutoryFeasibilityReport 
+import type {
+  AssembledParcel,
+  BulkScenario,
+  ScenarioComparison,
+  StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
 
 /**
@@ -80,7 +80,7 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
     return {
       mergedGeometry: p.geometry,
       combinedAreaSqm: geomArea,
-      combinedPerimeterMeters: geomLength
+      combinedPerimeterMeters: geomLength,
     };
   }
 
@@ -89,7 +89,7 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
     let fallbackArea = parcels[0].areaSqm || Math.round(area(parcels[0].geometry));
 
     for (let i = 1; i < parcels.length; i++) {
-      fallbackArea += (parcels[i].areaSqm || Math.round(area(parcels[i].geometry)));
+      fallbackArea += parcels[i].areaSqm || Math.round(area(parcels[i].geometry));
       try {
         const featureColl = {
           type: 'FeatureCollection' as const,
@@ -110,7 +110,7 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
     return {
       mergedGeometry: merged,
       combinedAreaSqm: calculatedArea > 0 ? calculatedArea : fallbackArea,
-      combinedPerimeterMeters: calculatedPerimeter
+      combinedPerimeterMeters: calculatedPerimeter,
     };
   } catch (err) {
     console.error('[SiteAssemblyService] Error merging geometries:', err);
@@ -118,7 +118,7 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
     return {
       mergedGeometry: parcels[0].geometry,
       combinedAreaSqm: sumArea,
-      combinedPerimeterMeters: 0
+      combinedPerimeterMeters: 0,
     };
   }
 }
@@ -151,17 +151,25 @@ export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenar
     weightedMaxHeight += pBulk.maxHeightMeters * ((parcel.areaSqm || 1) / (totalAreaSqm || 1));
     totalGdvZar += pBulk.estimatedGdvZar;
     totalMonthlyRatesZar += pBulk.monthlyRatesZar;
-    pBulk.primaryUses.forEach(u => primaryUsesSet.add(u));
+    pBulk.primaryUses.forEach((u) => primaryUsesSet.add(u));
   }
 
-  const blendedFar = totalAreaSqm > 0 ? Number((totalPermissibleGlaSqm / totalAreaSqm).toFixed(2)) : 1.0;
-  const blendedCoveragePercent = totalAreaSqm > 0 ? Math.round((totalMaxCoverageSqm / totalAreaSqm) * 100) : 50;
+  const blendedFar =
+    totalAreaSqm > 0 ? Number((totalPermissibleGlaSqm / totalAreaSqm).toFixed(2)) : 1.0;
+  const blendedCoveragePercent =
+    totalAreaSqm > 0 ? Math.round((totalMaxCoverageSqm / totalAreaSqm) * 100) : 50;
 
   // Topological contiguity check: test whether merging geometries produces a unified single Polygon
   const { mergedGeometry } = mergeParcelGeometries(parcels);
   const isContiguous = mergedGeometry !== null && mergedGeometry.geometry.type === 'Polygon';
 
-  const estimatedStoreys = Math.max(1, Math.min(Math.floor(weightedMaxHeight / 3.2), Math.ceil(totalPermissibleGlaSqm / Math.max(1, totalMaxCoverageSqm))));
+  const estimatedStoreys = Math.max(
+    1,
+    Math.min(
+      Math.floor(weightedMaxHeight / 3.2),
+      Math.ceil(totalPermissibleGlaSqm / Math.max(1, totalMaxCoverageSqm))
+    )
+  );
   const estimatedResidentialUnits = Math.max(1, Math.floor(totalPermissibleGlaSqm / 85));
   const requiredParkingBays = Math.ceil(estimatedResidentialUnits * 1.25);
 
@@ -206,24 +214,38 @@ export function calculateScenarioBulk(
   // Extract height numeric limit from string (e.g. "15.0m to top of roof" -> 15)
   const heightMatch = zoning.maxHeight.match(/(\d+(\.\d+)?)\s*m/i);
   const defaultHeight = heightMatch ? parseFloat(heightMatch[1]) : 12.0;
-  const maxHeightMeters = overrides?.maxHeightMeters !== undefined ? overrides.maxHeightMeters : defaultHeight;
+  const maxHeightMeters =
+    overrides?.maxHeightMeters !== undefined ? overrides.maxHeightMeters : defaultHeight;
 
   // Extract coverage percentage (e.g. "60%" -> 60)
   const coverageMatch = zoning.maxCoverage.match(/(\d+)\s*%/);
   const defaultCoverage = coverageMatch ? parseFloat(coverageMatch[1]) : 60;
-  const maxCoveragePercent = overrides?.maxCoveragePercent !== undefined ? overrides.maxCoveragePercent : defaultCoverage;
+  const maxCoveragePercent =
+    overrides?.maxCoveragePercent !== undefined ? overrides.maxCoveragePercent : defaultCoverage;
 
   // Calculate permissible GLA
   const permissibleGlaSqm = Math.round(combinedAreaSqm * far);
   const groundFloorFootprintSqm = Math.round(combinedAreaSqm * (maxCoveragePercent / 100));
-  
+
   // Floor count estimation (assuming ~3.2m floor-to-floor height)
-  const estimatedStoreys = Math.max(1, Math.min(Math.floor(maxHeightMeters / 3.2), Math.ceil(permissibleGlaSqm / Math.max(1, groundFloorFootprintSqm))));
+  const estimatedStoreys = Math.max(
+    1,
+    Math.min(
+      Math.floor(maxHeightMeters / 3.2),
+      Math.ceil(permissibleGlaSqm / Math.max(1, groundFloorFootprintSqm))
+    )
+  );
 
   // Residential density & parking ratios
-  const isResidential = zoning.category === 'Residential' || zoningCode.startsWith('GR') || zoningCode.startsWith('SR') || zoningCode.startsWith('MU');
+  const isResidential =
+    zoning.category === 'Residential' ||
+    zoningCode.startsWith('GR') ||
+    zoningCode.startsWith('SR') ||
+    zoningCode.startsWith('MU');
   const avgUnitSizeSqm = zoningCode.startsWith('GR4') || zoningCode.startsWith('MU') ? 65 : 120;
-  const estimatedResidentialUnits = isResidential ? Math.max(1, Math.floor(permissibleGlaSqm / avgUnitSizeSqm)) : 0;
+  const estimatedResidentialUnits = isResidential
+    ? Math.max(1, Math.floor(permissibleGlaSqm / avgUnitSizeSqm))
+    : 0;
 
   // Parking calculation (approx 1.25 bays per residential unit, or 2 bays per 100m² commercial)
   const requiredParkingBays = isResidential
@@ -235,11 +257,16 @@ export function calculateScenarioBulk(
   const estimatedGdvZar = Math.round(permissibleGlaSqm * ratePerSqm);
 
   // Statutory CoCT property rates calculation (per AGENTS.md §5)
-  const monthlyRatesZar = SpatialComputationService.coctFY2025(estimatedGdvZar, zoningCode).monthlyPropertyRatesZar;
+  const monthlyRatesZar = SpatialComputationService.coctFY2025(
+    estimatedGdvZar,
+    zoningCode
+  ).monthlyPropertyRatesZar;
 
   return {
     id: overrides?.id || `scenario-${zoningCode.toLowerCase()}`,
-    name: overrides?.name || (zoningCode === 'SR1' ? 'Current As-Is Baseline' : `Proposed ${zoningCode} Rezoning`),
+    name:
+      overrides?.name ||
+      (zoningCode === 'SR1' ? 'Current As-Is Baseline' : `Proposed ${zoningCode} Rezoning`),
     zoningCode: zoning.code,
     zoningName: zoning.name,
     far,
@@ -254,7 +281,7 @@ export function calculateScenarioBulk(
     monthlyRatesZar,
     primaryUses: zoning.primaryUses,
     setbacks: zoning.setbacks,
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -266,9 +293,8 @@ export function computeScenarioComparison(
   proposed: BulkScenario
 ): ScenarioComparison {
   const glaDeltaSqm = proposed.permissibleGlaSqm - asIs.permissibleGlaSqm;
-  const glaPercentageLift = asIs.permissibleGlaSqm > 0
-    ? Math.round((glaDeltaSqm / asIs.permissibleGlaSqm) * 100)
-    : 100;
+  const glaPercentageLift =
+    asIs.permissibleGlaSqm > 0 ? Math.round((glaDeltaSqm / asIs.permissibleGlaSqm) * 100) : 100;
   const unitsDelta = proposed.estimatedResidentialUnits - asIs.estimatedResidentialUnits;
   const gdvDeltaZar = proposed.estimatedGdvZar - asIs.estimatedGdvZar;
   const ratesDeltaZar = proposed.monthlyRatesZar - asIs.monthlyRatesZar;
@@ -280,7 +306,7 @@ export function computeScenarioComparison(
     unitsDelta,
     gdvDeltaZar,
     ratesDeltaZar,
-    parkingDeltaBays
+    parkingDeltaBays,
   };
 }
 
@@ -296,12 +322,13 @@ export async function generateStatutoryFeasibility(
 ): Promise<StatutoryFeasibilityReport> {
   const combinedArea = parcels.reduce((sum, p) => sum + p.areaSqm, 0);
   const suburb = parcels[0]?.suburb || 'Cape Town Metro';
-  const erfNumbers = parcels.map(p => p.erfNumber).join(', ');
+  const erfNumbers = parcels.map((p) => p.erfNumber).join(', ');
 
   // Deterministic local fallback model conforming to CoCT Municipal Planning By-Law (2015/2019)
   const createFallbackReport = (): StatutoryFeasibilityReport => {
     const isMajorLift = comparison.glaPercentageLift > 100;
-    const isCommercial = proposed.zoningCode.startsWith('GB') || proposed.zoningCode.startsWith('MU');
+    const isCommercial =
+      proposed.zoningCode.startsWith('GB') || proposed.zoningCode.startsWith('MU');
 
     const score = isMajorLift ? (isCommercial ? 84 : 76) : 92;
     const recommendation = score >= 80 ? 'HIGHLY_FEASIBLE' : 'CONDITIONAL_APPROVAL_LIKELY';
@@ -311,9 +338,21 @@ export async function generateStatutoryFeasibility(
       recommendationRating: recommendation,
       summaryCommentary: `Assembled site of ${combinedArea.toLocaleString()} m² across Erven [${erfNumbers}] in ${suburb} demonstrates strong statutory alignment for ${proposed.zoningCode} (${proposed.zoningName}). The proposed envelope achieves ${proposed.permissibleGlaSqm.toLocaleString()} m² GLA (+${comparison.glaPercentageLift}% bulk lift) with ${proposed.estimatedResidentialUnits} potential residential units.`,
       recommendedMix: [
-        { category: 'Residential Apartments', percentage: 65, allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.65) },
-        { category: 'Ground-Floor Retail / Commercial', percentage: 25, allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.25) },
-        { category: 'Communal / Tenant Amenities', percentage: 10, allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.10) }
+        {
+          category: 'Residential Apartments',
+          percentage: 65,
+          allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.65),
+        },
+        {
+          category: 'Ground-Floor Retail / Commercial',
+          percentage: 25,
+          allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.25),
+        },
+        {
+          category: 'Communal / Tenant Amenities',
+          percentage: 10,
+          allocatedGlaSqm: Math.round(proposed.permissibleGlaSqm * 0.1),
+        },
       ],
       statutoryHurdles: [
         {
@@ -321,32 +360,37 @@ export async function generateStatutoryFeasibility(
           severity: isMajorLift ? 'MEDIUM' : 'LOW',
           byLawReference: 'CoCT MPBL Item 42(a) & DMS Section 141',
           description: `Formal land use departure and rezoning from ${asIs.zoningCode} to ${proposed.zoningCode} required through the Spatial Planning & Environment Directorate.`,
-          mitigationStrategy: 'Submit integrated Town Planning Motivation Report demonstrating transit corridor proximity and compliance with the Table Bay / Regional Spatial Development Framework (RSDF).'
+          mitigationStrategy:
+            'Submit integrated Town Planning Motivation Report demonstrating transit corridor proximity and compliance with the Table Bay / Regional Spatial Development Framework (RSDF).',
         },
         {
           title: 'Bulk Infrastructure & Development Charges (DC)',
           severity: isMajorLift ? 'MEDIUM' : 'LOW',
           byLawReference: 'CoCT Development Charges Policy for Infrastructure (2020)',
           description: `Bulk services levy payable on the additional ${comparison.glaDeltaSqm.toLocaleString()} m² GLA for water, sanitation, and electrical grid capacity.`,
-          mitigationStrategy: 'Commission water reticulation and electrical grid capacity assessment to negotiate scheduled DC installment payments with the City.'
+          mitigationStrategy:
+            'Commission water reticulation and electrical grid capacity assessment to negotiate scheduled DC installment payments with the City.',
         },
         {
           title: 'Traffic Impact Statement (TIS) & Parking Departure',
           severity: proposed.requiredParkingBays > 40 ? 'MEDIUM' : 'LOW',
           byLawReference: 'CoCT DMS Chapter 15 — Parking & Access Regulations',
           description: `Statutory parking requirement is ${proposed.requiredParkingBays} bays. PT1/PT2 public transport zone designation may qualify for reduced parking ratios.`,
-          mitigationStrategy: 'Apply for PT-zone parking concession citing proximity to MyCiTi bus routes and commuter rail stations to reduce underground basement construction cost.'
-        }
+          mitigationStrategy:
+            'Apply for PT-zone parking concession citing proximity to MyCiTi bus routes and commuter rail stations to reduce underground basement construction cost.',
+        },
       ],
       infrastructureImpact: {
-        waterSewerCapacity: 'Sufficient local reticulation mains; internal booster pump required above 4 storeys.',
-        electricalGridSupply: 'Substation capacity verified within 450m; mini-substation upgrade contribution required.',
-        trafficAndAccessScore: 82
+        waterSewerCapacity:
+          'Sufficient local reticulation mains; internal booster pump required above 4 storeys.',
+        electricalGridSupply:
+          'Substation capacity verified within 450m; mini-substation upgrade contribution required.',
+        trafficAndAccessScore: 82,
       },
       projectedGdvZar: proposed.estimatedGdvZar,
       estimatedTimelineMonths: isMajorLift ? 9 : 6,
       generatedAt: new Date().toISOString(),
-      isOfflineFallback: true
+      isOfflineFallback: true,
     };
   };
 
@@ -365,55 +409,71 @@ Evaluate this statutory multi-parcel site assembly in the City of Cape Town:
 
 Generate a structured statutory feasibility review JSON with overallFeasibilityScore (0-100), recommendationRating ('HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE'), summaryCommentary, recommendedMix (array of category, percentage, allocatedGlaSqm), statutoryHurdles (array of title, severity, byLawReference, description, mitigationStrategy), infrastructureImpact (waterSewerCapacity, electricalGridSupply, trafficAndAccessScore), and estimatedTimelineMonths.`,
         responseSchema: {
-          type: "OBJECT",
+          type: 'OBJECT',
           properties: {
-            overallFeasibilityScore: { type: "INTEGER" },
-            recommendationRating: { type: "STRING" },
-            summaryCommentary: { type: "STRING" },
+            overallFeasibilityScore: { type: 'INTEGER' },
+            recommendationRating: { type: 'STRING' },
+            summaryCommentary: { type: 'STRING' },
             recommendedMix: {
-              type: "ARRAY",
+              type: 'ARRAY',
               items: {
-                type: "OBJECT",
+                type: 'OBJECT',
                 properties: {
-                  category: { type: "STRING" },
-                  percentage: { type: "NUMBER" },
-                  allocatedGlaSqm: { type: "NUMBER" }
+                  category: { type: 'STRING' },
+                  percentage: { type: 'NUMBER' },
+                  allocatedGlaSqm: { type: 'NUMBER' },
                 },
-                required: ["category", "percentage", "allocatedGlaSqm"]
-              }
+                required: ['category', 'percentage', 'allocatedGlaSqm'],
+              },
             },
             statutoryHurdles: {
-              type: "ARRAY",
+              type: 'ARRAY',
               items: {
-                type: "OBJECT",
+                type: 'OBJECT',
                 properties: {
-                  title: { type: "STRING" },
-                  severity: { type: "STRING" },
-                  byLawReference: { type: "STRING" },
-                  description: { type: "STRING" },
-                  mitigationStrategy: { type: "STRING" }
+                  title: { type: 'STRING' },
+                  severity: { type: 'STRING' },
+                  byLawReference: { type: 'STRING' },
+                  description: { type: 'STRING' },
+                  mitigationStrategy: { type: 'STRING' },
                 },
-                required: ["title", "severity", "byLawReference", "description", "mitigationStrategy"]
-              }
+                required: [
+                  'title',
+                  'severity',
+                  'byLawReference',
+                  'description',
+                  'mitigationStrategy',
+                ],
+              },
             },
             infrastructureImpact: {
-              type: "OBJECT",
+              type: 'OBJECT',
               properties: {
-                waterSewerCapacity: { type: "STRING" },
-                electricalGridSupply: { type: "STRING" },
-                trafficAndAccessScore: { type: "INTEGER" }
+                waterSewerCapacity: { type: 'STRING' },
+                electricalGridSupply: { type: 'STRING' },
+                trafficAndAccessScore: { type: 'INTEGER' },
               },
-              required: ["waterSewerCapacity", "electricalGridSupply", "trafficAndAccessScore"]
+              required: ['waterSewerCapacity', 'electricalGridSupply', 'trafficAndAccessScore'],
             },
-            estimatedTimelineMonths: { type: "INTEGER" }
+            estimatedTimelineMonths: { type: 'INTEGER' },
           },
-          required: ["overallFeasibilityScore", "recommendationRating", "summaryCommentary", "recommendedMix", "statutoryHurdles", "infrastructureImpact", "estimatedTimelineMonths"]
-        }
-      })
+          required: [
+            'overallFeasibilityScore',
+            'recommendationRating',
+            'summaryCommentary',
+            'recommendedMix',
+            'statutoryHurdles',
+            'infrastructureImpact',
+            'estimatedTimelineMonths',
+          ],
+        },
+      }),
     });
 
     if (!response.ok) {
-      console.warn('[SiteAssemblyService] Upstream Gemini proxy returned non-200; utilizing deterministic CoCT model.');
+      console.warn(
+        '[SiteAssemblyService] Upstream Gemini proxy returned non-200; utilizing deterministic CoCT model.'
+      );
       return createFallbackReport();
     }
 
@@ -431,15 +491,18 @@ Generate a structured statutory feasibility review JSON with overallFeasibilityS
       infrastructureImpact: data.infrastructureImpact || {
         waterSewerCapacity: 'Standard municipal connection available',
         electricalGridSupply: 'Sufficient grid capacity',
-        trafficAndAccessScore: 80
+        trafficAndAccessScore: 80,
       },
       projectedGdvZar: proposed.estimatedGdvZar,
       estimatedTimelineMonths: data.estimatedTimelineMonths || 6,
       generatedAt: new Date().toISOString(),
-      isOfflineFallback: false
+      isOfflineFallback: false,
     };
   } catch (err) {
-    console.warn('[SiteAssemblyService] Network error during Gemini evaluation; using fallback:', err);
+    console.warn(
+      '[SiteAssemblyService] Network error during Gemini evaluation; using fallback:',
+      err
+    );
     return createFallbackReport();
   }
 }

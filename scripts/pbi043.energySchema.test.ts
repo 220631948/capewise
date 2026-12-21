@@ -153,8 +153,7 @@ describe('PBI-043 AC-043-02: Additive-only migration', () => {
     for (const c of candidates) {
       try {
         const sql = readText(c);
-        const hasIfNotExists =
-          sql.includes('IF NOT EXISTS') || sql.includes('if not exists');
+        const hasIfNotExists = sql.includes('IF NOT EXISTS') || sql.includes('if not exists');
         if (hasIfNotExists) {
           found = true;
           break;
@@ -163,10 +162,7 @@ describe('PBI-043 AC-043-02: Additive-only migration', () => {
         // continue searching
       }
     }
-    assert.ok(
-      found,
-      'energy schema migration must use IF NOT EXISTS for idempotent application'
-    );
+    assert.ok(found, 'energy schema migration must use IF NOT EXISTS for idempotent application');
   });
 });
 
@@ -220,8 +216,7 @@ describe('PBI-043 AC-043-04: Anonymous assessment session-scoped', () => {
         // Look for assessment table with tenantId that is nullable (no NOT NULL constraint)
         const hasAssessmentTable = sql.toLowerCase().includes('energy.assessment');
         const hasNullableTenantId =
-          sql.includes('tenant_id') &&
-          !sql.toUpperCase().includes('TENANT_ID NOT NULL');
+          sql.includes('tenant_id') && !sql.toUpperCase().includes('TENANT_ID NOT NULL');
         if (hasAssessmentTable && hasNullableTenantId) {
           found = true;
           break;
@@ -245,7 +240,7 @@ describe('PBI-043 AC-043-05: Existing schema files unmodified', () => {
   it('src/db/schema.ts has no energy tables', () => {
     const schemaText = readText('src/db/schema.ts');
     assert.ok(
-      !schemaText.includes('energy.') && !schemaText.includes('pgTable(\'energy'),
+      !schemaText.includes('energy.') && !schemaText.includes("pgTable('energy"),
       'src/db/schema.ts must not contain energy tables (ADR-0027 A4)'
     );
   });

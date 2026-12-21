@@ -59,12 +59,11 @@ export function useRentalEstimate({
   bedrooms,
   recentRentalsNearby,
   municipalValuation,
-  disabled = false
+  disabled = false,
 }: UseRentalEstimateProps): RentalEstimateResult | null {
-  
   const estimate = useMemo(() => {
     if (disabled) return null;
-    
+
     return calculateRentalEstimate(
       parcelAreaSqm,
       zoning,
@@ -80,9 +79,9 @@ export function useRentalEstimate({
     municipality,
     propertyType,
     bedrooms,
-    JSON.stringify(recentRentalsNearby || []), 
+    JSON.stringify(recentRentalsNearby || []),
     municipalValuation,
-    disabled
+    disabled,
   ]);
 
   return estimate;

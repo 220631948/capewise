@@ -44,18 +44,28 @@ test.describe('CapeWise Live Lighthouse Performance Scan - All Pages', () => {
       const consoleErrors: string[] = [];
       const networkFails: string[] = [];
 
-      page.on('console', msg => {
+      page.on('console', (msg) => {
         if (msg.type() === 'error') {
           const text = msg.text();
-          if (!text.includes('favicon') && !text.includes('.map') && !text.includes('hot-update') && !text.includes('font')) {
+          if (
+            !text.includes('favicon') &&
+            !text.includes('.map') &&
+            !text.includes('hot-update') &&
+            !text.includes('font')
+          ) {
             consoleErrors.push(text);
           }
         }
       });
-      page.on('response', res => {
+      page.on('response', (res) => {
         if (res.status() >= 400) {
           const url = res.url();
-          if (!url.includes('favicon') && !url.includes('.map') && !url.includes('hot-update') && !url.includes('font')) {
+          if (
+            !url.includes('favicon') &&
+            !url.includes('.map') &&
+            !url.includes('hot-update') &&
+            !url.includes('font')
+          ) {
             networkFails.push(`${res.status()} ${url}`);
           }
         }
@@ -66,12 +76,17 @@ test.describe('CapeWise Live Lighthouse Performance Scan - All Pages', () => {
 
       // Collect Core Web Vitals via Performance API
       const perfData = await page.evaluate(() => {
-        const navEntry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+        const navEntry = performance.getEntriesByType(
+          'navigation'
+        )[0] as PerformanceNavigationTiming;
         const paintEntries = performance.getEntriesByType('paint');
-        const lcpEntry = performance.getEntriesByType('largest-contentful-paint')[0] as PerformanceEntry;
+        const lcpEntry = performance.getEntriesByType(
+          'largest-contentful-paint'
+        )[0] as PerformanceEntry;
         const clsEntries = performance.getEntriesByType('layout-shift') as PerformanceEntry[];
 
-        const firstContentfulPaint = paintEntries.find(e => e.name === 'first-contentful-paint')?.startTime || 0;
+        const firstContentfulPaint =
+          paintEntries.find((e) => e.name === 'first-contentful-paint')?.startTime || 0;
         const largestContentfulPaint = lcpEntry?.startTime || 0;
         const cumulativeLayoutShift = clsEntries.reduce((sum, entry) => {
           if (!entry.hadRecentInput) return sum + entry.value;
@@ -88,15 +103,17 @@ test.describe('CapeWise Live Lighthouse Performance Scan - All Pages', () => {
       });
 
       console.log(`[LIGHTHOUSE] ${p.name} (${p.path}):`);
-      console.log(`  Performance - FCP: ${perfData.firstContentfulPaint.toFixed(0)}ms, LCP: ${perfData.largestContentfulPaint.toFixed(0)}ms, CLS: ${perfData.cumulativeLayoutShift.toFixed(3)}, DCL: ${perfData.domContentLoaded.toFixed(0)}ms, Load: ${perfData.loadComplete.toFixed(0)}ms`);
+      console.log(
+        `  Performance - FCP: ${perfData.firstContentfulPaint.toFixed(0)}ms, LCP: ${perfData.largestContentfulPaint.toFixed(0)}ms, CLS: ${perfData.cumulativeLayoutShift.toFixed(3)}, DCL: ${perfData.domContentLoaded.toFixed(0)}ms, Load: ${perfData.loadComplete.toFixed(0)}ms`
+      );
 
       if (consoleErrors.length > 0) {
         console.log(`  Console errors: ${consoleErrors.length}`);
-        consoleErrors.slice(0, 5).forEach(e => console.log(`    - ${e.slice(0, 80)}`));
+        consoleErrors.slice(0, 5).forEach((e) => console.log(`    - ${e.slice(0, 80)}`));
       }
       if (networkFails.length > 0) {
         console.log(`  Network failures: ${networkFails.length}`);
-        networkFails.slice(0, 5).forEach(e => console.log(`    - ${e}`));
+        networkFails.slice(0, 5).forEach((e) => console.log(`    - ${e}`));
       }
     });
   }

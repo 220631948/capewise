@@ -43,7 +43,17 @@ interface ParcelIntelligenceDashboardProps {
   onClose: () => void;
 }
 
-const StatCard = ({ icon: Icon, label, value, className = '' }: { icon: React.ElementType, label: string, value: string | number, className?: string }) => (
+const StatCard = ({
+  icon: Icon,
+  label,
+  value,
+  className = '',
+}: {
+  icon: React.ElementType;
+  label: string;
+  value: string | number;
+  className?: string;
+}) => (
   <div className={`bg-surface-800/50 p-3 rounded-lg ${className}`}>
     <div className="flex items-center text-surface-400 text-xs mb-1">
       <Icon className="w-3 h-3 mr-1.5" />
@@ -53,7 +63,10 @@ const StatCard = ({ icon: Icon, label, value, className = '' }: { icon: React.El
   </div>
 );
 
-export const ParcelIntelligenceDashboard: React.FC<ParcelIntelligenceDashboardProps> = ({ parcel, onClose }) => {
+export const ParcelIntelligenceDashboard: React.FC<ParcelIntelligenceDashboardProps> = ({
+  parcel,
+  onClose,
+}) => {
   if (!parcel) return null;
 
   const {
@@ -86,7 +99,12 @@ export const ParcelIntelligenceDashboard: React.FC<ParcelIntelligenceDashboardPr
             </p>
           </div>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close parcel dashboard" className="p-2 rounded-full bg-surface-800/70 hover:bg-surface-700/90 transition-colors">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close parcel dashboard"
+          className="p-2 rounded-full bg-surface-800/70 hover:bg-surface-700/90 transition-colors"
+        >
           <X aria-hidden="true" className="w-5 h-5" />
         </button>
       </div>
@@ -94,8 +112,16 @@ export const ParcelIntelligenceDashboard: React.FC<ParcelIntelligenceDashboardPr
       <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatCard icon={Layers} label="Zoning" value={zoning || 'N/A'} />
         <StatCard icon={Maximize} label="Erf Size" value={areaSqm ? `${areaSqm} m²` : 'N/A'} />
-        <StatCard icon={TrendingUp} label="Last Sale Price" value={lastSalePrice ? `R ${lastSalePrice.toLocaleString()}` : 'N/A'} />
-        <StatCard icon={TrendingUp} label="Estimated Value" value={estimatedValueAvm ? `R ${estimatedValueAvm.toLocaleString()}` : 'N/A'} />
+        <StatCard
+          icon={TrendingUp}
+          label="Last Sale Price"
+          value={lastSalePrice ? `R ${lastSalePrice.toLocaleString()}` : 'N/A'}
+        />
+        <StatCard
+          icon={TrendingUp}
+          label="Estimated Value"
+          value={estimatedValueAvm ? `R ${estimatedValueAvm.toLocaleString()}` : 'N/A'}
+        />
 
         {lastSaleDate && (
           <div className="col-span-2 md:col-span-4 text-xs text-surface-500 text-center">
@@ -106,7 +132,10 @@ export const ParcelIntelligenceDashboard: React.FC<ParcelIntelligenceDashboardPr
         {floodHazardArea && (
           <div className="col-span-2 md:col-span-4 bg-yellow-900/30 border border-yellow-700/50 text-yellow-300 p-3 rounded-lg flex items-center text-sm">
             <AlertTriangle className="w-5 h-5 mr-3" />
-            <span>This property is located within a designated flood hazard area. Further investigation is recommended.</span>
+            <span>
+              This property is located within a designated flood hazard area. Further investigation
+              is recommended.
+            </span>
           </div>
         )}
       </div>

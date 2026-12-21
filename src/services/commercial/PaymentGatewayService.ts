@@ -206,7 +206,9 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     });
 
     if (this.config.passphrase) {
-      const pfParamString = searchParams.toString() + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
+      const pfParamString =
+        searchParams.toString() +
+        `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
       const signature = crypto.createHash('md5').update(pfParamString).digest('hex');
       searchParams.append('signature', signature);
     }
@@ -305,7 +307,10 @@ export class StripePaymentProvider implements IPaymentProvider {
 
     const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
     const signedPayload = `${timestamp}.${payload}`;
-    const expectedSignature = crypto.createHmac('sha256', this.config.secretKey).update(signedPayload).digest('hex');
+    const expectedSignature = crypto
+      .createHmac('sha256', this.config.secretKey)
+      .update(signedPayload)
+      .digest('hex');
 
     return expectedSignature === v1;
   }
@@ -404,7 +409,10 @@ export class PaymentGatewayService {
   /**
    * Determine ZAR pricing based on profile and upgrade state.
    */
-  public calculatePriceZar(profile: DossierProfile, priorPaidAmountZar?: number): { amountZar: number; isUpgrade: boolean } {
+  public calculatePriceZar(
+    profile: DossierProfile,
+    priorPaidAmountZar?: number
+  ): { amountZar: number; isUpgrade: boolean } {
     const basePrice = profile === 'TIER_1_FACTUAL' ? 199 : 450;
     if (priorPaidAmountZar && priorPaidAmountZar > 0 && profile === 'TIER_2_FEASIBILITY') {
       const upgradeDelta = Math.max(0, basePrice - priorPaidAmountZar);
@@ -447,7 +455,8 @@ export class PaymentGatewayService {
   /**
    * Verify an HMAC-SHA256 entitlement token and check expiry.
    */
-  public verifyEntitlementToken(token: string): TokenVerificationResult {    if (!token || typeof token !== 'string') {
+  public verifyEntitlementToken(token: string): TokenVerificationResult {
+    if (!token || typeof token !== 'string') {
       return { valid: false, reason: 'MALFORMED' };
     }
 
@@ -466,7 +475,10 @@ export class PaymentGatewayService {
     const expectedBuf = Buffer.from(expectedSignature, 'utf-8');
     const providedBuf = Buffer.from(providedSignature, 'utf-8');
 
-    if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
       return { valid: false, reason: 'INVALID_SIGNATURE' };
     }
 
@@ -521,7 +533,10 @@ export class PaymentGatewayService {
     if (!this.provider) {
       throw new Error('PSP_NOT_CONFIGURED');
     }
-    const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
+    const { amountZar, isUpgrade } = this.calculatePriceZar(
+      params.profile,
+      params.priorPaidAmountZar
+    );
     const reference = `ord_${crypto.randomBytes(8).toString('hex')}`;
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
@@ -576,7 +591,8 @@ export class PaymentGatewayService {
         }
       }
 
-      const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
+      const dummySealId =
+        payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
         sealId: dummySealId,
         buyerEmail: payload.buyerEmail,
@@ -629,7 +645,8 @@ export class PaymentGatewayService {
       const col = this.db.collection('commercial_transactions');
       if (typeof (col as any).where === 'function') {
         const queryField = params.uid ? 'uid' : 'buyerEmail';
-        const queryVal = params.uid || (params.buyerEmail ? params.buyerEmail.toLowerCase().trim() : '');
+        const queryVal =
+          params.uid || (params.buyerEmail ? params.buyerEmail.toLowerCase().trim() : '');
         if (!queryVal) return { entitled: false };
 
         const snapshot = await (col as any)

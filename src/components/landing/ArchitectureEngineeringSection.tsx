@@ -44,29 +44,19 @@
  * ============================================================
  */
 
-import React from "react";
-import { useReducedMotion } from "motion/react";
-import { Link } from "react-router";
-import {
-  Cpu,
-  Database,
-  Globe2,
-  ShieldCheck,
-  ArrowRight,
-  CheckCircle2,
-} from "lucide-react";
-import {
-  GeoBadge,
-  SpatialSectionHeader,
-} from "@/components/landing/spatial/SpatialPrimitives";
-import { SpatialCard } from "@/components/landing/spatial/SpatialCard";
+import React from 'react';
+import { useReducedMotion } from 'motion/react';
+import { Link } from 'react-router';
+import { Cpu, Database, Globe2, ShieldCheck, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { GeoBadge, SpatialSectionHeader } from '@/components/landing/spatial/SpatialPrimitives';
+import { SpatialCard } from '@/components/landing/spatial/SpatialCard';
 
 export interface ArchitecturePillar {
   id: string;
   title: string;
   badge: string;
   icon: React.ComponentType<{ className?: string }>;
-  accent: "primary" | "cyan" | "emerald" | "amber";
+  accent: 'primary' | 'cyan' | 'emerald' | 'amber';
   contract: string;
   description: string;
   invariants: string[];
@@ -75,72 +65,92 @@ export interface ArchitecturePillar {
 
 export const ARCHITECTURE_PILLARS: ArchitecturePillar[] = [
   {
-    id: "spatial-engine",
-    title: "Geodesic Coordinate & Vector Engine",
-    badge: "WGS84 EPSG:4326",
+    id: 'spatial-engine',
+    title: 'Geodesic Coordinate & Vector Engine',
+    badge: 'WGS84 EPSG:4326',
     icon: Globe2,
-    accent: "primary",
-    contract: "Strict Geodetic Boundary with Client-Side Turf.js Buffers",
+    accent: 'primary',
+    contract: 'Strict Geodetic Boundary with Client-Side Turf.js Buffers',
     description:
-      "All spatial data interchange, GeoJSON payloads, and database layers operate strictly in WGS84 coordinates [longitude, latitude]. MapLibre GL projects coordinates dynamically for GPU-accelerated 3D vector tile rendering.",
+      'All spatial data interchange, GeoJSON payloads, and database layers operate strictly in WGS84 coordinates [longitude, latitude]. MapLibre GL projects coordinates dynamically for GPU-accelerated 3D vector tile rendering.',
     invariants: [
-      "Null-Island Guardrails: Automated rejection of unanchored [0,0] spatial queries",
-      "Geodesic polygon math: Turf.js geodesic buffering avoiding planar distortion",
-      "Topology verification: Validated ring closures and multi-polygon geometries",
-      "Vector/Raster hierarchy: Vector overlays rendered dynamically over 3D DEM terrain",
+      'Null-Island Guardrails: Automated rejection of unanchored [0,0] spatial queries',
+      'Geodesic polygon math: Turf.js geodesic buffering avoiding planar distortion',
+      'Topology verification: Validated ring closures and multi-polygon geometries',
+      'Vector/Raster hierarchy: Vector overlays rendered dynamically over 3D DEM terrain',
     ],
-    techStack: ["MapLibre GL v5", "Turf.js Geodesics", "GeoJSON RFC 7946", "OpenFreeMap Vector Tiles"],
+    techStack: [
+      'MapLibre GL v5',
+      'Turf.js Geodesics',
+      'GeoJSON RFC 7946',
+      'OpenFreeMap Vector Tiles',
+    ],
   },
   {
-    id: "hybrid-backend",
-    title: "High-Throughput Hybrid Backend",
-    badge: "Express 5 + Drizzle",
+    id: 'hybrid-backend',
+    title: 'High-Throughput Hybrid Backend',
+    badge: 'Express 5 + Drizzle',
     icon: Database,
-    accent: "cyan",
-    contract: "PostgreSQL + Firestore Realtime Multi-Tenant Architecture",
+    accent: 'cyan',
+    contract: 'PostgreSQL + Firestore Realtime Multi-Tenant Architecture',
     description:
-      "Dual datastore strategy combining PostgreSQL via Drizzle ORM for relational and spatial indexing with Firebase Firestore for real-time collaboration, live map preferences, and tenant session synchronization.",
+      'Dual datastore strategy combining PostgreSQL via Drizzle ORM for relational and spatial indexing with Firebase Firestore for real-time collaboration, live map preferences, and tenant session synchronization.',
     invariants: [
-      "Strict No N+1 queries: Batch parcel lookups with parameterized SQL statements",
-      "Bounded payload thresholds: Strict query limits and cursor-based pagination",
-      "Direct Azure Blob offload: Client direct-to-storage uploads via short-lived SAS tokens",
-      "Realtime preference sync: Debounced 2000ms map state persistence pipeline",
+      'Strict No N+1 queries: Batch parcel lookups with parameterized SQL statements',
+      'Bounded payload thresholds: Strict query limits and cursor-based pagination',
+      'Direct Azure Blob offload: Client direct-to-storage uploads via short-lived SAS tokens',
+      'Realtime preference sync: Debounced 2000ms map state persistence pipeline',
     ],
-    techStack: ["Express 5 REST API", "PostgreSQL Drizzle ORM", "Firestore Realtime DB", "Azure Blob Storage"],
+    techStack: [
+      'Express 5 REST API',
+      'PostgreSQL Drizzle ORM',
+      'Firestore Realtime DB',
+      'Azure Blob Storage',
+    ],
   },
   {
-    id: "agent-engine",
-    title: "Deterministic Spatial AI Loop",
-    badge: "Pure TypeScript",
+    id: 'agent-engine',
+    title: 'Deterministic Spatial AI Loop',
+    badge: 'Pure TypeScript',
     icon: Cpu,
-    accent: "emerald",
-    contract: "Framework-Free Engine with 3-Tier Evidence Provenance",
+    accent: 'emerald',
+    contract: 'Framework-Free Engine with 3-Tier Evidence Provenance',
     description:
-      "Framework-free pure TypeScript execution loop shared across Express SSE endpoints and worker tasks. Utilizes a sub-5ms deterministic slot parser with Gemini 3 Flash JSON-DAG fallback and strict evidence attribution.",
+      'Framework-free pure TypeScript execution loop shared across Express SSE endpoints and worker tasks. Utilizes a sub-5ms deterministic slot parser with Gemini 3 Flash JSON-DAG fallback and strict evidence attribution.',
     invariants: [
-      "Fail-Fast execution: Missing DAG steps fail immediately without hallucinatory data",
-      "3-tier evidence model: (Tier 0: Local math, Tier 1: Open GIS, Tier 2: Intelligence)",
-      "Zero-Fabrication invariant: Numeric rates, zoning codes, and bulk strictly bound to source data",
-      "Egress allowlisting: Dual-write security proxy allowlist protecting external API calls",
+      'Fail-Fast execution: Missing DAG steps fail immediately without hallucinatory data',
+      '3-tier evidence model: (Tier 0: Local math, Tier 1: Open GIS, Tier 2: Intelligence)',
+      'Zero-Fabrication invariant: Numeric rates, zoning codes, and bulk strictly bound to source data',
+      'Egress allowlisting: Dual-write security proxy allowlist protecting external API calls',
     ],
-    techStack: ["src/agent-core", "Gemini 3 Flash DAG", "Server-Sent Events (SSE)", "Esri FeatureServer Proxy"],
+    techStack: [
+      'src/agent-core',
+      'Gemini 3 Flash DAG',
+      'Server-Sent Events (SSE)',
+      'Esri FeatureServer Proxy',
+    ],
   },
   {
-    id: "security-tenancy",
-    title: "Enterprise Multi-Tenancy & Security",
-    badge: "Zero-Knowledge PII",
+    id: 'security-tenancy',
+    title: 'Enterprise Multi-Tenancy & Security',
+    badge: 'Zero-Knowledge PII',
     icon: ShieldCheck,
-    accent: "amber",
-    contract: "Tenant Isolation Triangle & POPIA Compliant Architecture",
+    accent: 'amber',
+    contract: 'Tenant Isolation Triangle & POPIA Compliant Architecture',
     description:
-      "Multi-tenant isolation enforced at the database, query, and storage boundaries. Role-based access control with custom auth claims and client-side personal information sanitization before external ingestion.",
+      'Multi-tenant isolation enforced at the database, query, and storage boundaries. Role-based access control with custom auth claims and client-side personal information sanitization before external ingestion.',
     invariants: [
-      "Tenant Isolation Triangle: Auth token claims, query tenantId, and storage path must agree",
-      "Anti-escalation database rules: Users cannot escalate own role or cross tenant boundaries",
-      "POPIA PII sanitization: Client-side scrubbing of personal ownership and title data",
-      "Default-Deny analytics: Google Analytics 4 denied by default until explicit opt-in",
+      'Tenant Isolation Triangle: Auth token claims, query tenantId, and storage path must agree',
+      'Anti-escalation database rules: Users cannot escalate own role or cross tenant boundaries',
+      'POPIA PII sanitization: Client-side scrubbing of personal ownership and title data',
+      'Default-Deny analytics: Google Analytics 4 denied by default until explicit opt-in',
     ],
-    techStack: ["Firebase Auth Custom Claims", "Firestore Security Rules", "Client PII Sanitizer", "POPIA Guardrails"],
+    techStack: [
+      'Firebase Auth Custom Claims',
+      'Firestore Security Rules',
+      'Client PII Sanitizer',
+      'POPIA Guardrails',
+    ],
   },
 ];
 
@@ -245,13 +255,19 @@ export const ArchitectureEngineeringSection: React.FC = () => {
             <div className="lg:col-span-7">
               <div className="mb-3 flex items-center gap-2">
                 <GeoBadge label="Open Spatial Pipeline" variant="authority" />
-                <span className="text-[11px] font-mono text-surface-400">Real-Time Synchronization</span>
+                <span className="text-[11px] font-mono text-surface-400">
+                  Real-Time Synchronization
+                </span>
               </div>
               <h3 className="mb-3 font-display text-2xl font-bold text-white tracking-tight">
                 Authentic City of Cape Town & Provincial Open Data
               </h3>
               <p className="text-sm leading-relaxed text-surface-200 font-light mb-6">
-                CapeWise ingests and indexes spatial layers directly from official public sources — including the City of Cape Town Open Data Portal, Western Cape Department of Agriculture spatial services, and OpenStreetMap. Every parcel lookup, zoning inquiry, and floodline buffer is bound to authoritative spatial records with complete provenance records.
+                CapeWise ingests and indexes spatial layers directly from official public sources —
+                including the City of Cape Town Open Data Portal, Western Cape Department of
+                Agriculture spatial services, and OpenStreetMap. Every parcel lookup, zoning
+                inquiry, and floodline buffer is bound to authoritative spatial records with
+                complete provenance records.
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <Link
@@ -275,9 +291,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                 <div className="text-[10px] font-bold uppercase tracking-wider text-primary-400">
                   Cadastral Footprint
                 </div>
-                <div className="font-display text-2xl font-extrabold text-white mt-1">
-                  850,000+
-                </div>
+                <div className="font-display text-2xl font-extrabold text-white mt-1">850,000+</div>
                 <div className="text-[11px] text-surface-400 mt-1 font-light">
                   Erf parcels across CoCT metro
                 </div>

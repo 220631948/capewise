@@ -57,17 +57,17 @@ interface AIStreamingTextProps {
   onComplete?: () => void;
 }
 
-export const AIStreamingText: React.FC<AIStreamingTextProps> = ({ 
-  streamGenerator, 
+export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
+  streamGenerator,
   className,
-  onComplete
+  onComplete,
 }) => {
   const [text, setText] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
-    
+
     const consumeStream = async () => {
       if (!streamGenerator) return;
       setText('');
@@ -79,7 +79,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
           setText((prev) => prev + chunk);
         }
       } catch (e) {
-        console.error("Stream error:", e);
+        console.error('Stream error:', e);
       } finally {
         if (isMounted) {
           setIsStreaming(false);
@@ -87,9 +87,9 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
         }
       }
     };
-    
+
     consumeStream();
-    
+
     return () => {
       isMounted = false;
     };
@@ -98,25 +98,29 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
   if (!streamGenerator && !text) return null;
 
   return (
-    <div className={cn("markdown-body text-sm text-surface-700 leading-relaxed", className)}>
+    <div className={cn('markdown-body text-sm text-surface-700 leading-relaxed', className)}>
       <ReactMarkdown
         components={{
           h1: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
           h2: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
           h3: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
         }}
-      >{text}</ReactMarkdown>
+      >
+        {text}
+      </ReactMarkdown>
       {isStreaming && (
         <div className="flex items-center gap-2 mt-3 text-primary-500">
           <Loader2 className="w-3 h-3 animate-spin" />
-          <span className="text-[10px] font-medium tracking-wide uppercase italic">Generating Insight...</span>
+          <span className="text-[10px] font-medium tracking-wide uppercase italic">
+            Generating Insight...
+          </span>
         </div>
       )}
       {!isStreaming && text && (
-         <div className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600">
-           <Sparkles className="w-3 h-3" />
-           <span>AI-generated insight based on available data</span>
-         </div>
+        <div className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600">
+          <Sparkles className="w-3 h-3" />
+          <span>AI-generated insight based on available data</span>
+        </div>
       )}
     </div>
   );

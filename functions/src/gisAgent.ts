@@ -91,7 +91,10 @@ export interface GisAgentReportDoc {
 }
 
 export interface GisAgentDeps {
-  verifyIdToken: (token: string, checkRevoked: boolean) => Promise<{
+  verifyIdToken: (
+    token: string,
+    checkRevoked: boolean
+  ) => Promise<{
     uid: string;
     tenantId?: unknown;
   }>;
@@ -133,7 +136,9 @@ function stripControlChars(value: string): string {
   return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 }
 
-function extractBearerToken(headers?: Record<string, string | string[] | undefined>): string | null {
+function extractBearerToken(
+  headers?: Record<string, string | string[] | undefined>
+): string | null {
   if (!headers) return null;
   const raw = headers.authorization ?? headers.Authorization;
   const headerValue = Array.isArray(raw) ? raw[0] : raw;
@@ -172,7 +177,9 @@ export async function handleGisAgentRequest(
   }
 
   const rawContentLength = req.headers?.['content-length'];
-  const contentLengthHeader = Array.isArray(rawContentLength) ? rawContentLength[0] : rawContentLength;
+  const contentLengthHeader = Array.isArray(rawContentLength)
+    ? rawContentLength[0]
+    : rawContentLength;
   if (contentLengthHeader !== undefined) {
     const parsedLength = Number(contentLengthHeader);
     if (Number.isFinite(parsedLength) && parsedLength > MAX_BODY_BYTES) {

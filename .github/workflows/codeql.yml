@@ -38,13 +38,13 @@
 #   - Enabling code scanning itself is a settings change, not code
 # ============================================================
 
-name: "CodeQL Security Analysis"
+name: 'CodeQL Security Analysis'
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [master, main]
   pull_request:
-    branches: [ master, main ]
+    branches: [master, main]
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
@@ -78,5 +78,5 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
-          category: "/language:javascript-typescript"
+          category: '/language:javascript-typescript'
           upload: false

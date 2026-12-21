@@ -43,16 +43,34 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { enforceSearchAccess, type AuthGuardDeps, type RequesterIdentity } from '../src/server/authGuard.ts';
+import {
+  enforceSearchAccess,
+  type AuthGuardDeps,
+  type RequesterIdentity,
+} from '../src/server/authGuard.ts';
 import { searchProperties, autocompleteProperties } from '../src/backend/searchApi.ts';
-import { applyRequesterScope, getPropertyNotes, type RequesterScope } from '../src/db/operations.ts';
+import {
+  applyRequesterScope,
+  getPropertyNotes,
+  type RequesterScope,
+} from '../src/db/operations.ts';
 
 // Deterministic fallbacks: no SQL, no Algolia client in this process.
-for (const k of ['SQL_HOST', 'ALGOLIA_APP_ID', 'VITE_ALGOLIA_APP_ID', 'ALGOLIA_ADMIN_KEY', 'ALGOLIA_API_KEY']) {
+for (const k of [
+  'SQL_HOST',
+  'ALGOLIA_APP_ID',
+  'VITE_ALGOLIA_APP_ID',
+  'ALGOLIA_ADMIN_KEY',
+  'ALGOLIA_API_KEY',
+]) {
   delete (process.env as Record<string, string | undefined>)[k];
 }
 
-const tenantA: RequesterIdentity = { role: 'standard_user', tenantId: 'tenant_a', isSuperAdmin: false };
+const tenantA: RequesterIdentity = {
+  role: 'standard_user',
+  tenantId: 'tenant_a',
+  isSuperAdmin: false,
+};
 const superAdmin: RequesterIdentity = { role: 'super_admin', tenantId: null, isSuperAdmin: true };
 
 function depsFor(identity: RequesterIdentity): AuthGuardDeps {
@@ -63,8 +81,12 @@ function depsFor(identity: RequesterIdentity): AuthGuardDeps {
 }
 
 const blowingDeps: AuthGuardDeps = {
-  verifyToken: async () => { throw new Error('verifyToken must not be called'); },
-  resolveIdentity: async () => { throw new Error('resolveIdentity must not be called'); },
+  verifyToken: async () => {
+    throw new Error('verifyToken must not be called');
+  },
+  resolveIdentity: async () => {
+    throw new Error('resolveIdentity must not be called');
+  },
 };
 
 function mockReq(query: Record<string, unknown> = {}, auth?: unknown) {
@@ -75,8 +97,14 @@ function mockRes(): any {
   const res: Record<string, any> = {};
   res.statusCode = 200;
   res.body = undefined;
-  res.status = (code: number) => { res.statusCode = code; return res; };
-  res.json = (obj: unknown) => { res.body = obj; return res; };
+  res.status = (code: number) => {
+    res.statusCode = code;
+    return res;
+  };
+  res.json = (obj: unknown) => {
+    res.body = obj;
+    return res;
+  };
   res.set = () => res;
   return res;
 }
@@ -86,16 +114,23 @@ describe('enforceSearchAccess gate', () => {
     const d = await enforceSearchAccess(mockReq({ tenantId: 'tenant_a' }), 'tenant_a', blowingDeps);
     assert.equal(d.allowed, false);
     assert.equal((d as { status: number }).status, 401);
-    assert.match((d as { error: string }).error, /authentication required for tenant-scoped search/);
+    assert.match(
+      (d as { error: string }).error,
+      /authentication required for tenant-scoped search/
+    );
   });
 
   it('invalid token -> 401', async () => {
     const deps: AuthGuardDeps = {
-      verifyToken: async () => { throw new Error('bad'); },
+      verifyToken: async () => {
+        throw new Error('bad');
+      },
       resolveIdentity: async () => tenantA,
     };
     const d = await enforceSearchAccess(
-      { query: {}, headers: { authorization: 'Bearer bogus' } } as never, 'tenant_a', deps,
+      { query: {}, headers: { authorization: 'Bearer bogus' } } as never,
+      'tenant_a',
+      deps
     );
     assert.equal(d.allowed, false);
     assert.equal((d as { status: number }).status, 401);
@@ -103,7 +138,9 @@ describe('enforceSearchAccess gate', () => {
 
   it('tenant mismatch (non-super) -> 403', async () => {
     const d = await enforceSearchAccess(
-      { query: {}, headers: { authorization: 'Bearer t' } } as never, 'tenant_b', depsFor(tenantA),
+      { query: {}, headers: { authorization: 'Bearer t' } } as never,
+      'tenant_b',
+      depsFor(tenantA)
     );
     assert.equal(d.allowed, false);
     assert.equal((d as { status: number }).status, 403);
@@ -111,7 +148,9 @@ describe('enforceSearchAccess gate', () => {
 
   it('matching tenant -> allowed with identity', async () => {
     const d = await enforceSearchAccess(
-      { query: {}, headers: { authorization: 'Bearer t' } } as never, 'tenant_a', depsFor(tenantA),
+      { query: {}, headers: { authorization: 'Bearer t' } } as never,
+      'tenant_a',
+      depsFor(tenantA)
     );
     assert.equal(d.allowed, true);
     assert.deepEqual((d as { identity: RequesterIdentity }).identity, tenantA);
@@ -119,7 +158,9 @@ describe('enforceSearchAccess gate', () => {
 
   it('super_admin cross-tenant -> allowed', async () => {
     const d = await enforceSearchAccess(
-      { query: {}, headers: { authorization: 'Bearer t' } } as never, 'tenant_b', depsFor(superAdmin),
+      { query: {}, headers: { authorization: 'Bearer t' } } as never,
+      'tenant_b',
+      depsFor(superAdmin)
     );
     assert.equal(d.allowed, true);
   });
@@ -132,7 +173,9 @@ describe('enforceSearchAccess gate', () => {
 
   it('token without tenantId -> allowed with identity', async () => {
     const d = await enforceSearchAccess(
-      { query: {}, headers: { authorization: 'Bearer t' } } as never, undefined, depsFor(tenantA),
+      { query: {}, headers: { authorization: 'Bearer t' } } as never,
+      undefined,
+      depsFor(tenantA)
     );
     assert.equal(d.allowed, true);
   });
@@ -160,7 +203,10 @@ describe('searchApi identity checks', () => {
 
   it('autocompleteProperties matching identity, short query -> 200 []', async () => {
     const res = mockRes();
-    await autocompleteProperties(mockReq({ tenantId: 'tenant_a', q: 'a' }, { identity: tenantA }), res);
+    await autocompleteProperties(
+      mockReq({ tenantId: 'tenant_a', q: 'a' }, { identity: tenantA }),
+      res
+    );
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.body, { hits: [] });
   });
@@ -191,11 +237,33 @@ describe('RequesterScope ownership', () => {
 
   it('getPropertyNotes Firestore path enforces scope', async () => {
     const docs = [
-      { id: 'n1', data: () => ({ propertyId: 'P1', title: 'mine', content: 'c', userUid: 'uid-1', userEmail: 'a@x' }) },
-      { id: 'n2', data: () => ({ propertyId: 'P1', title: 'theirs', content: 'c', userUid: 'uid-2', userEmail: 'b@x' }) },
+      {
+        id: 'n1',
+        data: () => ({
+          propertyId: 'P1',
+          title: 'mine',
+          content: 'c',
+          userUid: 'uid-1',
+          userEmail: 'a@x',
+        }),
+      },
+      {
+        id: 'n2',
+        data: () => ({
+          propertyId: 'P1',
+          title: 'theirs',
+          content: 'c',
+          userUid: 'uid-2',
+          userEmail: 'b@x',
+        }),
+      },
     ];
     const stubDb = {
-      collection: () => ({ where: () => ({ get: async () => ({ forEach: (cb: (d: unknown) => void) => docs.forEach(cb) }) }) }),
+      collection: () => ({
+        where: () => ({
+          get: async () => ({ forEach: (cb: (d: unknown) => void) => docs.forEach(cb) }),
+        }),
+      }),
     };
     const mine = await getPropertyNotes('P1', stubDb, { uid: 'uid-1', isSuperAdmin: false });
     assert.equal(mine.length, 1);

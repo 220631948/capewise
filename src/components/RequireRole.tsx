@@ -26,26 +26,41 @@
  *   - Never grant a role from an email address or a browser bypass flag.
  * ============================================================
  */
-import React, {useState} from 'react';
-import {Link, Navigate, useLocation} from 'react-router';
-import {useAuth} from '@/contexts/AuthContext';
+import React, { useState } from 'react';
+import { Link, Navigate, useLocation } from 'react-router';
+import { useAuth } from '@/contexts/AuthContext';
 
 type RouteRole = 'tenant_admin' | 'super_admin';
 
-export function hasAllowedRouteRole(claims: Record<string, unknown> | null | undefined, allowedRoles: readonly RouteRole[]): boolean {
+export function hasAllowedRouteRole(
+  claims: Record<string, unknown> | null | undefined,
+  allowedRoles: readonly RouteRole[]
+): boolean {
   if (!claims) return false;
-  const superAdmin = claims.role === 'super_admin' || claims.role === 'superadmin' || claims.superadmin === true;
+  const superAdmin =
+    claims.role === 'super_admin' || claims.role === 'superadmin' || claims.superadmin === true;
   if (superAdmin) return allowedRoles.includes('super_admin');
   return claims.role === 'tenant_admin' && allowedRoles.includes('tenant_admin');
 }
 
-export function RequireRole({allowedRoles, children}: {allowedRoles: readonly RouteRole[]; children: React.ReactNode}) {
-  const {user, claims, loading, isAuthReady, refreshCustomClaims} = useAuth();
+export function RequireRole({
+  allowedRoles,
+  children,
+}: {
+  allowedRoles: readonly RouteRole[];
+  children: React.ReactNode;
+}) {
+  const { user, claims, loading, isAuthReady, refreshCustomClaims } = useAuth();
   const location = useLocation();
   const [refreshing, setRefreshing] = useState(false);
   const [evaluated, setEvaluated] = useState(false);
-  if (loading || !isAuthReady) return <div role="status" aria-live="polite" className="p-6 text-surface-700 dark:text-surface-300">Checking access…</div>;
-  if (!user) return <Navigate to="/sign-in" state={{from: location}} replace />;
+  if (loading || !isAuthReady)
+    return (
+      <div role="status" aria-live="polite" className="p-6 text-surface-700 dark:text-surface-300">
+        Checking access…
+      </div>
+    );
+  if (!user) return <Navigate to="/sign-in" state={{ from: location }} replace />;
   if (hasAllowedRouteRole(claims, allowedRoles)) return <>{children}</>;
   // Claims are resolved but the role is insufficient. Refresh once (a super_admin
   // grant mid-session may not yet be reflected in the cached claims), then deny
@@ -55,13 +70,34 @@ export function RequireRole({allowedRoles, children}: {allowedRoles: readonly Ro
     setEvaluated(true);
     setRefreshing(true);
     refreshCustomClaims().finally(() => setRefreshing(false));
-    return <div role="status" aria-live="polite" className="p-6 text-surface-700 dark:text-surface-300">Checking access…</div>;
+    return (
+      <div role="status" aria-live="polite" className="p-6 text-surface-700 dark:text-surface-300">
+        Checking access…
+      </div>
+    );
   }
-  if (refreshing) return <div role="status" aria-live="polite" className="p-6 text-surface-700 dark:text-surface-300">Checking access…</div>;
-  const roleNames = allowedRoles.map((r) => (r === 'super_admin' ? 'Super admin' : 'Tenant admin')).join(' or ');
-  return <section role="alert" className="p-6 space-y-4 text-surface-900 dark:text-surface-50">
-    <h1 className="text-xl font-semibold">Access restricted</h1>
-    <p>This page requires the <strong>{roleNames}</strong> role. Ask your administrator to grant it, then return to the map.</p>
-    <Link to="/app/map" className="inline-flex min-h-[44px] items-center rounded px-3 text-primary-600 dark:text-primary-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Return to map</Link>
-  </section>;
+  if (refreshing)
+    return (
+      <div role="status" aria-live="polite" className="p-6 text-surface-700 dark:text-surface-300">
+        Checking access…
+      </div>
+    );
+  const roleNames = allowedRoles
+    .map((r) => (r === 'super_admin' ? 'Super admin' : 'Tenant admin'))
+    .join(' or ');
+  return (
+    <section role="alert" className="p-6 space-y-4 text-surface-900 dark:text-surface-50">
+      <h1 className="text-xl font-semibold">Access restricted</h1>
+      <p>
+        This page requires the <strong>{roleNames}</strong> role. Ask your administrator to grant
+        it, then return to the map.
+      </p>
+      <Link
+        to="/app/map"
+        className="inline-flex min-h-[44px] items-center rounded px-3 text-primary-600 dark:text-primary-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      >
+        Return to map
+      </Link>
+    </section>
+  );
 }

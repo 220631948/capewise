@@ -49,9 +49,7 @@ import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '../../config/complianceFlags
 export type CoctWaterMeterSizeMm = 15 | 20 | 25 | 32 | 40 | 50 | 80 | 100 | 150;
 
 export type Annexure6EntryStatus =
-  | 'VERIFIED'
-  | 'PORTAL_PROVISIONAL_REQUIRES_PDF'
-  | 'PENDING_ANNEXURE6_PDF_VERIFICATION';
+  'VERIFIED' | 'PORTAL_PROVISIONAL_REQUIRES_PDF' | 'PENDING_ANNEXURE6_PDF_VERIFICATION';
 
 export interface Annexure6ChargeEntry {
   readonly exVat: number | null;
@@ -117,7 +115,7 @@ export const COCT_ANNEXURE6_2026_27_METER_CHARGES: {
       20: { exVat: 49.27, inclVat: 56.66, status: PROVISIONAL_STATUS },
       25: { exVat: 137.25, inclVat: 157.84, status: PROVISIONAL_STATUS },
       32: PENDING_ENTRY,
-      40: { exVat: 351.91, inclVat: 404.70, status: PROVISIONAL_STATUS },
+      40: { exVat: 351.91, inclVat: 404.7, status: PROVISIONAL_STATUS },
       50: PENDING_ENTRY,
       80: PENDING_ENTRY,
       100: PENDING_ENTRY,
@@ -125,7 +123,7 @@ export const COCT_ANNEXURE6_2026_27_METER_CHARGES: {
     },
     nonDomestic: {
       15: { exVat: 115.67, inclVat: 133.03, status: PROVISIONAL_STATUS },
-      20: { exVat: 205.90, inclVat: 236.79, status: PROVISIONAL_STATUS },
+      20: { exVat: 205.9, inclVat: 236.79, status: PROVISIONAL_STATUS },
       25: PENDING_ENTRY,
       32: PENDING_ENTRY,
       40: PENDING_ENTRY,
@@ -136,7 +134,7 @@ export const COCT_ANNEXURE6_2026_27_METER_CHARGES: {
     },
   },
   refuse: {
-    domestic240L: { exVat: 185.22, inclVat: 213.00, status: PROVISIONAL_STATUS },
+    domestic240L: { exVat: 185.22, inclVat: 213.0, status: PROVISIONAL_STATUS },
     nonDomestic: PENDING_ENTRY,
   },
 };

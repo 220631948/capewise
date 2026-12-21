@@ -36,8 +36,8 @@
  *   - Any addition must remain safe for renderToString (no window/document).
  * ============================================================
  */
-import React from "react";
-import { cn } from "@/lib/utils";
+import React from 'react';
+import { cn } from '@/lib/utils';
 
 function MapShell(): React.ReactNode {
   return (
@@ -53,8 +53,8 @@ function MapShell(): React.ReactNode {
       {/* Left discovery rail skeleton */}
       <aside
         className={cn(
-          "hidden lg:flex flex-col w-64 bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300",
-          "flex-shrink-0"
+          'hidden lg:flex flex-col w-64 bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300',
+          'flex-shrink-0'
         )}
       >
         <div className="p-4 text-xs text-surface-400 animate-pulse">
@@ -77,23 +77,19 @@ function MapShell(): React.ReactNode {
         </div>
 
         {/* Top-center HUD skeleton */}
-        <div
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] pointer-events-none max-w-[calc(100vw-1rem)]"
-        >
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] pointer-events-none max-w-[calc(100vw-1rem)]">
           <div className="h-10 w-48 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse" />
         </div>
 
         {/* Bottom status bar skeleton */}
-        <div
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] h-8 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse w-40"
-        />
+        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] h-8 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse w-40" />
       </main>
 
       {/* Layer panel content (LCP-critical text) */}
       <section
         className={cn(
-          "hidden lg:block w-64 bg-surface-50 dark:bg-surface-100 border-l border-surface-200 dark:border-surface-300",
-          "flex-shrink-0"
+          'hidden lg:block w-64 bg-surface-50 dark:bg-surface-100 border-l border-surface-200 dark:border-surface-300',
+          'flex-shrink-0'
         )}
       >
         <div className="px-4 py-1 border-b border-surface-100 dark:border-surface-300 bg-surface-50 dark:bg-surface-100 shrink-0 h-14 flex items-center justify-between">
@@ -103,8 +99,8 @@ function MapShell(): React.ReactNode {
         </div>
         <div className="p-3 bg-surface-50 dark:bg-surface-100">
           <p className="text-[10px] text-surface-700 mb-2 leading-tight px-1 font-medium">
-            15-minute accessibility isochrones, statutory catchment floodlines,
-            and municipal C3 maintenance hotspots.
+            15-minute accessibility isochrones, statutory catchment floodlines, and municipal C3
+            maintenance hotspots.
           </p>
           <div className="text-xs text-surface-500 space-y-2">
             <p>Cadastre, zoning, and infrastructure layers available.</p>

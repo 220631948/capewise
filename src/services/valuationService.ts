@@ -74,7 +74,7 @@ import {
   ComparableFilterOptions,
   FilteredComparableAnalysis,
   ValuationResult,
-  ConfidenceCategory
+  ConfidenceCategory,
 } from '../types/valuation';
 
 export function calculatePropertyValuation(
@@ -91,35 +91,35 @@ export function calculatePropertyValuation(
   let estimatedValue: number | null = null;
   let method = 'Insufficient Data';
   let score = 0;
-  
+
   if (recentSalesNearby && recentSalesNearby.length > 0 && parcelAreaSqm && parcelAreaSqm > 0) {
     // 1. Comparable Sales Model
-    const validSales = recentSalesNearby.filter(s => s.price > 0 && s.areaSqm > 0);
+    const validSales = recentSalesNearby.filter((s) => s.price > 0 && s.areaSqm > 0);
     if (validSales.length > 0) {
-      const pricesPerSqm = validSales.map(s => s.price / s.areaSqm).sort((a, b) => a - b);
+      const pricesPerSqm = validSales.map((s) => s.price / s.areaSqm).sort((a, b) => a - b);
       const medianPricePerSqm = pricesPerSqm[Math.floor(pricesPerSqm.length / 2)];
-      
+
       estimatedValue = medianPricePerSqm * parcelAreaSqm;
       method = 'Comparable Sales Model';
-      
+
       // Calculate confidence 0-100
       const dataVolumeScore = Math.min((validSales.length / 5) * 40, 40); // 5+ sales = 40%
       const recencyScore = 25; // simplified, normally calculated on dates
       const distanceScore = 20; // simplified, normally computed on distance
       const similarityScore = 15; // simplified
-      score = Math.round(dataVolumeScore + recencyScore + distanceScore + (similarityScore * 0.5));
+      score = Math.round(dataVolumeScore + recencyScore + distanceScore + similarityScore * 0.5);
     }
-  } 
+  }
 
   if (!estimatedValue && landValue) {
     // Fallback Municipal
     estimatedValue = landValue + (improvementValue || 0);
     method = 'Municipal Valuation Roll';
-    score = 50; 
+    score = 50;
   } else if (!estimatedValue) {
     method = 'Estimated value not available';
   }
-  
+
   // Categorize
   let category: ConfidenceCategory | null = null;
   if (score >= 80) category = 'High';
@@ -131,7 +131,7 @@ export function calculatePropertyValuation(
     valuationMethod: method,
     confidenceScore: score > 0 ? score : null,
     confidenceCategory: category,
-    valuationTimestamp: timestamp
+    valuationTimestamp: timestamp,
   };
 }
 
@@ -151,7 +151,7 @@ export function filterAndRankComparables(
   const defaultOptions: ComparableFilterOptions = {
     radiusMeters: options?.radiusMeters ?? 500,
     maxRecencyMonths: options?.maxRecencyMonths ?? null,
-    sameZoningOnly: options?.sameZoningOnly ?? false
+    sameZoningOnly: options?.sameZoningOnly ?? false,
   };
 
   const sales = allSales || [];
@@ -167,7 +167,7 @@ export function filterAndRankComparables(
       municipalValuationZar: municipalValuationZar ?? null,
       valuationVariancePercent: null,
       confidenceScore: 0,
-      confidenceCategory: 'Low'
+      confidenceCategory: 'Low',
     };
   }
 
@@ -175,9 +175,7 @@ export function filterAndRankComparables(
 
   // Hoist subject reference point outside the filter loop to eliminate O(N) GeoJSON allocations
   const hasSubjectCoords =
-    parcelCoordinates &&
-    parcelCoordinates[0] !== 0 &&
-    parcelCoordinates[1] !== 0;
+    parcelCoordinates && parcelCoordinates[0] !== 0 && parcelCoordinates[1] !== 0;
   const subjectPoint = hasSubjectCoords ? point(parcelCoordinates!) : null;
 
   // Pre-calculate latitude-exact bounding box delta limits for fast spatial filtering
@@ -185,7 +183,9 @@ export function filterAndRankComparables(
   const radiusMeters = defaultOptions.radiusMeters;
   const maxLatDelta = radiusMeters / 110000;
   const latRad = hasSubjectCoords ? Math.abs(parcelCoordinates![1]) * (Math.PI / 180) : 0;
-  const maxLngDelta = hasSubjectCoords ? radiusMeters / (110000 * Math.max(0.01, Math.cos(latRad))) : 0;
+  const maxLngDelta = hasSubjectCoords
+    ? radiusMeters / (110000 * Math.max(0.01, Math.cos(latRad)))
+    : 0;
 
   // 1. Filter sales using cheap non-spatial predicates & AABB delta guard before Turf distance calculations
   const filtered: ComparableSale[] = [];
@@ -198,7 +198,11 @@ export function filterAndRankComparables(
     if (defaultOptions.sameZoningOnly && zoning && s.zoning) {
       const targetZoning = zoning.trim().toUpperCase();
       const saleZoning = s.zoning.trim().toUpperCase();
-      if (targetZoning !== saleZoning && !saleZoning.startsWith(targetZoning) && !targetZoning.startsWith(saleZoning)) {
+      if (
+        targetZoning !== saleZoning &&
+        !saleZoning.startsWith(targetZoning) &&
+        !targetZoning.startsWith(saleZoning)
+      ) {
         continue;
       }
     }
@@ -217,12 +221,7 @@ export function filterAndRankComparables(
 
     // Distance calculation with fast AABB delta guard
     let distance = s.distanceMeter;
-    if (
-      subjectPoint &&
-      s.coordinates &&
-      s.coordinates[0] !== 0 &&
-      s.coordinates[1] !== 0
-    ) {
+    if (subjectPoint && s.coordinates && s.coordinates[0] !== 0 && s.coordinates[1] !== 0) {
       const dLat = Math.abs(s.coordinates[1] - parcelCoordinates![1]);
       const dLng = Math.abs(s.coordinates[0] - parcelCoordinates![0]);
 
@@ -253,7 +252,7 @@ export function filterAndRankComparables(
       municipalValuationZar: municipalValuationZar ?? null,
       valuationVariancePercent: null,
       confidenceScore: 0,
-      confidenceCategory: 'Low'
+      confidenceCategory: 'Low',
     };
   }
 
@@ -261,9 +260,7 @@ export function filterAndRankComparables(
   const unitPrices = filtered.map((s) => s.price / s.areaSqm).sort((a, b) => a - b);
   const mid = Math.floor(unitPrices.length / 2);
   const medianPricePerSqm =
-    unitPrices.length % 2 !== 0
-      ? unitPrices[mid]
-      : (unitPrices[mid - 1] + unitPrices[mid]) / 2;
+    unitPrices.length % 2 !== 0 ? unitPrices[mid] : (unitPrices[mid - 1] + unitPrices[mid]) / 2;
 
   // 2b. Hedonic Time-Adjusted Price / m² (4.5% annual indexation -> 0.375% per month)
   const timeAdjustedUnitPrices = filtered.map((s) => {
@@ -273,7 +270,10 @@ export function filterAndRankComparables(
     const saleDate = new Date(saleDateStr);
     if (isNaN(saleDate.getTime())) return rawUnitPrice;
 
-    const monthsDiff = Math.max(0, (now.getFullYear() - saleDate.getFullYear()) * 12 + (now.getMonth() - saleDate.getMonth()));
+    const monthsDiff = Math.max(
+      0,
+      (now.getFullYear() - saleDate.getFullYear()) * 12 + (now.getMonth() - saleDate.getMonth())
+    );
     // Compound monthly appreciation at 0.375% (4.5% annualized)
     const inflationFactor = Math.pow(1 + 0.045 / 12, monthsDiff);
     return rawUnitPrice * inflationFactor;
@@ -311,13 +311,17 @@ export function filterAndRankComparables(
   let valuationVariancePercent: number | null = null;
   if (municipalValuationZar && municipalValuationZar > 0 && distanceWeightedValuationZar > 0) {
     valuationVariancePercent = parseFloat(
-      (((distanceWeightedValuationZar - municipalValuationZar) / municipalValuationZar) * 100).toFixed(1)
+      (
+        ((distanceWeightedValuationZar - municipalValuationZar) / municipalValuationZar) *
+        100
+      ).toFixed(1)
     );
   }
 
   // 5. Confidence scoring & Five-Tier Letter Grade (A-E)
   const volumeScore = Math.min((filtered.length / 5) * 40, 40);
-  const distanceScore = filtered[0].distanceMeter <= 250 ? 30 : filtered[0].distanceMeter <= 500 ? 20 : 10;
+  const distanceScore =
+    filtered[0].distanceMeter <= 250 ? 30 : filtered[0].distanceMeter <= 500 ? 20 : 10;
   const zoningScore = defaultOptions.sameZoningOnly ? 30 : 15;
   const score = Math.round(volumeScore + distanceScore + zoningScore);
 
@@ -343,6 +347,6 @@ export function filterAndRankComparables(
     valuationVariancePercent,
     confidenceScore: score,
     confidenceCategory: category,
-    confidenceGrade
+    confidenceGrade,
   };
 }

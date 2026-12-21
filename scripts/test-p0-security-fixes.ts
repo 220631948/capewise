@@ -29,17 +29,11 @@ const mcpPath = path.resolve(process.cwd(), 'src/mcp/capewiseMcpServer.ts');
 const mcpContent = fs.readFileSync(mcpPath, 'utf8');
 
 function assertContains(label: string, haystack: string, needle: string) {
-  assert.ok(
-    haystack.includes(needle),
-    `${label}: expected to find "${needle}"`
-  );
+  assert.ok(haystack.includes(needle), `${label}: expected to find "${needle}"`);
 }
 
 function assertNotContains(label: string, haystack: string, needle: string) {
-  assert.ok(
-    !haystack.includes(needle),
-    `${label}: expected NOT to find "${needle}"`
-  );
+  assert.ok(!haystack.includes(needle), `${label}: expected NOT to find "${needle}"`);
 }
 
 // ---------------------------------------------------------------------------
@@ -89,7 +83,7 @@ test('P0-R2: tile layerId checks imported_geojson tenant ownership', () => {
   assertContains(
     'P0-R2 tile layerId tenant check',
     serverContent,
-    "if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {"
+    'if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {'
   );
   assertContains(
     'P0-R2 tile layerId 403 on mismatch',
@@ -107,11 +101,7 @@ test('P0-R2: tile layerId checks imported_geojson tenant ownership', () => {
 // R3: resolvePlanningParcel has no silent fallback
 // ---------------------------------------------------------------------------
 test('P0-R3: resolvePlanningParcel returns undefined (no silent fallback to store[0])', () => {
-  assertNotContains(
-    'P0-R3 no silent fallback',
-    serverContent,
-    ') || CADASTRE_PARCELS_STORE[0];'
-  );
+  assertNotContains('P0-R3 no silent fallback', serverContent, ') || CADASTRE_PARCELS_STORE[0];');
   assertContains(
     'P0-R3 returns undefined on miss',
     serverContent,
@@ -128,11 +118,7 @@ test('P0-R3: resolvePlanningParcel returns undefined (no silent fallback to stor
 // R4: Parcel lookup exact match (no .endsWith suffix collision)
 // ---------------------------------------------------------------------------
 test('P0-R4: parcel lookup uses exact id/erfNumber match only (no .endsWith)', () => {
-  assertNotContains(
-    'P0-R4 no endsWith collision',
-    serverContent,
-    'p.id.endsWith(cleanId)'
-  );
+  assertNotContains('P0-R4 no endsWith collision', serverContent, 'p.id.endsWith(cleanId)');
   assertContains(
     'P0-R4 exact match conditions',
     serverContent,
@@ -159,11 +145,7 @@ test('P0-R5: verifyOrProvisionUser has no generic stub auto-creation', () => {
     serverContent,
     'Auto-creating generic Auth stub'
   );
-  assertContains(
-    'P0-R5 returns null on missing user',
-    serverContent,
-    'return null;'
-  );
+  assertContains('P0-R5 returns null on missing user', serverContent, 'return null;');
 });
 
 // ---------------------------------------------------------------------------
@@ -180,16 +162,8 @@ test('P0-R6: createCapewiseMcpServer accepts optional McpActorContext', () => {
     mcpContent,
     'export interface McpActorContext {'
   );
-  assertContains(
-    'P0-R6 McpActorContext has tenantId',
-    mcpContent,
-    'tenantId: string | null;'
-  );
-  assertContains(
-    'P0-R6 McpActorContext has sessionId',
-    mcpContent,
-    'sessionId: string | null;'
-  );
+  assertContains('P0-R6 McpActorContext has tenantId', mcpContent, 'tenantId: string | null;');
+  assertContains('P0-R6 McpActorContext has sessionId', mcpContent, 'sessionId: string | null;');
 });
 
 test('P0-R6: MCP SSE route passes resolved identity to createCapewiseMcpServer', () => {
@@ -225,22 +199,14 @@ test('P0-R7: resolvePlanningTenant rejects header identity, requires Bearer toke
   const anchor = serverContent.indexOf('const resolvePlanningTenant');
   assert.ok(anchor > 0, 'resolvePlanningTenant function found');
   const fn = serverContent.slice(anchor, anchor + 2000);
-  
+
   assertContains(
     'P0-R7 header identity removed (no adminApp)',
     fn,
     "const authHeader = String(req.headers.authorization || '');"
   );
-  assertContains(
-    'P0-R7 header identity removed (bearer required)',
-    fn,
-    "Bearer token missing"
-  );
-  assertContains(
-    'P0-R7 verifyIdToken called',
-    fn,
-    "adminApp.auth().verifyIdToken(bearerToken)"
-  );
+  assertContains('P0-R7 header identity removed (bearer required)', fn, 'Bearer token missing');
+  assertContains('P0-R7 verifyIdToken called', fn, 'adminApp.auth().verifyIdToken(bearerToken)');
   assertNotContains(
     'P0-R7 header identity NOT used in resolvePlanningTenant',
     fn,
@@ -249,7 +215,7 @@ test('P0-R7: resolvePlanningTenant rejects header identity, requires Bearer toke
   assertNotContains(
     'P0-R7 ALLOW_DEV_HEADER_IDENTITY NOT referenced in resolvePlanningTenant',
     fn,
-    "ALLOW_DEV_HEADER_IDENTITY"
+    'ALLOW_DEV_HEADER_IDENTITY'
   );
 });
 
@@ -262,11 +228,7 @@ test('P0-R8: dossier route recomputes rates via coctFY2025()', () => {
     serverContent,
     'const serverRates = coctFY2025(declaredValuation, declaredZoning);'
   );
-  assertContains(
-    'P0-R8 rate mismatch rejection',
-    serverContent,
-    "code: 'RATES_MISMATCH'"
-  );
+  assertContains('P0-R8 rate mismatch rejection', serverContent, "code: 'RATES_MISMATCH'");
   assertContains(
     'P0-R8 1% tolerance',
     serverContent,

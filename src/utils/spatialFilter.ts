@@ -201,21 +201,39 @@ export interface OverlapResult {
  * throws on self-intersecting/invalid rings so UI shows topology error.
  */
 export function computeOverlapPercent(
-  site: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | GeoJSON.Polygon | GeoJSON.MultiPolygon,
-  overlay: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | GeoJSON.Polygon | GeoJSON.MultiPolygon
+  site:
+    | GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+    | GeoJSON.Polygon
+    | GeoJSON.MultiPolygon,
+  overlay:
+    GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | GeoJSON.Polygon | GeoJSON.MultiPolygon
 ): OverlapResult {
   // Normalise to Feature objects for Turf APIs
   const siteF: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> =
-    site.type === 'Feature' ? (site as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>) : { type: 'Feature', geometry: site as GeoJSON.Polygon | GeoJSON.MultiPolygon, properties: {} };
+    site.type === 'Feature'
+      ? (site as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>)
+      : {
+          type: 'Feature',
+          geometry: site as GeoJSON.Polygon | GeoJSON.MultiPolygon,
+          properties: {},
+        };
   const overlayF: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> =
-    overlay.type === 'Feature' ? (overlay as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>) : { type: 'Feature', geometry: overlay as GeoJSON.Polygon | GeoJSON.MultiPolygon, properties: {} };
+    overlay.type === 'Feature'
+      ? (overlay as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>)
+      : {
+          type: 'Feature',
+          geometry: overlay as GeoJSON.Polygon | GeoJSON.MultiPolygon,
+          properties: {},
+        };
 
   // Validate coordinate ranges — reject Null-Island and out-of-EPSG:4326 coordinates
   const collect = (c: unknown): void => {
     if (Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'number') {
       const [lng, lat] = c as number[];
       if (!(lng === 0 && lat === 0) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90) return;
-      throw new Error('SpatialBoundaryFailure: site/overlay contains out-of-range or Null-Island coordinates.');
+      throw new Error(
+        'SpatialBoundaryFailure: site/overlay contains out-of-range or Null-Island coordinates.'
+      );
     }
     if (Array.isArray(c)) c.forEach(collect);
   };
@@ -224,14 +242,18 @@ export function computeOverlapPercent(
 
   const siteKinks = turfKinks(siteF as never);
   if (siteKinks && Array.isArray(siteKinks.features) && siteKinks.features.length > 0) {
-    throw new Error('TopologyFailure: site polygon has self-intersecting rings. Simplify or redraw.');
+    throw new Error(
+      'TopologyFailure: site polygon has self-intersecting rings. Simplify or redraw.'
+    );
   }
 
   const areaSiteSqm = turfArea(siteF as never);
   if (!Number.isFinite(areaSiteSqm) || areaSiteSqm <= 0) {
     throw new Error('TopologyFailure: site polygon has zero or invalid area.');
   }
-  const intersection = turfIntersect(turfFeatureCollection([siteF as never, overlayF as never]) as never) as GeoJSON.Feature | null;
+  const intersection = turfIntersect(
+    turfFeatureCollection([siteF as never, overlayF as never]) as never
+  ) as GeoJSON.Feature | null;
   if (!intersection) {
     return { percent: 0, areaSiteSqm, areaIntersectSqm: 0, hasOverlap: false };
   }

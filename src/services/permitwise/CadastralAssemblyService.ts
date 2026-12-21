@@ -108,11 +108,9 @@ export interface PairAdjacency {
   sliverHealed: boolean;
 }
 
-const perimeterMeters = (g: Ring): number =>
-  length(g as never, { units: 'kilometers' }) * 1000;
+const perimeterMeters = (g: Ring): number => length(g as never, { units: 'kilometers' }) * 1000;
 
-const featureCollection = (features: Ring[]) =>
-  ({ type: 'FeatureCollection', features }) as never;
+const featureCollection = (features: Ring[]) => ({ type: 'FeatureCollection', features }) as never;
 
 function unionAll(geometries: Ring[]): Ring | null {
   let merged: Ring | null = geometries[0] ?? null;
@@ -132,7 +130,7 @@ function unionAll(geometries: Ring[]): Ring | null {
 export function checkRookContiguity(
   a: Ring,
   b: Ring,
-  toleranceM: number = DEFAULT_SNAP_TOLERANCE_MM / 1000,
+  toleranceM: number = DEFAULT_SNAP_TOLERANCE_MM / 1000
 ): PairAdjacency {
   const exactUnion = union(featureCollection([a, b])) as Ring | null;
   const exactShared = exactUnion
@@ -213,16 +211,20 @@ export function validateParcelInputs(parcels: unknown): ParcelValidation {
     }
     const geometry = parcel.geometry as Feature | undefined;
     const geometryType = geometry?.geometry?.type;
-    if (geometry?.type !== 'Feature' || (geometryType !== 'Polygon' && geometryType !== 'MultiPolygon')) {
+    if (
+      geometry?.type !== 'Feature' ||
+      (geometryType !== 'Polygon' && geometryType !== 'MultiPolygon')
+    ) {
       return {
         ok: false,
         code: 'INVALID_PARCEL_PAYLOAD',
         message: `Parcel ${parcel.sg26} must carry a Polygon or MultiPolygon GeoJSON Feature.`,
       };
     }
-    const rings = geometryType === 'Polygon'
-      ? (geometry.geometry as Polygon).coordinates
-      : (geometry.geometry as MultiPolygon).coordinates.flat();
+    const rings =
+      geometryType === 'Polygon'
+        ? (geometry.geometry as Polygon).coordinates
+        : (geometry.geometry as MultiPolygon).coordinates.flat();
     const closedAndSized = rings.every((ring) => ring.length >= 4);
     if (!closedAndSized) {
       return {
@@ -349,9 +351,9 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
       title: 'Corner contact does not create a shared boundary',
       message:
         'These erven meet at a single point. A point touch cannot carry a shared building envelope or be consolidated under the Municipal Planning By-Law without a pinched land parcel.',
-      affectedSg26s: cornerTouchPairs.map(([i, j]) => parcels[i].sg26).concat(
-        cornerTouchPairs.map(([, j]) => parcels[j].sg26),
-      ),
+      affectedSg26s: cornerTouchPairs
+        .map(([i, j]) => parcels[i].sg26)
+        .concat(cornerTouchPairs.map(([, j]) => parcels[j].sg26)),
     });
   }
 
@@ -370,7 +372,9 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
       severity: 'WARNING',
       title: 'The assemblage is not fully contiguous',
       message: `The submitted erven form ${clusters.length} separate clusters. Only the primary cluster can be consolidated; the remaining erven need a connector erf or a road closure.`,
-      affectedSg26s: clusters.filter((cluster) => !cluster.isPrimary).flatMap((cluster) => cluster.parcelSg26s),
+      affectedSg26s: clusters
+        .filter((cluster) => !cluster.isPrimary)
+        .flatMap((cluster) => cluster.parcelSg26s),
     });
   }
 
@@ -398,9 +402,10 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
   let minimumClusterDistanceMeters: number | undefined;
   if (clusters.length > 1 && primaryCluster) {
     const others = clusters.filter((cluster) => cluster !== primaryCluster);
-    minimumClusterDistanceMeters = Math.round(
-      Math.min(...others.map((cluster) => clusterDistanceMeters(primaryCluster, cluster))) * 100,
-    ) / 100;
+    minimumClusterDistanceMeters =
+      Math.round(
+        Math.min(...others.map((cluster) => clusterDistanceMeters(primaryCluster, cluster))) * 100
+      ) / 100;
   }
 
   const disconnectedParcels = primaryCluster
@@ -416,7 +421,8 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
     clusters,
     primaryCluster,
     disconnectedParcels,
-    totalAssembledAreaSqm: Math.round(clusters.reduce((sum, cluster) => sum + cluster.totalAreaSqm, 0) * 100) / 100,
+    totalAssembledAreaSqm:
+      Math.round(clusters.reduce((sum, cluster) => sum + cluster.totalAreaSqm, 0) * 100) / 100,
     internalCommonBoundaryLengthMeters: Math.round(internalCommonBoundaryLengthMeters * 100) / 100,
     ...(minimumClusterDistanceMeters !== undefined ? { minimumClusterDistanceMeters } : {}),
     advisories,
@@ -442,7 +448,7 @@ export async function handleAssemblyEvaluationRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
-  _deps?: AssemblyRouteDeps,
+  _deps?: AssemblyRouteDeps
 ): Promise<void> {
   const uid = req.auth?.decodedToken?.uid;
   if (typeof uid !== 'string' || uid.trim() === '') {

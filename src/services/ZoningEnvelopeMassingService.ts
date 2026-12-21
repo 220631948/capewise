@@ -64,7 +64,9 @@ import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 
 export class SpatialThresholdFailure extends Error {
   readonly code: string = 'null-island-rejected';
-  constructor(message: string = 'SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.') {
+  constructor(
+    message: string = 'SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.'
+  ) {
     super(message);
     this.name = 'SpatialThresholdFailure';
   }
@@ -72,7 +74,9 @@ export class SpatialThresholdFailure extends Error {
 
 export class SpatialBoundaryFailure extends Error {
   readonly code: string = 'out-of-bounds';
-  constructor(message: string = 'SpatialBoundaryFailure: Coordinates fall outside valid projection boundaries or are NaN.') {
+  constructor(
+    message: string = 'SpatialBoundaryFailure: Coordinates fall outside valid projection boundaries or are NaN.'
+  ) {
     super(message);
     this.name = 'SpatialBoundaryFailure';
   }
@@ -80,7 +84,9 @@ export class SpatialBoundaryFailure extends Error {
 
 export class ZoningEnvelopeGeometryError extends Error {
   readonly code: string = 'invalid-geometry';
-  constructor(message: string = 'ZoningEnvelopeGeometryError: Invalid or corrupted parcel geometry.') {
+  constructor(
+    message: string = 'ZoningEnvelopeGeometryError: Invalid or corrupted parcel geometry.'
+  ) {
     super(message);
     this.name = 'ZoningEnvelopeGeometryError';
   }
@@ -166,7 +172,10 @@ export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
   isSetbackConstrained?: boolean;
 }
 
-export type ZoningEnvelopeFeature = Feature<Polygon | MultiPolygon, ZoningEnvelopeFeatureProperties>;
+export type ZoningEnvelopeFeature = Feature<
+  Polygon | MultiPolygon,
+  ZoningEnvelopeFeatureProperties
+>;
 
 export interface BuildableFootprintResult {
   buildablePolygon: GeoJSON.Polygon | null;
@@ -208,8 +217,19 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.3,
     estimatedStoreys: 3,
-    primaryUses: ['Dwelling house', 'Second dwelling (up to 60m²)', 'Home occupation', 'Bed & Breakfast'],
-    consentUses: ['Crèche / Day care', 'Place of instruction', 'Guest house', 'House shop', 'Place of worship'],
+    primaryUses: [
+      'Dwelling house',
+      'Second dwelling (up to 60m²)',
+      'Home occupation',
+      'Bed & Breakfast',
+    ],
+    consentUses: [
+      'Crèche / Day care',
+      'Place of instruction',
+      'Guest house',
+      'House shop',
+      'Place of worship',
+    ],
   },
   SR2: {
     code: 'SR2',
@@ -404,7 +424,13 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 4,
-    primaryUses: ['Business premises', 'Retail shops', 'Offices', 'Flats above ground floor', 'Restaurant'],
+    primaryUses: [
+      'Business premises',
+      'Retail shops',
+      'Offices',
+      'Flats above ground floor',
+      'Restaurant',
+    ],
     consentUses: ['Place of entertainment', 'Service station', 'Place of assembly'],
   },
   GB2: {
@@ -452,7 +478,14 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 7,
-    primaryUses: ['Offices', 'Business premises', 'Supermarket', 'Hotel', 'Flats', 'Medical center'],
+    primaryUses: [
+      'Offices',
+      'Business premises',
+      'Supermarket',
+      'Hotel',
+      'Flats',
+      'Medical center',
+    ],
     consentUses: ['Nightclub', 'Drive-through restaurant'],
   },
   GB4: {
@@ -548,7 +581,13 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 17,
-    primaryUses: ['Major corporate high-rise', 'Department store', 'Financial exchange', 'Hotel', 'Apartments'],
+    primaryUses: [
+      'Major corporate high-rise',
+      'Department store',
+      'Financial exchange',
+      'Hotel',
+      'Apartments',
+    ],
     consentUses: ['Helistop', 'Casino / gaming centre'],
   },
 
@@ -574,7 +613,14 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 4,
-    primaryUses: ['Offices', 'Shops', 'Flats', 'Restaurants', 'Medical consulting', 'Artist studio'],
+    primaryUses: [
+      'Offices',
+      'Shops',
+      'Flats',
+      'Restaurants',
+      'Medical consulting',
+      'Artist studio',
+    ],
     consentUses: ['Light industrial', 'Place of instruction', 'Service station'],
   },
   MU2: {
@@ -648,7 +694,13 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 4.5,
     estimatedStoreys: 4,
-    primaryUses: ['Factory', 'Warehouse', 'Industrial hive', 'Motor repair garage', 'Transport depot'],
+    primaryUses: [
+      'Factory',
+      'Warehouse',
+      'Industrial hive',
+      'Motor repair garage',
+      'Transport depot',
+    ],
     consentUses: ['Scrap yard', 'Abattoir', 'Service station', 'Container yard'],
   },
   GI2: {
@@ -683,7 +735,10 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
 
 // Performance Optimization: Pre-compile RegExp instances for base zone lookup
 const BASE_ZONE_REGEX_MAP = new Map<string, RegExp>(
-  Object.keys(DMS_ZONING_DATABASE).map(k => [k, new RegExp(`(^|[^A-Z0-9])${k}([^A-Z0-9]|$)`, 'i')])
+  Object.keys(DMS_ZONING_DATABASE).map((k) => [
+    k,
+    new RegExp(`(^|[^A-Z0-9])${k}([^A-Z0-9]|$)`, 'i'),
+  ])
 );
 
 // Performance Optimization: Bounded cache for resolved zoning strings to achieve O(1) lookups
@@ -730,12 +785,28 @@ export function getDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams {
   if (!resolvedParams) {
     // 3. Fallback category keyword checks
     if (raw.includes('BUSINESS 7') || raw.includes('GB7')) resolvedParams = DMS_ZONING_DATABASE.GB7;
-    else if (raw.includes('BUSINESS 1') || raw.includes('GB1') || raw.includes('COMMERCIAL') || raw.includes('RETAIL')) resolvedParams = DMS_ZONING_DATABASE.GB1;
-    else if (raw.includes('MIXED USE 2') || raw.includes('MU2')) resolvedParams = DMS_ZONING_DATABASE.MU2;
-    else if (raw.includes('MIXED USE') || raw.includes('MU1')) resolvedParams = DMS_ZONING_DATABASE.MU1;
-    else if (raw.includes('GENERAL RESIDENTIAL 2') || raw.includes('GR2') || raw.includes('FLATS') || raw.includes('APARTMENTS')) resolvedParams = DMS_ZONING_DATABASE.GR2;
-    else if (raw.includes('INDUSTRIAL') || raw.includes('FACTORY') || raw.includes('GI1')) resolvedParams = DMS_ZONING_DATABASE.GI1;
-    else if (raw.includes('INCREMENTAL') || raw.includes('SR2')) resolvedParams = DMS_ZONING_DATABASE.SR2;
+    else if (
+      raw.includes('BUSINESS 1') ||
+      raw.includes('GB1') ||
+      raw.includes('COMMERCIAL') ||
+      raw.includes('RETAIL')
+    )
+      resolvedParams = DMS_ZONING_DATABASE.GB1;
+    else if (raw.includes('MIXED USE 2') || raw.includes('MU2'))
+      resolvedParams = DMS_ZONING_DATABASE.MU2;
+    else if (raw.includes('MIXED USE') || raw.includes('MU1'))
+      resolvedParams = DMS_ZONING_DATABASE.MU1;
+    else if (
+      raw.includes('GENERAL RESIDENTIAL 2') ||
+      raw.includes('GR2') ||
+      raw.includes('FLATS') ||
+      raw.includes('APARTMENTS')
+    )
+      resolvedParams = DMS_ZONING_DATABASE.GR2;
+    else if (raw.includes('INDUSTRIAL') || raw.includes('FACTORY') || raw.includes('GI1'))
+      resolvedParams = DMS_ZONING_DATABASE.GI1;
+    else if (raw.includes('INCREMENTAL') || raw.includes('SR2'))
+      resolvedParams = DMS_ZONING_DATABASE.SR2;
     else resolvedParams = DMS_ZONING_DATABASE.SR1;
   }
 
@@ -761,23 +832,35 @@ export function calculateStatutoryBulk(options: {
 }): StatutoryBulkEnvelope {
   const { parcelAreaM2, zoningCode, heightOption = 'wallPlate' } = options;
 
-  if (typeof parcelAreaM2 !== 'number' || isNaN(parcelAreaM2) || !isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
-    throw new SpatialBoundaryFailure(`SpatialBoundaryFailure: Invalid parcel area: ${parcelAreaM2}`);
+  if (
+    typeof parcelAreaM2 !== 'number' ||
+    isNaN(parcelAreaM2) ||
+    !isFinite(parcelAreaM2) ||
+    parcelAreaM2 <= 0
+  ) {
+    throw new SpatialBoundaryFailure(
+      `SpatialBoundaryFailure: Invalid parcel area: ${parcelAreaM2}`
+    );
   }
 
   const params = getDmsZoningParams(zoningCode);
   const uncappedGfa = Number((parcelAreaM2 * params.floorFactor).toFixed(2));
 
   // Enforce statutory caps (e.g. SR1 1500m² cap)
-  const isFloorSpaceCapped = params.maxFloorSpaceCapM2 !== null && uncappedGfa > params.maxFloorSpaceCapM2;
-  const gfaM2 = isFloorSpaceCapped && params.maxFloorSpaceCapM2 !== null
-    ? params.maxFloorSpaceCapM2
-    : uncappedGfa;
+  const isFloorSpaceCapped =
+    params.maxFloorSpaceCapM2 !== null && uncappedGfa > params.maxFloorSpaceCapM2;
+  const gfaM2 =
+    isFloorSpaceCapped && params.maxFloorSpaceCapM2 !== null
+      ? params.maxFloorSpaceCapM2
+      : uncappedGfa;
 
-  const maxCoverageFootprintM2 = Number((parcelAreaM2 * (params.maxCoveragePercent / 100)).toFixed(2));
-  const activeHeight = heightOption === 'roof'
-    ? params.maxPermissibleHeightRoofMeters
-    : params.maxPermissibleHeightMeters;
+  const maxCoverageFootprintM2 = Number(
+    (parcelAreaM2 * (params.maxCoveragePercent / 100)).toFixed(2)
+  );
+  const activeHeight =
+    heightOption === 'roof'
+      ? params.maxPermissibleHeightRoofMeters
+      : params.maxPermissibleHeightMeters;
 
   const estimatedStoreys = Math.max(
     1,
@@ -821,18 +904,31 @@ export function validateCoordinateTuple(coord: unknown): [number, number] {
 
   const [lng, lat] = coord;
 
-  if (typeof lng !== 'number' || typeof lat !== 'number' || isNaN(lng) || isNaN(lat) || !isFinite(lng) || !isFinite(lat)) {
-    throw new SpatialBoundaryFailure(`SpatialBoundaryFailure: Coordinates [Lng: ${lng}, Lat: ${lat}] are NaN or non-finite.`);
+  if (
+    typeof lng !== 'number' ||
+    typeof lat !== 'number' ||
+    isNaN(lng) ||
+    isNaN(lat) ||
+    !isFinite(lng) ||
+    !isFinite(lat)
+  ) {
+    throw new SpatialBoundaryFailure(
+      `SpatialBoundaryFailure: Coordinates [Lng: ${lng}, Lat: ${lat}] are NaN or non-finite.`
+    );
   }
 
   // Null Island guardrail
   if (Math.abs(lng) < 1e-7 && Math.abs(lat) < 1e-7) {
-    throw new SpatialThresholdFailure('SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.');
+    throw new SpatialThresholdFailure(
+      'SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.'
+    );
   }
 
   // Geographic boundary bounds guardrail [-180, 180] and [-90, 90]
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    throw new SpatialBoundaryFailure(`SpatialBoundaryFailure: Coordinates [Lng: ${lng}, Lat: ${lat}] fall outside valid WGS84 range.`);
+    throw new SpatialBoundaryFailure(
+      `SpatialBoundaryFailure: Coordinates [Lng: ${lng}, Lat: ${lat}] fall outside valid WGS84 range.`
+    );
   }
 
   return [lng, lat];
@@ -868,18 +964,24 @@ export function validatePolygonRing(ring: unknown[]): [number, number][] {
  */
 export function assertValidGeometry(geometry: unknown): Polygon | MultiPolygon {
   if (!geometry || typeof geometry !== 'object') {
-    throw new ZoningEnvelopeGeometryError('ZoningEnvelopeGeometryError: Geometry object is null or undefined.');
+    throw new ZoningEnvelopeGeometryError(
+      'ZoningEnvelopeGeometryError: Geometry object is null or undefined.'
+    );
   }
 
   const geom = geometry as { type?: string; coordinates?: unknown };
 
   if (!geom.type || !geom.coordinates) {
-    throw new ZoningEnvelopeGeometryError('ZoningEnvelopeGeometryError: Missing geometry type or coordinates.');
+    throw new ZoningEnvelopeGeometryError(
+      'ZoningEnvelopeGeometryError: Missing geometry type or coordinates.'
+    );
   }
 
   if (geom.type === 'Polygon') {
     if (!Array.isArray(geom.coordinates) || geom.coordinates.length === 0) {
-      throw new ZoningEnvelopeGeometryError('ZoningEnvelopeGeometryError: Polygon coordinates must be a non-empty array of rings.');
+      throw new ZoningEnvelopeGeometryError(
+        'ZoningEnvelopeGeometryError: Polygon coordinates must be a non-empty array of rings.'
+      );
     }
     const cleanRings = (geom.coordinates as unknown[][]).map(validatePolygonRing);
     return {
@@ -890,11 +992,15 @@ export function assertValidGeometry(geometry: unknown): Polygon | MultiPolygon {
 
   if (geom.type === 'MultiPolygon') {
     if (!Array.isArray(geom.coordinates) || geom.coordinates.length === 0) {
-      throw new ZoningEnvelopeGeometryError('ZoningEnvelopeGeometryError: MultiPolygon coordinates must be non-empty.');
+      throw new ZoningEnvelopeGeometryError(
+        'ZoningEnvelopeGeometryError: MultiPolygon coordinates must be non-empty.'
+      );
     }
-    const cleanPolys = (geom.coordinates as unknown[][][]).map(polyRings => {
+    const cleanPolys = (geom.coordinates as unknown[][][]).map((polyRings) => {
       if (!Array.isArray(polyRings) || polyRings.length === 0) {
-        throw new ZoningEnvelopeGeometryError('ZoningEnvelopeGeometryError: Empty polygon inside MultiPolygon.');
+        throw new ZoningEnvelopeGeometryError(
+          'ZoningEnvelopeGeometryError: Empty polygon inside MultiPolygon.'
+        );
       }
       return polyRings.map(validatePolygonRing);
     });
@@ -962,7 +1068,10 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
         isSetbackConstrained: buildable.isConstrained,
       };
     } catch (err) {
-      console.warn('[ZoningEnvelopeMassingService] Failed to calculate buildable footprint setback geometry:', err);
+      console.warn(
+        '[ZoningEnvelopeMassingService] Failed to calculate buildable footprint setback geometry:',
+        err
+      );
     }
   }
 
@@ -1149,10 +1258,16 @@ export class ZoningEnvelopeMassingService {
       }
 
       const buildableAreaSqm = Math.round(area(buildablePolygon) * 100) / 100;
-      const sterilizedAreaSqm = Math.max(0, Math.round((effectiveErfArea - buildableAreaSqm) * 100) / 100);
+      const sterilizedAreaSqm = Math.max(
+        0,
+        Math.round((effectiveErfArea - buildableAreaSqm) * 100) / 100
+      );
       const sterilizedPct =
         effectiveErfArea > 0
-          ? Math.min(100, Math.max(0, Math.round((sterilizedAreaSqm / effectiveErfArea) * 1000) / 10))
+          ? Math.min(
+              100,
+              Math.max(0, Math.round((sterilizedAreaSqm / effectiveErfArea) * 1000) / 10)
+            )
           : 0;
 
       return {
@@ -1229,10 +1344,16 @@ export class ZoningEnvelopeMassingService {
         };
       }
 
-      const sterilizedAreaSqm = Math.max(0, Math.round((effectiveErfArea - buildableAreaSqm) * 100) / 100);
+      const sterilizedAreaSqm = Math.max(
+        0,
+        Math.round((effectiveErfArea - buildableAreaSqm) * 100) / 100
+      );
       const sterilizedPct =
         effectiveErfArea > 0
-          ? Math.min(100, Math.max(0, Math.round((sterilizedAreaSqm / effectiveErfArea) * 1000) / 10))
+          ? Math.min(
+              100,
+              Math.max(0, Math.round((sterilizedAreaSqm / effectiveErfArea) * 1000) / 10)
+            )
           : 0;
       const isConstrained = buildableAreaSqm < 30 || sterilizedPct >= 75;
 
@@ -1267,6 +1388,9 @@ export function calculateBuildableFootprint(
   zoningCode: string,
   erfAreaSqm: number
 ): BuildableFootprintResult {
-  return ZoningEnvelopeMassingService.calculateBuildableFootprint(parcelGeometry, zoningCode, erfAreaSqm);
+  return ZoningEnvelopeMassingService.calculateBuildableFootprint(
+    parcelGeometry,
+    zoningCode,
+    erfAreaSqm
+  );
 }
-

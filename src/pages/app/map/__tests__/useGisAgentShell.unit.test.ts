@@ -37,7 +37,10 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useGisAgentSh
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement) => Promise<void>;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',
@@ -77,16 +80,32 @@ async function withDom(
 describe('useGisAgentShell (Slice 1, Stage 1 commit 8)', () => {
   it('returns the same shape and initial values MapPage declared inline', () => {
     let captured: ReturnType<typeof useGisAgentShell> | null = null;
-    renderToStaticMarkup(React.createElement(Probe, { onRender: (h) => { captured = h; } }));
+    renderToStaticMarkup(
+      React.createElement(Probe, {
+        onRender: (h) => {
+          captured = h;
+        },
+      })
+    );
     assert.ok(captured, 'probe must render');
     for (const [key, value] of Object.entries(EXPECTED_INITIAL)) {
-      assert.deepStrictEqual((captured as unknown as Record<string, unknown>)[key], value, `initial value mismatch: ${key}`);
+      assert.deepStrictEqual(
+        (captured as unknown as Record<string, unknown>)[key],
+        value,
+        `initial value mismatch: ${key}`
+      );
     }
   });
 
   it('exposes all 10 members: 5 state slots + 5 setter functions', () => {
     let captured: ReturnType<typeof useGisAgentShell> | null = null;
-    renderToStaticMarkup(React.createElement(Probe, { onRender: (h) => { captured = h; } }));
+    renderToStaticMarkup(
+      React.createElement(Probe, {
+        onRender: (h) => {
+          captured = h;
+        },
+      })
+    );
     assert.ok(captured, 'probe must render');
     for (const key of Object.keys(EXPECTED_INITIAL)) {
       assert.ok(key in captured, `missing state slot: ${key}`);
@@ -106,11 +125,7 @@ describe('useGisAgentShell (Slice 1, Stage 1 commit 8)', () => {
       const Harness = () => {
         const hook = useGisAgentShell();
         renders.push(hook);
-        return React.createElement(
-          'button',
-          { onClick: () => hook.setShowGisAgent(true) },
-          'open'
-        );
+        return React.createElement('button', { onClick: () => hook.setShowGisAgent(true) }, 'open');
       };
 
       await mount(React.createElement(Harness));

@@ -43,8 +43,15 @@
  */
 
 import React, { useMemo } from 'react';
-import { 
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend 
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+  Legend,
 } from 'recharts';
 import { motion } from 'motion/react';
 import { Activity } from 'lucide-react';
@@ -74,8 +81,12 @@ export const TenantUsageChart: React.FC = () => {
       <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
         <Activity className="w-5 h-5 text-primary-500" />
         <div>
-           <h2 className="font-semibold text-sm text-surface-900 dark:text-white">Tenant Usage Telemetry</h2>
-           <p className="text-[10px] text-surface-500">Cross-tenant resource utilization over last 7 days.</p>
+          <h2 className="font-semibold text-sm text-surface-900 dark:text-white">
+            Tenant Usage Telemetry
+          </h2>
+          <p className="text-[10px] text-surface-500">
+            Cross-tenant resource utilization over last 7 days.
+          </p>
         </div>
       </div>
 
@@ -83,20 +94,22 @@ export const TenantUsageChart: React.FC = () => {
         <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
           <BarChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#3f3f46" opacity={0.3} />
-            <XAxis 
-              dataKey="tenantId" 
-              tick={{ fontSize: 10, fill: '#71717a' }} 
-              axisLine={false} 
-              tickLine={false} 
+            <XAxis
+              dataKey="tenantId"
+              tick={{ fontSize: 10, fill: '#71717a' }}
+              axisLine={false}
+              tickLine={false}
             />
-            <YAxis 
-              tick={{ fontSize: 10, fill: '#71717a' }} 
-              axisLine={false} 
-              tickLine={false} 
-            />
-            <Tooltip 
-              cursor={{ fill: 'rgba(255,255,255,0.05)' }} 
-              contentStyle={{ backgroundColor: '#18181b', border: '1px solid #27272a', borderRadius: '8px', fontSize: '11px', color: '#fff' }}
+            <YAxis tick={{ fontSize: 10, fill: '#71717a' }} axisLine={false} tickLine={false} />
+            <Tooltip
+              cursor={{ fill: 'rgba(255,255,255,0.05)' }}
+              contentStyle={{
+                backgroundColor: '#18181b',
+                border: '1px solid #27272a',
+                borderRadius: '8px',
+                fontSize: '11px',
+                color: '#fff',
+              }}
               itemStyle={{ color: '#fff' }}
             />
             <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />

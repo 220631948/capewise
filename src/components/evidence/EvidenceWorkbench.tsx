@@ -42,17 +42,17 @@
  */
 
 import React, { useState } from 'react';
-import { 
-  ShieldCheck, 
-  FileText, 
-  MapPin, 
-  Layers, 
-  Plus, 
-  CheckCircle2, 
-  Calendar, 
-  User, 
+import {
+  ShieldCheck,
+  FileText,
+  MapPin,
+  Layers,
+  Plus,
+  CheckCircle2,
+  Calendar,
+  User,
   Compass,
-  AlertCircle
+  AlertCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -71,7 +71,7 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
   projectId,
   propertyId,
   evidence,
-  onEvidenceAdded
+  onEvidenceAdded,
 }) => {
   const { user } = useAuth();
   const [selectedType, setSelectedType] = useState<string>('all');
@@ -84,9 +84,8 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
   const [formLat, setFormLat] = useState('-34.0531');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const filteredEvidence = selectedType === 'all'
-    ? evidence
-    : evidence.filter(e => e.type === selectedType);
+  const filteredEvidence =
+    selectedType === 'all' ? evidence : evidence.filter((e) => e.type === selectedType);
 
   const handleCreateEvidence = (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,11 +101,11 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
         type: formType,
         title: formTitle,
         description: formDescription,
-        coordinates: (!isNaN(lng) && !isNaN(lat)) ? [lng, lat] : undefined,
+        coordinates: !isNaN(lng) && !isNaN(lat) ? [lng, lat] : undefined,
         sourceName: formSourceName,
         collectorUid: user?.uid || 'analyst-authenticated',
         method: 'Manual Field Verification',
-        verified: true
+        verified: true,
       });
 
       if (onEvidenceAdded) {
@@ -123,11 +122,16 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
 
   const getTypeIcon = (type: EvidenceType) => {
     switch (type) {
-      case 'statutory_cadastre': return <Layers className="w-4 h-4 text-primary-500" />;
-      case 'spatial_buffer': return <Compass className="w-4 h-4 text-cyan-500" />;
-      case 'field_observation': return <MapPin className="w-4 h-4 text-emerald-500" />;
-      case 'document': return <FileText className="w-4 h-4 text-amber-500" />;
-      default: return <ShieldCheck className="w-4 h-4 text-surface-500" />;
+      case 'statutory_cadastre':
+        return <Layers className="w-4 h-4 text-primary-500" />;
+      case 'spatial_buffer':
+        return <Compass className="w-4 h-4 text-cyan-500" />;
+      case 'field_observation':
+        return <MapPin className="w-4 h-4 text-emerald-500" />;
+      case 'document':
+        return <FileText className="w-4 h-4 text-amber-500" />;
+      default:
+        return <ShieldCheck className="w-4 h-4 text-surface-500" />;
     }
   };
 
@@ -136,22 +140,24 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
       {/* Top Controls Bar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-surface-100 dark:bg-surface-800/60 p-4 rounded-xl border border-surface-200 dark:border-surface-700">
         <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-          {['all', 'statutory_cadastre', 'spatial_buffer', 'field_observation', 'document'].map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setSelectedType(tab)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all capitalize whitespace-nowrap ${
-                selectedType === tab
-                  ? 'bg-primary-500 text-white shadow-sm'
-                  : 'bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-300 dark:hover:bg-surface-600'
-              }`}
-            >
-              {tab.replace('_', ' ')}
-            </button>
-          ))}
+          {['all', 'statutory_cadastre', 'spatial_buffer', 'field_observation', 'document'].map(
+            (tab) => (
+              <button
+                key={tab}
+                onClick={() => setSelectedType(tab)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all capitalize whitespace-nowrap ${
+                  selectedType === tab
+                    ? 'bg-primary-500 text-white shadow-sm'
+                    : 'bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-300 dark:hover:bg-surface-600'
+                }`}
+              >
+                {tab.replace('_', ' ')}
+              </button>
+            )
+          )}
         </div>
 
-        <Button 
+        <Button
           onClick={() => setIsModalOpen(true)}
           className="bg-primary-500 hover:bg-primary-600 text-white text-xs flex items-center gap-1.5 shrink-0"
         >
@@ -163,14 +169,18 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
       {filteredEvidence.length === 0 ? (
         <div className="text-center py-12 border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl">
           <ShieldCheck className="w-12 h-12 text-surface-400 mx-auto mb-3 opacity-50" />
-          <h3 className="text-sm font-medium text-surface-900 dark:text-surface-100">No evidence items found</h3>
-          <p className="text-xs text-surface-500 mt-1">Add field observations or statutory cadastre records to back findings.</p>
+          <h3 className="text-sm font-medium text-surface-900 dark:text-surface-100">
+            No evidence items found
+          </h3>
+          <p className="text-xs text-surface-500 mt-1">
+            Add field observations or statutory cadastre records to back findings.
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredEvidence.map((item) => (
-            <Card 
-              key={item.id} 
+            <Card
+              key={item.id}
               className="p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:border-primary-500/50 transition-all flex flex-col justify-between"
             >
               <div>
@@ -194,8 +204,12 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                   )}
                 </div>
 
-                <h4 className="text-sm font-semibold text-surface-900 dark:text-surface-100 mb-1">{item.title}</h4>
-                <p className="text-xs text-surface-600 dark:text-surface-400 line-clamp-2 mb-3">{item.description}</p>
+                <h4 className="text-sm font-semibold text-surface-900 dark:text-surface-100 mb-1">
+                  {item.title}
+                </h4>
+                <p className="text-xs text-surface-600 dark:text-surface-400 line-clamp-2 mb-3">
+                  {item.description}
+                </p>
               </div>
 
               {/* Provenance Footer */}
@@ -210,7 +224,8 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                 </div>
                 {item.coordinates && (
                   <div className="flex items-center gap-1 font-mono text-[10px] text-surface-400">
-                    <MapPin className="w-3 h-3" /> [{item.coordinates[0].toFixed(4)}, {item.coordinates[1].toFixed(4)}]
+                    <MapPin className="w-3 h-3" /> [{item.coordinates[0].toFixed(4)},{' '}
+                    {item.coordinates[1].toFixed(4)}]
                   </div>
                 )}
                 <div className="flex items-center justify-between text-[10px] text-surface-400 pt-1">
@@ -218,7 +233,8 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                     <User className="w-2.5 h-2.5" /> {item.provenance.collectorUid}
                   </span>
                   <span className="flex items-center gap-1">
-                    <Calendar className="w-2.5 h-2.5" /> {new Date(item.provenance.capturedAt).toLocaleDateString()}
+                    <Calendar className="w-2.5 h-2.5" />{' '}
+                    {new Date(item.provenance.capturedAt).toLocaleDateString()}
                   </span>
                 </div>
               </div>
@@ -229,11 +245,11 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
 
       {/* Add Evidence Modal */}
       {isModalOpen && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/60 backdrop-blur-xs p-4"
           onClick={() => setIsModalOpen(false)}
         >
-          <div 
+          <div
             className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
@@ -241,7 +257,7 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
               <h3 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-primary-500" /> Register Evidence Item
               </h3>
-              <button 
+              <button
                 onClick={() => setIsModalOpen(false)}
                 className="text-surface-400 hover:text-surface-600 text-sm"
               >
@@ -257,9 +273,11 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
 
             <form onSubmit={handleCreateEvidence} className="space-y-3 text-xs">
               <div>
-                <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Evidence Title</label>
-                <input 
-                  type="text" 
+                <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">
+                  Evidence Title
+                </label>
+                <input
+                  type="text"
                   required
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
@@ -270,7 +288,9 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Evidence Type</label>
+                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">
+                    Evidence Type
+                  </label>
                   <select
                     value={formType}
                     onChange={(e) => setFormType(e.target.value as EvidenceType)}
@@ -283,9 +303,11 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Source Name</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">
+                    Source Name
+                  </label>
+                  <input
+                    type="text"
                     required
                     value={formSourceName}
                     onChange={(e) => setFormSourceName(e.target.value)}
@@ -295,8 +317,10 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
               </div>
 
               <div>
-                <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Description / Observed Detail</label>
-                <textarea 
+                <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">
+                  Description / Observed Detail
+                </label>
+                <textarea
                   rows={2}
                   required
                   value={formDescription}
@@ -308,18 +332,22 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Longitude (EPSG:4326)</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">
+                    Longitude (EPSG:4326)
+                  </label>
+                  <input
+                    type="text"
                     value={formLng}
                     onChange={(e) => setFormLng(e.target.value)}
                     className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg font-mono text-surface-900 dark:text-surface-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">Latitude (EPSG:4326)</label>
-                  <input 
-                    type="text" 
+                  <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">
+                    Latitude (EPSG:4326)
+                  </label>
+                  <input
+                    type="text"
                     value={formLat}
                     onChange={(e) => setFormLat(e.target.value)}
                     className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg font-mono text-surface-900 dark:text-surface-100"

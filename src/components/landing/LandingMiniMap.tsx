@@ -85,19 +85,22 @@
  * ============================================================
  */
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from 'react';
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the landing bundle (LCP/TBT).
-import { point } from "@turf/helpers";
-import circle from "@turf/circle";
-import { isValidLngLat } from "./heroInspectPoints";
+import { point } from '@turf/helpers';
+import circle from '@turf/circle';
+import { isValidLngLat } from './heroInspectPoints';
 
 export interface LandingMiniMapProps {
   center: [number, number];
   erfNumber: string;
   zoningCode: string;
   height?: number;
-  onMetrics?: (m: { latencyMs: number; bufferFeature: GeoJSON.Feature<GeoJSON.Polygon> | null }) => void;
+  onMetrics?: (m: {
+    latencyMs: number;
+    bufferFeature: GeoJSON.Feature<GeoJSON.Polygon> | null;
+  }) => void;
   layerMode?: 'buffer' | 'hotspots';
   hotspotsGeoJSON?: GeoJSON.FeatureCollection | null;
 }
@@ -193,9 +196,33 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
         {/* Hotspots Mode Markers */}
         {layerMode === 'hotspots' && hotspotsGeoJSON && (
           <g>
-            <circle cx="160" cy="90" r="18" fill="#f59e0b" fillOpacity="0.25" stroke="#f59e0b" strokeWidth="1.5" />
-            <circle cx="240" cy="170" r="24" fill="#ef4444" fillOpacity="0.25" stroke="#ef4444" strokeWidth="1.5" />
-            <circle cx="130" cy="180" r="14" fill="#f59e0b" fillOpacity="0.25" stroke="#f59e0b" strokeWidth="1.5" />
+            <circle
+              cx="160"
+              cy="90"
+              r="18"
+              fill="#f59e0b"
+              fillOpacity="0.25"
+              stroke="#f59e0b"
+              strokeWidth="1.5"
+            />
+            <circle
+              cx="240"
+              cy="170"
+              r="24"
+              fill="#ef4444"
+              fillOpacity="0.25"
+              stroke="#ef4444"
+              strokeWidth="1.5"
+            />
+            <circle
+              cx="130"
+              cy="180"
+              r="14"
+              fill="#f59e0b"
+              fillOpacity="0.25"
+              stroke="#f59e0b"
+              strokeWidth="1.5"
+            />
           </g>
         )}
 
@@ -226,7 +253,9 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
       <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between text-meta font-mono text-surface-400 z-10">
         <span className="flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-full bg-accent-emerald-500" />
-          <span>{center[0].toFixed(4)}°, {center[1].toFixed(4)}°</span>
+          <span>
+            {center[0].toFixed(4)}°, {center[1].toFixed(4)}°
+          </span>
         </span>
         <span className="text-primary-400 font-bold">
           {latencyMs > 0 ? `${latencyMs}ms compute` : '500m buffer'}

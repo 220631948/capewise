@@ -45,9 +45,12 @@ interface MapContainerProps {
   onUrlUpdate?: (url: string) => void;
 }
 
-const BBoxWrapper: FC<{ urlPattern: string; onUrlUpdate?: (url: string) => void }> = ({ urlPattern, onUrlUpdate }) => {
+const BBoxWrapper: FC<{ urlPattern: string; onUrlUpdate?: (url: string) => void }> = ({
+  urlPattern,
+  onUrlUpdate,
+}) => {
   const { url } = useBBoxLoader(urlPattern);
-  
+
   useEffect(() => {
     if (onUrlUpdate) {
       onUrlUpdate(url);

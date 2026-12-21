@@ -55,12 +55,12 @@ import { doc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db, getDocWithRetry } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
-import { 
-  getLocalPreferences, 
-  saveLocalPreferences, 
-  addToSyncQueue, 
-  getSyncQueue, 
-  deleteFromSyncQueue 
+import {
+  getLocalPreferences,
+  saveLocalPreferences,
+  addToSyncQueue,
+  getSyncQueue,
+  deleteFromSyncQueue,
 } from '@/utils/preferencesIndexedDB';
 
 export interface LayerPreferences {
@@ -101,7 +101,7 @@ export function useLayerPreferences() {
     syncInFlight = true;
     try {
       const queue = await getSyncQueue();
-      const userItems = queue.filter(item => item.uid === uid);
+      const userItems = queue.filter((item) => item.uid === uid);
       if (userItems.length === 0) return;
 
       const prefRef = doc(db, 'userPreferences', uid);
@@ -119,13 +119,13 @@ export function useLayerPreferences() {
       try {
         await updateDoc(prefRef, mergedUpdates);
         // Delete only after the merged write is durably applied.
-        await Promise.all(userItems.map(item => deleteFromSyncQueue(item.id)));
+        await Promise.all(userItems.map((item) => deleteFromSyncQueue(item.id)));
       } catch (err) {
         console.warn(`[Sync Queue] Sync failed for batch of ${userItems.length} item(s):`, err);
         // Stop draining: connection likely dropped; retry on next trigger.
       }
     } catch (queueErr) {
-      console.warn("Error accessing IndexedDB synchronization queue:", queueErr);
+      console.warn('Error accessing IndexedDB synchronization queue:', queueErr);
     } finally {
       syncInFlight = false;
     }
@@ -133,7 +133,7 @@ export function useLayerPreferences() {
 
   useEffect(() => {
     let isMounted = true;
-    
+
     async function loadPreferences() {
       if (!user) {
         if (isMounted) {
@@ -145,7 +145,7 @@ export function useLayerPreferences() {
 
       setLoading(true);
       setError(null);
-      
+
       try {
         // Attempt IndexedDB first as a reliable offline-first cache
         const localPrefs = await getLocalPreferences(user.uid);
@@ -170,14 +170,14 @@ export function useLayerPreferences() {
                 setLoading(false);
                 return;
               } catch (jsonErr) {
-                console.error("Failed to parse cached preferences:", jsonErr);
+                console.error('Failed to parse cached preferences:', jsonErr);
               }
             }
             // Fallback to standard defaults if offline and no cache
             const defaultPrefs: LayerPreferences = {
               uid: user.uid,
               defaultViews: [],
-              opacities: {}
+              opacities: {},
             };
             if (isMounted) {
               setPreferences(defaultPrefs);
@@ -187,7 +187,7 @@ export function useLayerPreferences() {
           if (isMounted) setLoading(false);
           return;
         }
-        
+
         if (!snap.exists()) {
           // Check layer_preferences fallback
           const oldRef = doc(db, 'layer_preferences', user.uid);
@@ -196,12 +196,12 @@ export function useLayerPreferences() {
             if (oldSnap.exists()) {
               await setDoc(prefRef, {
                 ...oldSnap.data(),
-                updatedAt: serverTimestamp()
+                updatedAt: serverTimestamp(),
               });
               snap = await getDocWithRetry(prefRef);
             }
           } catch (oldErr) {
-            console.warn("Failed to check legacy layer_preferences collection:", oldErr);
+            console.warn('Failed to check legacy layer_preferences collection:', oldErr);
           }
         }
 
@@ -218,23 +218,26 @@ export function useLayerPreferences() {
           const newPrefs: LayerPreferences = {
             uid: user.uid,
             defaultViews: [],
-            opacities: {}
+            opacities: {},
           };
           try {
             await setDoc(prefRef, {
               ...newPrefs,
               createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
+              updatedAt: serverTimestamp(),
             });
           } catch (writeErr) {
-            console.warn("Failed to write initial preferences to Firestore (could be offline):", writeErr);
+            console.warn(
+              'Failed to write initial preferences to Firestore (could be offline):',
+              writeErr
+            );
           }
           localStorage.setItem('capewise_layer_prefs_' + user.uid, JSON.stringify(newPrefs));
           await saveLocalPreferences(user.uid, newPrefs);
           if (isMounted) setPreferences(newPrefs);
         }
       } catch (err: any) {
-        console.error("Error loading layer preferences:", err);
+        console.error('Error loading layer preferences:', err);
         const cached = localStorage.getItem('capewise_layer_prefs_' + user.uid);
         if (cached && isMounted) {
           try {
@@ -243,7 +246,7 @@ export function useLayerPreferences() {
             // Ignore
           }
         } else if (isMounted) {
-          setError(err.message || "Failed to load layer preferences");
+          setError(err.message || 'Failed to load layer preferences');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -256,7 +259,7 @@ export function useLayerPreferences() {
       if (user) {
         syncCachedPreferences(user.uid)
           .then(() => loadPreferences())
-          .catch(err => console.warn("Failed syncing on network recovery:", err));
+          .catch((err) => console.warn('Failed syncing on network recovery:', err));
       }
     };
 
@@ -268,42 +271,48 @@ export function useLayerPreferences() {
     };
   }, [user?.uid]);
 
-  const updatePreferences = useCallback(async (updates: Partial<LayerPreferences>) => {
-    if (!user) throw new Error("Must be logged in to update layer preferences");
-    
-    setPreferences(prev => {
-      const updated = prev 
-        ? { ...prev, ...updates } 
-        : { uid: user.uid, defaultViews: [], opacities: {}, ...updates };
-      
-      // Save locally to IndexedDB & localStorage first
-      try {
-        localStorage.setItem('capewise_layer_prefs_' + user.uid, JSON.stringify(updated));
-        saveLocalPreferences(user.uid, updated);
-      } catch (storageErr) {
-        console.warn("Failed caching local preferences:", storageErr);
-      }
-      return updated as LayerPreferences;
-    });
+  const updatePreferences = useCallback(
+    async (updates: Partial<LayerPreferences>) => {
+      if (!user) throw new Error('Must be logged in to update layer preferences');
 
-    try {
-      if (!navigator.onLine) {
-        throw new Error("Local offline state detected");
-      }
-      const prefRef = doc(db, 'userPreferences', user.uid);
-      await updateDoc(prefRef, {
-        ...updates,
-        updatedAt: serverTimestamp()
+      setPreferences((prev) => {
+        const updated = prev
+          ? { ...prev, ...updates }
+          : { uid: user.uid, defaultViews: [], opacities: {}, ...updates };
+
+        // Save locally to IndexedDB & localStorage first
+        try {
+          localStorage.setItem('capewise_layer_prefs_' + user.uid, JSON.stringify(updated));
+          saveLocalPreferences(user.uid, updated);
+        } catch (storageErr) {
+          console.warn('Failed caching local preferences:', storageErr);
+        }
+        return updated as LayerPreferences;
       });
-      // NOTE: intentionally no inline syncCachedPreferences() here. Draining
-      // the offline queue after every viewport tick caused a P1 loop where
-      // each successful write triggered another full drain attempt. The
-      // queue is drained on load and on the window 'online' event instead.
-    } catch (dbErr) {
-      console.warn("[Firestore Offline Fallback] Failed to update preferences in Firestore, adding to sync queue:", dbErr);
-      await addToSyncQueue(user.uid, updates);
-    }
-  }, [user]);
+
+      try {
+        if (!navigator.onLine) {
+          throw new Error('Local offline state detected');
+        }
+        const prefRef = doc(db, 'userPreferences', user.uid);
+        await updateDoc(prefRef, {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+        // NOTE: intentionally no inline syncCachedPreferences() here. Draining
+        // the offline queue after every viewport tick caused a P1 loop where
+        // each successful write triggered another full drain attempt. The
+        // queue is drained on load and on the window 'online' event instead.
+      } catch (dbErr) {
+        console.warn(
+          '[Firestore Offline Fallback] Failed to update preferences in Firestore, adding to sync queue:',
+          dbErr
+        );
+        await addToSyncQueue(user.uid, updates);
+      }
+    },
+    [user]
+  );
 
   return { preferences, loading, error, updatePreferences };
 }

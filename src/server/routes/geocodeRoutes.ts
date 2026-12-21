@@ -73,8 +73,15 @@ export interface GeocodeResult {
 const isNullIsland = ([lng, lat]: [number, number]): boolean => lng === 0 && lat === 0;
 
 const isValidLngLat = ([lng, lat]: [number, number]): boolean =>
-  Number.isFinite(lng) && Number.isFinite(lat) && !Number.isNaN(lng) && !Number.isNaN(lat) &&
-  lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90 && !isNullIsland([lng, lat]);
+  Number.isFinite(lng) &&
+  Number.isFinite(lat) &&
+  !Number.isNaN(lng) &&
+  !Number.isNaN(lat) &&
+  lng >= -180 &&
+  lng <= 180 &&
+  lat >= -90 &&
+  lat <= 90 &&
+  !isNullIsland([lng, lat]);
 
 const cacheKey = (kind: 'forward' | 'reverse', payload: string): string => `${kind}:${payload}`;
 
@@ -99,7 +106,9 @@ const isOpenCageKeyValid = (): boolean => {
   const key = process.env.OPENCAGE_API_KEY || process.env.GEOCODING_API_KEY;
   if (!key) return false;
   const k = key.trim().toLowerCase();
-  return k.length > 10 && !k.includes('your_') && !k.includes('placeholder') && !k.includes('dummy');
+  return (
+    k.length > 10 && !k.includes('your_') && !k.includes('placeholder') && !k.includes('dummy')
+  );
 };
 
 const getOpenCageKey = (): string | null => {
@@ -143,7 +152,7 @@ const normalizeOpenCage = (data: any): GeocodeResult[] => {
 
 const normalizeNominatim = (data: any): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
-  const items = Array.isArray(data) ? data : data?.results ?? [];
+  const items = Array.isArray(data) ? data : (data?.results ?? []);
   for (const r of items.slice(0, MAX_RESULTS)) {
     const lat = Number(r?.lat);
     const lng = Number(r?.lon);
@@ -181,7 +190,11 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     const parse = forwardSchema.safeParse(req.body ?? {});
     if (!parse.success) {
       return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid forward geocode request', details: parse.error.issues },
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid forward geocode request',
+          details: parse.error.issues,
+        },
       });
     }
 
@@ -204,7 +217,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         url.searchParams.set('key', key);
         url.searchParams.set('limit', String(MAX_RESULTS));
         const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
+          Accept: 'application/json',
           'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)',
         });
         results = normalizeOpenCage(data);
@@ -223,7 +236,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         url.searchParams.set('limit', String(MAX_RESULTS));
         url.searchParams.set('accept-language', 'en');
         const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
+          Accept: 'application/json',
           'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
         });
         results = normalizeNominatim(data);
@@ -231,7 +244,11 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       } catch (err: any) {
         console.warn('[GEOCODE_FORWARD] Nominatim failed:', err.message);
         return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
+          error: {
+            code: 'UPSTREAM_UNAVAILABLE',
+            message: 'Geocoding providers unavailable',
+            details: err.message,
+          },
         });
       }
     }
@@ -246,14 +263,21 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     const parse = reverseSchema.safeParse(req.body ?? {});
     if (!parse.success) {
       return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid reverse geocode request', details: parse.error.issues },
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid reverse geocode request',
+          details: parse.error.issues,
+        },
       });
     }
 
     const { lat, lng } = parse.data;
     if (!isValidLngLat([lng, lat])) {
       return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Null Island [0,0] or out-of-range coordinate rejected' },
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Null Island [0,0] or out-of-range coordinate rejected',
+        },
       });
     }
 
@@ -274,7 +298,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         url.searchParams.set('key', key);
         url.searchParams.set('limit', '1');
         const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
+          Accept: 'application/json',
           'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)',
         });
         const results = normalizeOpenCage(data);
@@ -295,7 +319,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         url.searchParams.set('format', 'json');
         url.searchParams.set('accept-language', 'en');
         const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
+          Accept: 'application/json',
           'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
         });
         const results = normalizeNominatim(data);
@@ -305,7 +329,11 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       } catch (err: any) {
         console.warn('[GEOCODE_REVERSE] Nominatim failed:', err.message);
         return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
+          error: {
+            code: 'UPSTREAM_UNAVAILABLE',
+            message: 'Geocoding providers unavailable',
+            details: err.message,
+          },
         });
       }
     }

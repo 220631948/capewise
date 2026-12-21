@@ -51,7 +51,11 @@
 
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { getSavedMapSessionState, migrateLegacyLayerId, type MapSessionState } from '@/hooks/useMapSessionPersistence';
+import {
+  getSavedMapSessionState,
+  migrateLegacyLayerId,
+  type MapSessionState,
+} from '@/hooks/useMapSessionPersistence';
 import { detectLighthouseAudit } from './isLighthouseAudit';
 
 export function useMapSessionBinding() {
@@ -60,25 +64,26 @@ export function useMapSessionBinding() {
   // re-evaluates the argument on EVERY render (only the value is discarded), so each
   // re-render paid a localStorage read + JSON.parse + legacy layer-key remap.
   const [initialSession] = useState(getSavedMapSessionState);
-  const [activeLayers, setActiveLayersRaw] = useState<string[]>(
-    () => {
-      if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) {
-        return [];
-      }
-      const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0
+  const [activeLayers, setActiveLayersRaw] = useState<string[]>(() => {
+    if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) {
+      return [];
+    }
+    const rawLayers =
+      initialSession.activeLayers && initialSession.activeLayers.length > 0
         ? initialSession.activeLayers
         : ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
-      // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
-      // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
-      const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
-      return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
-    }
-  );
+    // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
+    // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
+    const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
+    return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
+  });
 
   return {
-    searchParams, setSearchParams,
+    searchParams,
+    setSearchParams,
     initialSession,
-    activeLayers, setActiveLayersRaw,
+    activeLayers,
+    setActiveLayersRaw,
   };
 }
 

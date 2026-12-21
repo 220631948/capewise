@@ -62,19 +62,31 @@ export function useMunicipalityFilter() {
       const style = maplibreMap.getStyle();
       if (!style || !style.layers) return;
 
-      const allLayerIds = Array.from(new Set([...VECTOR_LAYERS.map(v => v.id), ...MAP_LAYER_REGISTRY.map(l => l.id), ...MAP_LAYER_REGISTRY.flatMap(l => l.aliases ?? [])]));
-      const layersToFilter = style.layers.filter(l => {
-        return allLayerIds.some(id =>
-            l.id === `layer-${id}` ||
-            l.id === `layer-${id}-lines` ||
-            l.id === `layer-${id}-fill` ||
-            l.id === `layer-${id}-line`
-        ) || l.id.includes('wcgp-') || l.id.includes('cadastre') || l.id.includes('zoning');
+      const allLayerIds = Array.from(
+        new Set([
+          ...VECTOR_LAYERS.map((v) => v.id),
+          ...MAP_LAYER_REGISTRY.map((l) => l.id),
+          ...MAP_LAYER_REGISTRY.flatMap((l) => l.aliases ?? []),
+        ])
+      );
+      const layersToFilter = style.layers.filter((l) => {
+        return (
+          allLayerIds.some(
+            (id) =>
+              l.id === `layer-${id}` ||
+              l.id === `layer-${id}-lines` ||
+              l.id === `layer-${id}-fill` ||
+              l.id === `layer-${id}-line`
+          ) ||
+          l.id.includes('wcgp-') ||
+          l.id.includes('cadastre') ||
+          l.id.includes('zoning')
+        );
       });
 
-      layersToFilter.forEach(layer => {
+      layersToFilter.forEach((layer) => {
         const layerId = layer.id;
-        
+
         // Save original filter if not saved
         if (!originalFilters.has(layerId)) {
           originalFilters.set(layerId, maplibreMap.getFilter(layerId));
@@ -83,19 +95,21 @@ export function useMunicipalityFilter() {
         const originalFilter = originalFilters.get(layerId);
 
         if (selectedMunicipality) {
-          const muniFilter = ["==", ["get", "municipality"], selectedMunicipality];
-          
+          const muniFilter = ['==', ['get', 'municipality'], selectedMunicipality];
+
           if (originalFilter) {
-             if (Array.isArray(originalFilter) && originalFilter[0] === 'all') {
-                const isAlreadyPresent = originalFilter.some((f: any) => JSON.stringify(f) === JSON.stringify(muniFilter));
-                if (!isAlreadyPresent) {
-                   maplibreMap.setFilter(layerId, [...originalFilter, muniFilter] as any);
-                }
-             } else {
-                maplibreMap.setFilter(layerId, ["all", originalFilter, muniFilter] as any);
-             }
+            if (Array.isArray(originalFilter) && originalFilter[0] === 'all') {
+              const isAlreadyPresent = originalFilter.some(
+                (f: any) => JSON.stringify(f) === JSON.stringify(muniFilter)
+              );
+              if (!isAlreadyPresent) {
+                maplibreMap.setFilter(layerId, [...originalFilter, muniFilter] as any);
+              }
+            } else {
+              maplibreMap.setFilter(layerId, ['all', originalFilter, muniFilter] as any);
+            }
           } else {
-             maplibreMap.setFilter(layerId, muniFilter as any);
+            maplibreMap.setFilter(layerId, muniFilter as any);
           }
         } else {
           // Remove filter by restoring original
@@ -105,7 +119,7 @@ export function useMunicipalityFilter() {
     };
 
     applyFilter();
-    
+
     // styledata is fired when layers are added/removed or style changes
     maplibreMap.on('styledata', applyFilter);
 
@@ -120,6 +134,6 @@ export function useMunicipalityFilter() {
     isLoading,
     setMunicipality: mapFilterStore.setMunicipality,
     clearMunicipality: mapFilterStore.clearMunicipality,
-    fetchMunicipalities: mapFilterStore.fetchMunicipalities
+    fetchMunicipalities: mapFilterStore.fetchMunicipalities,
   };
 }

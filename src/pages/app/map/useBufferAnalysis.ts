@@ -66,13 +66,21 @@ export function useBufferAnalysis() {
   const [isSavingBuffer, setIsSavingBuffer] = useState(false);
 
   return {
-    showBuffer, setShowBuffer,
-    bufferFeature, setBufferFeature,
-    bufferResults, setBufferResults,
-    isAnalyzingBuffer, setIsAnalyzingBuffer,
-    proximityAlert, setProximityAlert,
-    isBufferPicking, setIsBufferPicking,
-    isBufferPanelOpen, setIsBufferPanelOpen,
-    isSavingBuffer, setIsSavingBuffer,
+    showBuffer,
+    setShowBuffer,
+    bufferFeature,
+    setBufferFeature,
+    bufferResults,
+    setBufferResults,
+    isAnalyzingBuffer,
+    setIsAnalyzingBuffer,
+    proximityAlert,
+    setProximityAlert,
+    isBufferPicking,
+    setIsBufferPicking,
+    isBufferPanelOpen,
+    setIsBufferPanelOpen,
+    isSavingBuffer,
+    setIsSavingBuffer,
   };
 }

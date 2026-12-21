@@ -72,7 +72,10 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 }) => {
   // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
   const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
-    if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
+    if (
+      feature?.geometry &&
+      (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')
+    ) {
       try {
         return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
       } catch {
@@ -81,31 +84,33 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
     }
 
     const coords: [number, number] | null = feature?.center
-      ? (Array.isArray(feature.center)
-          ? [feature.center[0], feature.center[1]]
-          : [feature.center.lng, feature.center.lat])
+      ? Array.isArray(feature.center)
+        ? [feature.center[0], feature.center[1]]
+        : [feature.center.lng, feature.center.lat]
       : (feature as any)?.centroidLng && (feature as any)?.centroidLat
-      ? [(feature as any).centroidLng, (feature as any).centroidLat]
-      : null;
+        ? [(feature as any).centroidLng, (feature as any).centroidLat]
+        : null;
 
     return EnvironmentalHazardService.evaluateCoordinate(coords);
   }, [feature]);
 
   const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
 
-  const [wildfireAssessment, setWildfireAssessment] = useState<EnvironmentalRiskResult | null>(null);
+  const [wildfireAssessment, setWildfireAssessment] = useState<EnvironmentalRiskResult | null>(
+    null
+  );
   const [isWildfireLoading, setIsWildfireLoading] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
     const fetchWildfire = async () => {
       const coords: [number, number] | null = feature?.center
-        ? (Array.isArray(feature.center)
-            ? [feature.center[0], feature.center[1]]
-            : [feature.center.lng, feature.center.lat])
+        ? Array.isArray(feature.center)
+          ? [feature.center[0], feature.center[1]]
+          : [feature.center.lng, feature.center.lat]
         : (feature as any)?.centroidLng && (feature as any)?.centroidLat
-        ? [(feature as any).centroidLng, (feature as any).centroidLat]
-        : null;
+          ? [(feature as any).centroidLng, (feature as any).centroidLat]
+          : null;
 
       if (!coords || !sg26Code) return;
       setIsWildfireLoading(true);
@@ -129,25 +134,21 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
     };
 
     fetchWildfire();
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [sg26Code, feature?.center]);
 
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn('space-y-4 animate-in fade-in', className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
       <PropertySpatialContextCard feature={feature} />
 
       {/* PBI-016: Statutory Flood & Coastal Setback Screener */}
-      <EnvironmentalHazardCard
-        assessment={hazardAssessment}
-        parcelSg26={sg26Code}
-      />
+      <EnvironmentalHazardCard assessment={hazardAssessment} parcelSg26={sg26Code} />
 
       {/* PBI-052: Wildfire Exposure & Fynbos WUI Screener */}
-      <WildfireRiskCard
-        assessment={wildfireAssessment}
-        isLoading={isWildfireLoading}
-      />
+      <WildfireRiskCard assessment={wildfireAssessment} isLoading={isWildfireLoading} />
 
       {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
       <NdviVegetationCard />
@@ -173,7 +174,8 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed mt-0.5">
-                  Geodesic walking catchment (0.785 km²) analyzing adjacent amenities, transit corridors, and zoning mix.
+                  Geodesic walking catchment (0.785 km²) analyzing adjacent amenities, transit
+                  corridors, and zoning mix.
                 </p>
               </div>
             </div>
@@ -181,7 +183,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 
           <div className="flex flex-col sm:flex-row gap-2 pt-1">
             <Button
-              variant={showBuffer ? "secondary" : "primary"}
+              variant={showBuffer ? 'secondary' : 'primary'}
               size="sm"
               className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={() => setShowBuffer(!showBuffer)}
@@ -237,7 +239,8 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                     No intersecting features detected in active layers.
                   </p>
                   <p className="text-[11px] text-surface-500 dark:text-surface-400">
-                    Tip: Enable Infrastructure (Clinics, Schools) or Transport overlays in the left panel to detect specific amenities.
+                    Tip: Enable Infrastructure (Clinics, Schools) or Transport overlays in the left
+                    panel to detect specific amenities.
                   </p>
                 </div>
               ) : (
@@ -247,7 +250,10 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                       key={idx}
                       className="p-2.5 rounded-lg border border-surface-200/70 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between text-xs min-w-0"
                     >
-                      <span className="font-semibold text-surface-800 dark:text-surface-200 truncate max-w-[140px]" title={group.category}>
+                      <span
+                        className="font-semibold text-surface-800 dark:text-surface-200 truncate max-w-[140px]"
+                        title={group.category}
+                      >
                         {group.category}
                       </span>
                       <span className="tabular-nums font-mono text-primary-600 dark:text-primary-400 font-bold shrink-0">
@@ -263,17 +269,21 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       )}
 
       {/* Solar Potential & Air Quality Panels */}
-      {feature?.center && (() => {
-        const centerCoords = Array.isArray(feature.center)
-          ? { lat: (feature.center as unknown as [number, number])[1], lng: (feature.center as unknown as [number, number])[0] }
-          : feature.center;
-        return (
-          <>
-            <SolarPotentialPanel center={centerCoords} />
-            <AirQualityPanel center={centerCoords} />
-          </>
-        );
-      })()}
+      {feature?.center &&
+        (() => {
+          const centerCoords = Array.isArray(feature.center)
+            ? {
+                lat: (feature.center as unknown as [number, number])[1],
+                lng: (feature.center as unknown as [number, number])[0],
+              }
+            : feature.center;
+          return (
+            <>
+              <SolarPotentialPanel center={centerCoords} />
+              <AirQualityPanel center={centerCoords} />
+            </>
+          );
+        })()}
 
       {/* Environmental Summary Card & Neighborhood Profile */}
       <EnvironmentalSummaryCard feature={feature} />

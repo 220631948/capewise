@@ -85,10 +85,10 @@ export const PrivacyPage: React.FC = () => {
             Privacy &amp; Your Data
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            CapeWise is an urban property intelligence platform for Cape Town and the Western
-            Cape. This page explains what we collect, how long we keep it, how you can delete it,
-            and who (if anyone) receives it — so you can decide whether to trust us with your data
-            before you sign up.
+            CapeWise is an urban property intelligence platform for Cape Town and the Western Cape.
+            This page explains what we collect, how long we keep it, how you can delete it, and who
+            (if anyone) receives it — so you can decide whether to trust us with your data before
+            you sign up.
           </p>
         </header>
 
@@ -104,7 +104,8 @@ export const PrivacyPage: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-surface-200">Firebase Auth profile</h3>
                   <p className="text-sm text-surface-300">
-                    Email address, display name, and role claim (super_admin, tenant_admin, or standard_user). Collected when you sign in.
+                    Email address, display name, and role claim (super_admin, tenant_admin, or
+                    standard_user). Collected when you sign in.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Until you delete your account.{' '}
@@ -122,7 +123,9 @@ export const PrivacyPage: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-surface-200">Map &amp; view preferences</h3>
                   <p className="text-sm text-surface-300">
-                    View state (latitude, longitude, zoom), base map, theme, layer opacities. Stored in Firestore under <code className="font-mono text-surface-200">userPreferences/{'uid'}</code>.
+                    View state (latitude, longitude, zoom), base map, theme, layer opacities. Stored
+                    in Firestore under{' '}
+                    <code className="font-mono text-surface-200">userPreferences/{'uid'}</code>.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Until you delete your account or clear preferences.{' '}
@@ -140,7 +143,8 @@ export const PrivacyPage: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-surface-200">Parcels you search</h3>
                   <p className="text-sm text-surface-300">
-                    Erf numbers and parcel queries you look up on the map. Used only to render your results; not shared with third parties.
+                    Erf numbers and parcel queries you look up on the map. Used only to render your
+                    results; not shared with third parties.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Session only unless saved to a project or bookmark.{' '}
@@ -158,7 +162,9 @@ export const PrivacyPage: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-surface-200">Datasets you upload</h3>
                   <p className="text-sm text-surface-300">
-                    Custom spatial files you upload via the data import flow. Stored in your private Azure Blob container path ({'users/{uid}/'}), accessed via short-lived SAS tokens.
+                    Custom spatial files you upload via the data import flow. Stored in your private
+                    Azure Blob container path ({'users/{uid}/'}), accessed via short-lived SAS
+                    tokens.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Until you delete the file or your account.{' '}
@@ -179,10 +185,20 @@ export const PrivacyPage: React.FC = () => {
             <div>
               <h3 className="font-semibold text-surface-200">Deleting your data</h3>
               <p className="text-sm text-surface-300">
-                You can delete your account at any time from your profile settings. Account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. Parcel search history is session-only and does not survive sign-out.
+                You can delete your account at any time from your profile settings. Account deletion
+                removes your Firebase Auth profile, stored map preferences, saved projects,
+                bookmarks, and uploaded datasets. Parcel search history is session-only and does not
+                survive sign-out.
               </p>
               <p className="text-xs text-surface-300 mt-2">
-                If you need help deleting data, contact support or see <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>.
+                If you need help deleting data, contact support or see{' '}
+                <Link
+                  to="/support"
+                  className="text-primary-400 hover:text-primary-300 underline underline-offset-4"
+                >
+                  Support &amp; FAQ
+                </Link>
+                .
               </p>
             </div>
           </div>
@@ -204,22 +220,33 @@ export const PrivacyPage: React.FC = () => {
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">City of Cape Town open data</td>
                   <td className="py-3 text-surface-300">Nothing from you</td>
-                  <td className="py-3 text-surface-300">Read-only municipal layers (parcels, zoning, valuation) served to all users.</td>
+                  <td className="py-3 text-surface-300">
+                    Read-only municipal layers (parcels, zoning, valuation) served to all users.
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Azure Blob Storage</td>
                   <td className="py-3 text-surface-300">Only datasets you choose to upload</td>
-                  <td className="py-3 text-surface-300">Private storage under <code className="font-mono text-surface-200">users/{'uid'}/</code>; accessed via short-lived SAS tokens.</td>
+                  <td className="py-3 text-surface-300">
+                    Private storage under{' '}
+                    <code className="font-mono text-surface-200">users/{'uid'}/</code>; accessed via
+                    short-lived SAS tokens.
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
                   <td className="py-3 text-surface-300">Nothing unless you consent</td>
-                  <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
+                  <td className="py-3 text-surface-300">
+                    Consent is denied by default; no beacon fires until you grant it in settings.
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Other third parties</td>
                   <td className="py-3 text-surface-300">None</td>
-                  <td className="py-3 text-surface-300">We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
+                  <td className="py-3 text-surface-300">
+                    We do not sell, rent, or share your personal data with advertisers or data
+                    brokers.
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -228,9 +255,16 @@ export const PrivacyPage: React.FC = () => {
 
         {/* POPIA */}
         <section className="space-y-4">
-          <h2 className="text-xl font-bold text-surface-50">POPIA, Section 18 Transparency &amp; Section 72 Cross-Border Transfers</h2>
+          <h2 className="text-xl font-bold text-surface-50">
+            POPIA, Section 18 Transparency &amp; Section 72 Cross-Border Transfers
+          </h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
+            CapeWise operates under the South African Protection of Personal Information Act, 2013
+            (POPIA). Analytics and marketing cookies are denied by default. No personal information
+            is processed for automated profiling without your explicit consent, and you may withdraw
+            consent at any time in settings. Formal Information Officer registration with the
+            Information Regulator (South Africa) is tracked as part of pre-launch compliance prior
+            to general commercial release.
           </p>
 
           <div className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto">
@@ -248,40 +282,69 @@ export const PrivacyPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-surface-800">
                 <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Azure App Service &amp; Blob Storage</td>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">
+                    Azure App Service &amp; Blob Storage
+                  </td>
                   <td className="py-2.5 pr-3 text-surface-300">Azure East US</td>
-                  <td className="py-2.5 pr-3 text-surface-300">API runtime logs &amp; user-uploaded spatial files</td>
-                  <td className="py-2.5 text-surface-300">Microsoft DPA / Standard Contractual Clauses &amp; TLS encryption</td>
+                  <td className="py-2.5 pr-3 text-surface-300">
+                    API runtime logs &amp; user-uploaded spatial files
+                  </td>
+                  <td className="py-2.5 text-surface-300">
+                    Microsoft DPA / Standard Contractual Clauses &amp; TLS encryption
+                  </td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Firebase Authentication</td>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">
+                    Firebase Authentication
+                  </td>
                   <td className="py-2.5 pr-3 text-surface-300">us-west2 (Google Cloud)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Sign-in identity &amp; verified role claims</td>
-                  <td className="py-2.5 text-surface-300">Google Cloud Data Processing Addendum &amp; adequate protection</td>
+                  <td className="py-2.5 pr-3 text-surface-300">
+                    Sign-in identity &amp; verified role claims
+                  </td>
+                  <td className="py-2.5 text-surface-300">
+                    Google Cloud Data Processing Addendum &amp; adequate protection
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Cloud Firestore</td>
                   <td className="py-2.5 pr-3 text-surface-300">asia-southeast1 (Google Cloud)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">User preferences, saved dossiers &amp; org memberships</td>
-                  <td className="py-2.5 text-surface-300">Tenant-scoped rules &amp; Google Cloud DPA</td>
+                  <td className="py-2.5 pr-3 text-surface-300">
+                    User preferences, saved dossiers &amp; org memberships
+                  </td>
+                  <td className="py-2.5 text-surface-300">
+                    Tenant-scoped rules &amp; Google Cloud DPA
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Gemini API</td>
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Scrubbed parcel attributes only (via <code className="font-mono text-surface-200">scrubParcelData</code>)</td>
-                  <td className="py-2.5 text-surface-300">Owner/contact PII stripped server-side before inference</td>
+                  <td className="py-2.5 pr-3 text-surface-300">
+                    Scrubbed parcel attributes only (via{' '}
+                    <code className="font-mono text-surface-200">scrubParcelData</code>)
+                  </td>
+                  <td className="py-2.5 text-surface-300">
+                    Owner/contact PII stripped server-side before inference
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Algolia Search</td>
                   <td className="py-2.5 pr-3 text-surface-300">Managed search cluster</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Non-personal parcel search index queries</td>
-                  <td className="py-2.5 text-surface-300">Contractual DPA; search queries excluded from personal profiles</td>
+                  <td className="py-2.5 pr-3 text-surface-300">
+                    Non-personal parcel search index queries
+                  </td>
+                  <td className="py-2.5 text-surface-300">
+                    Contractual DPA; search queries excluded from personal profiles
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
-                  <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
+                  <td className="py-2.5 pr-3 text-surface-300">
+                    Aggregated telemetry only after explicit consent
+                  </td>
+                  <td className="py-2.5 text-surface-300">
+                    Denied by default under POPIA consent controls
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -294,14 +357,22 @@ export const PrivacyPage: React.FC = () => {
             <Mail className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="font-semibold text-surface-200">Questions &amp; PAIA / Access Requests</h3>
+            <h3 className="font-semibold text-surface-200">
+              Questions &amp; PAIA / Access Requests
+            </h3>
             <p className="text-sm text-surface-300">
               Review our{' '}
-              <Link to="/paia" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+              <Link
+                to="/paia"
+                className="text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              >
                 PAIA Section 51 Manual
               </Link>{' '}
               or visit{' '}
-              <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+              <Link
+                to="/support"
+                className="text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              >
                 Support &amp; FAQ
               </Link>{' '}
               to submit an access, correction, or deletion request.

@@ -104,7 +104,15 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type ReactNode, type RefObject } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   Group,
   Panel,
@@ -232,7 +240,10 @@ export const workspaceLayoutStorage: LayoutStorage = {
       // Legacy v2 format: Record<panelKey, { layout: number[], expandToSizes?: Record<string, number> }>
       for (const [panelKey, groupState] of Object.entries(parsed)) {
         if (!groupState || typeof groupState !== 'object') continue;
-        const stateObj = groupState as { layout?: unknown[]; expandToSizes?: Record<string, number> };
+        const stateObj = groupState as {
+          layout?: unknown[];
+          expandToSizes?: Record<string, number>;
+        };
         if (!Array.isArray(stateObj.layout)) continue;
 
         const layout = stateObj.layout;
@@ -481,7 +492,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
         layer: stored.layer ?? 'mid',
         detail: stored.detail ?? 'mid',
       };
-    },
+    }
   );
   const leftSnap = sheetSnaps.left;
   const layerSnap = sheetSnaps.layer;
@@ -500,8 +511,14 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     });
   }, []);
   const setLeftSnap = useCallback((snap: SheetSnap) => setSheetSnap('left', snap), [setSheetSnap]);
-  const setLayerSnap = useCallback((snap: SheetSnap) => setSheetSnap('layer', snap), [setSheetSnap]);
-  const setMobileSnap = useCallback((snap: SheetSnap) => setSheetSnap('detail', snap), [setSheetSnap]);
+  const setLayerSnap = useCallback(
+    (snap: SheetSnap) => setSheetSnap('layer', snap),
+    [setSheetSnap]
+  );
+  const setMobileSnap = useCallback(
+    (snap: SheetSnap) => setSheetSnap('detail', snap),
+    [setSheetSnap]
+  );
 
   // Active dragging state across any resize handle (used to shield map canvas)
   const [isDraggingHandle, setIsDraggingHandle] = useState(false);
@@ -570,25 +587,37 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     mapResizeTimerRef.current = triggerMapResize();
   }, []);
 
-  useEffect(() => () => {
-    if (mapResizeTimerRef.current !== null) clearTimeout(mapResizeTimerRef.current);
-    mapResizeTimerRef.current = null;
-  }, []);
+  useEffect(
+    () => () => {
+      if (mapResizeTimerRef.current !== null) clearTimeout(mapResizeTimerRef.current);
+      mapResizeTimerRef.current = null;
+    },
+    []
+  );
 
-  const handleLeftResize = useCallback((size: PanelSize) => {
-    setLeftCollapsed(size.asPercentage <= 0.01);
-    scheduleMapResize();
-  }, [scheduleMapResize]);
+  const handleLeftResize = useCallback(
+    (size: PanelSize) => {
+      setLeftCollapsed(size.asPercentage <= 0.01);
+      scheduleMapResize();
+    },
+    [scheduleMapResize]
+  );
 
-  const handleSidebarResize = useCallback((size: PanelSize) => {
-    setSidebarCollapsed(size.asPercentage <= 0.01);
-    scheduleMapResize();
-  }, [scheduleMapResize]);
+  const handleSidebarResize = useCallback(
+    (size: PanelSize) => {
+      setSidebarCollapsed(size.asPercentage <= 0.01);
+      scheduleMapResize();
+    },
+    [scheduleMapResize]
+  );
 
-  const handleLayerResize = useCallback((size: PanelSize) => {
-    setLayerCollapsed(size.asPercentage <= 0.01);
-    scheduleMapResize();
-  }, [scheduleMapResize]);
+  const handleLayerResize = useCallback(
+    (size: PanelSize) => {
+      setLayerCollapsed(size.asPercentage <= 0.01);
+      scheduleMapResize();
+    },
+    [scheduleMapResize]
+  );
 
   const handleDetailResize = useCallback(
     (size: PanelSize) => {
@@ -638,8 +667,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     const restore = (attempt: number): void => {
       const live = document.querySelector<HTMLElement>('button[aria-label="Open discovery panel"]');
       const stored = mobileSheetReturnFocusRef.current;
-      const target =
-        live ?? (stored && document.contains(stored) ? stored : null);
+      const target = live ?? (stored && document.contains(stored) ? stored : null);
       if (target) {
         target.focus();
         return;
@@ -768,7 +796,14 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       }, 50);
       return () => clearTimeout(timer);
     }
-  }, [isDetailOpen, isMounted, isDesktop, activeDetailDrawerRef, expandPanel, updateDetailCollapsed]);
+  }, [
+    isDetailOpen,
+    isMounted,
+    isDesktop,
+    activeDetailDrawerRef,
+    expandPanel,
+    updateDetailCollapsed,
+  ]);
 
   // Synchronize controlled `isSidebarOpen` prop with imperative panel handle synchronously before paint
   useIsomorphicLayoutEffect(() => {
@@ -836,7 +871,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // SSR / Pre-mount fallback skeleton to eliminate layout shift and hydration mismatches
   if (!isMounted) {
     return (
-      <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 select-none', className)}>
+      <div
+        className={cn('flex h-full w-full overflow-hidden bg-surface-50 select-none', className)}
+      >
         {leftPanelContent ? (
           <div className="hidden lg:flex w-80 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
         ) : (
@@ -854,7 +891,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Avoids horizontal resizers; renders fixed slide-over sheets with backdrop overlays
   if (!isDesktop) {
     return (
-      <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50', className)}>
+      <div
+        className={cn(
+          'relative flex flex-col h-full w-full overflow-hidden bg-surface-50',
+          className
+        )}
+      >
         {/* Primary Map Viewport Canvas */}
         <div data-panel-id="map-viewport" className="flex-1 relative h-full w-full overflow-hidden">
           {mapViewportContent}
@@ -879,7 +921,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               aria-modal={leftSnap !== 'peek'}
               aria-label="Discovery & Intelligence"
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                'relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden',
                 SNAP_HEIGHTS[leftSnap]
               )}
             >
@@ -921,9 +963,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto overscroll-contain">
-                {leftPanelContent}
-              </div>
+              <div className="flex-1 overflow-y-auto overscroll-contain">{leftPanelContent}</div>
             </div>
           </div>
         )}
@@ -942,7 +982,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               data-panel-id="layer-panel"
               data-snap={layerSnap}
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                'relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden',
                 SNAP_HEIGHTS[layerSnap]
               )}
             >
@@ -983,9 +1023,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto overscroll-contain">
-                {layerPanelContent}
-              </div>
+              <div className="flex-1 overflow-y-auto overscroll-contain">{layerPanelContent}</div>
             </div>
           </div>
         )}
@@ -1005,7 +1043,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               data-panel-id="detail-drawer"
               data-snap={mobileSnap}
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                'relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden',
                 SNAP_HEIGHTS[mobileSnap]
               )}
             >
@@ -1034,9 +1072,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               >
                 <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
               </div>
-              <div className="flex-1 overflow-hidden">
-                {detailDrawerContent}
-              </div>
+              <div className="flex-1 overflow-hidden">{detailDrawerContent}</div>
             </div>
           </div>
         )}
@@ -1113,7 +1149,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               isDraggingHandle && 'pointer-events-none'
             )}
           >
-            <div 
+            <div
               data-panel-id="left-discovery"
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={leftCollapsed || undefined}
@@ -1189,11 +1225,13 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             onResize={handleDetailResize}
             className={cn(
               'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors min-w-[320px] md:min-w-[360px] lg:min-w-[400px]',
-              detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
+              detailCollapsed
+                ? 'border-l-0 shadow-none'
+                : 'border-l border-surface-200 dark:border-surface-800',
               isDraggingHandle && 'pointer-events-none'
             )}
           >
-            <div 
+            <div
               data-panel-id="detail-drawer"
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={detailCollapsed || undefined}
@@ -1231,7 +1269,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               isDraggingHandle && 'pointer-events-none'
             )}
           >
-            <div 
+            <div
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={sidebarCollapsed || undefined}
               inert={sidebarCollapsed || undefined}
@@ -1264,7 +1302,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               isDraggingHandle && 'pointer-events-none'
             )}
           >
-            <div 
+            <div
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={layerCollapsed || undefined}
               inert={layerCollapsed || undefined}
@@ -1324,8 +1362,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     triggerMapResize();
                   }}
                   className={cn(
-                    "absolute top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                    sidebarCollapsed ? "left-12" : "left-2"
+                    'absolute top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    sidebarCollapsed ? 'left-12' : 'left-2'
                   )}
                   title="Expand Property Intelligence Panel"
                   aria-label="Expand Property Intelligence Panel"
@@ -1356,11 +1394,13 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             onResize={handleDetailResize}
             className={cn(
               'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors min-w-[320px] md:min-w-[360px] lg:min-w-[400px]',
-              detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
+              detailCollapsed
+                ? 'border-l-0 shadow-none'
+                : 'border-l border-surface-200 dark:border-surface-800',
               isDraggingHandle && 'pointer-events-none'
             )}
           >
-            <div 
+            <div
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={detailCollapsed || undefined}
               inert={detailCollapsed || undefined}

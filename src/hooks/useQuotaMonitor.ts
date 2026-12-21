@@ -50,7 +50,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { auditService } from '@/services/AuditService';
 
 const DEFAULT_QUOTA_LIMIT = 5000; // Daily Google Maps Platform calls
-const WARNING_PERCENTAGE = 0.80; // 80% warning threshold
+const WARNING_PERCENTAGE = 0.8; // 80% warning threshold
 
 export function useQuotaMonitor() {
   const { profile } = useProfile();
@@ -71,8 +71,11 @@ export function useQuotaMonitor() {
       // 1. Initial Local LocalStorage check
       const localKey = `gmp_quota_${tenantId}_${todayKey}`;
       const localCount = parseInt(localStorage.getItem(localKey) || '0', 10);
-      const localLimit = parseInt(localStorage.getItem(`gmp_quota_limit_${tenantId}`) || String(DEFAULT_QUOTA_LIMIT), 10);
-      
+      const localLimit = parseInt(
+        localStorage.getItem(`gmp_quota_limit_${tenantId}`) || String(DEFAULT_QUOTA_LIMIT),
+        10
+      );
+
       if (isMounted) {
         setApiCallsCount(localCount);
         setQuotaLimit(localLimit);
@@ -83,7 +86,7 @@ export function useQuotaMonitor() {
         try {
           const quotaDocRef = doc(db, 'tenants', tenantId, 'system_internal', 'quotaUsage');
           const snap = await getDoc(quotaDocRef);
-          
+
           if (snap.exists() && isMounted) {
             const data = snap.data();
             // Map day specific count
@@ -99,13 +102,18 @@ export function useQuotaMonitor() {
             }
           }
         } catch (err) {
-          console.warn('[useQuotaMonitor] Could not sync quota metrics from Firestore. Using physical local cache.', err);
+          console.warn(
+            '[useQuotaMonitor] Could not sync quota metrics from Firestore. Using physical local cache.',
+            err
+          );
         }
       }
     }
 
     loadQuota();
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [tenantId, todayKey]);
 
   // Method to increment calls count and check warning threshold
@@ -120,11 +128,15 @@ export function useQuotaMonitor() {
     if (auth.currentUser && tenantId) {
       try {
         const quotaDocRef = doc(db, 'tenants', tenantId, 'system_internal', 'quotaUsage');
-        await setDoc(quotaDocRef, {
-          [todayKey]: newCount,
-          limit: quotaLimit,
-          lastUpdatedAt: new Date().toISOString()
-        }, { merge: true });
+        await setDoc(
+          quotaDocRef,
+          {
+            [todayKey]: newCount,
+            limit: quotaLimit,
+            lastUpdatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
       } catch (err) {
         console.warn('[useQuotaMonitor] Could not write API increment logs to cloud storage.', err);
       }
@@ -134,8 +146,10 @@ export function useQuotaMonitor() {
     const warningCount = quotaLimit * WARNING_PERCENTAGE;
     if (newCount >= warningCount && !hasWarned) {
       setHasWarned(true);
-      console.warn(`[useQuotaMonitor] Quota warning threshold breached at ${newCount}/${quotaLimit} calls (80%+)`);
-      
+      console.warn(
+        `[useQuotaMonitor] Quota warning threshold breached at ${newCount}/${quotaLimit} calls (80%+)`
+      );
+
       // Log to Audit trail. Quota telemetry must never break the interaction
       // path that called recordApiCall (pan / zoom / base-map switch).
       try {
@@ -147,8 +161,8 @@ export function useQuotaMonitor() {
             currentUsageCount: newCount,
             quotaLimit,
             warningTriggerPercent: WARNING_PERCENTAGE * 100,
-            timestamp: new Date().toISOString()
-          }
+            timestamp: new Date().toISOString(),
+          },
         });
       } catch (err) {
         console.warn('[useQuotaMonitor] Could not record quota warning audit event.', err);
@@ -165,6 +179,6 @@ export function useQuotaMonitor() {
     isNearingLimit,
     isExceeded,
     recordApiCall,
-    warningCount: quotaLimit * WARNING_PERCENTAGE
+    warningCount: quotaLimit * WARNING_PERCENTAGE,
   };
 }

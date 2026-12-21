@@ -43,7 +43,13 @@ export interface GraduatedColoursOptions {
   /** Attribute field to classify (e.g., 'valuationZar', 'population') */
   valueProperty: string;
   /** Classification method */
-  method: 'natural_breaks' | 'quantile' | 'equal_interval' | 'geometric_interval' | 'standard_deviation' | 'manual';
+  method:
+    | 'natural_breaks'
+    | 'quantile'
+    | 'equal_interval'
+    | 'geometric_interval'
+    | 'standard_deviation'
+    | 'manual';
   /** Number of classes (default 5) */
   classCount?: number;
   /** Colour scheme name (from colourSchemeService) */
@@ -150,27 +156,37 @@ function buildStepExpression(
   fallbackColour: string
 ): unknown[] {
   const expr: unknown[] = ['step', ['get', property]];
-  
+
   for (let i = 0; i < breaks.length; i++) {
     expr.push(breaks[i], colours[i]);
   }
-  
+
   expr.push('#cccccc'); // fallback for values above max break or null
-  
+
   return expr;
 }
 
 /**
  * Build complete paint properties for a graduated colours layer
  */
-export function buildGraduatedColoursPaint(options: GraduatedColoursOptions & {
-  classification: ClassificationResult;
-  schemeColours: string[];
-}): { fillPaint: Record<string, unknown>; linePaint?: Record<string, unknown> } {
-  const { classification, fillOpacity = 0.4, outlineOpacity = 0.8, outlineWidth = 1, outlineColour = '#ffffff', unitLabel = '', decimals = 2 } = options;
+export function buildGraduatedColoursPaint(
+  options: GraduatedColoursOptions & {
+    classification: ClassificationResult;
+    schemeColours: string[];
+  }
+): { fillPaint: Record<string, unknown>; linePaint?: Record<string, unknown> } {
+  const {
+    classification,
+    fillOpacity = 0.4,
+    outlineOpacity = 0.8,
+    outlineWidth = 1,
+    outlineColour = '#ffffff',
+    unitLabel = '',
+    decimals = 2,
+  } = options;
   const schemeColours = options.schemeColours || options['schemeColours'] || [];
   const colours = schemeColours.slice(0, classification.classCount);
-  
+
   // Build step expression for fill-colour
   const fillColourExpr = buildStepExpression(
     options.valueProperty,
@@ -217,7 +233,15 @@ export class GraduatedColoursRenderer {
    * Classify data and prepare renderer
    */
   classify(values: (number | null | undefined)[]): ClassificationResult {
-    const methodMap: Record<string, 'natural_breaks' | 'quantile' | 'equal_interval' | 'geometric_interval' | 'standard_deviation' | 'manual'> = {
+    const methodMap: Record<
+      string,
+      | 'natural_breaks'
+      | 'quantile'
+      | 'equal_interval'
+      | 'geometric_interval'
+      | 'standard_deviation'
+      | 'manual'
+    > = {
       natural_breaks: 'natural_breaks',
       quantile: 'quantile',
       equal_interval: 'equal_interval',
@@ -229,9 +253,14 @@ export class GraduatedColoursRenderer {
     const method = methodMap[this.options.method] || 'equal_interval';
     const classCount = this.options.classCount || 5;
 
-    this.classification = calculateBreaks(values, this.options.method as any, this.options.classCount, {
-      breaks: this.options.manualBreaks,
-    });
+    this.classification = calculateBreaks(
+      values,
+      this.options.method as any,
+      this.options.classCount,
+      {
+        breaks: this.options.manualBreaks,
+      }
+    );
 
     // Get colours from colour scheme
     const schemeName = this.options.colourScheme || 'CapeWiseBlues';
@@ -295,7 +324,10 @@ export class GraduatedColoursRenderer {
   /**
    * Generate legend items for UI
    */
-  getLegendItems(unitLabel: string = '', decimals: number = 2): Array<{
+  getLegendItems(
+    unitLabel: string = '',
+    decimals: number = 2
+  ): Array<{
     label: string;
     colour: string;
     index: number;
@@ -327,8 +359,20 @@ export class GraduatedColoursRenderer {
    */
   getResult(values: (number | null | undefined)[]): {
     paint: { fillPaint: Record<string, unknown>; linePaint: Record<string, unknown> };
-    classification: { breaks: number[]; method: string; classCount: number; min: number; max: number };
-    legendItems: Array<{ label: string; colour: string; index: number; min?: number; max?: number }>;
+    classification: {
+      breaks: number[];
+      method: string;
+      classCount: number;
+      min: number;
+      max: number;
+    };
+    legendItems: Array<{
+      label: string;
+      colour: string;
+      index: number;
+      min?: number;
+      max?: number;
+    }>;
   } {
     if (!this.classification) {
       this.classify(values);
@@ -358,7 +402,13 @@ export function createGraduatedColoursRenderer(
   options: GraduatedColoursOptions
 ): {
   paint: { fillPaint: Record<string, unknown>; linePaint: Record<string, unknown> };
-  classification: { breaks: number[]; method: string; classCount: number; min: number; max: number };
+  classification: {
+    breaks: number[];
+    method: string;
+    classCount: number;
+    min: number;
+    max: number;
+  };
   legendItems: Array<{ label: string; colour: string; index: number; min?: number; max?: number }>;
 } {
   const renderer = new GraduatedColoursRenderer(options);

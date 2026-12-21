@@ -60,7 +60,19 @@
 
 import React from 'react';
 import { Link } from 'react-router';
-import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon, FileText, ChevronLeft, ChevronRight, FileCheck } from 'lucide-react';
+import {
+  GripVertical,
+  MapPin,
+  Calendar,
+  Clock3,
+  User,
+  Building2,
+  Map as MapIcon,
+  FileText,
+  ChevronLeft,
+  ChevronRight,
+  FileCheck,
+} from 'lucide-react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
@@ -85,11 +97,22 @@ function nextActionForStage(stage: string): string {
 }
 
 function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
+  return new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+    maximumFractionDigits: 0,
+  }).format(val);
 }
 
 interface KanbanCardProps {
-  deal: Deal & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
+  deal: Deal & {
+    zoning: string;
+    floorFactor: number;
+    capRate: number;
+    monthlyRatesZar: number;
+    netAnnualYield: number;
+    priority: DealPriority;
+  };
   stageConfig: PipelineStageConfig;
   onLocate: () => void;
   onAdvance: () => void;
@@ -97,8 +120,18 @@ interface KanbanCardProps {
   onSelect?: () => void;
 }
 
-export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLocate, onAdvance, onPrev, onSelect }) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: deal.id, data: { stage: deal.stage } });
+export const KanbanCard: React.FC<KanbanCardProps> = ({
+  deal,
+  stageConfig,
+  onLocate,
+  onAdvance,
+  onPrev,
+  onSelect,
+}) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: deal.id,
+    data: { stage: deal.stage },
+  });
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -116,8 +149,8 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
         onSelect?.();
       }}
       className={cn(
-        "bg-surface-800 hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-2.5 text-left",
-        onSelect && "cursor-pointer"
+        'bg-surface-800 hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-2.5 text-left',
+        onSelect && 'cursor-pointer'
       )}
       role="article"
       aria-label={`${deal.projectName} — ${stageConfig.badge}`}
@@ -134,7 +167,9 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
             >
               <GripVertical className="h-3.5 w-3.5" aria-hidden />
             </button>
-            <h3 className="font-bold text-xs text-surface-100 group-hover:text-primary-400 transition-colors font-display line-clamp-1 min-w-0">{deal.projectName}</h3>
+            <h3 className="font-bold text-xs text-surface-100 group-hover:text-primary-400 transition-colors font-display line-clamp-1 min-w-0">
+              {deal.projectName}
+            </h3>
           </div>
           <span
             className={cn(
@@ -155,13 +190,19 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
           <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
-          <div className="font-mono text-sm font-bold text-emerald-400">{formatZar(deal.value)}</div>
-          <div className="text-[10px] font-mono text-amber-300 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
+          <div className="font-mono text-sm font-bold text-emerald-400">
+            {formatZar(deal.value)}
+          </div>
+          <div className="text-[10px] font-mono text-amber-300 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded shrink-0">
+            {deal.netAnnualYield}% Yield
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
           <div>
             <span className="text-surface-500 block">Est. Rates (CoCT):</span>
-            <span className="text-surface-200 font-semibold">{formatZar(deal.monthlyRatesZar)}/mo</span>
+            <span className="text-surface-200 font-semibold">
+              {formatZar(deal.monthlyRatesZar)}/mo
+            </span>
             <span className="block text-[9px] text-surface-500">(taxable×rate)/12</span>
           </div>
           <div>
@@ -191,26 +232,41 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
         {deal.evidenceDossier && (
           <div className="flex items-center gap-1.5 text-[9px] font-mono mb-2 flex-wrap">
             <span className="inline-flex items-center gap-1 bg-primary-500/10 text-primary-400 border border-primary-500/20 px-2 py-0.5 rounded-full">
-              <FileCheck className="h-3 w-3" />
-              v{deal.evidenceDossier.snapshotVersion} Snapshot
+              <FileCheck className="h-3 w-3" />v{deal.evidenceDossier.snapshotVersion} Snapshot
             </span>
-            {deal.evidenceDossier.dueDiligenceChecklist && deal.evidenceDossier.dueDiligenceChecklist.length > 0 && (
-              <span className={cn(
-                "px-1.5 py-0.5 rounded-full border text-[9px]",
-                deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length === deal.evidenceDossier.dueDiligenceChecklist.length
-                  ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                  : "bg-amber-500/10 text-amber-400 border-amber-500/20"
-              )}>
-                DD: {deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length}/{deal.evidenceDossier.dueDiligenceChecklist.length}
-              </span>
-            )}
+            {deal.evidenceDossier.dueDiligenceChecklist &&
+              deal.evidenceDossier.dueDiligenceChecklist.length > 0 && (
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 rounded-full border text-[9px]',
+                    deal.evidenceDossier.dueDiligenceChecklist.filter(
+                      (i) => i.status === 'verified'
+                    ).length === deal.evidenceDossier.dueDiligenceChecklist.length
+                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                      : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                  )}
+                >
+                  DD:{' '}
+                  {
+                    deal.evidenceDossier.dueDiligenceChecklist.filter(
+                      (i) => i.status === 'verified'
+                    ).length
+                  }
+                  /{deal.evidenceDossier.dueDiligenceChecklist.length}
+                </span>
+              )}
           </div>
         )}
 
         <p className="text-[10px] text-surface-300 bg-surface-900/60 p-2 rounded-lg border border-surface-800 mb-1 leading-relaxed">
-          <span className="font-semibold text-surface-200">Next:</span> {nextActionForStage(deal.stage as string)}
+          <span className="font-semibold text-surface-200">Next:</span>{' '}
+          {nextActionForStage(deal.stage as string)}
         </p>
-        {deal.notes && <p className="text-[10px] text-surface-400 font-light line-clamp-2 bg-surface-900/60 p-2 rounded-lg border border-surface-800">{deal.notes}</p>}
+        {deal.notes && (
+          <p className="text-[10px] text-surface-400 font-light line-clamp-2 bg-surface-900/60 p-2 rounded-lg border border-surface-800">
+            {deal.notes}
+          </p>
+        )}
       </div>
       <div className="flex items-center justify-between pt-2 border-t border-surface-700/80 text-xs">
         <div className="flex items-center gap-2">
@@ -232,11 +288,18 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
               <FileText className="h-3 w-3" aria-hidden /> Dossier
             </button>
           ) : (
-            <Link to={`/app/parcel/${deal.parcelId}`} className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium" title="View Parcel Dossier">
+            <Link
+              to={`/app/parcel/${deal.parcelId}`}
+              className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium"
+              title="View Parcel Dossier"
+            >
               <FileText className="h-3 w-3" aria-hidden /> Dossier
             </Link>
           )}
-          <Link to={`/app/parcel/${deal.parcelId}`} className="hidden sm:inline-flex min-h-[44px] text-[11px] text-surface-500 hover:text-surface-100 items-center gap-1">
+          <Link
+            to={`/app/parcel/${deal.parcelId}`}
+            className="hidden sm:inline-flex min-h-[44px] text-[11px] text-surface-500 hover:text-surface-100 items-center gap-1"
+          >
             <Building2 className="h-3 w-3" aria-hidden /> ERF
           </Link>
         </div>

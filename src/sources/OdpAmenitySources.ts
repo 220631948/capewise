@@ -122,7 +122,7 @@ export const OdpParkingSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };
 
 export const OdpRailwaySource: MapSourceContract = {
@@ -142,7 +142,7 @@ export const OdpRailwaySource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };
 
 export const OdpRoadCenterlineSource: MapSourceContract = {
@@ -162,7 +162,7 @@ export const OdpRoadCenterlineSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };
 
 export const OdpSplitZoningSource: MapSourceContract = {
@@ -182,7 +182,7 @@ export const OdpSplitZoningSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };
 
 export const OdpLibrariesSource: MapSourceContract = {
@@ -202,7 +202,7 @@ export const OdpLibrariesSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };
 
 export const OdpHealthSource: MapSourceContract = {
@@ -222,7 +222,7 @@ export const OdpHealthSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };
 
 export const OdpMyCitiStopsSource: MapSourceContract = {
@@ -242,7 +242,7 @@ export const OdpMyCitiStopsSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };
 
 export const OdpParksSource: MapSourceContract = {
@@ -262,5 +262,5 @@ export const OdpParksSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };

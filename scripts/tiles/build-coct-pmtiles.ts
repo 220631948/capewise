@@ -79,7 +79,10 @@ export interface BuildDependencies {
   fetchImpl?: CadastreFetch;
   probeTippecanoe?: () => string;
   runTippecanoe?: (args: string[]) => void;
-  verifyArchive?: (archivePath: string, expected: { minzoom: number; maxzoom: number }) => Promise<void>;
+  verifyArchive?: (
+    archivePath: string,
+    expected: { minzoom: number; maxzoom: number }
+  ) => Promise<void>;
 }
 
 export interface BuildOptions {
@@ -115,7 +118,7 @@ export function probeTippecanoe(): string {
   const result = spawnSync('tippecanoe', ['--version'], { encoding: 'utf8' });
   if (result.error || result.status !== 0) {
     throw new Error(
-      'tippecanoe is not installed; install tippecanoe >= 2.0 with native PMTiles output before building',
+      'tippecanoe is not installed; install tippecanoe >= 2.0 with native PMTiles output before building'
     );
   }
   const parsed = parseTippecanoeVersion(`${result.stdout ?? ''}${result.stderr ?? ''}`);
@@ -128,7 +131,8 @@ export function probeTippecanoe(): string {
 export function runTippecanoe(args: string[]): void {
   const result = spawnSync('tippecanoe', args, { stdio: 'inherit' });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`tippecanoe exited with status ${String(result.status)}`);
+  if (result.status !== 0)
+    throw new Error(`tippecanoe exited with status ${String(result.status)}`);
 }
 
 class NodeFileSource implements Source {
@@ -155,15 +159,17 @@ class NodeFileSource implements Source {
 /** Open the produced archive and assert it is an MVT PMTiles file at the requested zooms. */
 export async function verifyPmtilesArchive(
   archivePath: string,
-  expected: { minzoom: number; maxzoom: number },
+  expected: { minzoom: number; maxzoom: number }
 ): Promise<void> {
   const header = await new PMTiles(new NodeFileSource(archivePath)).getHeader();
   if (header.tileType !== TileType.Mvt) {
-    throw new Error(`Archive tile type is ${TileType[header.tileType] ?? header.tileType}, expected MVT`);
+    throw new Error(
+      `Archive tile type is ${TileType[header.tileType] ?? header.tileType}, expected MVT`
+    );
   }
   if (header.minZoom !== expected.minzoom || header.maxZoom !== expected.maxzoom) {
     throw new Error(
-      `Archive zoom range is ${header.minZoom}-${header.maxZoom}, expected ${expected.minzoom}-${expected.maxzoom}`,
+      `Archive zoom range is ${header.minZoom}-${header.maxZoom}, expected ${expected.minzoom}-${expected.maxzoom}`
     );
   }
   if (header.numAddressedTiles === 0) {
@@ -223,12 +229,15 @@ async function writeInitialPages(args: {
       }
 
       if (rejections.length >= MAX_RECORDED_REJECTIONS) break;
-      if (!shouldFetchNextPage({
-        offset,
-        received: features.length,
-        pageSize: args.pageSize,
-        totalCount: args.totalCount,
-      })) break;
+      if (
+        !shouldFetchNextPage({
+          offset,
+          received: features.length,
+          pageSize: args.pageSize,
+          totalCount: args.totalCount,
+        })
+      )
+        break;
     }
 
     await new Promise<void>((resolve, reject) => {
@@ -254,13 +263,22 @@ export async function buildCoctPmtiles(options: BuildOptions = {}): Promise<Buil
   const createdAt = now();
   const minzoom = options.minzoom ?? DEFAULT_MINZOOM;
   const maxzoom = options.maxzoom ?? DEFAULT_MAXZOOM;
-  if (!Number.isInteger(minzoom) || !Number.isInteger(maxzoom) || minzoom < 0 || maxzoom > 24 || minzoom >= maxzoom) {
+  if (
+    !Number.isInteger(minzoom) ||
+    !Number.isInteger(maxzoom) ||
+    minzoom < 0 ||
+    maxzoom > 24 ||
+    minzoom >= maxzoom
+  ) {
     throw new Error(`Invalid zoom range ${minzoom}-${maxzoom}`);
   }
 
-  const archiveName = options.archiveName ?? `coct-cadastre-v${createdAt.toISOString().slice(0, 10)}.pmtiles`;
+  const archiveName =
+    options.archiveName ?? `coct-cadastre-v${createdAt.toISOString().slice(0, 10)}.pmtiles`;
   if (!isValidCadastreArchiveName(archiveName)) {
-    throw new Error(`Archive name must match coct-cadastre-vYYYY-MM-DD.pmtiles; received ${archiveName}`);
+    throw new Error(
+      `Archive name must match coct-cadastre-vYYYY-MM-DD.pmtiles; received ${archiveName}`
+    );
   }
 
   const baseQueryUrl = options.baseQueryUrl ?? COCT_CADASTRE_QUERY_URL;
@@ -304,20 +322,23 @@ export async function buildCoctPmtiles(options: BuildOptions = {}): Promise<Buil
     }
     if (written.fetched !== totalCount) {
       throw new Error(
-        `Source count drifted during build: counted ${totalCount}, fetched ${written.fetched}; rerun after the publisher settles`,
+        `Source count drifted during build: counted ${totalCount}, fetched ${written.fetched}; rerun after the publisher settles`
       );
     }
 
     const attribution = DEFAULT_ATTRIBUTION;
     pack([
-      '-o', archivePath,
+      '-o',
+      archivePath,
       '--force',
-      '-l', 'properties',
+      '-l',
+      'properties',
       `-Z${minzoom}`,
       `-z${maxzoom}`,
       '--no-feature-limit',
       '--no-tile-size-limit',
-      '--attribution', attribution,
+      '--attribution',
+      attribution,
       inputPath,
     ]);
     await verifyArchive(archivePath, { minzoom, maxzoom });
@@ -366,13 +387,17 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   const result = await buildCoctPmtiles({ outputDir });
   console.log(`[pbi051] archive: ${result.archivePath}`);
   console.log(`[pbi051] manifest: ${result.manifestPath}`);
-  console.log(`[pbi051] features: ${result.manifest.featureCount}; bytes: ${result.manifest.bytes}; sha256: ${result.manifest.sha256}`);
+  console.log(
+    `[pbi051] features: ${result.manifest.featureCount}; bytes: ${result.manifest.bytes}; sha256: ${result.manifest.sha256}`
+  );
 }
 
 const invokedDirectly = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
 if (invokedDirectly) {
   main().catch((error: unknown) => {
-    console.error(`[pbi051] build failed: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(
+      `[pbi051] build failed: ${error instanceof Error ? error.message : String(error)}`
+    );
     process.exitCode = 1;
   });
 }

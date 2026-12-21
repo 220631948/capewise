@@ -17,7 +17,7 @@ import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { cn } from '@/lib/utils';
 
 const DealsTabLazy = lazy(() =>
-  import('@/components/map/drawer/DealsTab').then((m) => ({ default: m.DealsTab })),
+  import('@/components/map/drawer/DealsTab').then((m) => ({ default: m.DealsTab }))
 );
 
 export interface DealsSectionProps {
@@ -25,17 +25,16 @@ export interface DealsSectionProps {
   className?: string;
 }
 
-export const DealsSection: React.FC<DealsSectionProps> = ({
-  tabContext,
-  className,
-}) => {
+export const DealsSection: React.FC<DealsSectionProps> = ({ tabContext, className }) => {
   return (
-    <Suspense fallback={
-      <div className={cn('flex flex-col gap-4', className)}>
-        <SkeletonBlock className="h-16 w-full rounded-lg" />
-        <SkeletonBlock className="h-32 w-2/3 rounded-lg" />
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className={cn('flex flex-col gap-4', className)}>
+          <SkeletonBlock className="h-16 w-full rounded-lg" />
+          <SkeletonBlock className="h-32 w-2/3 rounded-lg" />
+        </div>
+      }
+    >
       <DealsTabLazy {...tabContext} />
     </Suspense>
   );

@@ -60,7 +60,11 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
   const [planningOverlayLoading, setPlanningOverlayLoading] = useState(false);
 
   // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
-  const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
+  const selectedCenterStr = selectedErf?.center
+    ? Array.isArray(selectedErf.center)
+      ? selectedErf.center.join(',')
+      : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`
+    : '';
   useEffect(() => {
     if (!activeLayers.includes('planning_isochrones')) {
       setPlanningIsochronesGeoJSON(null);
@@ -69,9 +73,9 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
       return;
     }
     const center: [number, number] = selectedErf?.center
-      ? (Array.isArray(selectedErf.center)
-          ? [selectedErf.center[0], selectedErf.center[1]]
-          : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
+      ? Array.isArray(selectedErf.center)
+        ? [selectedErf.center[0], selectedErf.center[1]]
+        : [(selectedErf.center as any).lng, (selectedErf.center as any).lat]
       : [18.4735, -34.0583]; // Cafda Village / Retreat center
     // The services are loaded on activation, so this gate is now async. `cancelled` keeps a
     // stale layer/erf change from writing over the newer one (the previous body was
@@ -99,7 +103,11 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
 
   useEffect(() => {
     let cancelled = false;
-    if ((activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && !planningFloodlinesGeoJSON) {
+    if (
+      (activeLayers.includes('planning_floodlines') ||
+        activeLayers.includes('environmental_hazards')) &&
+      !planningFloodlinesGeoJSON
+    ) {
       setPlanningOverlayLoading(true);
       setPlanningOverlayError(null);
       loadPlanningOverlayServices()
@@ -109,9 +117,11 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
           setPlanningFloodlinesGeoJSON(geojson);
           setPlanningOverlayLoading(false);
         })
-        .catch(err => {
+        .catch((err) => {
           if (cancelled) return;
-          setPlanningOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
+          setPlanningOverlayError(
+            err instanceof Error ? err.message : 'Floodline overlay failed to load.'
+          );
           setPlanningOverlayLoading(false);
         });
     }
@@ -132,9 +142,11 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
           setPlanningHotspotsGeoJSON(geojson);
           setPlanningOverlayLoading(false);
         })
-        .catch(err => {
+        .catch((err) => {
           if (cancelled) return;
-          setPlanningOverlayError(err instanceof Error ? err.message : 'Hotspot overlay failed to load.');
+          setPlanningOverlayError(
+            err instanceof Error ? err.message : 'Hotspot overlay failed to load.'
+          );
           setPlanningOverlayLoading(false);
         });
     }

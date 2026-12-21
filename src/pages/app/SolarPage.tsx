@@ -24,11 +24,24 @@
 
 import React, { Suspense, lazy } from 'react';
 import { Sun } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Badge,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from '@/components/ui';
 import { ScreenTab } from '@/components/solar/ScreenTab';
 import { SitesTab } from '@/components/solar/SitesTab';
 
-const InsightsTab = lazy(() => import('@/components/solar/InsightsTab').then((mod) => ({ default: mod.InsightsTab })));
+const InsightsTab = lazy(() =>
+  import('@/components/solar/InsightsTab').then((mod) => ({ default: mod.InsightsTab }))
+);
 
 export function SolarPage() {
   return (
@@ -48,24 +61,36 @@ export function SolarPage() {
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
                 Solar Insights Layer
               </h1>
-              <Badge variant="outline" className="text-xs bg-surface-100 text-surface-700 border-surface-200">
+              <Badge
+                variant="outline"
+                className="text-xs bg-surface-100 text-surface-700 border-surface-200"
+              >
                 FEAT-SOL-001
               </Badge>
             </div>
             <p className="text-sm text-surface-600">
-              Tiered solar intelligence: public screening, authenticated site capture,
-              and professional feasibility workbench with provenance-badged figures.
+              Tiered solar intelligence: public screening, authenticated site capture, and
+              professional feasibility workbench with provenance-badged figures.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200">
+            <Badge
+              variant="outline"
+              className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200"
+            >
               Public Screening — Free
             </Badge>
-            <Badge variant="outline" className="text-xs bg-primary-50 text-primary-700 border-primary-200">
+            <Badge
+              variant="outline"
+              className="text-xs bg-primary-50 text-primary-700 border-primary-200"
+            >
               Authenticated Sites — Session-Scoped
             </Badge>
-            <Badge variant="outline" className="text-xs bg-amber-50 text-amber-700 border-amber-200">
+            <Badge
+              variant="outline"
+              className="text-xs bg-amber-50 text-amber-700 border-amber-200"
+            >
               Professional Insights — Paid Tier
             </Badge>
           </div>
@@ -76,19 +101,25 @@ export function SolarPage() {
           <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
             <TabsTrigger value="screen" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-amber-500 text-white flex items-center justify-center text-[10px]">S</span>
+                <span className="h-3 w-3 rounded-full bg-amber-500 text-white flex items-center justify-center text-[10px]">
+                  S
+                </span>
                 Screen
               </span>
             </TabsTrigger>
             <TabsTrigger value="sites" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-primary-500 text-white flex items-center justify-center text-[10px]">S</span>
+                <span className="h-3 w-3 rounded-full bg-primary-500 text-white flex items-center justify-center text-[10px]">
+                  S
+                </span>
                 Sites
               </span>
             </TabsTrigger>
             <TabsTrigger value="insights" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-amber-500 text-white flex items-center justify-center text-[10px]">I</span>
+                <span className="h-3 w-3 rounded-full bg-amber-500 text-white flex items-center justify-center text-[10px]">
+                  I
+                </span>
                 Insights
               </span>
             </TabsTrigger>
@@ -97,10 +128,12 @@ export function SolarPage() {
           <TabsContent value="screen" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm text-surface-900 font-bold">Solar Screening — Free, Public, No Login</CardTitle>
+                <CardTitle className="text-sm text-surface-900 font-bold">
+                  Solar Screening — Free, Public, No Login
+                </CardTitle>
                 <CardDescription className="text-[10px] text-surface-500">
-                  Suburb heatmap + parcel opportunity scores from pre-computed nightly tiles.
-                  Zero live PVGIS calls for anonymous users. Zero Google Solar API dependency.
+                  Suburb heatmap + parcel opportunity scores from pre-computed nightly tiles. Zero
+                  live PVGIS calls for anonymous users. Zero Google Solar API dependency.
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-0">
@@ -112,10 +145,12 @@ export function SolarPage() {
           <TabsContent value="sites" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm text-surface-900 font-bold">Solar Sites — Authenticated Roof Capture</CardTitle>
+                <CardTitle className="text-sm text-surface-900 font-bold">
+                  Solar Sites — Authenticated Roof Capture
+                </CardTitle>
                 <CardDescription className="text-[10px] text-surface-500">
-                  Tenant-scoped site creation, rooftop polygon editor (desktop) and
-                  photo-to-polygon flow (mobile). USER_AUTHORED provenance per D-10.
+                  Tenant-scoped site creation, rooftop polygon editor (desktop) and photo-to-polygon
+                  flow (mobile). USER_AUTHORED provenance per D-10.
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-0">
@@ -125,21 +160,25 @@ export function SolarPage() {
           </TabsContent>
 
           <TabsContent value="insights" className="mt-4">
-            <Suspense fallback={
-              <Card className="bg-surface-100 border-surface-200 shadow-sm">
-                <CardContent className="p-8 flex flex-col items-center justify-center text-surface-500 text-sm">
-                  <div className="h-6 w-6 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-2" />
-                  <span>Loading Insights workbench…</span>
-                </CardContent>
-              </Card>
-            }>
+            <Suspense
+              fallback={
+                <Card className="bg-surface-100 border-surface-200 shadow-sm">
+                  <CardContent className="p-8 flex flex-col items-center justify-center text-surface-500 text-sm">
+                    <div className="h-6 w-6 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-2" />
+                    <span>Loading Insights workbench…</span>
+                  </CardContent>
+                </Card>
+              }
+            >
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm text-surface-900 font-bold">Insights Workbench — Paid Tier</CardTitle>
+                  <CardTitle className="text-sm text-surface-900 font-bold">
+                    Insights Workbench — Paid Tier
+                  </CardTitle>
                   <CardDescription className="text-[10px] text-surface-500">
-                    Rooftop layout optimizer, structural screening, electrical single-line,
-                    3D massing + seasonal shading, trends dashboard, two-branch CoCT/Eskom
-                    comparison, NPV/IRR + sensitivity, permissions checklist, sealed reports.
+                    Rooftop layout optimizer, structural screening, electrical single-line, 3D
+                    massing + seasonal shading, trends dashboard, two-branch CoCT/Eskom comparison,
+                    NPV/IRR + sensitivity, permissions checklist, sealed reports.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="p-0">

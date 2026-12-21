@@ -33,7 +33,7 @@
  */
 
 type CameraOptions = Record<string, unknown>;
-type CameraMethod = "flyTo" | "easeTo" | "jumpTo" | "fitBounds" | "zoomIn" | "zoomOut";
+type CameraMethod = 'flyTo' | 'easeTo' | 'jumpTo' | 'fitBounds' | 'zoomIn' | 'zoomOut';
 
 type CameraIntent = {
   method: CameraMethod;
@@ -78,7 +78,7 @@ export function createMapRefBridge(): MapRefBridge {
 
   const invoke = ({ method, args }: CameraIntent) => {
     const target = mapRef?.[method];
-    if (typeof target === "function") {
+    if (typeof target === 'function') {
       (target as (...callArgs: unknown[]) => unknown).apply(mapRef, args);
     }
   };
@@ -88,7 +88,7 @@ export function createMapRefBridge(): MapRefBridge {
     if (resizePending) {
       resizePending = false;
       const resize = mapRef.resize;
-      if (typeof resize === "function") resize.call(mapRef);
+      if (typeof resize === 'function') resize.call(mapRef);
     }
     const target = pendingTarget;
     pendingTarget = null;
@@ -96,19 +96,18 @@ export function createMapRefBridge(): MapRefBridge {
     pendingModifiers = [];
 
     if (target && modifiers.length > 0) {
-      if (target.method === "fitBounds") {
+      if (target.method === 'fitBounds') {
         const [bounds, options] = target.args;
-        const fitOptions = typeof options === "object" && options !== null
-          ? options as CameraOptions
-          : {};
+        const fitOptions =
+          typeof options === 'object' && options !== null ? (options as CameraOptions) : {};
         invoke({
           ...target,
           args: [bounds, { ...fitOptions, duration: 0 }],
         });
-      } else if (target.method === "jumpTo") {
+      } else if (target.method === 'jumpTo') {
         invoke(target);
       } else {
-        invoke({ method: "jumpTo", args: target.args });
+        invoke({ method: 'jumpTo', args: target.args });
       }
     } else if (target) {
       invoke(target);
@@ -124,12 +123,14 @@ export function createMapRefBridge(): MapRefBridge {
     }
 
     const options = intent.args[0];
-    const absolute = intent.method === "fitBounds" || (
-      intent.method !== "zoomIn" &&
-      intent.method !== "zoomOut" &&
-      typeof options === "object" && options !== null &&
-      "center" in options && (options as { center?: unknown }).center != null
-    );
+    const absolute =
+      intent.method === 'fitBounds' ||
+      (intent.method !== 'zoomIn' &&
+        intent.method !== 'zoomOut' &&
+        typeof options === 'object' &&
+        options !== null &&
+        'center' in options &&
+        (options as { center?: unknown }).center != null);
 
     if (absolute) pendingTarget = intent;
     else pendingModifiers.push(intent);
@@ -137,45 +138,46 @@ export function createMapRefBridge(): MapRefBridge {
 
   const read = (method: string): unknown => {
     const target = mapRef?.[method];
-    return ready && typeof target === "function" ? target.call(mapRef) : null;
+    return ready && typeof target === 'function' ? target.call(mapRef) : null;
   };
 
   return {
-    getMap: () => read("getMap"),
+    getMap: () => read('getMap'),
     getCenter: () => {
-      const center = read("getCenter");
-      return center && typeof center === "object" ? center as MapCenter : DEFAULT_CENTER;
+      const center = read('getCenter');
+      return center && typeof center === 'object' ? (center as MapCenter) : DEFAULT_CENTER;
     },
     getBounds: () => {
-      const bounds = read("getBounds");
-      return bounds && typeof bounds === "object" ? bounds as MapBounds : null;
+      const bounds = read('getBounds');
+      return bounds && typeof bounds === 'object' ? (bounds as MapBounds) : null;
     },
     getZoom: () => {
-      const zoom = read("getZoom");
-      return typeof zoom === "number" ? zoom : DEFAULT_ZOOM;
+      const zoom = read('getZoom');
+      return typeof zoom === 'number' ? zoom : DEFAULT_ZOOM;
     },
     getPitch: () => {
-      const pitch = read("getPitch");
-      return typeof pitch === "number" ? pitch : 0;
+      const pitch = read('getPitch');
+      return typeof pitch === 'number' ? pitch : 0;
     },
     resize: () => {
       if (ready && mapRef) {
         const resize = mapRef.resize;
-        if (typeof resize === "function") resize.call(mapRef);
+        if (typeof resize === 'function') resize.call(mapRef);
       } else {
         resizePending = true;
       }
     },
-    flyTo: (options) => schedule({ method: "flyTo", args: [options] }),
-    easeTo: (options) => schedule({ method: "easeTo", args: [options] }),
-    jumpTo: (options) => schedule({ method: "jumpTo", args: [options] }),
-    fitBounds: (bounds, options) => schedule({ method: "fitBounds", args: [bounds, options] }),
-    zoomIn: (options) => schedule({ method: "zoomIn", args: [options] }),
-    zoomOut: (options) => schedule({ method: "zoomOut", args: [options] }),
+    flyTo: (options) => schedule({ method: 'flyTo', args: [options] }),
+    easeTo: (options) => schedule({ method: 'easeTo', args: [options] }),
+    jumpTo: (options) => schedule({ method: 'jumpTo', args: [options] }),
+    fitBounds: (bounds, options) => schedule({ method: 'fitBounds', args: [bounds, options] }),
+    zoomIn: (options) => schedule({ method: 'zoomIn', args: [options] }),
+    zoomOut: (options) => schedule({ method: 'zoomOut', args: [options] }),
     attach: (nextMapRef) => {
-      mapRef = nextMapRef && typeof nextMapRef === "object"
-        ? nextMapRef as Record<string, unknown>
-        : null;
+      mapRef =
+        nextMapRef && typeof nextMapRef === 'object'
+          ? (nextMapRef as Record<string, unknown>)
+          : null;
       ready = false;
     },
     markReady: () => {

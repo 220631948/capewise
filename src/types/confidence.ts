@@ -9,7 +9,7 @@ export enum DataConfidenceTier {
   VERIFIED = 'VERIFIED',
   COMPUTED = 'COMPUTED',
   ESTIMATED = 'ESTIMATED',
-  UNAVAILABLE = 'UNAVAILABLE'
+  UNAVAILABLE = 'UNAVAILABLE',
 }
 
 export interface DataFieldProvenance {

@@ -33,18 +33,26 @@ const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920, 2560];
 
 for (const theme of ['light', 'dark']) {
   for (const width of widths) {
-    test(`guest map ${theme} ${width}px: canvas and discovery remain reachable`, async ({ page }) => {
+    test(`guest map ${theme} ${width}px: canvas and discovery remain reachable`, async ({
+      page,
+    }) => {
       const height = width < 768 ? 844 : 900;
       await page.setViewportSize({ width, height });
-      await page.addInitScript(themeName => localStorage.setItem('vite-ui-theme', themeName), theme);
+      await page.addInitScript(
+        (themeName) => localStorage.setItem('vite-ui-theme', themeName),
+        theme
+      );
       const errors: string[] = [];
-      page.on('pageerror', error => errors.push(error.message));
+      page.on('pageerror', (error) => errors.push(error.message));
       await page.goto('/app/map');
-      const map = page.getByRole('region', { name: 'Interactive Spatial Intelligence Map', exact: true });
+      const map = page.getByRole('region', {
+        name: 'Interactive Spatial Intelligence Map',
+        exact: true,
+      });
       await expect(map).toBeVisible({ timeout: 45000 });
       const canvas = page.locator(MAIN_CANVAS);
       await expect(canvas).toBeVisible({ timeout: 45000 });
-      const geometry = await canvas.evaluate(element => ({
+      const geometry = await canvas.evaluate((element) => ({
         width: element.getBoundingClientRect().width,
         height: element.getBoundingClientRect().height,
         overflow: document.documentElement.scrollWidth > innerWidth,
@@ -62,7 +70,9 @@ for (const theme of ['light', 'dark']) {
         // Keyboard focus cannot escape into the obscured map.
         for (let step = 0; step < 4; step++) {
           await page.keyboard.press('Tab');
-          expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+          expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(
+            true
+          );
         }
         await page.keyboard.press('Escape');
         await expect(dialog).toHaveCount(0);
@@ -71,9 +81,13 @@ for (const theme of ['light', 'dark']) {
         await expect(page.locator('[data-panel-id="left-discovery"]').last()).toBeVisible();
       }
       expect(errors).toEqual([]);
-      await test.info().attach('geometry', { body: JSON.stringify(geometry), contentType: 'application/json' });
+      await test
+        .info()
+        .attach('geometry', { body: JSON.stringify(geometry), contentType: 'application/json' });
       if ([320, 768, 1440, 2560].includes(width)) {
-        await page.screenshot({ path: `.ai-memory/evidence/frontend-overhaul-20261022/after-map-${theme}-${width}.png` });
+        await page.screenshot({
+          path: `.ai-memory/evidence/frontend-overhaul-20261022/after-map-${theme}-${width}.png`,
+        });
       }
     });
   }
@@ -82,7 +96,10 @@ for (const theme of ['light', 'dark']) {
 test('guest map: menus, zoom and mouse pan survive discovery transitions', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/app/map');
-  const map = page.getByRole('region', { name: 'Interactive Spatial Intelligence Map', exact: true });
+  const map = page.getByRole('region', {
+    name: 'Interactive Spatial Intelligence Map',
+    exact: true,
+  });
   await expect(page.locator(MAIN_CANVAS)).toBeVisible({ timeout: 45000 });
   // The mobile toolbar is SpatialActionPill: the split "Select" trigger cycles
   // single/multi, and the "More selection modes" chevron opens the mode list.
@@ -99,14 +116,18 @@ test('guest map: menus, zoom and mouse pan survive discovery transitions', async
   const beforeZoom = (await map.innerText()).match(/\bz\s*(\d+\.\d+)/)?.[1];
   expect(beforeZoom).toBeDefined();
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  await expect.poll(async () => (await map.innerText()).match(/\bz\s*(\d+\.\d+)/)?.[1]).not.toBe(beforeZoom);
+  await expect
+    .poll(async () => (await map.innerText()).match(/\bz\s*(\d+\.\d+)/)?.[1])
+    .not.toBe(beforeZoom);
   const center = page.getByRole('button', { name: /Copy center coordinates/ });
   const beforePan = await center.getAttribute('aria-label');
   const bounds = await page.locator(MAIN_CANVAS).boundingBox();
   expect(bounds).not.toBeNull();
   await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
   await page.mouse.down();
-  await page.mouse.move(bounds!.x + bounds!.width / 2 + 50, bounds!.y + bounds!.height / 2 + 30, { steps: 8 });
+  await page.mouse.move(bounds!.x + bounds!.width / 2 + 50, bounds!.y + bounds!.height / 2 + 30, {
+    steps: 8,
+  });
   await page.mouse.up();
   await expect.poll(() => center.getAttribute('aria-label')).not.toBe(beforePan);
 });
@@ -117,7 +138,9 @@ for (const route of ['/', '/sources', '/sign-in', '/sign-up', '/register-tenant'
       await page.setViewportSize({ width, height: 844 });
       await page.goto(route);
       await expect(page.getByRole('main')).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true
+      );
     });
   }
 }

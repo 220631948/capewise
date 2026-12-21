@@ -83,7 +83,10 @@ async function runSlice5Tests() {
 
   const registry = createDefaultRegistry(mockDeps);
   const found = findTool(registry, 'neighborhood_profile');
-  assert(found !== undefined && found.name === 'neighborhood_profile', 'Tool is registered in default registry');
+  assert(
+    found !== undefined && found.name === 'neighborhood_profile',
+    'Tool is registered in default registry'
+  );
 
   // 2. Spatial Coordinate Guardrails
   console.log('\n--- 2. Coordinate Guardrails ---');
@@ -118,25 +121,40 @@ async function runSlice5Tests() {
   const data = (result.content[0] as any).data;
   assert(data.parcelId === 'ERF_1420_CBD', 'Payload carries correct parcelId');
   assert(data.radiusMeters === 1500, 'Payload carries 1500m radius');
-  assert(Array.isArray(data.categories) && data.categories.length === 9, 'Returns all 9 canonical categories');
-  assert(Array.isArray(data.nearestIndicators) && data.nearestIndicators.length === 9, 'Returns 9 nearest indicators');
+  assert(
+    Array.isArray(data.categories) && data.categories.length === 9,
+    'Returns all 9 canonical categories'
+  );
+  assert(
+    Array.isArray(data.nearestIndicators) && data.nearestIndicators.length === 9,
+    'Returns 9 nearest indicators'
+  );
 
   // Verify non-composite indicators & route semantics
   for (const ind of data.nearestIndicators) {
-    assert(ind.routeDistanceMeters === null, `Indicator ${ind.category} has null routeDistanceMeters`);
-    assert(ind.routeUnavailableReason === 'routes_api_unconfigured', `Indicator ${ind.category} has routes_api_unconfigured reason`);
+    assert(
+      ind.routeDistanceMeters === null,
+      `Indicator ${ind.category} has null routeDistanceMeters`
+    );
+    assert(
+      ind.routeUnavailableReason === 'routes_api_unconfigured',
+      `Indicator ${ind.category} has routes_api_unconfigured reason`
+    );
   }
 
   // 4. Evidence Integrity
   console.log('\n--- 4. Structured Evidence Items ---');
   assert(result.evidence.length > 0, 'Emits non-empty evidence items array');
-  const tier0 = result.evidence.filter(e => e.tier === 0);
-  const tier1 = result.evidence.filter(e => e.tier === 1);
+  const tier0 = result.evidence.filter((e) => e.tier === 0);
+  const tier1 = result.evidence.filter((e) => e.tier === 1);
   assert(tier0.length > 0, 'Emits Tier 0 evidence for computed straight-line distances');
   assert(tier1.length > 0, 'Emits Tier 1 evidence for provider POIs');
 
   for (const ev of result.evidence) {
-    assert(ev.toolName === 'neighborhood_profile', `Evidence item ${ev.id} tags neighborhood_profile`);
+    assert(
+      ev.toolName === 'neighborhood_profile',
+      `Evidence item ${ev.id} tags neighborhood_profile`
+    );
     assert(ev.assertions.length > 0, `Evidence item ${ev.id} carries assertions`);
   }
 
@@ -148,7 +166,9 @@ async function runSlice5Tests() {
   );
   const filteredData = (filteredResult.content[0] as any).data;
   assert(filteredData.radiusMeters === 800, 'Supports 800m radius');
-  const nonTargetWithPlaces = filteredData.categories.filter((c: any) => !['education', 'healthcare'].includes(c.category) && c.count > 0);
+  const nonTargetWithPlaces = filteredData.categories.filter(
+    (c: any) => !['education', 'healthcare'].includes(c.category) && c.count > 0
+  );
   assert(nonTargetWithPlaces.length === 0, 'Respects category filter selection');
 
   console.log('====================================================');
@@ -160,7 +180,7 @@ async function runSlice5Tests() {
   }
 }
 
-runSlice5Tests().catch(err => {
+runSlice5Tests().catch((err) => {
   console.error('Unhandled error in Slice 5 test runner:', err);
   process.exit(1);
 });

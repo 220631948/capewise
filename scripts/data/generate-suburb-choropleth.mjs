@@ -56,12 +56,8 @@ const OUTPUT_PATH = resolve(__dirname, '../../public/data/suburb-choropleth.geoj
 const RUN_ID = String(Date.now());
 const PAGE_CACHE_DIR = join(tmpdir(), 'capewise-suburb-choropleth-pages', RUN_ID);
 
-const SERVICE_PATH =
-  '/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/3/query';
-const HOSTS = [
-  'https://citymaps.capetown.gov.za',
-  'https://esapqa.capetown.gov.za',
-];
+const SERVICE_PATH = '/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/3/query';
+const HOSTS = ['https://citymaps.capetown.gov.za', 'https://esapqa.capetown.gov.za'];
 const PAGE_SIZE = 200;
 const EXPECTED_MIN_FEATURES = 700;
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -139,7 +135,9 @@ async function fetchPage(host, offset) {
       return payload;
     } catch (error) {
       lastError = error;
-      console.warn(`    @${offset} attempt ${attempt + 1} on ${new URL(host).host}: ${error.message}`);
+      console.warn(
+        `    @${offset} attempt ${attempt + 1} on ${new URL(host).host}: ${error.message}`
+      );
       await sleep(Math.min(20_000, 1500 * 2 ** Math.min(attempt, 5)));
     }
   }
@@ -168,14 +166,15 @@ async function fetchAllFeatures() {
     }
     features.push(...batch);
     featuresCollected += batch.length;
-    const exhausted =
-      batch.length < PAGE_SIZE && !(page?.exceededTransferLimit ?? false);
+    const exhausted = batch.length < PAGE_SIZE && !(page?.exceededTransferLimit ?? false);
     // An empty page at offset > 0 means the upstream has no more data; this is
     // valid completion. An empty page with exceededTransferLimit is a transient
     // error - the upstream says there's more data but returned nothing.
     if (batch.length === 0 && offset > 0) {
       if (exceededTransferLimit) {
-        throw new Error(`upstream returned an empty page at offset ${offset} but reported more data; aborting before writing an incomplete artifact`);
+        throw new Error(
+          `upstream returned an empty page at offset ${offset} but reported more data; aborting before writing an incomplete artifact`
+        );
       }
       break;
     }
@@ -204,10 +203,7 @@ function signedArea(ring) {
 function isValidRing(ring) {
   if (!Array.isArray(ring) || ring.length < 4) return false;
   if (
-    ring.some(
-      (pt) =>
-        !Array.isArray(pt) || pt.length < 2 || !pt.every((n) => Number.isFinite(n))
-    )
+    ring.some((pt) => !Array.isArray(pt) || pt.length < 2 || !pt.every((n) => Number.isFinite(n)))
   ) {
     return false;
   }
@@ -237,9 +233,7 @@ export function ringsToGeometry(rings) {
 
   const polygons = outers.map((ring) => [ring]);
   for (const hole of holes) {
-    polygons.sort(
-      (a, b) => Math.abs(signedArea(a[0])) - Math.abs(signedArea(b[0]))
-    );
+    polygons.sort((a, b) => Math.abs(signedArea(a[0])) - Math.abs(signedArea(b[0])));
     const target = polygons.find((polygon) => pointInRing(hole[0], polygon[0]));
     // A counter-clockwise ring that no outer ring contains is a disjoint part,
     // not a hole: keep it as its own polygon rather than dropping it.
@@ -267,7 +261,9 @@ function pointInRing(point, ring) {
 function toFeatureCollection(rawFeatures) {
   const featuresByName = new Map();
   for (const feature of rawFeatures) {
-    const name = String(feature?.attributes?.OFC_SBRB_NAME ?? '').trim().toUpperCase();
+    const name = String(feature?.attributes?.OFC_SBRB_NAME ?? '')
+      .trim()
+      .toUpperCase();
     const key = feature?.attributes?.SL_OFC_SBRB_KEY ?? null;
     const geometry = ringsToGeometry(feature?.geometry?.rings);
     if (!name || !geometry) continue;
@@ -277,8 +273,7 @@ function toFeatureCollection(rawFeatures) {
       // geometries into one MultiPolygon instead of discarding the second part.
       const merged = mergeGeometries(existing.geometry, geometry);
       existing.geometry = merged;
-      existing.properties.suburbKey =
-        typeof key === 'number' ? key : existing.properties.suburbKey;
+      existing.properties.suburbKey = typeof key === 'number' ? key : existing.properties.suburbKey;
     } else {
       featuresByName.set(name, {
         type: 'Feature',

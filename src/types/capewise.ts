@@ -88,16 +88,16 @@ export type MapLayerVisibility = 'visible' | 'hidden';
 /**
  * Map layer type classification
  */
-export type MapLayerType = 
-  | 'vector'          // Vector tiles (parcels, zoning)
-  | 'raster'          // Satellite, aerial imagery
-  | 'geojson'         // Client-side GeoJSON layers
-  | 'heatmap'         // Density visualization
-  | 'cluster'         // Point clustering
-  | 'extrusion'       // 3D building extrusions
-  | 'symbol'          // Point symbols/markers
-  | 'line'            // Linear features (roads, boundaries)
-  | 'fill'            // Polygon fills (zoning, parcels)
+export type MapLayerType =
+  | 'vector' // Vector tiles (parcels, zoning)
+  | 'raster' // Satellite, aerial imagery
+  | 'geojson' // Client-side GeoJSON layers
+  | 'heatmap' // Density visualization
+  | 'cluster' // Point clustering
+  | 'extrusion' // 3D building extrusions
+  | 'symbol' // Point symbols/markers
+  | 'line' // Linear features (roads, boundaries)
+  | 'fill' // Polygon fills (zoning, parcels)
   | 'fill-extrusion'; // 3D polygons
 
 /**
@@ -110,19 +110,19 @@ export interface MapLayer {
   name: string;
   type: MapLayerType;
   visibility: MapLayerVisibility;
-  order: number;              // Z-index order (higher = on top)
-  source: string;             // Source ID (e.g., 'coct-parcels', 'satellite-raster')
+  order: number; // Z-index order (higher = on top)
+  source: string; // Source ID (e.g., 'coct-parcels', 'satellite-raster')
   style?: Record<string, any>; // MapLibre paint/layout style spec
-  opacity?: number;           // 0.0 to 1.0
-  minZoom?: number;           // Minimum zoom level for visibility
-  maxZoom?: number;           // Maximum zoom level for visibility
+  opacity?: number; // 0.0 to 1.0
+  minZoom?: number; // Minimum zoom level for visibility
+  maxZoom?: number; // Maximum zoom level for visibility
   metadata?: Record<string, any>; // Custom layer metadata
 }
 
 /**
  * GeoJSON geometry types
  */
-export type FeatureGeometry = 
+export type FeatureGeometry =
   | { type: 'Point'; coordinates: LngLatTuple }
   | { type: 'LineString'; coordinates: LngLatTuple[] }
   | { type: 'Polygon'; coordinates: LngLatTuple[][] }
@@ -157,34 +157,34 @@ export interface Parcel extends Feature<ParcelProperties> {
     erfNumber?: string;
     address?: string;
     zoning?: string;
-    area?: number;              // Square meters
-    valuation?: number;         // ZAR (South African Rand)
-    ownershipType?: string;     // 'Private' | 'Municipal' | 'National' | 'Unknown'
-    landUse?: string;           // Residential, Commercial, Industrial, etc.
-    municipalAccount?: string;  // CoCT account number
+    area?: number; // Square meters
+    valuation?: number; // ZAR (South African Rand)
+    ownershipType?: string; // 'Private' | 'Municipal' | 'National' | 'Unknown'
+    landUse?: string; // Residential, Commercial, Industrial, etc.
+    municipalAccount?: string; // CoCT account number
   };
 }
 
 /**
  * Spatial selection source (how the selection was made)
  */
-export type SpatialSelectionSource = 
-  | 'click'           // Single click
-  | 'box'             // Box select (drag rectangle)
-  | 'lasso'           // Lasso select (freehand polygon)
-  | 'radius'          // Radius/buffer select
-  | 'attribute'       // Select by attribute query
-  | 'intersection';   // Spatial intersection query
+export type SpatialSelectionSource =
+  | 'click' // Single click
+  | 'box' // Box select (drag rectangle)
+  | 'lasso' // Lasso select (freehand polygon)
+  | 'radius' // Radius/buffer select
+  | 'attribute' // Select by attribute query
+  | 'intersection'; // Spatial intersection query
 
 /**
  * Spatial selection result (multi-select support)
  */
 export interface SpatialSelection {
   features: Feature[];
-  geometry: FeatureGeometry | null;  // Union geometry of all selected features
+  geometry: FeatureGeometry | null; // Union geometry of all selected features
   count: number;
   source: SpatialSelectionSource;
-  timestamp: string;                 // ISO 8601 timestamp
+  timestamp: string; // ISO 8601 timestamp
   bounds?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
 }
 
@@ -202,15 +202,15 @@ export interface BufferParams {
   center: LngLatTuple;
   radius: number;
   unit: BufferUnit;
-  geometry?: FeatureGeometry;  // Pre-computed buffer polygon (optional optimization)
-  rings?: number[];            // Multi-ring buffer distances (e.g., [500, 1000, 2000])
-  dissolve?: boolean;          // Whether to dissolve overlapping buffers
+  geometry?: FeatureGeometry; // Pre-computed buffer polygon (optional optimization)
+  rings?: number[]; // Multi-ring buffer distances (e.g., [500, 1000, 2000])
+  dissolve?: boolean; // Whether to dissolve overlapping buffers
 }
 
 /**
  * Spatial operation types for spatial analysis
  */
-export type SpatialOperation = 
+export type SpatialOperation =
   | 'buffer'
   | 'intersect'
   | 'union'
@@ -228,38 +228,32 @@ export type SpatialOperation =
 export interface SpatialQuery {
   operation: SpatialOperation;
   geometry: FeatureGeometry;
-  targetLayer?: string;              // Layer ID to query against
-  results?: Feature[];               // Query results (populated after execution)
-  params?: Record<string, any>;      // Operation-specific parameters
-  executedAt?: string;               // ISO 8601 timestamp of execution
+  targetLayer?: string; // Layer ID to query against
+  results?: Feature[]; // Query results (populated after execution)
+  params?: Record<string, any>; // Operation-specific parameters
+  executedAt?: string; // ISO 8601 timestamp of execution
 }
 
 /**
  * Attribute table column type
  */
-export type AttributeColumnType = 
-  | 'string'
-  | 'number'
-  | 'boolean'
-  | 'date'
-  | 'currency'
-  | 'geometry'
-  | 'url';
+export type AttributeColumnType =
+  'string' | 'number' | 'boolean' | 'date' | 'currency' | 'geometry' | 'url';
 
 /**
  * Attribute table column definition (for Excel-like grid)
  */
 export interface AttributeTableColumn {
-  key: string;                       // Property key in feature.properties
-  label: string;                     // Human-readable column header
+  key: string; // Property key in feature.properties
+  label: string; // Human-readable column header
   type: AttributeColumnType;
   sortable: boolean;
   filterable: boolean;
-  width?: number;                    // Column width in pixels
-  format?: string;                   // Display format (e.g., '0,0.00' for numbers)
-  editable?: boolean;                // Whether the column allows inline editing
-  required?: boolean;                // Whether the field is required (for validation)
-  options?: string[];                // Dropdown options (for categorical fields)
+  width?: number; // Column width in pixels
+  format?: string; // Display format (e.g., '0,0.00' for numbers)
+  editable?: boolean; // Whether the column allows inline editing
+  required?: boolean; // Whether the field is required (for validation)
+  options?: string[]; // Dropdown options (for categorical fields)
 }
 
 // ============================================================
@@ -276,60 +270,60 @@ export interface PropertyDetail extends PropertyData {
   id: string;
   erfNumber: string;
   address: string;
-  
+
   // Spatial location (EPSG:4326)
   location: {
     lat: number;
     lng: number;
   };
-  coordinates: LngLatTuple;          // [lng, lat] — redundant with location but required by GIS ops
-  
+  coordinates: LngLatTuple; // [lng, lat] — redundant with location but required by GIS ops
+
   // Geometry
-  geometry?: FeatureGeometry;        // Full parcel boundary polygon
-  
+  geometry?: FeatureGeometry; // Full parcel boundary polygon
+
   // Zoning and land use
   zoning?: Zoning;
   landUse?: string;
-  
+
   // Valuation (CoCT statutory valuation)
   // Note: 'valuation' is inherited from PropertyData as ValuationResult
   // Extended valuation data is stored separately
   valuationDetail?: PropertyValuation; // Extended valuation with factors
-  municipalValue?: number;           // Official municipal roll value (ZAR)
-  marketValue?: number;              // Estimated market value (ZAR)
-  
+  municipalValue?: number; // Official municipal roll value (ZAR)
+  marketValue?: number; // Estimated market value (ZAR)
+
   // Physical characteristics
-  area?: number;                     // Square meters
-  extent?: number;                   // Same as area (CoCT terminology)
-  buildingArea?: number;             // Built-up area (square meters)
+  area?: number; // Square meters
+  extent?: number; // Same as area (CoCT terminology)
+  buildingArea?: number; // Built-up area (square meters)
   storeys?: number;
   yearBuilt?: number;
-  
+
   // Ownership
   ownershipType?: 'Private' | 'Municipal' | 'National' | 'Provincial' | 'Unknown';
   ownerName?: string;
   titleDeedNumber?: string;
-  
+
   // Municipal services
   municipalAccount?: string;
-  monthlyRates?: number;             // ZAR
-  monthlyUtilities?: number;         // ZAR (water + electricity + refuse)
-  
+  monthlyRates?: number; // ZAR
+  monthlyUtilities?: number; // ZAR (water + electricity + refuse)
+
   // Environmental and risk
-  environmentalZones?: string[];     // Overlay zones (flood, fire, heritage, etc.)
-  riskScore?: number;                // 0-100 composite risk score
-  
+  environmentalZones?: string[]; // Overlay zones (flood, fire, heritage, etc.)
+  riskScore?: number; // 0-100 composite risk score
+
   // Analytics
   comparableSales?: Array<{
     id: string;
     erfNumber: string;
     address: string;
-    distance: number;                // Meters
-    value: number;                   // ZAR
+    distance: number; // Meters
+    value: number; // ZAR
     saleDate?: string;
-    score: number;                   // Match score (0-100)
+    score: number; // Match score (0-100)
   }>;
-  
+
   // Metadata
   tenantId: string;
   lastUpdated: string;
@@ -344,32 +338,32 @@ export interface PropertyDetail extends PropertyData {
 export interface PropertyValuation {
   // Input parameters
   inputs: {
-    municipalValue?: number;         // ZAR (from GV roll)
-    landValue?: number;              // ZAR
-    improvementValue?: number;       // ZAR
+    municipalValue?: number; // ZAR (from GV roll)
+    landValue?: number; // ZAR
+    improvementValue?: number; // ZAR
     comparableSales?: Array<{
       value: number;
       distance: number;
       saleDate?: string;
     }>;
   };
-  
+
   // Output valuation
-  estimatedValue: number;            // ZAR
+  estimatedValue: number; // ZAR
   valuationMethod: 'municipal' | 'comparable-sales' | 'ml-model' | 'manual';
   confidence: 'High' | 'Moderate' | 'Low';
-  
+
   // Scoring factors (contribution to final valuation)
   factors: {
-    locationScore: number;           // 0-100 (proximity to amenities, transport)
-    zoningScore: number;             // 0-100 (zoning rights and bulk potential)
-    conditionScore: number;          // 0-100 (property condition/age)
-    marketScore: number;             // 0-100 (recent comparable sales trends)
+    locationScore: number; // 0-100 (proximity to amenities, transport)
+    zoningScore: number; // 0-100 (zoning rights and bulk potential)
+    conditionScore: number; // 0-100 (property condition/age)
+    marketScore: number; // 0-100 (recent comparable sales trends)
   };
-  
+
   // Valuation date
-  valuationDate: string;             // ISO 8601 timestamp
-  expiresAt?: string;                // ISO 8601 timestamp (for cached valuations)
+  valuationDate: string; // ISO 8601 timestamp
+  expiresAt?: string; // ISO 8601 timestamp (for cached valuations)
 }
 
 /**
@@ -377,31 +371,31 @@ export interface PropertyValuation {
  * Defines permitted land uses, building heights, coverage, and bulk constraints.
  */
 export interface Zoning {
-  code: string;                      // e.g., 'SR1', 'GR4', 'MU2', 'GB1'
-  name: string;                      // e.g., 'Single Residential Zone 1'
-  description: string;               // Full zoning scheme description
-  
+  code: string; // e.g., 'SR1', 'GR4', 'MU2', 'GB1'
+  name: string; // e.g., 'Single Residential Zone 1'
+  description: string; // Full zoning scheme description
+
   // Permitted uses
-  primaryUses: string[];             // e.g., ['Single dwelling', 'Home occupation']
-  consentUses?: string[];            // Uses requiring consent
-  prohibitedUses?: string[];         // Explicitly prohibited uses
-  
+  primaryUses: string[]; // e.g., ['Single dwelling', 'Home occupation']
+  consentUses?: string[]; // Uses requiring consent
+  prohibitedUses?: string[]; // Explicitly prohibited uses
+
   // Bulk constraints
   constraints: {
-    maxCoverage?: number;            // Percentage (e.g., 50 for 50%)
-    maxHeight?: number;              // Meters
-    maxFAR?: number;                 // Floor Area Ratio
+    maxCoverage?: number; // Percentage (e.g., 50 for 50%)
+    maxHeight?: number; // Meters
+    maxFAR?: number; // Floor Area Ratio
     minSetback?: {
-      front?: number;                // Meters
+      front?: number; // Meters
       side?: number;
       rear?: number;
     };
-    maxDensity?: number;             // Dwelling units per hectare
+    maxDensity?: number; // Dwelling units per hectare
   };
-  
+
   // Parking requirements
-  parkingRatio?: string;             // e.g., '2 bays per dwelling'
-  
+  parkingRatio?: string; // e.g., '2 bays per dwelling'
+
   // Metadata
   scheme: 'DMS2015' | 'DMS1985' | 'Custom';
   municipality: 'CoCT' | 'Other';
@@ -422,16 +416,16 @@ export type DealPriority = 'High' | 'Medium' | 'Low';
  * Order matters for stage progression logic.
  */
 export enum DealStage {
-  Lead = 'Lead',                           // Initial lead/prospect
-  Qualified = 'Qualified',                 // Qualified opportunity
-  SiteAnalysis = 'SiteAnalysis',           // Site inspection and analysis
-  DueDiligence = 'DueDiligence',           // Legal, environmental, zoning DD
-  Valuation = 'Valuation',                 // Formal valuation (GV roll + comps)
-  Negotiation = 'Negotiation',             // Price negotiation
-  Offer = 'Offer',                         // Offer submitted
-  UnderContract = 'UnderContract',         // Offer accepted, contract signed
-  Closed = 'Closed',                       // Deal closed (successful acquisition)
-  Lost = 'Lost'                            // Deal lost (unsuccessful)
+  Lead = 'Lead', // Initial lead/prospect
+  Qualified = 'Qualified', // Qualified opportunity
+  SiteAnalysis = 'SiteAnalysis', // Site inspection and analysis
+  DueDiligence = 'DueDiligence', // Legal, environmental, zoning DD
+  Valuation = 'Valuation', // Formal valuation (GV roll + comps)
+  Negotiation = 'Negotiation', // Price negotiation
+  Offer = 'Offer', // Offer submitted
+  UnderContract = 'UnderContract', // Offer accepted, contract signed
+  Closed = 'Closed', // Deal closed (successful acquisition)
+  Lost = 'Lost', // Deal lost (unsuccessful)
 }
 
 /**
@@ -441,55 +435,55 @@ export enum DealStage {
 export interface Deal {
   // Core identification
   id: string;
-  parcelId: string;                        // Reference to property/parcel
-  projectName?: string;                    // Deal name/title
-  
+  parcelId: string; // Reference to property/parcel
+  projectName?: string; // Deal name/title
+
   // Property context
   address?: string;
   erfNumber?: string;
-  coordinates?: LngLatTuple;               // [lng, lat] EPSG:4326
-  
+  coordinates?: LngLatTuple; // [lng, lat] EPSG:4326
+
   // Pipeline state
   stage: DealStage;
   priority?: DealPriority;
-  
+
   // Financial
-  value: number;                           // Deal value (ZAR)
-  estimatedValue?: number;                 // Estimated value (ZAR)
-  offerAmount?: number;                    // Submitted offer amount (ZAR)
-  
+  value: number; // Deal value (ZAR)
+  estimatedValue?: number; // Estimated value (ZAR)
+  offerAmount?: number; // Submitted offer amount (ZAR)
+
   // Ownership and assignment
-  ownerUid: string;                        // Firebase Auth UID of deal owner
-  assignedTo?: string[];                   // UIDs of assigned team members
-  tenantId?: string;                       // Multi-tenant scope
-  
+  ownerUid: string; // Firebase Auth UID of deal owner
+  assignedTo?: string[]; // UIDs of assigned team members
+  tenantId?: string; // Multi-tenant scope
+
   // Dates
-  createdAt: string | Date;                // ISO 8601 or Firestore Timestamp
+  createdAt: string | Date; // ISO 8601 or Firestore Timestamp
   updatedAt: string | Date;
-  expectedCloseDate?: string;              // ISO 8601
-  closedAt?: string;                       // ISO 8601 (if stage = Closed or Lost)
-  
+  expectedCloseDate?: string; // ISO 8601
+  closedAt?: string; // ISO 8601 (if stage = Closed or Lost)
+
   // Notes and metadata
-  notes?: string;                          // Rich text notes
-  tags?: string[];                         // Categorical tags (e.g., ['urgent', 'commercial'])
+  notes?: string; // Rich text notes
+  tags?: string[]; // Categorical tags (e.g., ['urgent', 'commercial'])
   attachments?: Array<{
     id: string;
     name: string;
     url: string;
-    type: string;                          // MIME type
+    type: string; // MIME type
     uploadedAt: string;
   }>;
-  
+
   // Tracking
   stageHistory?: Array<{
     stage: DealStage;
-    enteredAt: string;                     // ISO 8601
+    enteredAt: string; // ISO 8601
     exitedAt?: string;
-    duration?: number;                     // Milliseconds
+    duration?: number; // Milliseconds
   }>;
-  
+
   // Activity
-  lastActivity?: string;                   // ISO 8601
+  lastActivity?: string; // ISO 8601
   activityCount?: number;
 }
 
@@ -500,12 +494,12 @@ export interface Deal {
 export interface DealPipeline {
   stage: DealStage;
   deals: Deal[];
-  
+
   // Aggregate metrics per stage
   count: number;
-  totalValue: number;                      // Sum of all deal values in stage (ZAR)
-  averageValue: number;                    // Average deal value in stage (ZAR)
-  averageDuration?: number;                // Average time in stage (milliseconds)
+  totalValue: number; // Sum of all deal values in stage (ZAR)
+  averageValue: number; // Average deal value in stage (ZAR)
+  averageDuration?: number; // Average time in stage (milliseconds)
 }
 
 // ============================================================
@@ -515,21 +509,21 @@ export interface DealPipeline {
 /**
  * Search result type classification
  */
-export type SearchResultType = 
-  | 'Property'        // Full property record (from Firestore/Algolia)
-  | 'Address'         // Address only (from Google Places)
-  | 'Erf'             // Erf number lookup (from cadastre registry)
-  | 'Place'           // Named place (from Google Places)
-  | 'Coordinate';     // Direct coordinate input (lat,lng)
+export type SearchResultType =
+  | 'Property' // Full property record (from Firestore/Algolia)
+  | 'Address' // Address only (from Google Places)
+  | 'Erf' // Erf number lookup (from cadastre registry)
+  | 'Place' // Named place (from Google Places)
+  | 'Coordinate'; // Direct coordinate input (lat,lng)
 
 /**
  * Search provider/source
  */
 export enum SearchProvider {
-  Algolia = 'Algolia',                     // Algolia property search index
-  GooglePlaces = 'GooglePlaces',           // Google Places Autocomplete API
-  ErfRegistry = 'ErfRegistry',             // CoCT cadastre erf number registry
-  Coordinate = 'Coordinate'                // Direct coordinate parsing
+  Algolia = 'Algolia', // Algolia property search index
+  GooglePlaces = 'GooglePlaces', // Google Places Autocomplete API
+  ErfRegistry = 'ErfRegistry', // CoCT cadastre erf number registry
+  Coordinate = 'Coordinate', // Direct coordinate parsing
 }
 
 /**
@@ -541,22 +535,22 @@ export interface SearchResult {
   id: string;
   type: SearchResultType;
   provider: SearchProvider;
-  
+
   // Display
-  label: string;                           // Primary display text
-  description?: string;                    // Secondary text (e.g., suburb, context)
-  
+  label: string; // Primary display text
+  description?: string; // Secondary text (e.g., suburb, context)
+
   // Location
   address?: string;
   erfNumber?: string;
-  coordinates?: LngLatTuple;               // [lng, lat] EPSG:4326
+  coordinates?: LngLatTuple; // [lng, lat] EPSG:4326
   bounds?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
-  
+
   // Metadata
-  score?: number;                          // Search relevance score (0-1)
-  propertyId?: string;                     // Link to full PropertyDetail
-  metadata?: Record<string, any>;          // Provider-specific metadata
-  
+  score?: number; // Search relevance score (0-1)
+  propertyId?: string; // Link to full PropertyDetail
+  metadata?: Record<string, any>; // Provider-specific metadata
+
   // Actions
   action?: 'navigate' | 'select' | 'preview'; // Default action on selection
 }
@@ -571,38 +565,38 @@ export interface SearchResult {
 export interface CoordinateValidation {
   isValid: boolean;
   coordinate: LngLatTuple;
-  errors: string[];                        // Validation error messages
+  errors: string[]; // Validation error messages
 }
 
 /**
  * Validates EPSG:4326 coordinates against Null Island and range boundaries.
- * 
+ *
  * @param coords - [lng, lat] tuple to validate
  * @returns CoordinateValidation result
  */
 export function validateCoordinates(coords: LngLatTuple): CoordinateValidation {
   const [lng, lat] = coords;
   const errors: string[] = [];
-  
+
   // Null Island guard (AGENTS.md requirement)
   if (lng === 0 && lat === 0) {
     errors.push('Null Island ([0, 0]) is not a valid coordinate for CapeWise operations');
   }
-  
+
   // Longitude range: [-180, 180]
   if (lng < -180 || lng > 180) {
     errors.push(`Longitude ${lng} out of range [-180, 180]`);
   }
-  
+
   // Latitude range: [-90, 90]
   if (lat < -90 || lat > 90) {
     errors.push(`Latitude ${lat} out of range [-90, 90]`);
   }
-  
+
   return {
     isValid: errors.length === 0,
     coordinate: coords,
-    errors
+    errors,
   };
 }
 
@@ -610,13 +604,11 @@ export function validateCoordinates(coords: LngLatTuple): CoordinateValidation {
  * Cape Town metropolitan bounds (EPSG:4326).
  * Used for basic sanity checks on property coordinates.
  */
-export const CAPE_TOWN_BOUNDS: [number, number, number, number] = [
-  18.3, -34.3, 18.9, -33.7
-]; // [minLng, minLat, maxLng, maxLat]
+export const CAPE_TOWN_BOUNDS: [number, number, number, number] = [18.3, -34.3, 18.9, -33.7]; // [minLng, minLat, maxLng, maxLat]
 
 /**
  * Checks if coordinates fall within Cape Town metropolitan area.
- * 
+ *
  * @param coords - [lng, lat] tuple
  * @returns true if within Cape Town bounds
  */

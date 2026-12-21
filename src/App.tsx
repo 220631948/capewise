@@ -110,80 +110,168 @@ import { TenantAuthGuard } from '@/components/TenantAuthGuard';
 // the landing (/) initial chunk stays lean (LCP/TBT). PublicLayout +
 // LandingPage remain eager; AppLayout (which pulls OmniSearchPalette ->
 // algolia + firebase/ai + turf) only loads on /app/* routes.
-const AppLayout = lazy(() => import('./layouts/AppLayout').then(m => ({ default: m.AppLayout })));
-const SignInPage = lazy(() => import('@/pages/SignInPage').then(m => ({ default: m.SignInPage })));
-const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default: m.SignUpPage })));
-const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
-const SourcesPage = lazy(() => import('@/pages/SourcesPage').then(m => ({ default: m.SourcesPage })));
-const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m => ({ default: m.SourceDetailPage })));
+const AppLayout = lazy(() => import('./layouts/AppLayout').then((m) => ({ default: m.AppLayout })));
+const SignInPage = lazy(() =>
+  import('@/pages/SignInPage').then((m) => ({ default: m.SignInPage }))
+);
+const SignUpPage = lazy(() =>
+  import('@/pages/SignUpPage').then((m) => ({ default: m.SignUpPage }))
+);
+const RegisterTenantPage = lazy(() =>
+  import('@/pages/RegisterTenantPage').then((m) => ({ default: m.RegisterTenantPage }))
+);
+const SourcesPage = lazy(() =>
+  import('@/pages/SourcesPage').then((m) => ({ default: m.SourcesPage }))
+);
+const SourceDetailPage = lazy(() =>
+  import('@/pages/SourceDetailPage').then((m) => ({ default: m.SourceDetailPage }))
+);
 const VerifyReportPage = lazy(() =>
-  import('@/pages/VerifyReportPage').then(m => ({ default: m.VerifyReportPage }))
+  import('@/pages/VerifyReportPage').then((m) => ({ default: m.VerifyReportPage }))
 );
 const NotFoundPage = lazy(() =>
-  import('@/pages/NotFoundPage').then(m => ({ default: m.NotFoundPage }))
+  import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 );
 const PrivacyPage = lazy(() =>
-  import('@/pages/PrivacyPage').then(m => ({ default: m.PrivacyPage }))
+  import('@/pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage }))
 );
 const SupportPage = lazy(() =>
-  import('@/pages/SupportPage').then(m => ({ default: m.SupportPage }))
+  import('@/pages/SupportPage').then((m) => ({ default: m.SupportPage }))
 );
 const RatesCalculatorPage = lazy(() =>
-  import('@/pages/RatesCalculatorPage').then(m => ({ default: m.RatesCalculatorPage }))
+  import('@/pages/RatesCalculatorPage').then((m) => ({ default: m.RatesCalculatorPage }))
 );
-const PaiaPage = lazy(() =>
-  import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
-);
-const TermsPage = lazy(() =>
-  import('@/pages/TermsPage').then(m => ({ default: m.TermsPage }))
-);
+const PaiaPage = lazy(() => import('@/pages/PaiaPage').then((m) => ({ default: m.PaiaPage })));
+const TermsPage = lazy(() => import('@/pages/TermsPage').then((m) => ({ default: m.TermsPage })));
 const PilotInterestPage = lazy(() =>
-  import('@/pages/PilotInterestPage').then(m => ({ default: m.PilotInterestPage }))
+  import('@/pages/PilotInterestPage').then((m) => ({ default: m.PilotInterestPage }))
 );
 
-const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
-const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
-const ProjectsPage = lazy(() => import('@/pages/app/ProjectsPage').then(m => ({ default: m.ProjectsPage })));
-const SavedMapsPage = lazy(() => import('@/pages/app/SavedMapsPage').then(m => ({ default: m.SavedMapsPage })));
-const BookmarksPage = lazy(() => import('@/pages/app/BookmarksPage').then(m => ({ default: m.BookmarksPage })));
-const WatchlistsPage = lazy(() => import('@/pages/app/WatchlistsPage').then(m => ({ default: m.WatchlistsPage })));
-const ImportPage = lazy(() => import('@/pages/app/ImportPage').then(m => ({ default: m.ImportPage })));
-const DrawingsPage = lazy(() => import('@/pages/app/DrawingsPage').then(m => ({ default: m.DrawingsPage })));
-const AnnotationsPage = lazy(() => import('@/pages/app/AnnotationsPage').then(m => ({ default: m.AnnotationsPage })));
-const Map3DPage = lazy(() => import('@/pages/app/Map3DPage').then(m => ({ default: m.default || m.Map3DPage })));
-const ProjectDetailPage = lazy(() => import('@/pages/app/ProjectDetailPage').then(m => ({ default: m.ProjectDetailPage })));
-const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(m => ({ default: m.ParcelDetailPage })));
-const AreaIndexPage = lazy(() => import('@/pages/app/AreaIndexPage').then(m => ({ default: m.AreaIndexPage })));
-const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
-const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
-const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
-const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then(m => ({ default: m.ProfilePage })));
-const TenantUsersPage = lazy(() => import('@/pages/app/TenantUsersPage').then(m => ({ default: m.TenantUsersPage })));
-const TenantAddUserPage = lazy(() => import('@/pages/app/TenantAddUserPage').then(m => ({ default: m.TenantAddUserPage })));
-const TenantUserRolePage = lazy(() => import('@/pages/app/TenantUserRolePage').then(m => ({ default: m.TenantUserRolePage })));
-const TenantRolesPage = lazy(() => import('@/pages/app/TenantRolesPage').then(m => ({ default: m.TenantRolesPage })));
-const TenantRoleEditPage = lazy(() => import('@/pages/app/TenantRoleEditPage').then(m => ({ default: m.TenantRoleEditPage })));
-const TenantPermissionsPage = lazy(() => import('@/pages/app/TenantPermissionsPage').then(m => ({ default: m.TenantPermissionsPage })));
-const TenantSettingsPage = lazy(() => import('@/pages/app/TenantSettingsPage').then(m => ({ default: m.TenantSettingsPage })));
-const DataStatusDashboard = lazy(() => import('@/pages/app/DataStatusDashboard').then(m => ({ default: m.DataStatusDashboard })));
-const TasksPage = lazy(() => import('@/pages/app/TasksPage').then(m => ({ default: m.TasksPage })));
-const AnalyticsPage = lazy(() => import('@/pages/app/AnalyticsPage').then(m => ({ default: m.AnalyticsPage })));
-const FeatureVerificationPage = lazy(() => import('@/pages/app/FeatureVerificationPage').then(m => ({ default: m.FeatureVerificationPage })));
+const DashboardPage = lazy(() =>
+  import('@/pages/app/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const MapPage = lazy(() => import('@/pages/app/MapPage').then((m) => ({ default: m.MapPage })));
+const ProjectsPage = lazy(() =>
+  import('@/pages/app/ProjectsPage').then((m) => ({ default: m.ProjectsPage }))
+);
+const SavedMapsPage = lazy(() =>
+  import('@/pages/app/SavedMapsPage').then((m) => ({ default: m.SavedMapsPage }))
+);
+const BookmarksPage = lazy(() =>
+  import('@/pages/app/BookmarksPage').then((m) => ({ default: m.BookmarksPage }))
+);
+const WatchlistsPage = lazy(() =>
+  import('@/pages/app/WatchlistsPage').then((m) => ({ default: m.WatchlistsPage }))
+);
+const ImportPage = lazy(() =>
+  import('@/pages/app/ImportPage').then((m) => ({ default: m.ImportPage }))
+);
+const DrawingsPage = lazy(() =>
+  import('@/pages/app/DrawingsPage').then((m) => ({ default: m.DrawingsPage }))
+);
+const AnnotationsPage = lazy(() =>
+  import('@/pages/app/AnnotationsPage').then((m) => ({ default: m.AnnotationsPage }))
+);
+const Map3DPage = lazy(() =>
+  import('@/pages/app/Map3DPage').then((m) => ({ default: m.default || m.Map3DPage }))
+);
+const ProjectDetailPage = lazy(() =>
+  import('@/pages/app/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage }))
+);
+const ParcelDetailPage = lazy(() =>
+  import('@/pages/app/ParcelDetailPage').then((m) => ({ default: m.ParcelDetailPage }))
+);
+const AreaIndexPage = lazy(() =>
+  import('@/pages/app/AreaIndexPage').then((m) => ({ default: m.AreaIndexPage }))
+);
+const SuburbIndexPage = lazy(() =>
+  import('@/pages/app/SuburbIndexPage').then((m) => ({ default: m.SuburbIndexPage }))
+);
+const AreaDetailPage = lazy(() =>
+  import('@/pages/app/AreaDetailPage').then((m) => ({ default: m.AreaDetailPage }))
+);
+const ComparePage = lazy(() =>
+  import('@/pages/app/ComparePage').then((m) => ({ default: m.ComparePage }))
+);
+const ProfilePage = lazy(() =>
+  import('@/pages/app/ProfilePage').then((m) => ({ default: m.ProfilePage }))
+);
+const TenantUsersPage = lazy(() =>
+  import('@/pages/app/TenantUsersPage').then((m) => ({ default: m.TenantUsersPage }))
+);
+const TenantAddUserPage = lazy(() =>
+  import('@/pages/app/TenantAddUserPage').then((m) => ({ default: m.TenantAddUserPage }))
+);
+const TenantUserRolePage = lazy(() =>
+  import('@/pages/app/TenantUserRolePage').then((m) => ({ default: m.TenantUserRolePage }))
+);
+const TenantRolesPage = lazy(() =>
+  import('@/pages/app/TenantRolesPage').then((m) => ({ default: m.TenantRolesPage }))
+);
+const TenantRoleEditPage = lazy(() =>
+  import('@/pages/app/TenantRoleEditPage').then((m) => ({ default: m.TenantRoleEditPage }))
+);
+const TenantPermissionsPage = lazy(() =>
+  import('@/pages/app/TenantPermissionsPage').then((m) => ({ default: m.TenantPermissionsPage }))
+);
+const TenantSettingsPage = lazy(() =>
+  import('@/pages/app/TenantSettingsPage').then((m) => ({ default: m.TenantSettingsPage }))
+);
+const DataStatusDashboard = lazy(() =>
+  import('@/pages/app/DataStatusDashboard').then((m) => ({ default: m.DataStatusDashboard }))
+);
+const TasksPage = lazy(() =>
+  import('@/pages/app/TasksPage').then((m) => ({ default: m.TasksPage }))
+);
+const AnalyticsPage = lazy(() =>
+  import('@/pages/app/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage }))
+);
+const FeatureVerificationPage = lazy(() =>
+  import('@/pages/app/FeatureVerificationPage').then((m) => ({
+    default: m.FeatureVerificationPage,
+  }))
+);
 const DealsPage = lazy(() => import('@/pages/app/DealsPage'));
-const PlanningPage = lazy(() => import('@/pages/app/PlanningPage').then(m => ({ default: m.PlanningPage })));
-const LibraryPage = lazy(() => import('@/pages/app/LibraryPage').then(m => ({ default: m.LibraryPage })));
+const PlanningPage = lazy(() =>
+  import('@/pages/app/PlanningPage').then((m) => ({ default: m.PlanningPage }))
+);
+const LibraryPage = lazy(() =>
+  import('@/pages/app/LibraryPage').then((m) => ({ default: m.LibraryPage }))
+);
 
-const SuperAdminDashboard = lazy(() => import('@/pages/app/SuperAdminDashboard').then(m => ({ default: m.SuperAdminDashboard })));
-const TenantsPage = lazy(() => import('@/pages/app/TenantsPage').then(m => ({ default: m.TenantsPage })));
-const SuperAdminUsersPage = lazy(() => import('@/pages/app/SuperAdminUsersPage').then(m => ({ default: m.SuperAdminUsersPage })));
-const SuperAdminRolesPage = lazy(() => import('@/pages/app/SuperAdminRolesPage').then(m => ({ default: m.SuperAdminRolesPage })));
-const ImpersonationLogsPage = lazy(() => import('@/pages/app/ImpersonationLogsPage').then(m => ({ default: m.ImpersonationLogsPage })));
-const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m => ({ default: m.TenantDashboard })));
-const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
-const ValuationAppealsPage = lazy(() => import('@/pages/app/ValuationAppealsPage').then(m => ({ default: m.ValuationAppealsPage })));
-const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ default: m.SolarPage })));
-const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
-const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
+const SuperAdminDashboard = lazy(() =>
+  import('@/pages/app/SuperAdminDashboard').then((m) => ({ default: m.SuperAdminDashboard }))
+);
+const TenantsPage = lazy(() =>
+  import('@/pages/app/TenantsPage').then((m) => ({ default: m.TenantsPage }))
+);
+const SuperAdminUsersPage = lazy(() =>
+  import('@/pages/app/SuperAdminUsersPage').then((m) => ({ default: m.SuperAdminUsersPage }))
+);
+const SuperAdminRolesPage = lazy(() =>
+  import('@/pages/app/SuperAdminRolesPage').then((m) => ({ default: m.SuperAdminRolesPage }))
+);
+const ImpersonationLogsPage = lazy(() =>
+  import('@/pages/app/ImpersonationLogsPage').then((m) => ({ default: m.ImpersonationLogsPage }))
+);
+const TenantDashboard = lazy(() =>
+  import('@/pages/app/TenantDashboard').then((m) => ({ default: m.TenantDashboard }))
+);
+const HeritagePage = lazy(() =>
+  import('@/pages/app/HeritagePage').then((m) => ({ default: m.HeritagePage }))
+);
+const ValuationAppealsPage = lazy(() =>
+  import('@/pages/app/ValuationAppealsPage').then((m) => ({ default: m.ValuationAppealsPage }))
+);
+const SolarPage = lazy(() =>
+  import('@/pages/app/SolarPage').then((m) => ({ default: m.SolarPage }))
+);
+const RezoningWizard = lazy(() =>
+  import('@/pages/planning/RezoningWizard').then((m) => ({ default: m.RezoningWizard }))
+);
+const WorkspacesPage = lazy(() =>
+  import('@/pages/admin/WorkspacesPage').then((m) => ({ default: m.WorkspacesPage }))
+);
 
 const LoadingFallback = () => (
   <div
@@ -252,166 +340,537 @@ export default function App() {
     try {
       initializeMapsDiagnosticMonitor();
     } catch (e) {
-      console.error("Failed to initialize maps diagnostic monitor:", e);
+      console.error('Failed to initialize maps diagnostic monitor:', e);
     }
     // Firestore diagnostics: /app-only dynamic import (keeps vendor-firebase
     // out of the public landing chunk graph).
-    void import('@/utils/firestoreDiagnostics').catch(() => { /* dev-only tool */ });
+    void import('@/utils/firestoreDiagnostics').catch(() => {
+      /* dev-only tool */
+    });
 
     return () => {
       // Keep it stable to capture asynchronous map loads
     };
   }, []);
-  
+
   return (
     <MotionConfig reducedMotion="user">
       <AuthProvider>
-      <ProfileProvider>
-      <WorkspaceProvider>
-        <ConnectionHealthProvider>
-        <CompareProvider>
-          <EnvironmentalProvider>
-          <ImpersonationProvider>
-            <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-              <OverlayRegistryProvider>
-                <Toaster />
-                <BrowserRouter>
-                {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
+        <ProfileProvider>
+          <WorkspaceProvider>
+            <ConnectionHealthProvider>
+              <CompareProvider>
+                <EnvironmentalProvider>
+                  <ImpersonationProvider>
+                    <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
+                      <OverlayRegistryProvider>
+                        <Toaster />
+                        <BrowserRouter>
+                          {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
                     non-home route, including client-side navigation. */}
-                <SeoHeroRouteGate />
-                <Suspense fallback={<LoadingFallback />}>
-                  <Routes>
-                    {/* Public Routes */}
-                    <Route element={<PublicLayout />}>
-                      <Route path="/" element={<LandingPage />} />
-                      <Route path="/sign-in" element={<SignInPage />} />
-                      <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
-                      <Route path="/login" element={<Navigate to="/sign-in" replace />} />
-                      <Route path="/sign-up" element={<SignUpPage />} />
-                      <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
-                      <Route path="/register-tenant" element={<RegisterTenantPage />} />
-                      <Route path="/sources" element={<SourcesPage />} />
-                      <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
-                      {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
-                      <Route path="/verify" element={<VerifyReportPage />} />
-                      <Route path="/verify/:sealId" element={<VerifyReportPage />} />
-                      <Route path="/rates" element={<RatesCalculatorPage />} />
-                      <Route path="/privacy" element={<PrivacyPage />} />
-                      <Route path="/paia" element={<PaiaPage />} />
-                      <Route path="/terms" element={<TermsPage />} />
-                      <Route path="/support" element={<SupportPage />} />
-                      {/* Guest-reachable lead capture: the landing pricing CTA
+                          <SeoHeroRouteGate />
+                          <Suspense fallback={<LoadingFallback />}>
+                            <Routes>
+                              {/* Public Routes */}
+                              <Route element={<PublicLayout />}>
+                                <Route path="/" element={<LandingPage />} />
+                                <Route path="/sign-in" element={<SignInPage />} />
+                                <Route
+                                  path="/signin"
+                                  element={<Navigate to="/sign-in" replace />}
+                                />
+                                <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+                                <Route path="/sign-up" element={<SignUpPage />} />
+                                <Route
+                                  path="/signup"
+                                  element={<Navigate to="/sign-up" replace />}
+                                />
+                                <Route path="/register-tenant" element={<RegisterTenantPage />} />
+                                <Route path="/sources" element={<SourcesPage />} />
+                                <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
+                                {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                                <Route path="/verify" element={<VerifyReportPage />} />
+                                <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                                <Route path="/rates" element={<RatesCalculatorPage />} />
+                                <Route path="/privacy" element={<PrivacyPage />} />
+                                <Route path="/paia" element={<PaiaPage />} />
+                                <Route path="/terms" element={<TermsPage />} />
+                                <Route path="/support" element={<SupportPage />} />
+                                {/* Guest-reachable lead capture: the landing pricing CTA
                           points here instead of a checkout that has no working
                           payment provider (PSP_NOT_CONFIGURED in every env). */}
-                      <Route path="/pilot" element={<PilotInterestPage />} />
-                      {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
+                                <Route path="/pilot" element={<PilotInterestPage />} />
+                                {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                           404 instead of silently redirecting to the landing page. */}
-                      <Route path="*" element={<NotFoundPage />} />
-                    </Route>
+                                <Route path="*" element={<NotFoundPage />} />
+                              </Route>
 
-                    {/* App Routes - Map is public-first with guest access; workspace/tenant suites are protected */}
-                    <Route path="/app" element={<AppLayout />}>
-                      <Route index element={<IndexRedirect />} />
-                      <Route path="map" element={<MapPage />} />
-                      {/* Guest-capable 3D explorer (ADR-QA-014/015). Map3DPage reads
+                              {/* App Routes - Map is public-first with guest access; workspace/tenant suites are protected */}
+                              <Route path="/app" element={<AppLayout />}>
+                                <Route index element={<IndexRedirect />} />
+                                <Route path="map" element={<MapPage />} />
+                                {/* Guest-capable 3D explorer (ADR-QA-014/015). Map3DPage reads
                           only optional workspace/profile state, so it is safe
                           outside TenantAuthGuard. */}
-                      <Route path="map3d" element={
-                        <Suspense fallback={
-                          <div className="flex h-screen w-full items-center justify-center bg-surface-900">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
-                          </div>
-                        }>
-                          <Map3DPage />
-                        </Suspense>
-                      } />
-                      {/* Analytics stays behind auth: its only data path,
+                                <Route
+                                  path="map3d"
+                                  element={
+                                    <Suspense
+                                      fallback={
+                                        <div className="flex h-screen w-full items-center justify-center bg-surface-900">
+                                          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
+                                        </div>
+                                      }
+                                    >
+                                      <Map3DPage />
+                                    </Suspense>
+                                  }
+                                />
+                                {/* Analytics stays behind auth: its only data path,
                           POST /api/analytics/bigquery, is admin-gated at
                           server.ts:6080 (ADR-QA-015). */}
 
-                      {/* Protected Tenant Workspace Routes */}
-                      <Route element={<TenantAuthGuard><Outlet /></TenantAuthGuard>}>
-                        <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
-                        <Route path="dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
-                        <Route path="planning" element={<RequireAuth><PlanningPage /></RequireAuth>} />
-                        
-                        {/* SuperAdmin Specific Suites */}
-                        <Route path="admin-dashboard" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminDashboard /></RequireRole></RequireAuth>} />
-                        <Route path="admin-tenants" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><TenantsPage /></RequireRole></RequireAuth>} />
-                        <Route path="admin-users" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminUsersPage /></RequireRole></RequireAuth>} />
-                        <Route path="admin-roles" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminRolesPage /></RequireRole></RequireAuth>} />
-                        <Route path="admin-impersonation-logs" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><ImpersonationLogsPage /></RequireRole></RequireAuth>} />
+                                {/* Protected Tenant Workspace Routes */}
+                                <Route
+                                  element={
+                                    <TenantAuthGuard>
+                                      <Outlet />
+                                    </TenantAuthGuard>
+                                  }
+                                >
+                                  <Route
+                                    path="analytics"
+                                    element={
+                                      <RequireAuth>
+                                        <AnalyticsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="dashboard"
+                                    element={
+                                      <RequireAuth>
+                                        <DashboardPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="planning"
+                                    element={
+                                      <RequireAuth>
+                                        <PlanningPage />
+                                      </RequireAuth>
+                                    }
+                                  />
 
-                        {/* TenantAdmin Specific Suites */}
-                        <Route path="tenant-dashboard" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantDashboard /></RequireRole></RequireAuth>} />
-                        
-                        <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
-                        <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
-                        <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
-                        <Route path="team" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUsersPage /></RequireRole></RequireAuth>} />
-                        <Route path="team/invite" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantAddUserPage /></RequireRole></RequireAuth>} />
-                        <Route path="team/:uid/edit" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUserRolePage /></RequireRole></RequireAuth>} />
-                        <Route path="roles" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRolesPage /></RequireRole></RequireAuth>} />
-                        <Route path="roles/new" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRoleEditPage /></RequireRole></RequireAuth>} />
-                        <Route path="roles/:roleId/edit" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRoleEditPage /></RequireRole></RequireAuth>} />
-                        <Route path="permissions" element={<RequireAuth><TenantPermissionsPage /></RequireAuth>} />
-                        <Route path="settings" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantSettingsPage /></RequireRole></RequireAuth>} />
-                        <Route path="drawings" element={<RequireAuth><DrawingsPage /></RequireAuth>} />
-                        <Route path="annotations" element={<RequireAuth><AnnotationsPage /></RequireAuth>} />
-                        <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
-                        <Route path="watchlists" element={<RequireAuth><WatchlistsPage /></RequireAuth>} />
-                        <Route path="import" element={<RequireAuth><ImportPage /></RequireAuth>} />
-                        <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
-                        <Route path="parcel/:parcelId" element={<RequireAuth><ParcelDetailPage /></RequireAuth>} />
-                        <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
-                        {/* FUNC-003: /app/workspace legacy alias → /app/projects */}
-                        <Route path="workspace" element={<Navigate to="../projects" replace />} />
-                        <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
-                        {/* Suburb comparison dashboard — authenticated, live CoCT valuation roll.
+                                  {/* SuperAdmin Specific Suites */}
+                                  <Route
+                                    path="admin-dashboard"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['super_admin']}>
+                                          <SuperAdminDashboard />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="admin-tenants"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['super_admin']}>
+                                          <TenantsPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="admin-users"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['super_admin']}>
+                                          <SuperAdminUsersPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="admin-roles"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['super_admin']}>
+                                          <SuperAdminRolesPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="admin-impersonation-logs"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['super_admin']}>
+                                          <ImpersonationLogsPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+
+                                  {/* TenantAdmin Specific Suites */}
+                                  <Route
+                                    path="tenant-dashboard"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <TenantDashboard />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+
+                                  <Route
+                                    path="projects"
+                                    element={
+                                      <RequireAuth>
+                                        <ProjectsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="projects/:projectId"
+                                    element={
+                                      <RequireAuth>
+                                        <ProjectDetailPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="tasks"
+                                    element={
+                                      <RequireAuth>
+                                        <TasksPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="team"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <TenantUsersPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="team/invite"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <TenantAddUserPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="team/:uid/edit"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <TenantUserRolePage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="roles"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <TenantRolesPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="roles/new"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <TenantRoleEditPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="roles/:roleId/edit"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <TenantRoleEditPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="permissions"
+                                    element={
+                                      <RequireAuth>
+                                        <TenantPermissionsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="settings"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <TenantSettingsPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="drawings"
+                                    element={
+                                      <RequireAuth>
+                                        <DrawingsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="annotations"
+                                    element={
+                                      <RequireAuth>
+                                        <AnnotationsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="bookmarks"
+                                    element={
+                                      <RequireAuth>
+                                        <BookmarksPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="watchlists"
+                                    element={
+                                      <RequireAuth>
+                                        <WatchlistsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="import"
+                                    element={
+                                      <RequireAuth>
+                                        <ImportPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="saved-maps"
+                                    element={
+                                      <RequireAuth>
+                                        <SavedMapsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="parcel/:parcelId"
+                                    element={
+                                      <RequireAuth>
+                                        <ParcelDetailPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="deals"
+                                    element={
+                                      <RequireAuth>
+                                        <DealsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  {/* FUNC-003: /app/workspace legacy alias → /app/projects */}
+                                  <Route
+                                    path="workspace"
+                                    element={<Navigate to="../projects" replace />}
+                                  />
+                                  <Route
+                                    path="areas"
+                                    element={
+                                      <RequireAuth>
+                                        <AreaIndexPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  {/* Suburb comparison dashboard — authenticated, live CoCT valuation roll.
                             Data is rights-UNVERIFIED for commercial redistribution; the page's
                             acknowledgement banner is the provenance gate. */}
-                        <Route path="suburbs" element={<RequireAuth><SuburbIndexPage /></RequireAuth>} />
-                        <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
-                        <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
-                        <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
-                        <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
-                        <Route path="data-status" element={<RequireAuth><DataStatusDashboard /></RequireAuth>} />
-                        {/* TRACK Coherence R1 (hide-not-delete dedup): feature-verification is an exact duplicate of verification.
+                                  <Route
+                                    path="suburbs"
+                                    element={
+                                      <RequireAuth>
+                                        <SuburbIndexPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="areas/:areaId"
+                                    element={
+                                      <RequireAuth>
+                                        <AreaDetailPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="compare"
+                                    element={
+                                      <RequireAuth>
+                                        <ComparePage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="verification"
+                                    element={
+                                      <RequireAuth>
+                                        <FeatureVerificationPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="profile"
+                                    element={
+                                      <RequireAuth>
+                                        <ProfilePage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="data-status"
+                                    element={
+                                      <RequireAuth>
+                                        <DataStatusDashboard />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  {/* TRACK Coherence R1 (hide-not-delete dedup): feature-verification is an exact duplicate of verification.
                             Keep the path mounted as a redirect so bookmarks/deep-links resolve to the single Diagnostics Lab.
                             Never delete either route; canonical lab lives at /app/verification. */}
-                        <Route path="feature-verification" element={<Navigate to="../verification" replace />} />
-                        {/* TRACK Coherence R4 (add-only): unified Library reuses the 5 Studio hooks.
+                                  <Route
+                                    path="feature-verification"
+                                    element={<Navigate to="../verification" replace />}
+                                  />
+                                  {/* TRACK Coherence R4 (add-only): unified Library reuses the 5 Studio hooks.
                             The 5 thin routes below are preserved as deep-links; Library cross-links to them. */}
-                        <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
-                        <Route path="heritage" element={<RequireAuth><HeritagePage /></RequireAuth>} />
-                        <Route path="appeals" element={<RequireAuth><ValuationAppealsPage /></RequireAuth>} />
-                        <Route path="solar" element={<RequireAuth><SolarPage /></RequireAuth>} />
-                        <Route path="rezoning-wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
-                        <Route path="planning/wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
-                        <Route path="workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />
-                        <Route path="admin-workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />
-                      </Route>
-                    </Route>
+                                  <Route
+                                    path="library"
+                                    element={
+                                      <RequireAuth>
+                                        <LibraryPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="heritage"
+                                    element={
+                                      <RequireAuth>
+                                        <HeritagePage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="appeals"
+                                    element={
+                                      <RequireAuth>
+                                        <ValuationAppealsPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="solar"
+                                    element={
+                                      <RequireAuth>
+                                        <SolarPage />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="rezoning-wizard"
+                                    element={
+                                      <RequireAuth>
+                                        <RezoningWizard />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="planning/wizard"
+                                    element={
+                                      <RequireAuth>
+                                        <RezoningWizard />
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="workspaces"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <WorkspacesPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                  <Route
+                                    path="admin-workspaces"
+                                    element={
+                                      <RequireAuth>
+                                        <RequireRole allowedRoles={['tenant_admin', 'super_admin']}>
+                                          <WorkspacesPage />
+                                        </RequireRole>
+                                      </RequireAuth>
+                                    }
+                                  />
+                                </Route>
+                              </Route>
 
-                    {/* Direct root aliases for admin routes */}
-                    <Route path="/admin-dashboard" element={<Navigate to="/app/admin-dashboard" replace />} />
-                    <Route path="/admin-tenants" element={<Navigate to="/app/admin-tenants" replace />} />
-                    <Route path="/admin-users" element={<Navigate to="/app/admin-users" replace />} />
-                    <Route path="/admin-roles" element={<Navigate to="/app/admin-roles" replace />} />
-                    <Route path="/admin-impersonation-logs" element={<Navigate to="/app/admin-impersonation-logs" replace />} />
+                              {/* Direct root aliases for admin routes */}
+                              <Route
+                                path="/admin-dashboard"
+                                element={<Navigate to="/app/admin-dashboard" replace />}
+                              />
+                              <Route
+                                path="/admin-tenants"
+                                element={<Navigate to="/app/admin-tenants" replace />}
+                              />
+                              <Route
+                                path="/admin-users"
+                                element={<Navigate to="/app/admin-users" replace />}
+                              />
+                              <Route
+                                path="/admin-roles"
+                                element={<Navigate to="/app/admin-roles" replace />}
+                              />
+                              <Route
+                                path="/admin-impersonation-logs"
+                                element={<Navigate to="/app/admin-impersonation-logs" replace />}
+                              />
 
-                    {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
-                  </Routes>
-                </Suspense>
-              </BrowserRouter>
-              </OverlayRegistryProvider>
-            </ThemeProvider>
-          </ImpersonationProvider>
-          </EnvironmentalProvider>
-        </CompareProvider>
-        </ConnectionHealthProvider>
-        </WorkspaceProvider>
-      </ProfileProvider>
+                              {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
+                            </Routes>
+                          </Suspense>
+                        </BrowserRouter>
+                      </OverlayRegistryProvider>
+                    </ThemeProvider>
+                  </ImpersonationProvider>
+                </EnvironmentalProvider>
+              </CompareProvider>
+            </ConnectionHealthProvider>
+          </WorkspaceProvider>
+        </ProfileProvider>
       </AuthProvider>
     </MotionConfig>
   );

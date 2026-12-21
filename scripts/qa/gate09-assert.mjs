@@ -74,7 +74,9 @@ if (!desktopRow) {
 
 console.log(`Route: ${desktopRow.route} [${desktopRow.formFactor}]`);
 console.log(`Runs: ${desktopRow.runs}/${desktopRow.wantedRuns}`);
-console.log(`Host Load1: ${desktopRow.hostLoad1} (${desktopRow.hostCores} cores, hostWaitedMs: ${desktopRow.hostWaitedMs})`);
+console.log(
+  `Host Load1: ${desktopRow.hostLoad1} (${desktopRow.hostCores} cores, hostWaitedMs: ${desktopRow.hostWaitedMs})`
+);
 console.log(`GPU Renderer: ${desktopRow.preset?.gpuRenderer || 'unknown'}\n`);
 
 const perfScore = Math.round((desktopRow.perf?.value ?? 0) * 100);
@@ -101,14 +103,22 @@ console.log(`  - Gate Threshold: >= ${TARGET_PERF_MEDIAN} (soft) / >= 89 (aspira
 if (perfScore >= 89) {
   console.log(`  -> PASS: Median score ${perfScore} meets aspirational target >= 89.`);
 } else if (perfScore >= TARGET_PERF_MEDIAN) {
-  console.log(`  -> PASS: Median score ${perfScore} satisfies GATE-09 threshold >= ${TARGET_PERF_MEDIAN}.`);
+  console.log(
+    `  -> PASS: Median score ${perfScore} satisfies GATE-09 threshold >= ${TARGET_PERF_MEDIAN}.`
+  );
 } else if (perfMax >= 89 && desktopRow.hostLoad1 > 3.0) {
   console.log(`  -> PASS (WITH JUSTIFICATION):`);
-  console.log(`     Median score ${perfScore} observed under elevated host load (hostLoad1 = ${desktopRow.hostLoad1} > 3.0).`);
+  console.log(
+    `     Median score ${perfScore} observed under elevated host load (hostLoad1 = ${desktopRow.hostLoad1} > 3.0).`
+  );
   console.log(`     Best quiet-host run reached ${perfMax} (exceeding target >= 89).`);
-  console.log(`     Soft target >= 85 is justified under docs/plans/2026-10-31-perf-005-map-performance-plan-improved.md.`);
+  console.log(
+    `     Soft target >= 85 is justified under docs/plans/2026-10-31-perf-005-map-performance-plan-improved.md.`
+  );
 } else {
-  failures.push(`Performance score median ${perfScore} below target threshold >= ${TARGET_PERF_MEDIAN} (best: ${perfMax})`);
+  failures.push(
+    `Performance score median ${perfScore} below target threshold >= ${TARGET_PERF_MEDIAN} (best: ${perfMax})`
+  );
 }
 
 // 2. Total Blocking Time (TBT) Check
@@ -129,7 +139,9 @@ if (lcpMs <= TARGET_LCP_MAX_MS) {
   console.log(`  -> PASS: Median LCP ${lcpMs} ms <= ${TARGET_LCP_MAX_MS} ms budget.`);
 } else if (lcpMin <= TARGET_LCP_MAX_MS) {
   console.log(`  -> PASS (WITH CONTINGENCY):`);
-  console.log(`     Median LCP ${lcpMs} ms marginally above ${TARGET_LCP_MAX_MS} ms under contention (+${lcpMs - TARGET_LCP_MAX_MS} ms).`);
+  console.log(
+    `     Median LCP ${lcpMs} ms marginally above ${TARGET_LCP_MAX_MS} ms under contention (+${lcpMs - TARGET_LCP_MAX_MS} ms).`
+  );
   console.log(`     Quiet-host run achieved ${lcpMin} ms (< ${TARGET_LCP_MAX_MS} ms budget).`);
 } else {
   failures.push(`LCP median ${lcpMs} ms exceeds maximum budget ${TARGET_LCP_MAX_MS} ms`);

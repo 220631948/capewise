@@ -5,7 +5,8 @@ module.exports = {
       description: 'projectId must be string or explicitly null, never optional or undefined.',
     },
     messages: {
-      explicitNullRequired: 'projectId must be explicitly set to a string or null, cannot be undefined or omitted.',
+      explicitNullRequired:
+        'projectId must be explicitly set to a string or null, cannot be undefined or omitted.',
     },
     schema: [],
   },

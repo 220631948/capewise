@@ -78,7 +78,10 @@ test('PBI-049: Load Import — Clean 8760 Hourly Series', () => {
   assert.equal(result.summary.intervalResolutionMinutes, 60);
   assert.equal(result.summary.peakDemandKw, 2.5);
   assert.equal(result.summary.baseDemandKw, 0.8);
-  assert.ok(result.summary.totalAnnualConsumptionKwh > 10000, 'Total consumption should be calculated');
+  assert.ok(
+    result.summary.totalAnnualConsumptionKwh > 10000,
+    'Total consumption should be calculated'
+  );
 });
 
 test('PBI-049: Load Import — 15-Minute Sub-Hourly Normalization with Energy Conservation', () => {
@@ -96,9 +99,21 @@ test('PBI-049: Load Import — 15-Minute Sub-Hourly Normalization with Energy Co
   const result = LoadImportService.parseLoadCsv(csvContent, { intervalUnit: 'KWH' });
 
   assert.equal(result.valid, true);
-  assert.equal(result.intervals.length, 2, 'Should aggregate 8 15-min points into 2 hourly intervals');
-  assert.equal(result.intervals[0].consumptionKwh, 2.0, 'Hour 0 should equal sum of 4 15-min readings (0.5 * 4 = 2.0)');
-  assert.equal(result.intervals[1].consumptionKwh, 4.0, 'Hour 1 should equal sum of 4 15-min readings (1.0 * 4 = 4.0)');
+  assert.equal(
+    result.intervals.length,
+    2,
+    'Should aggregate 8 15-min points into 2 hourly intervals'
+  );
+  assert.equal(
+    result.intervals[0].consumptionKwh,
+    2.0,
+    'Hour 0 should equal sum of 4 15-min readings (0.5 * 4 = 2.0)'
+  );
+  assert.equal(
+    result.intervals[1].consumptionKwh,
+    4.0,
+    'Hour 1 should equal sum of 4 15-min readings (1.0 * 4 = 4.0)'
+  );
   assert.equal(result.summary?.intervalResolutionMinutes, 15);
 });
 
@@ -192,11 +207,20 @@ test('PBI-049: Financing Engine — Base 20-Year Lifecycle Cash Flows & Simple P
 
   // Simple payback check: R150,000 / ~R35,000-40,000 -> between 3.5 and 4.5 years
   assert.ok(metrics.simplePaybackYears !== null);
-  assert.ok(metrics.simplePaybackYears >= 3.5 && metrics.simplePaybackYears <= 4.5, `Simple payback should be ~4.1 years, got ${metrics.simplePaybackYears}`);
+  assert.ok(
+    metrics.simplePaybackYears >= 3.5 && metrics.simplePaybackYears <= 4.5,
+    `Simple payback should be ~4.1 years, got ${metrics.simplePaybackYears}`
+  );
 
   // Net Present Value check
-  assert.ok(metrics.netPresentValueZar > 150000, 'NPV should be positive and substantial for standard commercial return');
-  assert.ok(metrics.totalLifetimeNetBenefitZar > metrics.netPresentValueZar, 'Undiscounted lifetime net benefit > NPV');
+  assert.ok(
+    metrics.netPresentValueZar > 150000,
+    'NPV should be positive and substantial for standard commercial return'
+  );
+  assert.ok(
+    metrics.totalLifetimeNetBenefitZar > metrics.netPresentValueZar,
+    'Undiscounted lifetime net benefit > NPV'
+  );
 });
 
 test('PBI-049: Financing Engine — Battery Capital Replacement Schedule at Year 10 & Discounted Payback', () => {
@@ -221,10 +245,16 @@ test('PBI-049: Financing Engine — Battery Capital Replacement Schedule at Year
 
   assert.equal(y9.replacementCostZar, 0);
   assert.equal(y10.replacementCostZar, 45000);
-  assert.ok(y10.netCashFlowZar < y9.netCashFlowZar, 'Year 10 net cash flow should reflect replacement cost reduction');
+  assert.ok(
+    y10.netCashFlowZar < y9.netCashFlowZar,
+    'Year 10 net cash flow should reflect replacement cost reduction'
+  );
 
   assert.ok(metrics.discountedPaybackYears !== null);
-  assert.ok(metrics.discountedPaybackYears >= 4.5 && metrics.discountedPaybackYears <= 6.5, `Discounted payback should be ~5.2 years, got ${metrics.discountedPaybackYears}`);
+  assert.ok(
+    metrics.discountedPaybackYears >= 4.5 && metrics.discountedPaybackYears <= 6.5,
+    `Discounted payback should be ~5.2 years, got ${metrics.discountedPaybackYears}`
+  );
 });
 
 test('PBI-049: Financing Engine — Internal Rate of Return (IRR) Newton-Raphson Convergence', () => {
@@ -256,9 +286,17 @@ test('PBI-049: Financing Engine — Zero Savings / Non-Viable Project Edge Cases
 
   const metrics = SolarFinancingEngine.calculateFinancingMetrics(input);
 
-  assert.equal(metrics.simplePaybackYears, null, 'Payback should be null when break-even is never reached');
+  assert.equal(
+    metrics.simplePaybackYears,
+    null,
+    'Payback should be null when break-even is never reached'
+  );
   assert.equal(metrics.discountedPaybackYears, null);
-  assert.equal(metrics.internalRateOfReturnPercent, null, 'IRR should be null when returns are zero/negative');
+  assert.equal(
+    metrics.internalRateOfReturnPercent,
+    null,
+    'IRR should be null when returns are zero/negative'
+  );
   assert.ok(metrics.netPresentValueZar < 0, 'NPV must be negative');
 });
 
@@ -292,7 +330,10 @@ test('PBI-049: Financing Engine — 3x3 Sensitivity Analysis Matrix', () => {
 
   assert.ok(bestCase && worstCase);
   assert.ok(bestCase.npvZar > worstCase.npvZar, 'Best case NPV must exceed worst case NPV');
-  assert.ok((bestCase.simplePaybackYears ?? 99) < (worstCase.simplePaybackYears ?? 0), 'Best case payback must be faster');
+  assert.ok(
+    (bestCase.simplePaybackYears ?? 99) < (worstCase.simplePaybackYears ?? 0),
+    'Best case payback must be faster'
+  );
 });
 
 test('PBI-049: Decision D-12 Data Minimization & Privacy Verification', () => {

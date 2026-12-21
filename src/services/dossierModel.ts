@@ -72,10 +72,7 @@
  */
 
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
-import type {
-  UdzAmortizationResult,
-  UdzEligibilityResult,
-} from '@/types/tax';
+import type { UdzAmortizationResult, UdzEligibilityResult } from '@/types/tax';
 import { HeritageService } from '@/services/planning/HeritageService';
 import {
   DevelopmentRightsService,
@@ -129,34 +126,16 @@ const OFFICIAL_VALUE_KEYS = [
 ] as const;
 
 /** Parcel keys that may carry the erf extent area (square metres). */
-const AREA_KEYS = [
-  'SHAPE_Area',
-  'Shape_Area',
-  'Shape__Area',
-  'areaSqm',
-  'area',
-] as const;
+const AREA_KEYS = ['SHAPE_Area', 'Shape_Area', 'Shape__Area', 'areaSqm', 'area'] as const;
 
 /** Parcel keys that may carry a measured shoreline distance (kilometres). */
-const COAST_DISTANCE_KEYS = [
-  'distanceToCoastKm',
-  'distanceToCoast',
-  'coastDistanceKm',
-] as const;
+const COAST_DISTANCE_KEYS = ['distanceToCoastKm', 'distanceToCoast', 'coastDistanceKm'] as const;
 
 /** Parcel keys that may carry an explicit valuation history series. */
-const HISTORY_SERIES_KEYS = [
-  'valuationHistory',
-  'historicalTrends',
-  'valueHistory',
-] as const;
+const HISTORY_SERIES_KEYS = ['valuationHistory', 'historicalTrends', 'valueHistory'] as const;
 
 /** Parcel keys that may carry a caller-supplied annual growth rate (decimal). */
-const GROWTH_RATE_KEYS = [
-  'annualGrowthRatePa',
-  'growthRatePa',
-  'valuationGrowthRate',
-] as const;
+const GROWTH_RATE_KEYS = ['annualGrowthRatePa', 'growthRatePa', 'valuationGrowthRate'] as const;
 
 /** Years of backfill preceding the anchor year for estimated trajectories. */
 const HISTORY_BACKFILL_YEARS = 5;
@@ -215,18 +194,12 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
   void lngLat;
   const source = properties && typeof properties === 'object' ? properties : {};
 
-  const erfNumber = asDisplayString(
-    source.erfNumber ?? source.ERF_NO ?? source.OBJECTID,
-    'N/A',
-  );
+  const erfNumber = asDisplayString(source.erfNumber ?? source.ERF_NO ?? source.OBJECTID, 'N/A');
   const allotmentArea = asDisplayString(
     source.allotmentArea ?? source.ALLOTMENT_,
-    'Cape Town Metro',
+    'Cape Town Metro'
   );
-  const zoningCode = asDisplayString(
-    source.zoning ?? source.ZONING ?? source.INT_ZONE_C,
-    'N/A',
-  );
+  const zoningCode = asDisplayString(source.zoning ?? source.ZONING ?? source.INT_ZONE_C, 'N/A');
 
   const officialValueZar = firstFiniteNumber(source, OFFICIAL_VALUE_KEYS);
   const areaSqm = firstFiniteNumber(source, AREA_KEYS);
@@ -235,8 +208,7 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
   // The ONLY permitted risk signal: flood-flag derivation. Anything else —
   // including ERF digits — must not influence risk.
   const zoningText = zoningCode === 'N/A' ? '' : zoningCode;
-  const isFloodFlag =
-    zoningText.includes('OS') || source.floodRisk === 'High';
+  const isFloodFlag = zoningText.includes('OS') || source.floodRisk === 'High';
   const riskScore = isFloodFlag ? FLOOD_FLAG_RISK_SCORE : null;
   const riskTrend: DossierRiskTrend = isFloodFlag ? 'High' : 'unknown';
 
@@ -252,19 +224,14 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
       const rate = firstFiniteNumber(source, GROWTH_RATE_KEYS);
       if (rate !== null && rate > -1 && rate < 5) {
         const anchorYear = new Date().getFullYear();
-        history = Array.from(
-          { length: HISTORY_BACKFILL_YEARS + 1 },
-          (_, index) => {
-            const year = anchorYear - HISTORY_BACKFILL_YEARS + index;
-            return {
-              year,
-              value: Math.round(
-                officialValueZar * Math.pow(1 + rate, year - anchorYear),
-              ),
-              estimated: year !== anchorYear,
-            };
-          },
-        );
+        history = Array.from({ length: HISTORY_BACKFILL_YEARS + 1 }, (_, index) => {
+          const year = anchorYear - HISTORY_BACKFILL_YEARS + index;
+          return {
+            year,
+            value: Math.round(officialValueZar * Math.pow(1 + rate, year - anchorYear)),
+            estimated: year !== anchorYear,
+          };
+        });
       }
     }
   }
@@ -284,9 +251,7 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
       risk: isFloodFlag ? 'derived-flood-flag' : 'unknown',
       coast: distanceToCoastKm !== null ? 'measured' : 'unknown',
       history:
-        officialValueZar !== null && history.length > 0
-          ? 'official-anchored'
-          : 'unavailable',
+        officialValueZar !== null && history.length > 0 ? 'official-anchored' : 'unavailable',
     },
   };
 }
@@ -334,10 +299,7 @@ function isValidWgs84Coord(lngLat: unknown): lngLat is [number, number] {
  * Invalid or missing coords yield coordValid false with nulls — never
  * throws, never invents eligibility or figures.
  */
-export function buildTaxSection(
-  properties: any,
-  lngLat: [number, number],
-): DossierTaxSection {
+export function buildTaxSection(properties: any, lngLat: [number, number]): DossierTaxSection {
   void properties;
   if (!isValidWgs84Coord(lngLat)) {
     return {
@@ -403,7 +365,7 @@ export interface DossierPlanningSection {
 export function buildPlanningSection(
   properties: any,
   lngLat: [number, number],
-  options?: import('@/services/planning/HeritageService').HeritageCheckOptions,
+  options?: import('@/services/planning/HeritageService').HeritageCheckOptions
 ): DossierPlanningSection {
   if (!isValidWgs84Coord(lngLat)) {
     return {
@@ -436,16 +398,13 @@ export function buildPlanningSection(
   const yearBuiltCandidate =
     options?.yearBuilt !== undefined
       ? options.yearBuilt
-      : properties?.yearBuilt ??
-        properties?.constructionYear ??
-        properties?.YEAR_BUILT ??
-        null;
+      : (properties?.yearBuilt ?? properties?.constructionYear ?? properties?.YEAR_BUILT ?? null);
   const rawYearNum =
     typeof yearBuiltCandidate === 'number'
       ? yearBuiltCandidate
       : typeof yearBuiltCandidate === 'string' && yearBuiltCandidate.trim() !== ''
-      ? Number(yearBuiltCandidate)
-      : null;
+        ? Number(yearBuiltCandidate)
+        : null;
   const parsedYearBuilt =
     typeof rawYearNum === 'number' && Number.isFinite(rawYearNum) && rawYearNum > 0
       ? Math.round(rawYearNum)
@@ -470,7 +429,7 @@ export function buildPlanningSection(
 /** HPOZ heritage status guarded so dossier rendering never throws. */
 function safeCheckHeritage(
   coord: [number, number],
-  options?: import('@/services/planning/HeritageService').HeritageCheckOptions,
+  options?: import('@/services/planning/HeritageService').HeritageCheckOptions
 ): ReturnType<typeof HeritageService.checkHeritageStatus> | null {
   try {
     return HeritageService.checkHeritageStatus(coord, options);
@@ -482,7 +441,7 @@ function safeCheckHeritage(
 /** DMS 2015 development rights guarded so dossier rendering never throws. */
 function safeEvaluateDevelopmentRights(
   zoningCode: string,
-  erfAreaSqm: number,
+  erfAreaSqm: number
 ): DevelopmentRightsResult | null {
   try {
     return DevelopmentRightsService.evaluateDevelopmentRights({
@@ -493,4 +452,3 @@ function safeEvaluateDevelopmentRights(
     return null;
   }
 }
-

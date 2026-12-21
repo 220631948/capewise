@@ -93,12 +93,14 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
   // Register the archive when the component mounts (per-component SAS URL)
   useEffect(() => {
     if (!archiveAdded && archiveUrl) {
-      addPmtilesArchive(archiveUrl, archiveName).then(() => {
-        setArchiveAdded(true);
-      }).catch(() => {
-        // addPmtilesArchive logs its own error; keep UI in a usable state
-        setArchiveAdded(false);
-      });
+      addPmtilesArchive(archiveUrl, archiveName)
+        .then(() => {
+          setArchiveAdded(true);
+        })
+        .catch(() => {
+          // addPmtilesArchive logs its own error; keep UI in a usable state
+          setArchiveAdded(false);
+        });
     }
   }, [archiveUrl, archiveName, archiveAdded]);
 
@@ -111,19 +113,25 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
     setOpacity(parseFloat(e.target.value));
   }, []);
 
-  const handleMinZoomChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = parseInt(e.target.value, 10);
-    if (!isNaN(v) && v <= currentMaxZoom) {
-      setCurrentMinZoom(v);
-    }
-  }, [currentMaxZoom]);
+  const handleMinZoomChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = parseInt(e.target.value, 10);
+      if (!isNaN(v) && v <= currentMaxZoom) {
+        setCurrentMinZoom(v);
+      }
+    },
+    [currentMaxZoom]
+  );
 
-  const handleMaxZoomChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = parseInt(e.target.value, 10);
-    if (!isNaN(v) && v >= currentMinZoom) {
-      setCurrentMaxZoom(v);
-    }
-  }, [currentMinZoom]);
+  const handleMaxZoomChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = parseInt(e.target.value, 10);
+      if (!isNaN(v) && v >= currentMinZoom) {
+        setCurrentMaxZoom(v);
+      }
+    },
+    [currentMinZoom]
+  );
 
   // Attribution text
   const attributionText = archiveName || 'Cadastral Parcels (PMTiles)';
@@ -133,7 +141,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
   return (
     <div
       className={cn(
-        "bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-300 rounded-2xl p-2 shadow-xl pointer-events-auto flex flex-col gap-1.5",
+        'bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-300 rounded-2xl p-2 shadow-xl pointer-events-auto flex flex-col gap-1.5',
         className
       )}
     >
@@ -153,17 +161,17 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
           onClick={handleToggle}
           disabled={!isConfigured}
           className={cn(
-            "flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer",
+            'flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer',
             isEnabled
-              ? "bg-primary-50/60 dark:bg-primary-900/20 border-primary-500/30 text-primary-700 dark:text-primary-300 font-semibold"
-              : "border-transparent text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900"
+              ? 'bg-primary-50/60 dark:bg-primary-900/20 border-primary-500/30 text-primary-700 dark:text-primary-300 font-semibold'
+              : 'border-transparent text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900'
           )}
           aria-pressed={isEnabled}
-          title={isEnabled ? "Hide cadastral parcels" : "Show cadastral parcels"}
+          title={isEnabled ? 'Hide cadastral parcels' : 'Show cadastral parcels'}
         >
           {isEnabled ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
           <span className="text-[10px] font-bold tracking-wider">
-            {isEnabled ? "Parcels On" : "Parcels Off"}
+            {isEnabled ? 'Parcels On' : 'Parcels Off'}
           </span>
         </button>
 
@@ -172,13 +180,13 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
             onClick={handleToggle}
             disabled={!isConfigured || !isEnabled}
             className={cn(
-              "w-8 h-8 rounded-lg flex items-center justify-center transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer",
+              'w-8 h-8 rounded-lg flex items-center justify-center transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer',
               isEnabled
-                ? "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
-                : "border-transparent text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200"
+                ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                : 'border-transparent text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200'
             )}
-            title={isEnabled ? "Hide cadastral parcels" : "Show cadastral parcels"}
-            aria-label={isEnabled ? "Hide cadastral parcels" : "Show cadastral parcels"}
+            title={isEnabled ? 'Hide cadastral parcels' : 'Show cadastral parcels'}
+            aria-label={isEnabled ? 'Hide cadastral parcels' : 'Show cadastral parcels'}
           >
             {isEnabled ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
@@ -191,7 +199,9 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
           {/* Opacity */}
           <div className="flex items-center gap-2">
             <Layers className="w-3 h-3 text-surface-500 shrink-0" />
-            <label className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 w-16">Opacity</label>
+            <label className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 w-16">
+              Opacity
+            </label>
             <input
               type="range"
               min="0"
@@ -200,8 +210,8 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
               value={opacity}
               onChange={handleOpacityChange}
               className={cn(
-                "w-24 h-1 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer",
-                "accent-primary-500"
+                'w-24 h-1 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer',
+                'accent-primary-500'
               )}
             />
             <span className="text-[10px] font-mono text-surface-500 w-10">
@@ -212,7 +222,9 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
           {/* Zoom range */}
           <div className="flex items-center gap-2">
             <ZoomIn className="w-3 h-3 text-surface-500 shrink-0" />
-            <label className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 w-16">Zoom Range</label>
+            <label className="text-[10px] font-semibold text-surface-700 dark:text-surface-300 w-16">
+              Zoom Range
+            </label>
             <div className="flex-1 flex gap-1">
               <input
                 type="number"
@@ -237,7 +249,10 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
           {/* Attribution */}
           <div className="flex items-center gap-1">
             <CreditCard className="w-3 h-3 text-surface-500 shrink-0" />
-            <span className="text-[9px] text-surface-500 dark:text-surface-400 truncate" title={attributionText}>
+            <span
+              className="text-[9px] text-surface-500 dark:text-surface-400 truncate"
+              title={attributionText}
+            >
               {attributionText}
             </span>
           </div>

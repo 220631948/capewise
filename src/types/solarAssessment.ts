@@ -33,14 +33,7 @@
 export type DistributorBranch = 'coct' | 'eskom' | 'both';
 
 export type AssessmentStage =
-  | 'pvgis'
-  | 'astronomy'
-  | 'dispatch'
-  | 'financing'
-  | 'permissions'
-  | 'manifest'
-  | 'seal'
-  | 'pdf';
+  'pvgis' | 'astronomy' | 'dispatch' | 'financing' | 'permissions' | 'manifest' | 'seal' | 'pdf';
 
 export type AssessmentStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 

@@ -15,9 +15,7 @@
 export type BlockerSeverity = 'FATAL_BLOCKER' | 'CONDITIONAL_GATE';
 
 export type BlockerEvidenceStatus =
-  | 'USER_SUPPLIED_UNVERIFIED'
-  | 'SERVER_VERIFIED_SPATIAL'
-  | 'DEMO_FIXTURE_SPATIAL';
+  'USER_SUPPLIED_UNVERIFIED' | 'SERVER_VERIFIED_SPATIAL' | 'DEMO_FIXTURE_SPATIAL';
 
 export type AssessmentVerdict =
   | 'PROVISIONAL_SCENARIO_CAP'
@@ -141,8 +139,8 @@ export class StatutoryHardBlockerService {
     // 1. Heritage: Grade 1 or 2 Declared Site / HPOZ Demolition Ban (FATAL_BLOCKER)
     const isHeritageFatal = Boolean(
       context?.isHeritageGrade1Or2 ||
-        (context?.isHeritageProtected && isDeclaredGrade(context?.heritageGrade)) ||
-        (screenerHeritageTriggered && isDeclaredGrade(heritageScreener?.grade))
+      (context?.isHeritageProtected && isDeclaredGrade(context?.heritageGrade)) ||
+      (screenerHeritageTriggered && isDeclaredGrade(heritageScreener?.grade))
     );
 
     findings.push({
@@ -162,14 +160,13 @@ export class StatutoryHardBlockerService {
     const screenerStructureAge =
       heritageScreener?.structureAgeYears ?? heritageScreener?.section34?.ageYears;
     const screenerAge60 =
-      heritageScreener?.isStructureAge60Plus ??
-      heritageScreener?.section34?.isStructureAge60Plus;
+      heritageScreener?.isStructureAge60Plus ?? heritageScreener?.section34?.isStructureAge60Plus;
     const isHeritageSec34 = Boolean(
       !isHeritageFatal &&
-        (context?.isStructureAge60Plus ||
-          (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60) ||
-          screenerAge60 === true ||
-          (screenerStructureAge !== undefined && screenerStructureAge >= 60))
+      (context?.isStructureAge60Plus ||
+        (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60) ||
+        screenerAge60 === true ||
+        (screenerStructureAge !== undefined && screenerStructureAge >= 60))
     );
 
     findings.push({
@@ -188,7 +185,7 @@ export class StatutoryHardBlockerService {
     // 3. Coastal: Seaward of High-Risk Hazard / Wave Run-Up Line (FATAL_BLOCKER)
     const isCoastalFatal = Boolean(
       context?.isCoastalHazardZone ||
-        (screenerHazardIntersects && screenerHazardTypes.includes('COASTAL_HIGH_HAZARD'))
+      (screenerHazardIntersects && screenerHazardTypes.includes('COASTAL_HIGH_HAZARD'))
     );
 
     findings.push({
@@ -208,8 +205,8 @@ export class StatutoryHardBlockerService {
     // 4. Coastal: 100m Coastal Protection Zone (CPZ, Landward of Hazard) (CONDITIONAL_GATE)
     const isCoastalCpz = Boolean(
       !isCoastalFatal &&
-        (context?.isCoastalSetbackZone ||
-          (screenerHazardIntersects && screenerHazardTypes.includes('COASTAL_CPZ')))
+      (context?.isCoastalSetbackZone ||
+        (screenerHazardIntersects && screenerHazardTypes.includes('COASTAL_CPZ')))
     );
 
     findings.push({
@@ -229,7 +226,7 @@ export class StatutoryHardBlockerService {
     // 5. Stormwater: 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
     const isFloodFatal = Boolean(
       context?.isFloodLineHazard ||
-        (screenerHazardIntersects && screenerHazardTypes.includes('100YR_FLOOD'))
+      (screenerHazardIntersects && screenerHazardTypes.includes('100YR_FLOOD'))
     );
 
     findings.push({
@@ -264,11 +261,11 @@ export class StatutoryHardBlockerService {
     // 7. Infrastructure: Sewer Moratorium (Density-Dependent: FATAL vs CONDITIONAL)
     const inSewerMoratorium = Boolean(
       context?.hasCriticalInfrastructureMoratorium ||
-        context?.infrastructureTier === 'CRITICAL_MORATORIUM'
+      context?.infrastructureTier === 'CRITICAL_MORATORIUM'
     );
     const addsDensity = Boolean(
       (proposal?.additionalUnits !== undefined && proposal.additionalUnits > 0) ||
-        (proposal?.additionalFar !== undefined && proposal.additionalFar > 0)
+      (proposal?.additionalFar !== undefined && proposal.additionalFar > 0)
     );
 
     const isSewerFatal = inSewerMoratorium && addsDensity;
@@ -379,14 +376,14 @@ export class StatutoryHardBlockerService {
     const hasCoastalAttested = context?.isCoastalHazardZone !== undefined;
     const hasFloodAttested = context?.isFloodLineHazard !== undefined;
     const hasCoreLayerEvidence =
-      Boolean(context?.subScreeners) || (hasHeritageAttested && hasCoastalAttested && hasFloodAttested);
+      Boolean(context?.subScreeners) ||
+      (hasHeritageAttested && hasCoastalAttested && hasFloodAttested);
 
     if (hasFatalBlocker) {
       scoreCap = 25;
       if (evidenceStatus === 'SERVER_VERIFIED_SPATIAL') {
         verdict = 'AUTHORITATIVE_FATAL_BLOCKER';
-        approvalPathway =
-          'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development';
+        approvalPathway = 'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development';
       } else {
         verdict = 'PROVISIONAL_SCENARIO_CAP';
         approvalPathway =
@@ -477,22 +474,17 @@ export async function handleStatutoryBlockerRequest(
     // Fail-closed Bearer authentication guard
     const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
     const bearerToken =
-      typeof authHeader === 'string'
-        ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-        : undefined;
+      typeof authHeader === 'string' ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1] : undefined;
 
     const middlewareUid = req.auth?.decodedToken?.uid;
     let evaluatorUid =
-      typeof middlewareUid === 'string' && middlewareUid.trim()
-        ? middlewareUid
-        : undefined;
+      typeof middlewareUid === 'string' && middlewareUid.trim() ? middlewareUid : undefined;
 
     if (!evaluatorUid) {
       if (!bearerToken) {
         res.status(401).json({
           success: false,
-          error:
-            'Authentication required. Missing or malformed Bearer authorization token.',
+          error: 'Authentication required. Missing or malformed Bearer authorization token.',
           code: 'UNAUTHENTICATED',
         });
         return;
@@ -557,10 +549,7 @@ export async function handleStatutoryBlockerRequest(
     // If parcel exists in parcelsStore, augment server-verified evidence
     if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
       const found = deps.parcelsStore.find(
-        (p) =>
-          p.sg26 === cleanSg26 ||
-          p.id === cleanSg26 ||
-          p.properties?.SG26 === cleanSg26
+        (p) => p.sg26 === cleanSg26 || p.id === cleanSg26 || p.properties?.SG26 === cleanSg26
       );
       if (found) {
         const props = found.properties || found;
@@ -574,7 +563,7 @@ export async function handleStatutoryBlockerRequest(
           hasRoadReservation: Boolean(props.hasRoadReservation),
           hasCriticalInfrastructureMoratorium: Boolean(
             props.hasCriticalInfrastructureMoratorium ??
-              props.infrastructureTier === 'CRITICAL_MORATORIUM'
+            props.infrastructureTier === 'CRITICAL_MORATORIUM'
           ),
           slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
           isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
@@ -587,11 +576,7 @@ export async function handleStatutoryBlockerRequest(
       }
     }
 
-    const assessment = StatutoryHardBlockerService.evaluate(
-      cleanSg26,
-      spatialContext,
-      proposal
-    );
+    const assessment = StatutoryHardBlockerService.evaluate(cleanSg26, spatialContext, proposal);
 
     res.status(200).json({
       success: true,
@@ -605,4 +590,3 @@ export async function handleStatutoryBlockerRequest(
     });
   }
 }
-

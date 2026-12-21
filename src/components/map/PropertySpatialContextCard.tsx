@@ -72,7 +72,7 @@ import {
   Wind,
   Trees,
   Info,
-  Satellite
+  Satellite,
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -80,7 +80,7 @@ import { Badge } from '@/components/ui/Badge';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 import {
   PropertySpatialDossier,
-  propertySpatialContextService
+  propertySpatialContextService,
 } from '@/services/geospatialProviders/PropertySpatialContextService';
 import { ErfRecord } from '@/types/spatial';
 import { auth } from '@/lib/firebase';
@@ -93,7 +93,7 @@ interface PropertySpatialContextCardProps {
 
 export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProps> = ({
   feature,
-  className
+  className,
 }) => {
   const [dossier, setDossier] = useState<PropertySpatialDossier | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -106,27 +106,32 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
     ? Array.isArray(feature.center)
       ? feature.center[0]
       : ((feature.center as { lng?: number; lon?: number; longitude?: number }).lng ??
-         (feature.center as { lng?: number; lon?: number; longitude?: number }).lon ??
-         (feature.center as { lng?: number; lon?: number; longitude?: number }).longitude)
-    : (featAny?.centroidLng as number | undefined) ??
+        (feature.center as { lng?: number; lon?: number; longitude?: number }).lon ??
+        (feature.center as { lng?: number; lon?: number; longitude?: number }).longitude)
+    : ((featAny?.centroidLng as number | undefined) ??
       (featAny?.longitude as number | undefined) ??
-      (featAny?.lng as number | undefined);
+      (featAny?.lng as number | undefined));
 
   const centerLat: number | undefined = feature?.center
     ? Array.isArray(feature.center)
       ? feature.center[1]
       : ((feature.center as { lat?: number; latitude?: number }).lat ??
-         (feature.center as { lat?: number; latitude?: number }).latitude)
-    : (featAny?.centroidLat as number | undefined) ??
+        (feature.center as { lat?: number; latitude?: number }).latitude)
+    : ((featAny?.centroidLat as number | undefined) ??
       (featAny?.latitude as number | undefined) ??
-      (featAny?.lat as number | undefined);
+      (featAny?.lat as number | undefined));
 
   useEffect(() => {
     let isCurrent = true;
     const abortController = new AbortController();
 
     async function executeLoad() {
-      if (centerLon === undefined || centerLat === undefined || !Number.isFinite(centerLon) || !Number.isFinite(centerLat)) {
+      if (
+        centerLon === undefined ||
+        centerLat === undefined ||
+        !Number.isFinite(centerLon) ||
+        !Number.isFinite(centerLat)
+      ) {
         setDossier(null);
         return;
       }
@@ -134,7 +139,9 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       // Strict Null-Island [0,0] guardrail
       if (Math.abs(centerLon) < 0.001 && Math.abs(centerLat) < 0.001) {
         if (isCurrent) {
-          setError('Coordinates locate to Null-Island [0,0]. Spatial context calculation rejected.');
+          setError(
+            'Coordinates locate to Null-Island [0,0]. Spatial context calculation rejected.'
+          );
           setDossier(null);
           setIsLoading(false);
         }
@@ -160,7 +167,10 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             typeof (AbortSignal as any).any === 'function' &&
             typeof AbortSignal.timeout === 'function'
           ) {
-            combinedSignal = (AbortSignal as any).any([abortController.signal, AbortSignal.timeout(6000)]);
+            combinedSignal = (AbortSignal as any).any([
+              abortController.signal,
+              AbortSignal.timeout(6000),
+            ]);
           }
         } catch {
           combinedSignal = abortController.signal;
@@ -182,9 +192,9 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             address,
             suburb,
             zoningCode,
-            marketValuationZar
+            marketValuationZar,
           }),
-          signal: combinedSignal
+          signal: combinedSignal,
         });
 
         if (response.ok) {
@@ -208,14 +218,15 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             address,
             suburb,
             zoningCode,
-            marketValuationZar
+            marketValuationZar,
           });
           if (isCurrent) {
             setDossier(directDossier);
           }
         } catch (fallbackErr: unknown) {
           if (isCurrent) {
-            const msg = fallbackErr instanceof Error ? fallbackErr.message : 'Context assembly failed';
+            const msg =
+              fallbackErr instanceof Error ? fallbackErr.message : 'Context assembly failed';
             setError(msg);
           }
         }
@@ -241,7 +252,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
     feature?.suburb,
     feature?.zoning,
     feature?.lastValuation,
-    reloadTrigger
+    reloadTrigger,
   ]);
 
   if (!feature || centerLon === undefined || centerLat === undefined) {
@@ -278,7 +289,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setReloadTrigger(prev => prev + 1)}
+            onClick={() => setReloadTrigger((prev) => prev + 1)}
             disabled={isLoading}
             className="h-7 w-7 p-0 text-surface-500 hover:text-surface-900"
             title="Refresh spatial feeds"
@@ -304,7 +315,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         <Card className="p-3 bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           <span className="flex-1">{error}</span>
-          <Button variant="ghost" size="sm" onClick={() => setReloadTrigger(prev => prev + 1)} className="text-xs font-semibold underline p-0 h-auto">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setReloadTrigger((prev) => prev + 1)}
+            className="text-xs font-semibold underline p-0 h-auto"
+          >
             Retry
           </Button>
         </Card>
@@ -327,7 +343,11 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             </span>
             <span className="text-xs text-surface-400 font-medium">/ 100</span>
             <span className="text-[11px] font-medium text-surface-600 ml-2">
-              {compositeScore >= 80 ? 'Low Hazard · High Connectivity' : compositeScore >= 65 ? 'Balanced Urban Context' : 'Elevated Hazard Vulnerability'}
+              {compositeScore >= 80
+                ? 'Low Hazard · High Connectivity'
+                : compositeScore >= 65
+                  ? 'Balanced Urban Context'
+                  : 'Elevated Hazard Vulnerability'}
             </span>
           </div>
         </div>
@@ -335,13 +355,18 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         <div className="flex flex-col items-end gap-1">
           <div className="flex items-center gap-1 text-[10px] text-surface-500 font-mono">
             <span>Flood Index:</span>
-            <span className={cn(
-              'font-bold px-1.5 py-0.5 rounded text-[9px]',
-              floodIndex === 'HIGH' ? 'bg-rose-500/20 text-rose-700 dark:text-rose-400' :
-              floodIndex === 'ELEVATED' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' :
-              floodIndex === 'MODERATE' ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
-              'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
-            )}>
+            <span
+              className={cn(
+                'font-bold px-1.5 py-0.5 rounded text-[9px]',
+                floodIndex === 'HIGH'
+                  ? 'bg-rose-500/20 text-rose-700 dark:text-rose-400'
+                  : floodIndex === 'ELEVATED'
+                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                    : floodIndex === 'MODERATE'
+                      ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400'
+                      : 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+              )}
+            >
               {floodIndex}
             </span>
           </div>
@@ -362,21 +387,30 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           </div>
           {eo && (
             <div className="flex items-center gap-1.5">
-              <span className={cn(
-                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
-                eo.lifecycleStatus === 'LIVE' ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400' :
-                eo.lifecycleStatus === 'RECENT' ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
-                'bg-amber-500/20 text-amber-700 dark:text-amber-400'
-              )}>
+              <span
+                className={cn(
+                  'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                  eo.lifecycleStatus === 'LIVE'
+                    ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400'
+                    : eo.lifecycleStatus === 'RECENT'
+                      ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400'
+                      : 'bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                )}
+              >
                 {eo.lifecycleStatus}
               </span>
-              <span className={cn(
-                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
-                eo.canopyHealthRating === 'EXCELLENT' ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400' :
-                eo.canopyHealthRating === 'MODERATE' ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
-                eo.canopyHealthRating === 'SPARSE' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' :
-                'bg-rose-500/20 text-rose-700 dark:text-rose-400'
-              )}>
+              <span
+                className={cn(
+                  'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                  eo.canopyHealthRating === 'EXCELLENT'
+                    ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400'
+                    : eo.canopyHealthRating === 'MODERATE'
+                      ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400'
+                      : eo.canopyHealthRating === 'SPARSE'
+                        ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                        : 'bg-rose-500/20 text-rose-700 dark:text-rose-400'
+                )}
+              >
                 {eo.canopyHealthRating} CANOPY
               </span>
             </div>
@@ -387,7 +421,9 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-[10px] text-surface-500 font-medium">Vegetation Index (NDVI):</span>
+                <span className="text-[10px] text-surface-500 font-medium">
+                  Vegetation Index (NDVI):
+                </span>
                 <span className="text-sm font-extrabold text-surface-900 ml-1.5">
                   {eo.ndvi.toFixed(2)}
                 </span>
@@ -404,12 +440,17 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <div
                 className={cn(
                   'h-full rounded-full transition-[color,background-color,border-color,opacity,transform] duration-300',
-                  eo.ndvi > 0.5 ? 'bg-emerald-500' :
-                  eo.ndvi >= 0.3 ? 'bg-lime-500' :
-                  eo.ndvi >= 0.1 ? 'bg-amber-500' :
-                  'bg-rose-500'
+                  eo.ndvi > 0.5
+                    ? 'bg-emerald-500'
+                    : eo.ndvi >= 0.3
+                      ? 'bg-lime-500'
+                      : eo.ndvi >= 0.1
+                        ? 'bg-amber-500'
+                        : 'bg-rose-500'
                 )}
-                style={{ width: `${Math.max(5, Math.min(100, Math.round(((eo.ndvi + 1) / 2) * 100)))}%` }}
+                style={{
+                  width: `${Math.max(5, Math.min(100, Math.round(((eo.ndvi + 1) / 2) * 100)))}%`,
+                }}
               />
             </div>
 
@@ -419,10 +460,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
             <div className="flex flex-wrap items-center justify-between text-[10px] text-surface-500 dark:text-surface-400 pt-1 border-t border-surface-200">
               <span>
-                Acquired: {new Date(eo.acquisitionDate).toLocaleDateString()} · {eo.cloudCoverPercent.toFixed(1)}% cloud
+                Acquired: {new Date(eo.acquisitionDate).toLocaleDateString()} ·{' '}
+                {eo.cloudCoverPercent.toFixed(1)}% cloud
               </span>
               <span>
-                Burn Scar Risk: <span className="font-semibold text-surface-700">{eo.burnScarRiskTier}</span>
+                Burn Scar Risk:{' '}
+                <span className="font-semibold text-surface-700">{eo.burnScarRiskTier}</span>
               </span>
             </div>
 
@@ -430,15 +473,19 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <div className="text-[10px] p-1.5 rounded bg-blue-500/10 border border-blue-500/20 text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
                 <Info className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                 <span>
-                  Recent scene exceeded 15% cloud cover ({eo.originalScene?.cloudCoverPercent.toFixed(1)}%).
-                  Fell back to clear scene ({eo.cloudCoverPercent.toFixed(1)}% cloud) from {new Date(eo.acquisitionDate).toLocaleDateString()}.
+                  Recent scene exceeded 15% cloud cover (
+                  {eo.originalScene?.cloudCoverPercent.toFixed(1)}%). Fell back to clear scene (
+                  {eo.cloudCoverPercent.toFixed(1)}% cloud) from{' '}
+                  {new Date(eo.acquisitionDate).toLocaleDateString()}.
                 </span>
               </div>
             )}
           </div>
         ) : (
           <div className="text-[10px] text-surface-400 italic py-1">
-            {isLoading ? 'Querying STAC Sentinel-2 L2A multispectral scenes…' : 'Earth Observation feed idle'}
+            {isLoading
+              ? 'Querying STAC Sentinel-2 L2A multispectral scenes…'
+              : 'Earth Observation feed idle'}
           </div>
         )}
       </Card>
@@ -463,9 +510,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
           {weather ? (
             <div className="space-y-1 text-[11px]">
-              <p className="font-semibold text-surface-800">
-                {weather.conditionDescription}
-              </p>
+              <p className="font-semibold text-surface-800">{weather.conditionDescription}</p>
               <div className="grid grid-cols-2 gap-1 text-[10px] text-surface-500 dark:text-surface-400 pt-0.5">
                 <span className="flex items-center gap-1">
                   <Waves className="w-3 h-3 text-blue-500" />
@@ -494,13 +539,18 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </span>
             </div>
             {fireRisk && (
-              <span className={cn(
-                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
-                fireRisk.wuiRiskTier === 'EXTREME' ? 'bg-rose-500/20 text-rose-700 dark:text-rose-400' :
-                fireRisk.wuiRiskTier === 'HIGH' ? 'bg-orange-500/20 text-orange-700 dark:text-orange-400' :
-                fireRisk.wuiRiskTier === 'MODERATE' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' :
-                'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
-              )}>
+              <span
+                className={cn(
+                  'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                  fireRisk.wuiRiskTier === 'EXTREME'
+                    ? 'bg-rose-500/20 text-rose-700 dark:text-rose-400'
+                    : fireRisk.wuiRiskTier === 'HIGH'
+                      ? 'bg-orange-500/20 text-orange-700 dark:text-orange-400'
+                      : fireRisk.wuiRiskTier === 'MODERATE'
+                        ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                        : 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                )}
+              >
                 {fireRisk.wuiRiskTier} WUI
               </span>
             )}
@@ -514,7 +564,8 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                   : 'No active hotspots within 25km'}
               </p>
               <div className="text-[10px] text-surface-500 dark:text-surface-400">
-                {fireRisk.activeFireCountRegional} regional detections · {fireRisk.seasonalContext.slice(0, 32)}…
+                {fireRisk.activeFireCountRegional} regional detections ·{' '}
+                {fireRisk.seasonalContext.slice(0, 32)}…
               </div>
             </div>
           ) : (
@@ -574,11 +625,16 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
           {transit ? (
             <div className="space-y-1 text-[11px]">
-              <p className="text-surface-800 font-medium truncate" title={transit.nearestTransitStop?.name || 'Local Stop'}>
-                Nearest: {transit.nearestTransitStop?.name || 'Stop within corridor'} ({transit.nearestTransitStop?.distanceMeters ?? '<500'}m)
+              <p
+                className="text-surface-800 font-medium truncate"
+                title={transit.nearestTransitStop?.name || 'Local Stop'}
+              >
+                Nearest: {transit.nearestTransitStop?.name || 'Stop within corridor'} (
+                {transit.nearestTransitStop?.distanceMeters ?? '<500'}m)
               </p>
               <div className="text-[10px] text-surface-500 dark:text-surface-400">
-                {transit.busStopsCount500m} stops (&lt;500m) · {transit.walkabilityAssessment.replace('_', ' ')}
+                {transit.busStopsCount500m} stops (&lt;500m) ·{' '}
+                {transit.walkabilityAssessment.replace('_', ' ')}
               </div>
             </div>
           ) : (
@@ -599,13 +655,18 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             </div>
             {eo && (
               <div className="flex items-center gap-1.5">
-                <span className={cn(
-                  'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase font-mono',
-                  eo.ndvi >= 0.4 ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400' :
-                  eo.ndvi >= 0.2 ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
-                  eo.ndvi >= 0.1 ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' :
-                  'bg-rose-500/20 text-rose-700 dark:text-rose-400'
-                )}>
+                <span
+                  className={cn(
+                    'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase font-mono',
+                    eo.ndvi >= 0.4
+                      ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400'
+                      : eo.ndvi >= 0.2
+                        ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400'
+                        : eo.ndvi >= 0.1
+                          ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                          : 'bg-rose-500/20 text-rose-700 dark:text-rose-400'
+                  )}
+                >
                   NDVI {eo.ndvi.toFixed(2)}
                 </span>
                 <Badge variant="outline" className="text-[9px] px-1.5 py-0 uppercase">
@@ -619,10 +680,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <div className="space-y-1.5 text-[11px]">
               <div className="flex items-center justify-between flex-wrap gap-1">
                 <span className="font-semibold text-surface-800">
-                  {eo.canopyHealthRating} Canopy · {eo.urbanHeatResilienceIndex} Heat Resilience · {eo.burnScarRiskTier} Burn Risk
+                  {eo.canopyHealthRating} Canopy · {eo.urbanHeatResilienceIndex} Heat Resilience ·{' '}
+                  {eo.burnScarRiskTier} Burn Risk
                 </span>
                 <span className="text-[10px] font-mono text-surface-500 dark:text-surface-400">
-                  {new Date(eo.acquisitionDate).toLocaleDateString()} ({eo.cloudCoverPercent.toFixed(1)}% cloud)
+                  {new Date(eo.acquisitionDate).toLocaleDateString()} (
+                  {eo.cloudCoverPercent.toFixed(1)}% cloud)
                 </span>
               </div>
               <p className="text-[10px] text-surface-600 dark:text-surface-400 leading-relaxed font-light">
@@ -630,7 +693,8 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </p>
               {eo.fallbackApplied && (
                 <div className="text-[10px] text-amber-600 dark:text-amber-400 font-mono">
-                  Cloud-cover fallback applied: clear scene from {eo.fallbackDaysAgo ?? 30} days ago.
+                  Cloud-cover fallback applied: clear scene from {eo.fallbackDaysAgo ?? 30} days
+                  ago.
                 </div>
               )}
             </div>
@@ -643,41 +707,43 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       </div>
 
       {/* Primary Opportunities & Risk Highlights */}
-      {dossier && (dossier.compositeIntelligence.primaryOpportunities.length > 0 || dossier.compositeIntelligence.primaryRiskFlags.length > 0) && (
-        <div className="p-3 rounded-xl bg-surface-50 border border-surface-200 space-y-2 text-[11px]">
-          {dossier.compositeIntelligence.primaryOpportunities.length > 0 && (
-            <div className="space-y-1">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                Key Strategic Opportunities
-              </span>
-              <ul className="space-y-0.5">
-                {dossier.compositeIntelligence.primaryOpportunities.map((op, idx) => (
-                  <li key={idx} className="flex items-start gap-1.5 text-surface-700">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                    <span>{op}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+      {dossier &&
+        (dossier.compositeIntelligence.primaryOpportunities.length > 0 ||
+          dossier.compositeIntelligence.primaryRiskFlags.length > 0) && (
+          <div className="p-3 rounded-xl bg-surface-50 border border-surface-200 space-y-2 text-[11px]">
+            {dossier.compositeIntelligence.primaryOpportunities.length > 0 && (
+              <div className="space-y-1">
+                <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  Key Strategic Opportunities
+                </span>
+                <ul className="space-y-0.5">
+                  {dossier.compositeIntelligence.primaryOpportunities.map((op, idx) => (
+                    <li key={idx} className="flex items-start gap-1.5 text-surface-700">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                      <span>{op}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
-          {dossier.compositeIntelligence.primaryRiskFlags.length > 0 && (
-            <div className="space-y-1 pt-1 border-t border-surface-200">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                Environmental & Physical Risk Flags
-              </span>
-              <ul className="space-y-0.5">
-                {dossier.compositeIntelligence.primaryRiskFlags.map((risk, idx) => (
-                  <li key={idx} className="flex items-start gap-1.5 text-surface-700">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                    <span>{risk}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
+            {dossier.compositeIntelligence.primaryRiskFlags.length > 0 && (
+              <div className="space-y-1 pt-1 border-t border-surface-200">
+                <span className="text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                  Environmental & Physical Risk Flags
+                </span>
+                <ul className="space-y-0.5">
+                  {dossier.compositeIntelligence.primaryRiskFlags.map((risk, idx) => (
+                    <li key={idx} className="flex items-start gap-1.5 text-surface-700">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                      <span>{risk}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
 
       {/* Statutory Attribution Lightbox Trigger */}
       <DataAttributionModal

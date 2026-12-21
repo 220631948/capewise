@@ -113,11 +113,15 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-3.5 h-3.5 rounded border border-primary-600 bg-primary-600/20" />
-                <span className="text-surface-700 dark:text-surface-300">Parametric Turf Buffer (64-step)</span>
+                <span className="text-surface-700 dark:text-surface-300">
+                  Parametric Turf Buffer (64-step)
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-3.5 h-3.5 rounded border border-amber-500 bg-amber-500/20" />
-                <span className="text-surface-700 dark:text-surface-300">Hover Parcel Inspection</span>
+                <span className="text-surface-700 dark:text-surface-300">
+                  Hover Parcel Inspection
+                </span>
               </div>
             </div>
           </motion.div>
@@ -128,7 +132,12 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
       <div className="flex items-center gap-2 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3 py-1.5 shadow-xl backdrop-blur-md text-xs font-mono tabular-nums text-surface-600 dark:text-surface-400">
         <div className="flex items-center gap-1.5" title="Spatial Reference System">
           <Globe className="w-3.5 h-3.5 text-primary-500" />
-          <span className="font-bold text-surface-900 dark:text-surface-100" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
+          <span
+            className="font-bold text-surface-900 dark:text-surface-100"
+            title="WGS84 Geographic Coordinate System"
+          >
+            EPSG:4326
+          </span>
         </div>
 
         <span className="text-surface-300 dark:text-surface-700">|</span>

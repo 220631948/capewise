@@ -15,7 +15,7 @@ describe('Comparable Sales Spatial Matching & Hedonic Indexation (PBI-011)', () 
       date: '2026-06-15',
       distanceMeter: 120,
       zoning: 'SR1',
-      coordinates: [18.4250, -33.9255],
+      coordinates: [18.425, -33.9255],
     },
     {
       id: 'sale-2',
@@ -24,7 +24,7 @@ describe('Comparable Sales Spatial Matching & Hedonic Indexation (PBI-011)', () 
       date: '2025-11-10',
       distanceMeter: 240,
       zoning: 'SR1',
-      coordinates: [18.4260, -33.9260],
+      coordinates: [18.426, -33.926],
     },
     {
       id: 'sale-3',
@@ -33,7 +33,7 @@ describe('Comparable Sales Spatial Matching & Hedonic Indexation (PBI-011)', () 
       date: '2025-05-05',
       distanceMeter: 480,
       zoning: 'SR1',
-      coordinates: [18.4280, -33.9270],
+      coordinates: [18.428, -33.927],
     },
   ];
 

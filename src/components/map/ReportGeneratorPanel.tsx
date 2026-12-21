@@ -43,7 +43,7 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized AI panel to neutral-900 / border-neutral-800 to prevent dark-mode white inversion.
-*   - 2026-11-29 (unslop pass 8): M15 removed the decorative Sparkles glyph from the
+ *   - 2026-11-29 (unslop pass 8): M15 removed the decorative Sparkles glyph from the
  *     "Thinking Model / Live Search Grounded" caption; removed the redundant
  *     animate-pulse from the generating caption (the Loader2 spinner is the single
  *     in-flight motion); fixed the light-mode contrast break left by the 2026-10-28
@@ -71,7 +71,10 @@ interface ReportGeneratorPanelProps {
   className?: string;
 }
 
-export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feature, className }) => {
+export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({
+  feature,
+  className,
+}) => {
   const [report, setReport] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +113,12 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
   };
 
   return (
-    <div className={cn("bg-surface-50 dark:bg-surface-900 rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 shadow-xl text-surface-900 dark:text-surface-100", className)}>
+    <div
+      className={cn(
+        'bg-surface-50 dark:bg-surface-900 rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 shadow-xl text-surface-900 dark:text-surface-100',
+        className
+      )}
+    >
       <div className="p-4 flex items-start justify-between border-b border-surface-200 dark:border-surface-800">
         <div>
           <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2 font-mono">
@@ -118,7 +126,8 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
             AI Investment Strategist
           </h3>
           <p className="text-xs text-surface-500 dark:text-surface-400 flex items-center gap-1.5 mt-1 font-sans">
-            Thinking Model <span className="opacity-50">|</span> <Search className="w-3 h-3 text-state-success" /> Live Search Grounded
+            Thinking Model <span className="opacity-50">|</span>{' '}
+            <Search className="w-3 h-3 text-state-success" /> Live Search Grounded
           </p>
         </div>
         {!report && !isGenerating && (
@@ -136,8 +145,11 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
         <div className="p-8 flex flex-col items-center justify-center space-y-4">
           <Loader2 className="w-8 h-8 text-primary-400 animate-spin" />
           <p className="text-sm text-surface-600 dark:text-surface-300 font-medium text-center">
-            Deep processing & searching the web for context...<br/>
-            <span className="text-xs text-surface-500 font-mono">This may take up to 20 seconds.</span>
+            Deep processing & searching the web for context...
+            <br />
+            <span className="text-xs text-surface-500 font-mono">
+              This may take up to 20 seconds.
+            </span>
           </p>
         </div>
       )}
@@ -150,14 +162,16 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
 
       {report && !isGenerating && (
         <div className="p-4">
-          <div className="prose prose-invert prose-sm max-w-none 
+          <div
+            className="prose prose-invert prose-sm max-w-none 
                         prose-headings:text-primary-200 prose-a:text-primary-400 prose-strong:text-primary-300 
-                        bg-surface-900/60 p-4 rounded-lg border border-surface-800 max-h-[400px] overflow-y-auto custom-scrollbar">
+                        bg-surface-900/60 p-4 rounded-lg border border-surface-800 max-h-[400px] overflow-y-auto custom-scrollbar"
+          >
             <ReactMarkdown>{report}</ReactMarkdown>
           </div>
           <div className="mt-4 flex justify-end gap-2">
-            <Button 
-              size="sm" 
+            <Button
+              size="sm"
               onClick={async () => {
                 const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
                 await generatePropertyPDFReport({
@@ -173,7 +187,12 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
             >
               <FileDown className="w-3.5 h-3.5" /> Export PDF Summary
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setReport(null)} className="h-8 text-xs text-surface-600 dark:text-surface-300 border-surface-300 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50 cursor-pointer font-mono">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setReport(null)}
+              className="h-8 text-xs text-surface-600 dark:text-surface-300 border-surface-300 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50 cursor-pointer font-mono"
+            >
               Reset Report
             </Button>
           </div>

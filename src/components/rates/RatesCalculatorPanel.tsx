@@ -167,7 +167,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const isEditorial = variant === 'editorial';
 
   const [rawInput, setRawInput] = useState<string>(
-    Number.isFinite(initialValuationZar) && initialValuationZar >= 0 ? String(initialValuationZar) : ''
+    Number.isFinite(initialValuationZar) && initialValuationZar >= 0
+      ? String(initialValuationZar)
+      : ''
   );
   const [category, setCategory] = useState<CoctRatesCategory>(
     initialCategory ?? inferCategoryFromZoning(zoning)
@@ -320,7 +322,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 City of Cape Town Municipal Rates Calculator (FY2026/27)
               </h2>
               <p className={`text-xs sm:text-sm ${subtleTextClass}`}>
-                Post-SAPOA 2026/27 uniform factors (effective 1 July 2026). Rates are VAT-exempt (0%).
+                Post-SAPOA 2026/27 uniform factors (effective 1 July 2026). Rates are VAT-exempt
+                (0%).
                 {erfNumber ? ` Parcel context: Erf ${erfNumber}` : ''}
                 {zoning ? ` (${zoning})` : ''}
               </p>
@@ -349,7 +352,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             className="mt-4 flex items-center gap-2 rounded-lg border border-state-warning/40 bg-state-warning/10 px-3 py-2 text-xs text-state-warning"
           >
             <WifiOff className="h-4 w-4 shrink-0" />
-            <span>Offline mode active — rates calculations still run locally using the bundled FY2026/27 schedule.</span>
+            <span>
+              Offline mode active — rates calculations still run locally using the bundled FY2026/27
+              schedule.
+            </span>
           </div>
         )}
 
@@ -359,7 +365,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             className="mt-4 flex items-center gap-2 rounded-lg border border-state-warning/40 bg-state-warning/10 px-3 py-2 text-xs text-state-warning"
           >
             <Clock className="h-4 w-4 shrink-0" />
-            <span>External persistence is responding slowly; local calculation remains instant.</span>
+            <span>
+              External persistence is responding slowly; local calculation remains instant.
+            </span>
           </div>
         )}
 
@@ -428,24 +436,26 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </span>
               </p>
             )}
-            {sanityCheck?.suspicious && sanityCheck.reason === 'MILLIONS_SHORTHAND' && sanityCheck.suggestedZar !== null && (
-              <div className="pt-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleApplySuggestedZar(sanityCheck.suggestedZar!)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-state-warning/50 bg-state-warning/15 px-3 py-1.5 text-xs font-semibold text-state-warning hover:bg-state-warning/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    Did you mean R {sanityCheck.suggestedZar.toLocaleString('en-US')}?
-                  </span>
-                </button>
-              </div>
-            )}
+            {sanityCheck?.suspicious &&
+              sanityCheck.reason === 'MILLIONS_SHORTHAND' &&
+              sanityCheck.suggestedZar !== null && (
+                <div className="pt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleApplySuggestedZar(sanityCheck.suggestedZar!)}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-state-warning/50 bg-state-warning/15 px-3 py-1.5 text-xs font-semibold text-state-warning hover:bg-state-warning/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Did you mean R {sanityCheck.suggestedZar.toLocaleString('en-US')}?</span>
+                  </button>
+                </div>
+              )}
             {sanityCheck?.suspicious && sanityCheck.reason === 'UNUSUALLY_LOW_ZAR' && (
               <p className="flex items-center gap-1.5 text-xs text-state-warning pt-1">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span>Valuation is under R 50,000 — check whether a full Rand figure was intended.</span>
+                <span>
+                  Valuation is under R 50,000 — check whether a full Rand figure was intended.
+                </span>
               </p>
             )}
           </div>
@@ -487,10 +497,16 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
 
         {/* Category Segmented Controls */}
         <div className="mt-4 space-y-1.5">
-          <span className={`block text-xs font-semibold uppercase tracking-wider ${subtleTextClass}`}>
+          <span
+            className={`block text-xs font-semibold uppercase tracking-wider ${subtleTextClass}`}
+          >
             Rating Category (FY2026/27 Post-SAPOA Uniform Factors)
           </span>
-          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Property Rating Category">
+          <div
+            className="grid gap-2 sm:grid-cols-2"
+            role="radiogroup"
+            aria-label="Property Rating Category"
+          >
             {CATEGORY_OPTIONS.map((opt) => {
               const selected = category === opt.id;
               return (
@@ -504,8 +520,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                     selected
                       ? 'border-primary-500 bg-primary-500/15 text-primary-500'
                       : isEditorial
-                      ? 'border-surface-700 bg-surface-800/70 text-surface-200 hover:border-surface-600'
-                      : 'border-surface-300 bg-surface-50 text-surface-800 hover:border-surface-400'
+                        ? 'border-surface-700 bg-surface-800/70 text-surface-200 hover:border-surface-600'
+                        : 'border-surface-300 bg-surface-50 text-surface-800 hover:border-surface-400'
                   }`}
                 >
                   <span className="text-xs font-semibold">{opt.label}</span>
@@ -573,8 +589,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             >
               <Info className="h-4 w-4 shrink-0 mt-0.5" />
               <span>
-                Residential exemption of R 620,000 applies only to properties valued at R 8,000,000 or
-                below; properties above the statutory cap are rated on full market value.
+                Residential exemption of R 620,000 applies only to properties valued at R 8,000,000
+                or below; properties above the statutory cap are rated on full market value.
               </span>
             </div>
           )}
@@ -638,7 +654,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
 
             {resolvedUiState === 'unauthorized' && (
               <p role="status" className="text-xs text-state-warning">
-                Sign in or open an authenticated workspace session to save parcel snapshots across devices.
+                Sign in or open an authenticated workspace session to save parcel snapshots across
+                devices.
               </p>
             )}
             {saveNotice === 'saved' && (

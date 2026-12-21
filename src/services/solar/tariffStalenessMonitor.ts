@@ -46,14 +46,9 @@
  * ============================================================
  */
 
-import {
-  getPlansByDistributor,
-} from './tariffPlanStore';
+import { getPlansByDistributor } from './tariffPlanStore';
 import type { TariffPlan } from '../../types/solarDispatch';
-import type {
-  TariffStalenessWarning,
-  StalenessSeverity,
-} from '../../types/solarReport';
+import type { TariffStalenessWarning, StalenessSeverity } from '../../types/solarReport';
 
 const STALE_SOON_DAYS_DEFAULT = 30;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -61,11 +56,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 /**
  * Classifies staleness severity for a tariff plan relative to a reference time.
  */
-function classifySeverity(
-  plan: TariffPlan,
-  nowMs: number,
-  soonDays: number
-): StalenessSeverity {
+function classifySeverity(plan: TariffPlan, nowMs: number, soonDays: number): StalenessSeverity {
   const effectiveToMs = new Date(plan.effectiveTo).getTime();
   if (Number.isNaN(effectiveToMs)) return 'STALE_EXPIRED';
 
@@ -78,9 +69,7 @@ function classifySeverity(
   }
 
   // Stale soon: within the look-ahead window
-  const daysUntilExpiry = Math.ceil(
-    (effectiveToMs - nowMs) / MS_PER_DAY
-  );
+  const daysUntilExpiry = Math.ceil((effectiveToMs - nowMs) / MS_PER_DAY);
   if (daysUntilExpiry <= soonDays && daysUntilExpiry >= 0) {
     return 'STALE_SOON';
   }
@@ -171,8 +160,6 @@ export class TariffStalenessMonitor {
 /**
  * Convenience: check all tariff plans with the default 30-day soon window.
  */
-export function checkTariffStaleness(
-  nowMs: number
-): TariffStalenessWarning[] {
+export function checkTariffStaleness(nowMs: number): TariffStalenessWarning[] {
   return new TariffStalenessMonitor().checkAllPlans(nowMs);
 }

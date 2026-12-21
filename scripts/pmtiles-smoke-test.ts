@@ -46,7 +46,9 @@ if (!sasUrl) {
   console.error('Usage: npx tsx scripts/pmtiles-smoke-test.ts <sas-url>');
   console.error('');
   console.error('Example:');
-  console.error('  npx tsx scripts/pmtiles-smoke-test.ts "https://capewisefddev.blob.core.windows.net/app-uploads/parcels.pmtiles?sp=r&st=...&sig=..."');
+  console.error(
+    '  npx tsx scripts/pmtiles-smoke-test.ts "https://capewisefddev.blob.core.windows.net/app-uploads/parcels.pmtiles?sp=r&st=...&sig=..."'
+  );
   process.exit(1);
 }
 
@@ -64,9 +66,14 @@ async function main(): Promise<void> {
     console.log(`[SMOKE]     tileType: ${header.tileType}`);
     console.log(`[SMOKE]     minZoom: ${header.minZoom}, maxZoom: ${header.maxZoom}`);
     console.log(`[SMOKE]     numTileContents: ${header.numTileContents}`);
-    console.log(`[SMOKE]     bounds: [${header.minLon}, ${header.minLat}] - [${header.maxLon}, ${header.maxLat}]`);
+    console.log(
+      `[SMOKE]     bounds: [${header.minLon}, ${header.minLat}] - [${header.maxLon}, ${header.maxLat}]`
+    );
   } catch (err) {
-    console.error(`[SMOKE]   FAILED to fetch archive header:`, err instanceof Error ? err.message : err);
+    console.error(
+      `[SMOKE]   FAILED to fetch archive header:`,
+      err instanceof Error ? err.message : err
+    );
     console.error('[SMOKE]   Range + SAS authentication is NOT working.');
     process.exit(1);
   }
@@ -78,7 +85,9 @@ async function main(): Promise<void> {
     const result = await client.getZxy(0, 0, 0);
     if (!result) {
       console.error(`[SMOKE]   Tile z=0 x=0 y=0 not found in archive (may be empty at this zoom).`);
-      console.log('[SMOKE]   Header fetch succeeded — Range + SAS auth works, but archive may be empty at z=0.');
+      console.log(
+        '[SMOKE]   Header fetch succeeded — Range + SAS auth works, but archive may be empty at z=0.'
+      );
       process.exit(0);
     }
     tileData = result.data;
@@ -96,7 +105,11 @@ async function main(): Promise<void> {
     if (magic === 'MVT\x02' || magic === 'MVT\x03') {
       console.log('[SMOKE]   Tile data appears to be valid MVT (vector tile).');
     } else {
-      console.log(`[SMOKE]   Tile data starts with bytes: ${Array.from(view).map(b => b.toString(16).padStart(2, '0')).join(' ')}`);
+      console.log(
+        `[SMOKE]   Tile data starts with bytes: ${Array.from(view)
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join(' ')}`
+      );
       console.log('[SMOKE]   (May not be MVT — check archive tile type.)');
     }
   }

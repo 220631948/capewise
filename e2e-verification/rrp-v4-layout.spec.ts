@@ -84,7 +84,7 @@ test('react-resizable-panels v4 drag, collapse, expand, and persistence', async 
   expect(afterDrag.width).toBeGreaterThan(before.width + 40);
 
   const resizeCount = await page.evaluate(
-    () => (window as Window & { __capewiseResizeCount?: number }).__capewiseResizeCount ?? 0,
+    () => (window as Window & { __capewiseResizeCount?: number }).__capewiseResizeCount ?? 0
   );
   expect(resizeCount).toBeGreaterThan(0);
 
@@ -97,9 +97,14 @@ test('react-resizable-panels v4 drag, collapse, expand, and persistence', async 
 
   const reloadSeparator = await leftSeparator.boundingBox();
   if (!reloadSeparator) throw new Error('Separator box unavailable after reload');
-  await page.mouse.move(reloadSeparator.x + reloadSeparator.width / 2, reloadSeparator.y + reloadSeparator.height / 2);
+  await page.mouse.move(
+    reloadSeparator.x + reloadSeparator.width / 2,
+    reloadSeparator.y + reloadSeparator.height / 2
+  );
   await page.mouse.down();
-  await page.mouse.move(reloadSeparator.x - 500, reloadSeparator.y + reloadSeparator.height / 2, { steps: 12 });
+  await page.mouse.move(reloadSeparator.x - 500, reloadSeparator.y + reloadSeparator.height / 2, {
+    steps: 12,
+  });
   await page.mouse.up();
   await page.waitForTimeout(500);
 

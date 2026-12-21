@@ -56,11 +56,10 @@ export interface SuburbTableProps {
   onSearchChange: (query: string) => void;
 }
 
-const SORTABLE_COLUMNS: (keyof Pick<SuburbListItem, 'medianValueZar' | 'zarPerSqm' | 'propertyCount'>)[] = [
-  'medianValueZar',
-  'zarPerSqm',
-  'propertyCount',
-];
+const SORTABLE_COLUMNS: (keyof Pick<
+  SuburbListItem,
+  'medianValueZar' | 'zarPerSqm' | 'propertyCount'
+>)[] = ['medianValueZar', 'zarPerSqm', 'propertyCount'];
 
 const COLUMN_LABELS: Record<string, string> = {
   medianValueZar: 'Median Value (ZAR)',
@@ -94,7 +93,10 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
     return (
       <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-6 space-y-4">
         <div className="flex items-center gap-2 text-sm text-surface-500">
-          <span className="animate-spin h-5 w-5 border-2 border-primary-500 border-t-transparent rounded-full" aria-hidden="true" />
+          <span
+            className="animate-spin h-5 w-5 border-2 border-primary-500 border-t-transparent rounded-full"
+            aria-hidden="true"
+          />
           Loading suburb data...
         </div>
         <div className="overflow-x-auto">
@@ -109,11 +111,22 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
             </thead>
             <tbody>
               {Array.from({ length: 5 }).map((_, i) => (
-                <tr key={i} className="border-b border-surface-100 dark:border-surface-800 animate-pulse">
-                  <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-3/4" /></td>
-                  <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/2" /></td>
-                  <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/3" /></td>
-                  <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/4" /></td>
+                <tr
+                  key={i}
+                  className="border-b border-surface-100 dark:border-surface-800 animate-pulse"
+                >
+                  <td className="py-3 px-4">
+                    <div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-3/4" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/2" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/3" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/4" />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -150,7 +163,10 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
     <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 border-b border-surface-200 dark:border-surface-800">
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400"
+            aria-hidden="true"
+          />
           <Input
             type="search"
             placeholder="Search suburbs..."
@@ -185,11 +201,18 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
                 >
                   <div className="flex items-center gap-1.5">
                     <span>{COLUMN_LABELS[col]}</span>
-                    {sortBy === col && (
-                      sortDir === 'asc'
-                        ? <ChevronUp className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                        : <ChevronDown className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                    )}
+                    {sortBy === col &&
+                      (sortDir === 'asc' ? (
+                        <ChevronUp
+                          className="h-4 w-4 text-primary-600 dark:text-primary-400"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ChevronDown
+                          className="h-4 w-4 text-primary-600 dark:text-primary-400"
+                          aria-hidden="true"
+                        />
+                      ))}
                   </div>
                 </th>
               ))}

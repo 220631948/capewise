@@ -33,7 +33,7 @@ export class DossierReassessmentService {
   static async handleReassessment(
     sealId: string,
     user: { uid: string; tenantId?: string },
-    deps?: { sealStore?: ReportSealStore },
+    deps?: { sealStore?: ReportSealStore }
   ): Promise<ReassessmentResult> {
     const store = deps?.sealStore || new ReportSealStore({ db: db as any });
     const cleanSealId = sealId.trim();
@@ -99,9 +99,10 @@ export async function handleDossierReassessmentRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
-  deps?: DossierReassessmentRouteDeps | ReportSealStore,
+  deps?: DossierReassessmentRouteDeps | ReportSealStore
 ): Promise<void> {
-  const sealStore = deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
+  const sealStore =
+    deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
   const uid = req.auth?.decodedToken?.uid;
   if (typeof uid !== 'string' || uid.trim() === '') {
     res.status(401).json({
@@ -122,15 +123,16 @@ export async function handleDossierReassessmentRequest(
     return;
   }
 
-  const tenantId = typeof req.auth?.decodedToken?.tenantId === 'string'
-    ? req.auth.decodedToken.tenantId
-    : undefined;
+  const tenantId =
+    typeof req.auth?.decodedToken?.tenantId === 'string'
+      ? req.auth.decodedToken.tenantId
+      : undefined;
 
   try {
     const result = await DossierReassessmentService.handleReassessment(
       sealId,
       { uid, tenantId },
-      { sealStore },
+      { sealStore }
     );
 
     if (result.status === 'ALREADY_SUPERSEDED') {

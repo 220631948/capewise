@@ -46,7 +46,10 @@ test('PaymentGateway interface shape is structurally sound and provider-agnostic
         gateway: 'mock-provider',
       };
     },
-    verifyWebhook(_rawBody: Buffer | string, _headers: Record<string, string>): WebhookVerificationResult {
+    verifyWebhook(
+      _rawBody: Buffer | string,
+      _headers: Record<string, string>
+    ): WebhookVerificationResult {
       return {
         valid: true,
         eventType: 'subscription.created',

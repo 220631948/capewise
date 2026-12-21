@@ -17,7 +17,7 @@ import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { cn } from '@/lib/utils';
 
 const EnvironmentTabLazy = lazy(() =>
-  import('@/components/map/drawer/EnvironmentTab').then((m) => ({ default: m.EnvironmentTab })),
+  import('@/components/map/drawer/EnvironmentTab').then((m) => ({ default: m.EnvironmentTab }))
 );
 
 export interface EnvironmentSectionProps {
@@ -30,12 +30,14 @@ export const EnvironmentSection: React.FC<EnvironmentSectionProps> = ({
   className,
 }) => {
   return (
-    <Suspense fallback={
-      <div className={cn('flex flex-col gap-4', className)}>
-        <SkeletonBlock className="h-16 w-full rounded-lg" />
-        <SkeletonBlock className="h-32 w-2/3 rounded-lg" />
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className={cn('flex flex-col gap-4', className)}>
+          <SkeletonBlock className="h-16 w-full rounded-lg" />
+          <SkeletonBlock className="h-32 w-2/3 rounded-lg" />
+        </div>
+      }
+    >
       <EnvironmentTabLazy {...tabContext} />
     </Suspense>
   );

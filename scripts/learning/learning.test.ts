@@ -56,8 +56,15 @@ test('deck card IDs and option IDs are unique, and every correct answer exists',
   assert.equal(new Set(DECK.map((card) => card.id)).size, DECK.length);
   for (const card of DECK) {
     assert.ok(card.options.length >= 3 && card.options.length <= 4, card.id);
-    assert.equal(new Set(card.options.map((option) => option.id)).size, card.options.length, card.id);
-    assert.ok(card.options.some((option) => option.id === card.correct), card.id);
+    assert.equal(
+      new Set(card.options.map((option) => option.id)).size,
+      card.options.length,
+      card.id
+    );
+    assert.ok(
+      card.options.some((option) => option.id === card.correct),
+      card.id
+    );
     assert.ok(card.paths.length > 0, card.id);
   }
 });
@@ -171,18 +178,21 @@ test('isRelevant returns false for an unrelated path and true for a directory pr
 test('selector puts due cards before non-due cards', () => {
   const future = '2026-10-30T00:00:00.000Z';
   const progress = Object.fromEntries(
-    DECK.map((card) => [card.id, futureProgress(future)]),
+    DECK.map((card) => [card.id, futureProgress(future)])
   ) as Record<string, CardProgress>;
   delete progress['vite-secret-boundary'];
 
   const selected = selectCards(DECK, { now: NOW, progress, limit: 1 });
-  assert.deepEqual(selected.map((card) => card.id), ['vite-secret-boundary']);
+  assert.deepEqual(
+    selected.map((card) => card.id),
+    ['vite-secret-boundary']
+  );
 });
 
 test('selector includes relevant cards that are not due yet', () => {
   const future = '2026-10-30T00:00:00.000Z';
   const progress = Object.fromEntries(
-    DECK.map((card) => [card.id, futureProgress(future)]),
+    DECK.map((card) => [card.id, futureProgress(future)])
   ) as Record<string, CardProgress>;
 
   const selected = selectCards(DECK, {
@@ -210,7 +220,7 @@ test('normalizePaths handles relative, Windows-style and absolute in-repo paths'
       'src\\services\\SpatialComputationService.ts',
       join(repoRoot, 'server.ts'),
     ],
-    repoRoot,
+    repoRoot
   );
 
   assert.deepEqual(normalized.paths, [
@@ -246,17 +256,14 @@ test('scheduler advances through 1/3/7/14/30/60 days and caps at sixty', () => {
     assert.equal(progress.streak, streak);
     assert.equal(
       progress.nextDue,
-      new Date(reviewedAt.getTime() + REVIEW_INTERVALS_DAYS[streak - 1] * DAY_MS).toISOString(),
+      new Date(reviewedAt.getTime() + REVIEW_INTERVALS_DAYS[streak - 1] * DAY_MS).toISOString()
     );
   }
 
   const seventhReview = new Date(start.getTime() + 7 * DAY_MS);
   const capped = nextProgress(progress, true, seventhReview);
   assert.equal(capped.streak, 6);
-  assert.equal(
-    capped.nextDue,
-    new Date(seventhReview.getTime() + 60 * DAY_MS).toISOString(),
-  );
+  assert.equal(capped.nextDue, new Date(seventhReview.getTime() + 60 * DAY_MS).toISOString());
 });
 
 test('scheduler makes an incorrect card due immediately and resets its streak', () => {
@@ -407,9 +414,7 @@ function cardById(id: string): LearningCard {
 }
 
 function answersFor(ids: string[], overrides: Record<string, string> = {}): string {
-  return ids
-    .map((id) => `${id}=${overrides[id] ?? cardById(id).correct}`)
-    .join(',');
+  return ids.map((id) => `${id}=${overrides[id] ?? cardById(id).correct}`).join(',');
 }
 
 test('check creates a pending run and does not reveal answers', (t) => {
@@ -502,28 +507,19 @@ test('submit rejects incomplete, unknown, malformed and duplicate answers withou
   assert.ok(pending);
   const first = pending.cardIds[0];
 
-  assert.equal(
-    runSubmit(['--run', 'run-1', '--answers', answersFor([first])], harness.ctx),
-    1,
-  );
+  assert.equal(runSubmit(['--run', 'run-1', '--answers', answersFor([first])], harness.ctx), 1);
   assert.match(harness.err.join('\n'), /Missing answer/i);
 
   assert.equal(
-    runSubmit(
-      ['--run', 'run-1', '--answers', `${answersFor([first])},not-a-card=a`],
-      harness.ctx,
-    ),
-    1,
+    runSubmit(['--run', 'run-1', '--answers', `${answersFor([first])},not-a-card=a`], harness.ctx),
+    1
   );
   assert.match(harness.err.join('\n'), /Unknown card/i);
 
   assert.equal(runSubmit(['--run', 'run-1', '--answers', `${first}=z`], harness.ctx), 1);
   assert.match(harness.err.join('\n'), /Invalid option/i);
 
-  assert.equal(
-    runSubmit(['--run', 'run-1', '--answers', `${first}=a,${first}=b`], harness.ctx),
-    1,
-  );
+  assert.equal(runSubmit(['--run', 'run-1', '--answers', `${first}=a,${first}=b`], harness.ctx), 1);
   assert.match(harness.err.join('\n'), /Duplicate answer/i);
 
   const state = loadState({ statePath: harness.statePath });
@@ -542,11 +538,8 @@ test('submit rejects a stale run id and keeps the current pending run', (t) => {
   assert.equal(pending.runId, 'run-2');
 
   assert.equal(
-    runSubmit(
-      ['--run', 'run-1', '--answers', answersFor(pending.cardIds)],
-      harness.ctx,
-    ),
-    1,
+    runSubmit(['--run', 'run-1', '--answers', answersFor(pending.cardIds)], harness.ctx),
+    1
   );
   assert.match(harness.err.join('\n'), /not the pending run/i);
   assert.equal(loadState({ statePath: harness.statePath }).pending?.runId, 'run-2');
@@ -571,11 +564,8 @@ test('status reports empty, populated and pending state', (t) => {
   assert.ok(pending);
   harness.out.length = 0;
   assert.equal(
-    runSubmit(
-      ['--run', 'run-1', '--answers', answersFor(pending.cardIds)],
-      harness.ctx,
-    ),
-    0,
+    runSubmit(['--run', 'run-1', '--answers', answersFor(pending.cardIds)], harness.ctx),
+    0
   );
   harness.out.length = 0;
   assert.equal(runStatus([], harness.ctx), 0);

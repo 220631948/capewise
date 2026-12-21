@@ -35,11 +35,24 @@ test('1. SG26 Validation in PermitwiseJobService', () => {
 });
 
 test('2. Deterministic Dedupe Hash Computation', () => {
-  const hash1 = computeDedupeHash('tenant-alpha', 'C01600070000102900000', { units: 2, height: 10 });
-  const hash2 = computeDedupeHash('tenant-alpha', 'c01600070000102900000', { height: 10, units: 2 });
-  const hashDifferentTenant = computeDedupeHash('tenant-beta', 'C01600070000102900000', { units: 2, height: 10 });
+  const hash1 = computeDedupeHash('tenant-alpha', 'C01600070000102900000', {
+    units: 2,
+    height: 10,
+  });
+  const hash2 = computeDedupeHash('tenant-alpha', 'c01600070000102900000', {
+    height: 10,
+    units: 2,
+  });
+  const hashDifferentTenant = computeDedupeHash('tenant-beta', 'C01600070000102900000', {
+    units: 2,
+    height: 10,
+  });
 
-  assert.strictEqual(hash1, hash2, 'Hash must be case-insensitive for SG26 and key-order independent for proposal');
+  assert.strictEqual(
+    hash1,
+    hash2,
+    'Hash must be case-insensitive for SG26 and key-order independent for proposal'
+  );
   assert.notStrictEqual(hash1, hashDifferentTenant, 'Hash must isolate across different tenants');
 });
 
@@ -74,7 +87,11 @@ test('3. In-flight de-duplication: Second enqueue returns existing jobId', async
 
   assert.strictEqual(secondEnqueue.status, 'ACCEPTED');
   assert.strictEqual(secondEnqueue.deDuplicated, true);
-  assert.strictEqual(secondEnqueue.jobId, firstEnqueue.jobId, 'Duplicate request must reuse active jobId');
+  assert.strictEqual(
+    secondEnqueue.jobId,
+    firstEnqueue.jobId,
+    'Duplicate request must reuse active jobId'
+  );
 });
 
 test('4. Force flag bypasses in-flight de-duplication', async () => {
@@ -150,7 +167,11 @@ test('6. Strict tenant confinement: Cross-tenant query returns null (404)', asyn
 
   // Query as malicious/unauthorized cross-tenant caller
   const crossTenantResult = await PermitwiseJobService.getJobStatus(jobId, 'tenant-attacker', deps);
-  assert.strictEqual(crossTenantResult, null, 'Cross-tenant access must return null to trigger 404');
+  assert.strictEqual(
+    crossTenantResult,
+    null,
+    'Cross-tenant access must return null to trigger 404'
+  );
 });
 
 test('7. Stalled job recovery timeout marks hanging jobs as FAILED', async () => {

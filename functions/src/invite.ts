@@ -174,7 +174,10 @@ export const validateInviteCode = onCall(async (request) => {
       const lockEmail = targetEmail || email;
       if (lockEmail) {
         if (!callerEmail || lockEmail.toLowerCase() !== callerEmail.toLowerCase()) {
-          throw new HttpsError('permission-denied', `This invite is restricted to email: ${lockEmail}`);
+          throw new HttpsError(
+            'permission-denied',
+            `This invite is restricted to email: ${lockEmail}`
+          );
         }
       }
 
@@ -196,7 +199,12 @@ export const validateInviteCode = onCall(async (request) => {
       // Idempotency: already claimed
       const claimedList = Array.isArray(claimedBy) ? claimedBy : [];
       if (claimedList.includes(callerUid)) {
-        return { tenantId, tenantName: resolvedTenantName, role: resolvedRole, alreadyClaimed: true };
+        return {
+          tenantId,
+          tenantName: resolvedTenantName,
+          role: resolvedRole,
+          alreadyClaimed: true,
+        };
       }
 
       // Check claims limit (canonical usedCount/maxUses, fallback to claimsCount/maxClaims)
@@ -204,7 +212,10 @@ export const validateInviteCode = onCall(async (request) => {
       const effectiveMax = typeof maxUses === 'number' ? maxUses : (maxClaims ?? 1);
 
       if (effectiveUsed >= effectiveMax) {
-        throw new HttpsError('resource-exhausted', 'This invitation code has already been fully claimed.');
+        throw new HttpsError(
+          'resource-exhausted',
+          'This invitation code has already been fully claimed.'
+        );
       }
 
       const nextUsed = effectiveUsed + 1;
@@ -223,47 +234,68 @@ export const validateInviteCode = onCall(async (request) => {
       const serverNow = admin.firestore.FieldValue.serverTimestamp();
       const displayName = request.auth?.token.name || callerEmail?.split('@')[0] || 'Cape Analyst';
 
-      tx.set(tenantDocRef, {
-        id: tenantId,
-        name: resolvedTenantName,
-        updatedAt: serverNow,
-      }, { merge: true });
+      tx.set(
+        tenantDocRef,
+        {
+          id: tenantId,
+          name: resolvedTenantName,
+          updatedAt: serverNow,
+        },
+        { merge: true }
+      );
 
-      tx.set(userDocRef, {
-        uid: callerUid,
-        email: callerEmail || '',
-        displayName,
-        role: resolvedRole,
-        roles: [resolvedRole],
-        tenantId,
-        status: 'active',
-        lastLoginAt: serverNow,
-        updatedAt: serverNow,
-      }, { merge: true });
+      tx.set(
+        userDocRef,
+        {
+          uid: callerUid,
+          email: callerEmail || '',
+          displayName,
+          role: resolvedRole,
+          roles: [resolvedRole],
+          tenantId,
+          status: 'active',
+          lastLoginAt: serverNow,
+          updatedAt: serverNow,
+        },
+        { merge: true }
+      );
 
-      tx.set(profileDocRef, {
-        uid: callerUid,
-        fullName: displayName,
-        role: resolvedRole,
+      tx.set(
+        profileDocRef,
+        {
+          uid: callerUid,
+          fullName: displayName,
+          role: resolvedRole,
+          tenantId,
+          tenantName: resolvedTenantName,
+          defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+          defaultZoom: 12,
+          defaultBasemap: 'hybrid',
+          theme: 'analyst-neutral',
+          updatedAt: serverNow,
+        },
+        { merge: true }
+      );
+
+      tx.set(
+        layerPrefsRef,
+        {
+          ownerUid: callerUid,
+          tenantId,
+          lastBasemap: 'hybrid',
+          opacityOverrides: {},
+          layerOrder: ['osm', 'parcels', 'zoning'],
+          updatedAt: serverNow,
+        },
+        { merge: true }
+      );
+
+      return {
         tenantId,
         tenantName: resolvedTenantName,
-        defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-        defaultZoom: 12,
-        defaultBasemap: 'hybrid',
-        theme: 'analyst-neutral',
-        updatedAt: serverNow,
-      }, { merge: true });
-
-      tx.set(layerPrefsRef, {
-        ownerUid: callerUid,
-        tenantId,
-        lastBasemap: 'hybrid',
-        opacityOverrides: {},
-        layerOrder: ['osm', 'parcels', 'zoning'],
-        updatedAt: serverNow,
-      }, { merge: true });
-
-      return { tenantId, tenantName: resolvedTenantName, role: resolvedRole, alreadyClaimed: false };
+        role: resolvedRole,
+        alreadyClaimed: false,
+      };
     });
 
     const { tenantId, role } = result;
@@ -283,14 +315,16 @@ export const validateInviteCode = onCall(async (request) => {
       success: true,
       tenantId,
       role: role || 'standard_user',
-      message: `Successfully validated invite. Assigned to Tenant ${tenantId} as role ${role || 'standard_user'}.`
+      message: `Successfully validated invite. Assigned to Tenant ${tenantId} as role ${role || 'standard_user'}.`,
     };
-
   } catch (error: any) {
     if (error instanceof HttpsError) {
       throw error;
     }
     console.error('Error validating invite code:', error);
-    throw new HttpsError('internal', error.message || 'An internal error occurred during verification.');
+    throw new HttpsError(
+      'internal',
+      error.message || 'An internal error occurred during verification.'
+    );
   }
 });

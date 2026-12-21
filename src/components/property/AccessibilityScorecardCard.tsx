@@ -57,7 +57,12 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 }) => {
   if (isLoading) {
     return (
-      <div className={cn("p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 animate-pulse space-y-3", className)}>
+      <div
+        className={cn(
+          'p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 animate-pulse space-y-3',
+          className
+        )}
+      >
         <div className="h-5 w-44 bg-surface-200 dark:bg-surface-700 rounded-md" />
         <div className="grid grid-cols-2 gap-2">
           <div className="h-14 bg-surface-100 dark:bg-surface-800 rounded-lg" />
@@ -79,8 +84,10 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
   };
 
   const getScoreColor = (score: number) => {
-    if (score >= 70) return 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
-    if (score >= 40) return 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20';
+    if (score >= 70)
+      return 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
+    if (score >= 40)
+      return 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20';
     return 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20';
   };
 
@@ -88,7 +95,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
     <div
       data-testid="accessibility-scorecard-card"
       className={cn(
-        "p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3.5 transition-colors",
+        'p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3.5 transition-colors',
         className
       )}
     >
@@ -115,7 +122,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
       {/* Scores Grid */}
       <div className="grid grid-cols-2 gap-2.5">
-        <div className={cn("p-3 rounded-xl border flex items-center gap-3", getScoreColor(walkScore))}>
+        <div
+          className={cn('p-3 rounded-xl border flex items-center gap-3', getScoreColor(walkScore))}
+        >
           <div className="h-9 w-9 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 flex items-center justify-center shrink-0">
             <Footprints className="h-5 w-5" />
           </div>
@@ -124,12 +133,18 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               15-Min Walk Score
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
-              {walkScore}<span className="text-xs font-normal opacity-70">/100</span>
+              {walkScore}
+              <span className="text-xs font-normal opacity-70">/100</span>
             </p>
           </div>
         </div>
 
-        <div className={cn("p-3 rounded-xl border flex items-center gap-3", getScoreColor(transitScore))}>
+        <div
+          className={cn(
+            'p-3 rounded-xl border flex items-center gap-3',
+            getScoreColor(transitScore)
+          )}
+        >
           <div className="h-9 w-9 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 flex items-center justify-center shrink-0">
             <Bus className="h-5 w-5" />
           </div>
@@ -138,7 +153,8 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               Transit Proximity
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
-              {transitScore}<span className="text-xs font-normal opacity-70">/100</span>
+              {transitScore}
+              <span className="text-xs font-normal opacity-70">/100</span>
             </p>
           </div>
         </div>
@@ -155,7 +171,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               <GraduationCap className="h-3.5 w-3.5 text-surface-500" />
               Schools
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.schools}</span>
+            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
+              {amenities.schools}
+            </span>
           </div>
 
           <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
@@ -163,7 +181,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               <Hospital className="h-3.5 w-3.5 text-surface-500" />
               Clinics
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.healthcare}</span>
+            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
+              {amenities.healthcare}
+            </span>
           </div>
 
           <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
@@ -171,7 +191,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               <ShoppingBag className="h-3.5 w-3.5 text-surface-500" />
               Retail
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.groceryRetail}</span>
+            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
+              {amenities.groceryRetail}
+            </span>
           </div>
 
           <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
@@ -179,7 +201,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               <Trees className="h-3.5 w-3.5 text-surface-500" />
               Parks
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.publicParks}</span>
+            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
+              {amenities.publicParks}
+            </span>
           </div>
 
           <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
@@ -187,7 +211,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               <Bus className="h-3.5 w-3.5 text-surface-500" />
               MyCiTi Stops
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.mycitiBusStops}</span>
+            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
+              {amenities.mycitiBusStops}
+            </span>
           </div>
 
           <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
@@ -195,7 +221,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               <Train className="h-3.5 w-3.5 text-surface-500" />
               Rail Stations
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.railStations}</span>
+            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
+              {amenities.railStations}
+            </span>
           </div>
         </div>
       </div>
@@ -207,7 +235,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
           <span>Straight-Line Estimate Notice (SPEC-UPDATE-087)</span>
         </div>
         <p className="leading-relaxed text-[10px] text-surface-500 dark:text-surface-400">
-          Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking; unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual walking duration.
+          Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking;
+          unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual
+          walking duration.
         </p>
       </div>
     </div>

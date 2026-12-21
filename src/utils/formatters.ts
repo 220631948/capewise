@@ -30,15 +30,8 @@ export interface FormatZarOptions {
  * @param val Number, null, or undefined to format
  * @param options Custom formatting options
  */
-export function formatZar(
-  val: number | null | undefined,
-  options: FormatZarOptions = {}
-): string {
-  const {
-    minimumFractionDigits = 0,
-    maximumFractionDigits = 0,
-    fallback = '—',
-  } = options;
+export function formatZar(val: number | null | undefined, options: FormatZarOptions = {}): string {
+  const { minimumFractionDigits = 0, maximumFractionDigits = 0, fallback = '—' } = options;
 
   if (val === null || val === undefined || Number.isNaN(val)) {
     return fallback;
@@ -64,10 +57,7 @@ export const formatCurrency = formatZar;
  * @param val Number to format
  * @param fallback String to return if value is invalid
  */
-export function formatZarCompact(
-  val: number | null | undefined,
-  fallback: string = '—'
-): string {
+export function formatZarCompact(val: number | null | undefined, fallback: string = '—'): string {
   if (val === null || val === undefined || Number.isNaN(val)) {
     return fallback;
   }
@@ -91,10 +81,7 @@ export function formatZarCompact(
  * @param sqm Area in square meters
  * @param fallback String to return if sqm is nullish
  */
-export function formatExtent(
-  sqm: number | null | undefined,
-  fallback: string = '—'
-): string {
+export function formatExtent(sqm: number | null | undefined, fallback: string = '—'): string {
   if (sqm === null || sqm === undefined || Number.isNaN(sqm)) {
     return fallback;
   }

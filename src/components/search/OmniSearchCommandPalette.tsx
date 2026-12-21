@@ -57,7 +57,9 @@ export interface OmniSearchCommandPaletteProps {
 export const OmniSearchCommandPalette: React.FC<OmniSearchCommandPaletteProps> = () => {
   if (!warned && typeof window !== 'undefined') {
     warned = true;
-    console.warn('[DEPRECATED] OmniSearchCommandPalette is removed. Use OmniSearchPalette (single facade) instead. See src/components/search/OmniSearchPalette.tsx');
+    console.warn(
+      '[DEPRECATED] OmniSearchCommandPalette is removed. Use OmniSearchPalette (single facade) instead. See src/components/search/OmniSearchPalette.tsx'
+    );
   }
   return null;
 };

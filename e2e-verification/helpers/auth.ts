@@ -87,10 +87,7 @@ function roleStorage(role: SeededRole): Record<string, string> {
 }
 
 /** Register localStorage keys that apply on every subsequent navigation. */
-export async function seedKeys(
-  page: Page,
-  values: Record<string, string>,
-): Promise<void> {
+export async function seedKeys(page: Page, values: Record<string, string>): Promise<void> {
   await page.addInitScript((entries: Record<string, string>) => {
     for (const [key, value] of Object.entries(entries)) {
       localStorage.setItem(key, value);
@@ -111,13 +108,15 @@ export async function ensureOnSignIn(page: Page): Promise<void> {
     .catch(() => false);
   if (ready) return;
 
-  await page.evaluate(() => {
-    try {
-      localStorage.clear();
-      sessionStorage.clear();
-      indexedDB.deleteDatabase('firebaseLocalStorageDb');
-    } catch {}
-  }).catch(() => {});
+  await page
+    .evaluate(() => {
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+        indexedDB.deleteDatabase('firebaseLocalStorageDb');
+      } catch {}
+    })
+    .catch(() => {});
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   await email.waitFor({ state: 'visible', timeout: 10000 });
 }
@@ -130,7 +129,7 @@ export async function ensureOnSignIn(page: Page): Promise<void> {
 export async function signInViaUi(
   page: Page,
   role: SeededRole,
-  extraKeys: Record<string, string> = {},
+  extraKeys: Record<string, string> = {}
 ): Promise<void> {
   const account = SEEDED_ACCOUNTS[role];
   await seedKeys(page, {
@@ -151,11 +150,8 @@ export async function signInViaUi(
   await page.waitForTimeout(500);
 }
 
-export const injectSuperAdmin = (page: Page): Promise<void> =>
-  signInViaUi(page, 'super_admin');
+export const injectSuperAdmin = (page: Page): Promise<void> => signInViaUi(page, 'super_admin');
 
-export const injectTenantAdmin = (page: Page): Promise<void> =>
-  signInViaUi(page, 'tenant_admin');
+export const injectTenantAdmin = (page: Page): Promise<void> => signInViaUi(page, 'tenant_admin');
 
-export const injectStandardUser = (page: Page): Promise<void> =>
-  signInViaUi(page, 'standard_user');
+export const injectStandardUser = (page: Page): Promise<void> => signInViaUi(page, 'standard_user');

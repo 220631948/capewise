@@ -112,7 +112,11 @@ describe('sortFeatures', () => {
   });
 
   it('sorts strings with numeric awareness', () => {
-    const rows = [feature({ ERF_NO: 'ERF 10' }), feature({ ERF_NO: 'ERF 2' }), feature({ ERF_NO: 'ERF 1' })];
+    const rows = [
+      feature({ ERF_NO: 'ERF 10' }),
+      feature({ ERF_NO: 'ERF 2' }),
+      feature({ ERF_NO: 'ERF 1' }),
+    ];
     const sorted = sortFeatures(rows, 'ERF_NO', 'asc', 'string');
     assert.deepEqual(
       sorted.map((entry) => (entry.properties as Props).ERF_NO),
@@ -123,7 +127,10 @@ describe('sortFeatures', () => {
   it('does not mutate the input array', () => {
     const before = FEATURES.map((entry) => (entry.properties as Props).ERF_NO);
     sortFeatures(FEATURES, 'VALUE', 'desc', 'number');
-    assert.deepEqual(FEATURES.map((entry) => (entry.properties as Props).ERF_NO), before);
+    assert.deepEqual(
+      FEATURES.map((entry) => (entry.properties as Props).ERF_NO),
+      before
+    );
   });
 });
 

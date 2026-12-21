@@ -72,10 +72,10 @@ export function calculatePropertyRisk(
   planningRestrictions: string[]
 ): PropertyRiskResult {
   const timestamp = new Date().toISOString();
-  
+
   const subScores: RiskSubScore[] = [];
   const missingData: string[] = [];
-  
+
   let floodScore: number;
   const floodFactors: string[] = [];
   if (floodHazardArea === true) {
@@ -85,7 +85,7 @@ export function calculatePropertyRisk(
     floodScore = 10;
     floodFactors.push('Not in known flood hazard area');
   }
-  
+
   let exposureScore = 0;
   const exposureFactors: string[] = [];
   if (distanceToCoast !== null) {
@@ -102,7 +102,7 @@ export function calculatePropertyRisk(
   } else {
     missingData.push('Coastal Distance');
   }
-  
+
   let zoningScore: number;
   const zoningFactors: string[] = [];
   if (zoningCompliance !== null) {
@@ -120,12 +120,12 @@ export function calculatePropertyRisk(
     zoningScore = 20;
     zoningFactors.push('Compliance data pending manual audit');
   }
-  
+
   let complianceScore: number;
   const complianceFactors: string[] = [];
   if (planningRestrictions && planningRestrictions.length > 0) {
     complianceScore = Math.min(planningRestrictions.length * 15 + 30, 90);
-    planningRestrictions.forEach(r => complianceFactors.push(`Encumbrance: ${r}`));
+    planningRestrictions.forEach((r) => complianceFactors.push(`Encumbrance: ${r}`));
   } else {
     complianceScore = 15;
     complianceFactors.push('Title deeds clear of major restrictive covenants');
@@ -135,16 +135,41 @@ export function calculatePropertyRisk(
   // Services Risk: no live municipal utility or fibre telemetry feed exists yet.
   missingData.push('Services Risk');
   const infraFactors = [
-    'Municipal services & fibre coverage: Unknown / Not Assessed (no live municipal telemetry feed)'
+    'Municipal services & fibre coverage: Unknown / Not Assessed (no live municipal telemetry feed)',
   ];
 
-  subScores.push({ category: 'Flood Risk', score: floodScore, label: getRiskBand(floodScore), factors: floodFactors });
-  subScores.push({ category: 'Zoning Risk', score: zoningScore, label: getRiskBand(zoningScore), factors: zoningFactors });
-  subScores.push({ category: 'Compliance Risk', score: complianceScore, label: getRiskBand(complianceScore), factors: complianceFactors });
-  subScores.push({ category: 'Services Risk', score: null, label: 'Unknown', factors: infraFactors });
+  subScores.push({
+    category: 'Flood Risk',
+    score: floodScore,
+    label: getRiskBand(floodScore),
+    factors: floodFactors,
+  });
+  subScores.push({
+    category: 'Zoning Risk',
+    score: zoningScore,
+    label: getRiskBand(zoningScore),
+    factors: zoningFactors,
+  });
+  subScores.push({
+    category: 'Compliance Risk',
+    score: complianceScore,
+    label: getRiskBand(complianceScore),
+    factors: complianceFactors,
+  });
+  subScores.push({
+    category: 'Services Risk',
+    score: null,
+    label: 'Unknown',
+    factors: infraFactors,
+  });
 
   if (distanceToCoast !== null) {
-    subScores.push({ category: 'Hazard Exposure', score: exposureScore, label: getRiskBand(exposureScore), factors: exposureFactors });
+    subScores.push({
+      category: 'Hazard Exposure',
+      score: exposureScore,
+      label: getRiskBand(exposureScore),
+      factors: exposureFactors,
+    });
   }
 
   // Weights
@@ -158,24 +183,24 @@ export function calculatePropertyRisk(
 
   let totalScore = 0;
   let weightSum = 0;
-  subScores.forEach(s => {
+  subScores.forEach((s) => {
     if (s.score === null) return;
     const w = weights[s.category as keyof typeof weights] || 0;
     totalScore += s.score * w;
     weightSum += w;
   });
-  
+
   if (weightSum > 0) {
     totalScore = totalScore / weightSum;
   }
-  
-  let confidenceScore = 100 - (missingData.length * 25);
+
+  let confidenceScore = 100 - missingData.length * 25;
   if (confidenceScore < 0) confidenceScore = 0;
-  
+
   let confidenceBand: ConfidenceBand = 'High';
   if (confidenceScore < 50) confidenceBand = 'Low';
   else if (confidenceScore < 80) confidenceBand = 'Moderate';
-  
+
   return {
     totalScore: Math.round(totalScore),
     band: getRiskBand(totalScore),
@@ -183,7 +208,7 @@ export function calculatePropertyRisk(
     confidenceScore,
     confidenceBand,
     missingData,
-    evaluatedAt: timestamp
+    evaluatedAt: timestamp,
   };
 }
 
@@ -211,7 +236,7 @@ export const CAPE_FLATS_LOW_LYING_SUBURBS = [
   'mitchells plain',
   'delft',
   'gugulethu',
-  'nyanga'
+  'nyanga',
 ] as const;
 
 // ⚡ Bolt Optimization: Pre-compiled static RegExp patterns for O(1) multi-keyword string matching.
@@ -301,7 +326,7 @@ export function evaluateFloodAndWaterTableRisk(
   if (cached) {
     return {
       ...cached,
-      recommendations: [...cached.recommendations]
+      recommendations: [...cached.recommendations],
     };
   }
 
@@ -324,7 +349,8 @@ export function evaluateFloodAndWaterTableRisk(
   }
 
   // Water table estimate
-  let waterTableDepthEstimate: '< 1.5m (Shallow)' | '1.5m - 3.0m (Moderate)' | '> 3.0m (Deep)' = '> 3.0m (Deep)';
+  let waterTableDepthEstimate: '< 1.5m (Shallow)' | '1.5m - 3.0m (Moderate)' | '> 3.0m (Deep)' =
+    '> 3.0m (Deep)';
   let waterTableDepthM = 4.5;
   if (isFloodHazardArea || isLowLying) {
     waterTableDepthEstimate = '< 1.5m (Shallow)';
@@ -338,7 +364,12 @@ export function evaluateFloodAndWaterTableRisk(
   let floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low' = 'Low';
   if (isFloodHazardArea) {
     floodRiskTier = 'Critical';
-  } else if (isLowLying && typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 8) {
+  } else if (
+    isLowLying &&
+    typeof elevationM === 'number' &&
+    !isNaN(elevationM) &&
+    elevationM <= 8
+  ) {
     floodRiskTier = 'High';
   } else if (isLowLying) {
     floodRiskTier = 'Moderate';
@@ -347,23 +378,34 @@ export function evaluateFloodAndWaterTableRisk(
   // Warnings and alerts
   let statutoryWarning: string | null = null;
   if (isFloodHazardArea) {
-    statutoryWarning = 'Statutory 1:50 / 1:100-Year Flood Plain: Parcel intersects designated municipal flood line corridors. Finished Floor Level (FFL) certification and engineering stormwater attenuation mandatory prior to building plan submission.';
+    statutoryWarning =
+      'Statutory 1:50 / 1:100-Year Flood Plain: Parcel intersects designated municipal flood line corridors. Finished Floor Level (FFL) certification and engineering stormwater attenuation mandatory prior to building plan submission.';
   } else if (isLowLying) {
-    statutoryWarning = 'Low-Lying Stormwater Detention Basin: Property sits within a vulnerable Cape Flats catchment with seasonal stormwater pooling risk under City of Cape Town Stormwater By-Law.';
+    statutoryWarning =
+      'Low-Lying Stormwater Detention Basin: Property sits within a vulnerable Cape Flats catchment with seasonal stormwater pooling risk under City of Cape Town Stormwater By-Law.';
   }
 
   let waterTableAlert: string | null = null;
   if (isLowLying || isFloodHazardArea) {
-    waterTableAlert = 'Shallow Groundwater Alert: Seasonal water table estimated < 1.5m below ground level. Requires subsurface damp-proofing, tanking membranes, and stormwater detention servitudes.';
+    waterTableAlert =
+      'Shallow Groundwater Alert: Seasonal water table estimated < 1.5m below ground level. Requires subsurface damp-proofing, tanking membranes, and stormwater detention servitudes.';
   }
 
   const recommendations: string[] = [];
   if (isFloodHazardArea || isLowLying) {
-    recommendations.push('Establish minimum Finished Floor Level (FFL) at least 150mm above highest adjacent finished road curb or 1:50-year flood level.');
-    recommendations.push('Conduct site geotechnical groundwater percolation testing and seasonal water-table logging prior to substructure design.');
-    recommendations.push('Submit a comprehensive Stormwater Management Plan (SWMP) compliant with CoCT Catchment, Stormwater and River Management guidelines.');
+    recommendations.push(
+      'Establish minimum Finished Floor Level (FFL) at least 150mm above highest adjacent finished road curb or 1:50-year flood level.'
+    );
+    recommendations.push(
+      'Conduct site geotechnical groundwater percolation testing and seasonal water-table logging prior to substructure design.'
+    );
+    recommendations.push(
+      'Submit a comprehensive Stormwater Management Plan (SWMP) compliant with CoCT Catchment, Stormwater and River Management guidelines.'
+    );
   } else {
-    recommendations.push('Standard municipal stormwater connection applicable; no statutory flood plain restrictions detected.');
+    recommendations.push(
+      'Standard municipal stormwater connection applicable; no statutory flood plain restrictions detected.'
+    );
   }
 
   const result: FloodAndWaterTableRiskResult = {
@@ -377,7 +419,7 @@ export function evaluateFloodAndWaterTableRisk(
     statutoryWarning,
     hasWaterTableAlert: Boolean(waterTableAlert),
     waterTableAlert,
-    recommendations
+    recommendations,
   };
 
   if (floodRiskEvalCache.size >= CACHE_LIMIT) {
@@ -387,4 +429,3 @@ export function evaluateFloodAndWaterTableRisk(
 
   return result;
 }
-

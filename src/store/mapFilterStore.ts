@@ -70,40 +70,56 @@ export const mapFilterStore = {
   },
   setMunicipality: (municipality: string | null) => {
     state = { ...state, selectedMunicipality: municipality };
-    listeners.forEach(l => l());
+    listeners.forEach((l) => l());
   },
   clearMunicipality: () => {
     state = { ...state, selectedMunicipality: null };
-    listeners.forEach(l => l());
+    listeners.forEach((l) => l());
   },
   fetchMunicipalities: async () => {
     if (state.availableMunicipalities.length > 0 || state.isLoading) return;
-    
+
     state = { ...state, isLoading: true };
-    listeners.forEach(l => l());
+    listeners.forEach((l) => l());
 
     try {
-      state = { 
-        ...state, 
+      state = {
+        ...state,
         availableMunicipalities: [
-          'City of Cape Town', 'Stellenbosch', 'Drakenstein', 'George', 'Saldanha Bay', 
-          'Mossel Bay', 'Overstrand', 'Knysna', 'Breede Valley', 'Swartland'
+          'City of Cape Town',
+          'Stellenbosch',
+          'Drakenstein',
+          'George',
+          'Saldanha Bay',
+          'Mossel Bay',
+          'Overstrand',
+          'Knysna',
+          'Breede Valley',
+          'Swartland',
         ],
-        isLoading: false 
+        isLoading: false,
       };
     } catch (e) {
       console.error('Failed to fetch live municipalities, using fallback', e);
-      state = { 
-        ...state, 
-        isLoading: false, 
+      state = {
+        ...state,
+        isLoading: false,
         availableMunicipalities: [
-          'City of Cape Town', 'Stellenbosch', 'Drakenstein', 'George', 'Saldanha Bay', 
-          'Mossel Bay', 'Overstrand', 'Knysna', 'Breede Valley', 'Swartland'
-        ] 
+          'City of Cape Town',
+          'Stellenbosch',
+          'Drakenstein',
+          'George',
+          'Saldanha Bay',
+          'Mossel Bay',
+          'Overstrand',
+          'Knysna',
+          'Breede Valley',
+          'Swartland',
+        ],
       };
     }
-    listeners.forEach(l => l());
-  }
+    listeners.forEach((l) => l());
+  },
 };
 
 export function useMapFilterStore() {

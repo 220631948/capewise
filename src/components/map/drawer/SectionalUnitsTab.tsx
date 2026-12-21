@@ -113,7 +113,9 @@ function deriveTier(role: string | null | undefined, isProEntitled: boolean): Se
 
 function getSectionalScheme(feature: ErfRecord): SectionalScheme | undefined {
   const feat = feature as unknown as Record<string, unknown>;
-  const raw = feat.sectionalScheme ?? (feat.properties as Record<string, unknown> | undefined)?.sectionalScheme;
+  const raw =
+    feat.sectionalScheme ??
+    (feat.properties as Record<string, unknown> | undefined)?.sectionalScheme;
   if (!raw || typeof raw !== 'object') return undefined;
   return raw as SectionalScheme;
 }
@@ -130,9 +132,11 @@ function parentValuationZar(feature: ErfRecord): number | null {
 
 function formatCurrencyZar(value: number | null): string {
   if (value == null || !Number.isFinite(value) || value <= 0) return '—';
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(
-    value,
-  );
+  return new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+    maximumFractionDigits: 0,
+  }).format(value);
 }
 
 function formatAreaM2(value: number): string {
@@ -147,10 +151,7 @@ interface SectionalUnitsTabProps extends DrawerTabComponentProps {
   className?: string;
 }
 
-export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
-  feature,
-  className,
-}) => {
+export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({ feature, className }) => {
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -209,7 +210,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         String(s.sectionNumber).includes(q) ||
         (s.doorNumber ?? '').toLowerCase().includes(q) ||
         s.useType.toLowerCase().includes(q) ||
-        s.exclusiveUseAreas.some((e) => e.euaIdentifier.toLowerCase().includes(q)),
+        s.exclusiveUseAreas.some((e) => e.euaIdentifier.toLowerCase().includes(q))
     );
   }, [sections, searchQuery]);
 
@@ -276,7 +277,10 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     return (
       <section className="rounded-xl border border-surface-200/80 dark:border-surface-800 bg-surface-50/80 dark:bg-surface-900/80 p-6 text-center shadow-sm">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-surface-200/60 dark:bg-surface-800/60 mb-3 opacity-50 blur-sm">
-          <UserCircle2 className="h-8 w-8 text-surface-400 dark:text-surface-500" aria-hidden="true" />
+          <UserCircle2
+            className="h-8 w-8 text-surface-400 dark:text-surface-500"
+            aria-hidden="true"
+          />
         </div>
         <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 mb-1">
           Sectional scheme roster
@@ -295,7 +299,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             window.dispatchEvent(
               new CustomEvent('capewise:open-commercial-checkout', {
                 detail: { feature: 'sectional-units', erf: feature.erfNumber },
-              }),
+              })
             );
           }}
           className="min-h-[44px] w-full min-w-0 text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -311,7 +315,10 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
       <section className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative w-full sm:w-80">
-            <Search className="h-4 w-4 text-surface-400 absolute left-2.5 top-2.5" aria-hidden="true" />
+            <Search
+              className="h-4 w-4 text-surface-400 absolute left-2.5 top-2.5"
+              aria-hidden="true"
+            />
             <input
               type="search"
               id="sectional-units-search"
@@ -330,28 +337,53 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </div>
 
         <div className="overflow-x-auto">
-          <table role="grid" aria-label="Sectional scheme unit roster" className="w-full text-sm border-collapse">
+          <table
+            role="grid"
+            aria-label="Sectional scheme unit roster"
+            className="w-full text-sm border-collapse"
+          >
             <thead>
               <tr>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2">
+                <th
+                  scope="col"
+                  className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2"
+                >
                   Section #
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2">
+                <th
+                  scope="col"
+                  className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2"
+                >
                   Door #
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2">
+                <th
+                  scope="col"
+                  className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2"
+                >
                   Floor Area m²
                 </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2">
+                <th
+                  scope="col"
+                  className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2"
+                >
                   PQ %
                 </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2">
+                <th
+                  scope="col"
+                  className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2"
+                >
                   Est. Value
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2">
+                <th
+                  scope="col"
+                  className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2"
+                >
                   EUAs
                 </th>
-                <th scope="col" className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2">
+                <th
+                  scope="col"
+                  className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-surface-200/80 dark:border-surface-700 pb-2"
+                >
                   &nbsp;
                 </th>
               </tr>
@@ -366,10 +398,10 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                     role="row"
                     aria-selected={isSelected}
                     className={cn(
-                      "group cursor-pointer text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring",
+                      'group cursor-pointer text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring',
                       isSelected
-                        ? "bg-primary-500/10 border-primary-500/20"
-                        : "hover:bg-surface-100/60 dark:hover:bg-surface-800/60",
+                        ? 'bg-primary-500/10 border-primary-500/20'
+                        : 'hover:bg-surface-100/60 dark:hover:bg-surface-800/60'
                     )}
                     onClick={() => setSelectedUnitId(unit.id)}
                     onKeyDown={(e) => {
@@ -385,29 +417,19 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                     >
                       {unit.sectionNumber}
                     </td>
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60"
-                    >
+                    <td className="p-3 align-middle tabular-nums font-mono text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60">
                       {unit.doorNumber ?? '—'}
                     </td>
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60"
-                    >
+                    <td className="p-3 align-middle tabular-nums font-mono text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60">
                       {formatAreaM2(unit.floorAreaM2)}
                     </td>
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono font-semibold text-primary-600 dark:text-primary-400 border-b border-surface-100/60 dark:border-surface-800/60"
-                    >
+                    <td className="p-3 align-middle tabular-nums font-mono font-semibold text-primary-600 dark:text-primary-400 border-b border-surface-100/60 dark:border-surface-800/60">
                       {formatPqPercent(unit.participationQuota)}
                     </td>
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60"
-                    >
+                    <td className="p-3 align-middle tabular-nums font-mono text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60">
                       {formatCurrencyZar(unit.valuationZar)}
                     </td>
-                    <td
-                      className="p-3 align-middle text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60"
-                    >
+                    <td className="p-3 align-middle text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60">
                       {unit.exclusiveUseAreas.length > 0 ? (
                         <span className="tabular-nums font-mono text-[11px]">
                           {unit.exclusiveUseAreas.map((e) => e.euaIdentifier).join(', ')}
@@ -533,7 +555,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     );
   }, [selectedUnitId, sections, ratesUnavailable, feature.zoning]);
 
-  const rosterOrDetail = selectedUnitId ? unitDetail : (
+  const rosterOrDetail = selectedUnitId ? (
+    unitDetail
+  ) : (
     <>
       {schemeHeader}
       {tier.kind === 'free' ? freeTeaser() : rosterTable()}
@@ -541,8 +565,6 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   );
 
   return scheme ? (
-    <div className={cn("flex flex-col gap-4 animate-in fade-in", className)}>
-      {rosterOrDetail}
-    </div>
+    <div className={cn('flex flex-col gap-4 animate-in fade-in', className)}>{rosterOrDetail}</div>
   ) : null;
 };

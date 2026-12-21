@@ -68,9 +68,9 @@ export const DrawingsPage = () => {
   const { drawings, isLoading, updateDrawing, deleteDrawing, reorderDrawings } = useDrawings();
   const { projects } = useProjects();
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   const [editingDrawing, setEditingDrawing] = useState<Drawing | null>(null);
-  
+
   // Local state for optimistic UI updates during drag
   const [localDrawings, setLocalDrawings] = useState<Drawing[]>([]);
 
@@ -78,21 +78,28 @@ export const DrawingsPage = () => {
     setLocalDrawings(drawings);
   }, [drawings]);
 
-  const filteredDrawings = localDrawings.filter(d => 
-    d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    d.geometryType.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredDrawings = localDrawings.filter(
+    (d) =>
+      d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      d.geometryType.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const getProjectName = (projectId?: string) => {
     if (!projectId) return undefined;
-    return projects.find(p => p.id === projectId)?.title;
+    return projects.find((p) => p.id === projectId)?.title;
   };
 
   const handleViewOnMap = (drawing: Drawing) => {
     navigate('/app/map', { state: { focusDrawing: drawing } });
   };
 
-  const handleEditDrawingSave = async (id: string, title: string, style: DrawingStyle, projectId: string | null, imageUrl: string | null) => {
+  const handleEditDrawingSave = async (
+    id: string,
+    title: string,
+    style: DrawingStyle,
+    projectId: string | null,
+    imageUrl: string | null
+  ) => {
     await updateDrawing(id, { title, style, projectId, imageUrl });
     setEditingDrawing(null);
   };
@@ -104,12 +111,12 @@ export const DrawingsPage = () => {
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    
+
     if (over && active.id !== over.id) {
       setLocalDrawings((items) => {
-        const oldIndex = items.findIndex(i => i.id === active.id);
-        const newIndex = items.findIndex(i => i.id === over.id);
-        
+        const oldIndex = items.findIndex((i) => i.id === active.id);
+        const newIndex = items.findIndex((i) => i.id === over.id);
+
         const newItems = arrayMove(items, oldIndex, newIndex);
         reorderDrawings(newItems.map((item: any) => item.id));
         return newItems;
@@ -121,11 +128,13 @@ export const DrawingsPage = () => {
     return (
       <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-8">
         <div className="flex justify-between items-end">
-           <Skeleton className="h-10 w-48" />
-           <Skeleton className="h-8 w-24" />
+          <Skeleton className="h-10 w-48" />
+          <Skeleton className="h-8 w-24" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-64 w-full" />)}
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-64 w-full" />
+          ))}
         </div>
       </div>
     );
@@ -139,25 +148,32 @@ export const DrawingsPage = () => {
             <Pencil className="h-6 w-6 text-surface-400" />
             My Drawings
           </h1>
-          <p className="text-surface-600">Manage your custom spatial shapes, boundaries, and annotations.</p>
+          <p className="text-surface-600">
+            Manage your custom spatial shapes, boundaries, and annotations.
+          </p>
         </div>
-        <Button onClick={() => navigate('/app/map')} className="bg-surface-900 border-surface-900 text-white hover:bg-surface-800 h-10 px-6 font-semibold">
-           <MapIcon className="h-4 w-4 mr-2" /> Open Map Workspace
+        <Button
+          onClick={() => navigate('/app/map')}
+          className="bg-surface-900 border-surface-900 text-white hover:bg-surface-800 h-10 px-6 font-semibold"
+        >
+          <MapIcon className="h-4 w-4 mr-2" /> Open Map Workspace
         </Button>
       </div>
 
       <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative mb-8">
-        <label htmlFor="drawings-search-input" className="sr-only">Search drawings by title or type</label>
+        <label htmlFor="drawings-search-input" className="sr-only">
+          Search drawings by title or type
+        </label>
         <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
-        <input 
-           id="drawings-search-input"
-           name="drawingsSearch"
-           type="text" 
-           value={searchQuery}
-           onChange={(e) => setSearchQuery(e.target.value)}
-           placeholder="Search drawings by title or type..."
-           aria-label="Search drawings by title or type"
-           className="w-full pl-10 pr-4 py-2.5 bg-surface-50 border border-surface-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 transition-all"
+        <input
+          id="drawings-search-input"
+          name="drawingsSearch"
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search drawings by title or type..."
+          aria-label="Search drawings by title or type"
+          className="w-full pl-10 pr-4 py-2.5 bg-surface-50 border border-surface-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 transition-all"
         />
       </div>
 
@@ -167,26 +183,28 @@ export const DrawingsPage = () => {
           title="No drawings yet"
           description="Create a point, line, or polygon in the map workspace to save your first drawing."
           action={{
-            label: "Go to Map",
-            onClick: () => navigate('/app/map')
+            label: 'Go to Map',
+            onClick: () => navigate('/app/map'),
           }}
         />
       ) : filteredDrawings.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
-           <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
-              <Search className="h-8 w-8 text-surface-300" />
-           </div>
-           <h2 className="text-lg font-semibold text-surface-900">No matching drawings</h2>
-           <p className="text-surface-600 max-w-xs mt-1">Try refining your search terms or filters.</p>
+          <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
+            <Search className="h-8 w-8 text-surface-300" />
+          </div>
+          <h2 className="text-lg font-semibold text-surface-900">No matching drawings</h2>
+          <p className="text-surface-600 max-w-xs mt-1">
+            Try refining your search terms or filters.
+          </p>
         </div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={filteredDrawings.map((d) => d.id)} strategy={rectSortingStrategy}>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {filteredDrawings.map((drawing) => (
-                <SortableDrawingCard 
-                  key={drawing.id} 
-                  drawing={drawing} 
+                <SortableDrawingCard
+                  key={drawing.id}
+                  drawing={drawing}
                   onView={handleViewOnMap}
                   onEdit={setEditingDrawing}
                   onDelete={deleteDrawing}
@@ -198,11 +216,11 @@ export const DrawingsPage = () => {
         </DndContext>
       )}
 
-      <EditDrawingDialog 
-         drawing={editingDrawing}
-         isOpen={!!editingDrawing}
-         onClose={() => setEditingDrawing(null)}
-         onSave={handleEditDrawingSave}
+      <EditDrawingDialog
+        drawing={editingDrawing}
+        isOpen={!!editingDrawing}
+        onClose={() => setEditingDrawing(null)}
+        onSave={handleEditDrawingSave}
       />
     </div>
   );

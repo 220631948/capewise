@@ -56,7 +56,11 @@ interface ProvenanceCardProps {
   isLive?: boolean;
 }
 
-export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, className, isLive = false }) => {
+export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({
+  source,
+  className,
+  isLive = false,
+}) => {
   const getIntegrationLabel = () => {
     if (isLive) return 'Currently Active';
     if (source.verificationStatus === 'verified-integration') return 'Verified System Integration';
@@ -67,62 +71,83 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
 
   const getStatusBanner = () => {
     if (isLive) return <DataStatusBanner variant="success" />;
-    if (source.verificationStatus === 'verified-integration') return <DataStatusBanner variant="info" title="System Status" description="Verified sources are live. Application is performing normally." />;
+    if (source.verificationStatus === 'verified-integration')
+      return (
+        <DataStatusBanner
+          variant="info"
+          title="System Status"
+          description="Verified sources are live. Application is performing normally."
+        />
+      );
     return <DataStatusBanner variant="warning" />;
   };
 
   return (
-    <Card className={`overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-primary-400/40 transition-all duration-300 backdrop-blur-md shadow-elevation-3 ${className}`}>
+    <Card
+      className={`overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-primary-400/40 transition-all duration-300 backdrop-blur-md shadow-elevation-3 ${className}`}
+    >
       <div className="p-5 bg-surface-900/80 border-b border-surface-800/60 flex items-start justify-between">
         <div>
           <h3 className="font-semibold text-surface-50 text-base flex items-center gap-2">
-             {source.name}
-             <SourceBadge source={source} showIcon={false} />
+            {source.name}
+            <SourceBadge source={source} showIcon={false} />
           </h3>
-          <a 
-            href={source.websiteUrl} 
-            target="_blank" 
-            rel="noopener noreferrer" 
-            onClick={(e) => e.stopPropagation()} 
+          <a
+            href={source.websiteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
             className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium inline-flex min-h-[28px] items-center gap-1.5 mt-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded"
           >
-             <ExternalLink className="h-3.5 w-3.5" />
-             Visit Source Website
+            <ExternalLink className="h-3.5 w-3.5" />
+            Visit Source Website
           </a>
         </div>
       </div>
-      
+
       <div className="p-5 space-y-5">
         {getStatusBanner()}
-  
+
         <div className="space-y-4">
           <div className="flex items-start gap-3">
-             <ShieldCheck className="h-4 w-4 text-state-success mt-0.5 shrink-0" />
-             <div>
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
-                 <p className="text-sm text-surface-100 font-light">{source.qualityBadge} &middot; {source.licenseNote}</p>
-             </div>
+            <ShieldCheck className="h-4 w-4 text-state-success mt-0.5 shrink-0" />
+            <div>
+              <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">
+                Quality / License
+              </p>
+              <p className="text-sm text-surface-100 font-light">
+                {source.qualityBadge} &middot; {source.licenseNote}
+              </p>
+            </div>
           </div>
-          
+
           <div className="flex items-start gap-3">
-             <Database className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
-             <div>
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
-                 <p className="text-sm text-surface-100 font-light truncate">{source.coverage} &middot; {source.category}</p>
-             </div>
+            <Database className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
+            <div>
+              <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">
+                Coverage / Category
+              </p>
+              <p className="text-sm text-surface-100 font-light truncate">
+                {source.coverage} &middot; {source.category}
+              </p>
+            </div>
           </div>
-          
+
           <div className="flex items-start gap-3">
-             <Calendar className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
-             <div>
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
-                 <p className="text-sm text-surface-100 font-light">{getIntegrationLabel()}</p>
-             </div>
+            <Calendar className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
+            <div>
+              <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">
+                Verification Status
+              </p>
+              <p className="text-sm text-surface-100 font-light">{getIntegrationLabel()}</p>
+            </div>
           </div>
         </div>
-        
+
         <div className="pt-4 border-t border-surface-800/80">
-            <p className="text-xs text-surface-200 leading-relaxed italic font-light">{source.purposeDesc}</p>
+          <p className="text-xs text-surface-200 leading-relaxed italic font-light">
+            {source.purposeDesc}
+          </p>
         </div>
       </div>
     </Card>

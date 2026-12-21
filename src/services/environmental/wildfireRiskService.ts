@@ -79,33 +79,42 @@ export class EnvironmentalRiskUpstreamError extends Error {
   }
 }
 
-export function validateEnvironmentalCoordinates(coordinates: unknown): asserts coordinates is [number, number] {
+export function validateEnvironmentalCoordinates(
+  coordinates: unknown
+): asserts coordinates is [number, number] {
   if (
     !Array.isArray(coordinates) ||
     coordinates.length !== 2 ||
     !Number.isFinite(coordinates[0]) ||
     !Number.isFinite(coordinates[1])
   ) {
-    throw new EnvironmentalRiskInputError('Coordinates must be finite EPSG:4326 [longitude, latitude] values.');
+    throw new EnvironmentalRiskInputError(
+      'Coordinates must be finite EPSG:4326 [longitude, latitude] values.'
+    );
   }
 
   const [longitude, latitude] = coordinates;
   if (Math.abs(longitude) < 0.001 && Math.abs(latitude) < 0.001) {
-    throw new EnvironmentalRiskInputError('Null-Island coordinates [0, 0] are not valid parcel coordinates.');
+    throw new EnvironmentalRiskInputError(
+      'Null-Island coordinates [0, 0] are not valid parcel coordinates.'
+    );
   }
   if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) {
-    throw new EnvironmentalRiskInputError('Coordinates are outside EPSG:4326 longitude/latitude bounds.');
+    throw new EnvironmentalRiskInputError(
+      'Coordinates are outside EPSG:4326 longitude/latitude bounds.'
+    );
   }
 }
 
 export function aggregateWildfireRiskScore(
   nearestDistanceKm: number | null,
   activeWithin10Km: number,
-  historicalWithin5Km: number,
+  historicalWithin5Km: number
 ): number {
-  const proximityScore = nearestDistanceKm === null
-    ? 0
-    : Math.max(0, Math.round((1 - nearestDistanceKm / PROXIMITY_RADIUS_KM) * 50));
+  const proximityScore =
+    nearestDistanceKm === null
+      ? 0
+      : Math.max(0, Math.round((1 - nearestDistanceKm / PROXIMITY_RADIUS_KM) * 50));
   const activeScore = Math.min(30, activeWithin10Km * 10);
   const historicalScore = Math.min(20, historicalWithin5Km * 4);
   return Math.min(100, proximityScore + activeScore + historicalScore);
@@ -120,12 +129,13 @@ function riskTier(score: number): Exclude<EnvironmentalRiskResult['riskTier'], '
 
 function haversineKm(from: [number, number], to: [number, number]): number {
   const earthRadiusKm = 6371.0088;
-  const latitudeDelta = (to[1] - from[1]) * Math.PI / 180;
-  const longitudeDelta = (to[0] - from[0]) * Math.PI / 180;
-  const fromLatitude = from[1] * Math.PI / 180;
-  const toLatitude = to[1] * Math.PI / 180;
-  const a = Math.sin(latitudeDelta / 2) ** 2
-    + Math.cos(fromLatitude) * Math.cos(toLatitude) * Math.sin(longitudeDelta / 2) ** 2;
+  const latitudeDelta = ((to[1] - from[1]) * Math.PI) / 180;
+  const longitudeDelta = ((to[0] - from[0]) * Math.PI) / 180;
+  const fromLatitude = (from[1] * Math.PI) / 180;
+  const toLatitude = (to[1] * Math.PI) / 180;
+  const a =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(fromLatitude) * Math.cos(toLatitude) * Math.sin(longitudeDelta / 2) ** 2;
   return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -137,17 +147,16 @@ function parseNumber(value: unknown): number | undefined {
 function normalizeHotspot(raw: Record<string, unknown>, index: number): FirmsHotspot | null {
   const geometry = raw.geometry as { coordinates?: unknown } | undefined;
   const properties = (raw.properties as Record<string, unknown> | undefined) || raw;
-  const coordinates = Array.isArray(geometry?.coordinates) ? geometry.coordinates : [
-    properties.longitude ?? properties.lon ?? properties.lng,
-    properties.latitude ?? properties.lat,
-  ];
+  const coordinates = Array.isArray(geometry?.coordinates)
+    ? geometry.coordinates
+    : [
+        properties.longitude ?? properties.lon ?? properties.lng,
+        properties.latitude ?? properties.lat,
+      ];
   const longitude = parseNumber(coordinates[0]);
   const latitude = parseNumber(coordinates[1]);
   const acquisitionDate = String(
-    properties.acq_datetime
-      ?? properties.acq_date
-      ?? properties.acquisitionDate
-      ?? '',
+    properties.acq_datetime ?? properties.acq_date ?? properties.acquisitionDate ?? ''
   );
   if (
     longitude === undefined ||
@@ -175,21 +184,31 @@ function parseCsv(text: string): FirmsHotspot[] {
   const [headerLine, ...rows] = text.trim().split(/\r?\n/);
   if (!headerLine || rows.length === 0) return [];
   const headers = headerLine.split(',').map((header) => header.trim().toLowerCase());
-  return rows.map((row, index) => {
-    const values = row.split(',');
-    const raw = Object.fromEntries(headers.map((header, valueIndex) => [header, values[valueIndex]?.trim()]));
-    return normalizeHotspot(raw, index);
-  }).filter((hotspot): hotspot is FirmsHotspot => hotspot !== null);
+  return rows
+    .map((row, index) => {
+      const values = row.split(',');
+      const raw = Object.fromEntries(
+        headers.map((header, valueIndex) => [header, values[valueIndex]?.trim()])
+      );
+      return normalizeHotspot(raw, index);
+    })
+    .filter((hotspot): hotspot is FirmsHotspot => hotspot !== null);
 }
 
 async function readBoundedResponse(response: Response): Promise<string> {
   const contentLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
-    throw new EnvironmentalRiskUpstreamError('invalid_response', 'FIRMS response exceeded the size limit.');
+    throw new EnvironmentalRiskUpstreamError(
+      'invalid_response',
+      'FIRMS response exceeded the size limit.'
+    );
   }
   const text = await response.text();
   if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
-    throw new EnvironmentalRiskUpstreamError('invalid_response', 'FIRMS response exceeded the size limit.');
+    throw new EnvironmentalRiskUpstreamError(
+      'invalid_response',
+      'FIRMS response exceeded the size limit.'
+    );
   }
   return text;
 }
@@ -199,16 +218,24 @@ function parseResponse(text: string, contentType: string | null): FirmsHotspot[]
     if (contentType?.includes('json') || text.trimStart().startsWith('{')) {
       const payload = JSON.parse(text) as { features?: unknown[] };
       if (!Array.isArray(payload.features)) {
-        throw new EnvironmentalRiskUpstreamError('invalid_response', 'FIRMS JSON response did not contain features.');
+        throw new EnvironmentalRiskUpstreamError(
+          'invalid_response',
+          'FIRMS JSON response did not contain features.'
+        );
       }
       return payload.features
-        .map((feature, index) => normalizeHotspot((feature || {}) as Record<string, unknown>, index))
+        .map((feature, index) =>
+          normalizeHotspot((feature || {}) as Record<string, unknown>, index)
+        )
         .filter((hotspot): hotspot is FirmsHotspot => hotspot !== null);
     }
     return parseCsv(text);
   } catch (error) {
     if (error instanceof EnvironmentalRiskUpstreamError) throw error;
-    throw new EnvironmentalRiskUpstreamError('invalid_response', 'FIRMS response could not be parsed.');
+    throw new EnvironmentalRiskUpstreamError(
+      'invalid_response',
+      'FIRMS response could not be parsed.'
+    );
   }
 }
 
@@ -216,7 +243,7 @@ function unavailableResult(
   query: EnvironmentalRiskQuery,
   now: Date,
   endpoint: string,
-  reason: EnvironmentalRiskResult['unavailableReason'],
+  reason: EnvironmentalRiskResult['unavailableReason']
 ): EnvironmentalRiskResult {
   return {
     parcelSg26: query.parcelSg26,
@@ -242,7 +269,7 @@ function unavailableResult(
 
 export async function queryWildfireRisk(
   query: EnvironmentalRiskQuery,
-  dependencies: WildfireRiskDependencies = {},
+  dependencies: WildfireRiskDependencies = {}
 ): Promise<EnvironmentalRiskResult> {
   validateEnvironmentalCoordinates(query.coordinates);
   if (!query.parcelSg26.trim()) {
@@ -270,7 +297,10 @@ export async function queryWildfireRisk(
 
     let hotspots: FirmsHotspot[];
     try {
-      hotspots = parseResponse(await readBoundedResponse(response), response.headers.get('content-type'));
+      hotspots = parseResponse(
+        await readBoundedResponse(response),
+        response.headers.get('content-type')
+      );
     } catch (error) {
       if (error instanceof EnvironmentalRiskUpstreamError) {
         return unavailableResult(query, now, endpoint, error.reason);
@@ -283,17 +313,21 @@ export async function queryWildfireRisk(
     const activeHotspots = hotspots.filter((hotspot) => {
       const acquiredAt = Date.parse(hotspot.acquisitionDate);
       const distance = haversineKm(query.coordinates, hotspot.coordinates);
-      return Number.isFinite(acquiredAt)
-        && acquiredAt <= now.getTime()
-        && acquiredAt >= activeSince
-        && distance <= PROXIMITY_RADIUS_KM;
+      return (
+        Number.isFinite(acquiredAt) &&
+        acquiredAt <= now.getTime() &&
+        acquiredAt >= activeSince &&
+        distance <= PROXIMITY_RADIUS_KM
+      );
     });
     const historicalFiresWithin5Km = hotspots.filter((hotspot) => {
       const acquiredAt = Date.parse(hotspot.acquisitionDate);
-      return Number.isFinite(acquiredAt)
-        && acquiredAt <= now.getTime()
-        && acquiredAt >= historicalSince
-        && haversineKm(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
+      return (
+        Number.isFinite(acquiredAt) &&
+        acquiredAt <= now.getTime() &&
+        acquiredAt >= historicalSince &&
+        haversineKm(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM
+      );
     }).length;
     const nearestDistanceKm = activeHotspots.reduce<number | null>((nearest, hotspot) => {
       const distance = haversineKm(query.coordinates, hotspot.coordinates);
@@ -302,14 +336,15 @@ export async function queryWildfireRisk(
     const score = aggregateWildfireRiskScore(
       nearestDistanceKm,
       activeHotspots.length,
-      historicalFiresWithin5Km,
+      historicalFiresWithin5Km
     );
 
     return {
       parcelSg26: query.parcelSg26,
       wildfireRiskScore: score,
       riskTier: riskTier(score),
-      nearestFireDistanceMeters: nearestDistanceKm === null ? null : Math.round(nearestDistanceKm * 1000),
+      nearestFireDistanceMeters:
+        nearestDistanceKm === null ? null : Math.round(nearestDistanceKm * 1000),
       activeFiresWithin10km: activeHotspots.length,
       historicalFiresWithin5km: historicalFiresWithin5Km,
       activeHotspots,

@@ -50,15 +50,25 @@ type FAQ = {
   a: React.ReactNode;
 };
 
-const linkClass = 'text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]';
+const linkClass =
+  'text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]';
 
 const FAQS: FAQ[] = [
   {
     q: 'How do I set a reminder for a parcel?',
     a: (
       <>
-        Open the parcel on the map, then use the bookmark or draw tools to save it. CapeWise does not yet ship a notification/reminder service — saved parcels appear in your <Link to="/app/bookmarks" className={linkClass}>Bookmarks</Link> (after sign in) so you can return to them. If you need alerts for zoning changes or valuation updates, let us know via{' '}
-        <Link to="/support" className={linkClass}>this page</Link> and we will prioritize it.
+        Open the parcel on the map, then use the bookmark or draw tools to save it. CapeWise does
+        not yet ship a notification/reminder service — saved parcels appear in your{' '}
+        <Link to="/app/bookmarks" className={linkClass}>
+          Bookmarks
+        </Link>{' '}
+        (after sign in) so you can return to them. If you need alerts for zoning changes or
+        valuation updates, let us know via{' '}
+        <Link to="/support" className={linkClass}>
+          this page
+        </Link>{' '}
+        and we will prioritize it.
       </>
     ),
   },
@@ -66,7 +76,16 @@ const FAQS: FAQ[] = [
     q: 'Where are my saved maps and drawings?',
     a: (
       <>
-        After signing in, go to <Link to="/app/saved-maps" className={linkClass}>Saved Maps</Link> or <Link to="/app/drawings" className={linkClass}>Drawings</Link> from the app header. Both are scoped to your tenant, so teammates in the same organization can see them too.
+        After signing in, go to{' '}
+        <Link to="/app/saved-maps" className={linkClass}>
+          Saved Maps
+        </Link>{' '}
+        or{' '}
+        <Link to="/app/drawings" className={linkClass}>
+          Drawings
+        </Link>{' '}
+        from the app header. Both are scoped to your tenant, so teammates in the same organization
+        can see them too.
       </>
     ),
   },
@@ -74,7 +93,14 @@ const FAQS: FAQ[] = [
     q: 'What does the verification seal on a report mean?',
     a: (
       <>
-        It means the report has been cryptographically sealed by CapeWise and its integrity can be publicly verified. Go to <Link to="/verify" className={linkClass}>Verify Report</Link>, enter the 8-digit shortcode printed on the PDF, or upload the PDF to check its SHA-256 fingerprint. The seal confirms byte integrity — it does not certify the underlying data as legally approved.
+        It means the report has been cryptographically sealed by CapeWise and its integrity can be
+        publicly verified. Go to{' '}
+        <Link to="/verify" className={linkClass}>
+          Verify Report
+        </Link>
+        , enter the 8-digit shortcode printed on the PDF, or upload the PDF to check its SHA-256
+        fingerprint. The seal confirms byte integrity — it does not certify the underlying data as
+        legally approved.
       </>
     ),
   },
@@ -82,7 +108,13 @@ const FAQS: FAQ[] = [
     q: 'How do I delete my data?',
     a: (
       <>
-        Go to your profile settings after signing in to delete your account. That removes your Firebase Auth profile, map preferences, saved projects, bookmarks, and uploaded datasets. For detail, see <Link to="/privacy" className={linkClass}>Privacy &amp; Your Data</Link>.
+        Go to your profile settings after signing in to delete your account. That removes your
+        Firebase Auth profile, map preferences, saved projects, bookmarks, and uploaded datasets.
+        For detail, see{' '}
+        <Link to="/privacy" className={linkClass}>
+          Privacy &amp; Your Data
+        </Link>
+        .
       </>
     ),
   },
@@ -90,8 +122,12 @@ const FAQS: FAQ[] = [
     q: 'What data sources does CapeWise use?',
     a: (
       <>
-        City of Cape Town open data (parcels, zoning, valuation rolls), OpenStreetMap, and any datasets you upload yourself. Source limits and licensing are listed in the{' '}
-        <Link to="/sources" className={linkClass}>Data Catalog</Link>.
+        City of Cape Town open data (parcels, zoning, valuation rolls), OpenStreetMap, and any
+        datasets you upload yourself. Source limits and licensing are listed in the{' '}
+        <Link to="/sources" className={linkClass}>
+          Data Catalog
+        </Link>
+        .
       </>
     ),
   },
@@ -99,7 +135,10 @@ const FAQS: FAQ[] = [
     q: 'Is CapeWise free?',
     a: (
       <>
-        Browsing parcels, the data catalog, and report verification are free. Some workspace features (saved maps, team collaboration, dossier export) require a tenant subscription. Checkout currently runs in a local dev mode; see your tenant settings for the live pricing surface when it is enabled.
+        Browsing parcels, the data catalog, and report verification are free. Some workspace
+        features (saved maps, team collaboration, dossier export) require a tenant subscription.
+        Checkout currently runs in a local dev mode; see your tenant settings for the live pricing
+        surface when it is enabled.
       </>
     ),
   },
@@ -107,7 +146,9 @@ const FAQS: FAQ[] = [
     q: 'How do I contact support?',
     a: (
       <>
-        Use this page to submit a question, or reach us through the profile settings in the app. We do not publish a phone number; all support is handled electronically so we can track and reply to every request.
+        Use this page to submit a question, or reach us through the profile settings in the app. We
+        do not publish a phone number; all support is handled electronically so we can track and
+        reply to every request.
       </>
     ),
   },
@@ -143,9 +184,16 @@ export const SupportPage: React.FC = () => {
             Help &amp; Frequently Asked Questions
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            Short answers to the questions existing users ask most. Can&rsquo;t find what you need? Go to{' '}
-            <Link to="/privacy" className={linkClass}>Privacy &amp; Your Data</Link> for data questions or{' '}
-            <Link to="/verify" className={linkClass}>Verify Report</Link> for seal questions.
+            Short answers to the questions existing users ask most. Can&rsquo;t find what you need?
+            Go to{' '}
+            <Link to="/privacy" className={linkClass}>
+              Privacy &amp; Your Data
+            </Link>{' '}
+            for data questions or{' '}
+            <Link to="/verify" className={linkClass}>
+              Verify Report
+            </Link>{' '}
+            for seal questions.
           </p>
         </header>
 
@@ -153,7 +201,10 @@ export const SupportPage: React.FC = () => {
           <h2 className="text-xl font-bold text-surface-50">Frequently asked questions</h2>
           <div className="space-y-3">
             {FAQS.map(({ q, a }, idx) => (
-              <div key={idx} className="bg-surface-900 border border-surface-800 rounded-xl overflow-hidden">
+              <div
+                key={idx}
+                className="bg-surface-900 border border-surface-800 rounded-xl overflow-hidden"
+              >
                 <button
                   className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-surface-800/50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   aria-expanded={true}
@@ -162,7 +213,10 @@ export const SupportPage: React.FC = () => {
                   <MapPin className="w-4 h-4 text-primary-400 shrink-0" />
                   <span className="font-semibold text-surface-200">{q}</span>
                 </button>
-                <div id={`faq-${idx}`} className="px-5 pb-4 text-surface-300 text-sm leading-relaxed">
+                <div
+                  id={`faq-${idx}`}
+                  className="px-5 pb-4 text-surface-300 text-sm leading-relaxed"
+                >
                   {a}
                 </div>
               </div>
@@ -177,9 +231,19 @@ export const SupportPage: React.FC = () => {
           <div>
             <h3 className="font-semibold text-surface-200">Still stuck?</h3>
             <p className="text-sm text-surface-300">
-              Browse the <Link to="/sources" className={linkClass}>Data Catalog</Link> for source limits,{' '}
-              <Link to="/app/map" className={linkClass}>open the map</Link> to start exploring, or{' '}
-              <Link to="/privacy" className={linkClass}>read our privacy policy</Link> to understand how we handle your data.
+              Browse the{' '}
+              <Link to="/sources" className={linkClass}>
+                Data Catalog
+              </Link>{' '}
+              for source limits,{' '}
+              <Link to="/app/map" className={linkClass}>
+                open the map
+              </Link>{' '}
+              to start exploring, or{' '}
+              <Link to="/privacy" className={linkClass}>
+                read our privacy policy
+              </Link>{' '}
+              to understand how we handle your data.
             </p>
           </div>
         </section>

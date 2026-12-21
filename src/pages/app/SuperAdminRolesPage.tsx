@@ -44,29 +44,39 @@ export const SuperAdminRolesPage: React.FC = () => {
       name: 'SuperAdmin Representative',
       scope: 'Global System-level Portals',
       desc: 'Deep platform administrator status. Full multi-tenant directory manipulation, global settings override, security diagnostic logs audits, and read-only Tenant session impersonations.',
-      permissions: ['read:all_tenants', 'write:all_tenants', 'audit:impersonations', 'bypass:isolation']
+      permissions: [
+        'read:all_tenants',
+        'write:all_tenants',
+        'audit:impersonations',
+        'bypass:isolation',
+      ],
     },
     {
       id: 'tenant_admin',
       name: 'Tenant Admin Representative',
       scope: 'Organization-level Container',
       desc: 'Owner of organization workspaces. Manages organizational roles, team registries, custom map server configurations, and general asset deployments inside tenant scope.',
-      permissions: ['read:tenant_scope', 'write:tenant_scope', 'invite:team_members', 'impersonate:tenant_users']
+      permissions: [
+        'read:tenant_scope',
+        'write:tenant_scope',
+        'invite:team_members',
+        'impersonate:tenant_users',
+      ],
     },
     {
       id: 'analyst',
       name: 'GIS Spatial Analyst',
       scope: 'Organization GIS Project',
       desc: 'General technical mapping scope. Computes real-time parcel rates, plots parcel buffers, creates geospatial buffers, and exports structural zoning evaluations and comparisons.',
-      permissions: ['read:maps_intelligence', 'create:drawings', 'export:gis_reports']
+      permissions: ['read:maps_intelligence', 'create:drawings', 'export:gis_reports'],
     },
     {
       id: 'user',
       name: 'Standard User (General)',
       scope: 'Organization GIS Viewer',
       desc: 'Default organizational analyst profile. Accesses basic map visualization tools, toggles built-in layers, and creates localized bookmarks/notes for approved properties.',
-      permissions: ['read:maps_intelligence', 'create:notes', 'create:bookmarks']
-    }
+      permissions: ['read:maps_intelligence', 'create:notes', 'create:bookmarks'],
+    },
   ];
 
   return (
@@ -82,14 +92,19 @@ export const SuperAdminRolesPage: React.FC = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {roles.map((role) => (
-          <div key={role.id} className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
+          <div
+            key={role.id}
+            className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md space-y-4"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
                   <Shield className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="font-semibold text-surface-900 dark:text-surface-300 text-xs">{role.name}</h2>
+                  <h2 className="font-semibold text-surface-900 dark:text-surface-300 text-xs">
+                    {role.name}
+                  </h2>
                   <span className="font-mono text-[11px] uppercase text-surface-400 dark:text-surface-500 tracking-widest block mt-0.5">
                     ID: {role.id}
                   </span>
@@ -110,7 +125,10 @@ export const SuperAdminRolesPage: React.FC = () => {
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {role.permissions.map((p) => (
-                  <span key={p} className="px-2 py-0.5 text-[10px] font-mono rounded bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-400 border border-surface-100 dark:border-surface-800/65">
+                  <span
+                    key={p}
+                    className="px-2 py-0.5 text-[10px] font-mono rounded bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-400 border border-surface-100 dark:border-surface-800/65"
+                  >
                     {p}
                   </span>
                 ))}

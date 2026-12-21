@@ -58,22 +58,62 @@ const METRIC_CONFIG: Record<string, { label: string; unit: string; colorScale: s
   medianValueZar: {
     label: 'Median Value (ZAR)',
     unit: 'R',
-    colorScale: ['#f7fcf5', '#e0f3db', '#ccebc5', '#a8ddb5', '#7bccc4', '#4eb3d3', '#2b8cbe', '#0868ac', '#084081'],
+    colorScale: [
+      '#f7fcf5',
+      '#e0f3db',
+      '#ccebc5',
+      '#a8ddb5',
+      '#7bccc4',
+      '#4eb3d3',
+      '#2b8cbe',
+      '#0868ac',
+      '#084081',
+    ],
   },
   zarPerSqm: {
     label: 'ZAR/m²',
     unit: 'R',
-    colorScale: ['#fcfbfd', '#efedf5', '#dadaeb', '#bcbddc', '#9e9ac8', '#807dba', '#6a51a3', '#54278f', '#3f007d'],
+    colorScale: [
+      '#fcfbfd',
+      '#efedf5',
+      '#dadaeb',
+      '#bcbddc',
+      '#9e9ac8',
+      '#807dba',
+      '#6a51a3',
+      '#54278f',
+      '#3f007d',
+    ],
   },
   propertyCount: {
     label: 'Properties on Record',
     unit: '',
-    colorScale: ['#fff7ec', '#fee8c8', '#fdd49e', '#fdbb84', '#fc8d59', '#ef6548', '#d7301f', '#b30000', '#7f0000'],
+    colorScale: [
+      '#fff7ec',
+      '#fee8c8',
+      '#fdd49e',
+      '#fdbb84',
+      '#fc8d59',
+      '#ef6548',
+      '#d7301f',
+      '#b30000',
+      '#7f0000',
+    ],
   },
   valueChangePct: {
     label: 'Value Change (%)',
     unit: '%',
-    colorScale: ['#d73027', '#f46d43', '#fdae61', '#fee08b', '#ffffbf', '#d9ef8b', '#a6d96a', '#66bd63', '#1a9850'],
+    colorScale: [
+      '#d73027',
+      '#f46d43',
+      '#fdae61',
+      '#fee08b',
+      '#ffffbf',
+      '#d9ef8b',
+      '#a6d96a',
+      '#66bd63',
+      '#1a9850',
+    ],
   },
 };
 
@@ -102,20 +142,23 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   const sourceId = `suburb-choropleth-source-${metric}`;
   const config = METRIC_CONFIG[metric];
 
-  const geojson = useMemo<GeoJSON.FeatureCollection>(() => ({
-    type: 'FeatureCollection',
-    features: features
-      .filter((f) => f.geometry != null)
-      .map((f) => ({
-        type: 'Feature' as const,
-        properties: {
-          suburb: f.properties.suburb,
-          metric: f.properties.metric,
-          value: f.properties.value,
-        },
-        geometry: f.geometry,
-      })),
-  }), [features]);
+  const geojson = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features: features
+        .filter((f) => f.geometry != null)
+        .map((f) => ({
+          type: 'Feature' as const,
+          properties: {
+            suburb: f.properties.suburb,
+            metric: f.properties.metric,
+            value: f.properties.value,
+          },
+          geometry: f.geometry,
+        })),
+    }),
+    [features]
+  );
 
   const domain = useMemo(() => {
     const values = features.map((f) => f.properties.value).filter((v): v is number => v != null);

@@ -452,7 +452,8 @@ export class SolarDispatchEngine {
 
     return {
       capacityKwh: battery.capacityKwh,
-      maxPowerKw: battery.maxContinuousPowerKw > 0 ? battery.maxContinuousPowerKw : battery.capacityKwh,
+      maxPowerKw:
+        battery.maxContinuousPowerKw > 0 ? battery.maxContinuousPowerKw : battery.capacityKwh,
       minEnergyKwh: minEnergy,
       maxEnergyKwh: maxEnergy,
       currentEnergyKwh: initialEnergy,
@@ -501,8 +502,7 @@ export class SolarDispatchEngine {
     const selfConsumptionKwh = totalPvToLoadKwh + totalBatteryDischargeKwh;
     const selfConsumptionPercent =
       totalPvYieldKwh > 0 ? (selfConsumptionKwh / totalPvYieldKwh) * 100 : 0;
-    const solarFractionPercent =
-      totalLoadKwh > 0 ? (selfConsumptionKwh / totalLoadKwh) * 100 : 0;
+    const solarFractionPercent = totalLoadKwh > 0 ? (selfConsumptionKwh / totalLoadKwh) * 100 : 0;
 
     // Fixed daily charges (pro-rated per 24 intervals = 1 day)
     const days = totalIntervals / 24;

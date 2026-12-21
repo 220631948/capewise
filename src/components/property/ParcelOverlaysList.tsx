@@ -85,38 +85,48 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
     const zoningLabel = zoning.toUpperCase();
 
     const center = parcel.center as { lng?: number; lat?: number } | undefined;
-    const lng = center?.lng ?? (parcel.centroidLng as number | undefined) ?? (Array.isArray(parcel.lngLat) ? (parcel.lngLat[0] as number) : undefined);
-    const lat = center?.lat ?? (parcel.centroidLat as number | undefined) ?? (Array.isArray(parcel.lngLat) ? (parcel.lngLat[1] as number) : undefined);
-    const hasCoordinates = lng != null && lat != null && Number.isFinite(lng) && Number.isFinite(lat);
+    const lng =
+      center?.lng ??
+      (parcel.centroidLng as number | undefined) ??
+      (Array.isArray(parcel.lngLat) ? (parcel.lngLat[0] as number) : undefined);
+    const lat =
+      center?.lat ??
+      (parcel.centroidLat as number | undefined) ??
+      (Array.isArray(parcel.lngLat) ? (parcel.lngLat[1] as number) : undefined);
+    const hasCoordinates =
+      lng != null && lat != null && Number.isFinite(lng) && Number.isFinite(lat);
 
     const envResult = hasCoordinates
-      ? (parcel.geometry
-          ? EnvironmentalHazardService.evaluateParcelGeometry(parcel as any)
-          : EnvironmentalHazardService.evaluateCoordinate([lng, lat]))
+      ? parcel.geometry
+        ? EnvironmentalHazardService.evaluateParcelGeometry(parcel as any)
+        : EnvironmentalHazardService.evaluateCoordinate([lng, lat])
       : null;
 
-    const floodOverlay = envResult && envResult.verdict !== 'UNKNOWN'
-      ? {
-          key: 'environmental_hazards',
-          label: 'Flood & Coastal Screener',
-          value:
-            envResult.verdict === 'HAZARD_INTERSECTS'
-              ? `Hazard Intersects · ${envResult.primaryHazard?.watercourseOrReach ?? 'Mapped Hazard'}`
-              : envResult.verdict === 'BUFFER_PROXIMITY'
-                ? `Near Hazard (${envResult.nearestDistanceMeters}m Buffer)`
-                : 'Outside Mapped Hazard (Caveat Applies)',
-          provenance: 'live' as const,
-          hint: `Source: CoCT / WCG Statutory Hazard Zones (${envResult.statutoryNotice.slice(0, 50)}…)`,
-          registry: getLayer('environmental_hazards') ?? getLayer('flood-risk'),
-        }
-      : {
-          key: 'flood-risk',
-          label: 'Flood hazard',
-          value: hasFlood ? 'Precautionary flood zone (DEMO)' : 'Outside mapped hazard',
-          provenance: (parcel.floodHazardArea ? 'live' : 'demo') as 'live' | 'demo',
-          hint: parcel.floodHazardArea ? 'Source: flood-risk layer' : 'DEMO · synthetic by erf hash',
-          registry: getLayer('flood-risk'),
-        };
+    const floodOverlay =
+      envResult && envResult.verdict !== 'UNKNOWN'
+        ? {
+            key: 'environmental_hazards',
+            label: 'Flood & Coastal Screener',
+            value:
+              envResult.verdict === 'HAZARD_INTERSECTS'
+                ? `Hazard Intersects · ${envResult.primaryHazard?.watercourseOrReach ?? 'Mapped Hazard'}`
+                : envResult.verdict === 'BUFFER_PROXIMITY'
+                  ? `Near Hazard (${envResult.nearestDistanceMeters}m Buffer)`
+                  : 'Outside Mapped Hazard (Caveat Applies)',
+            provenance: 'live' as const,
+            hint: `Source: CoCT / WCG Statutory Hazard Zones (${envResult.statutoryNotice.slice(0, 50)}…)`,
+            registry: getLayer('environmental_hazards') ?? getLayer('flood-risk'),
+          }
+        : {
+            key: 'flood-risk',
+            label: 'Flood hazard',
+            value: hasFlood ? 'Precautionary flood zone (DEMO)' : 'Outside mapped hazard',
+            provenance: (parcel.floodHazardArea ? 'live' : 'demo') as 'live' | 'demo',
+            hint: parcel.floodHazardArea
+              ? 'Source: flood-risk layer'
+              : 'DEMO · synthetic by erf hash',
+            registry: getLayer('flood-risk'),
+          };
 
     const defs = [
       {
@@ -124,14 +134,22 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
         label: 'Zoning (DMS 2015)',
         value: `${zoningLabel} · ${String((parcel as unknown as { zoningCategory?: string }).zoningCategory ?? zoningLabel.split(' ')[0] ?? '—')}`,
         provenance: hasZoningFeature ? ('live' as const) : ('demo' as const),
-        hint: hasZoningFeature ? 'Source: CCT zoning layer (zoning_dms)' : 'DEMO · deterministic by erf — live join not yet wired',
+        hint: hasZoningFeature
+          ? 'Source: CCT zoning layer (zoning_dms)'
+          : 'DEMO · deterministic by erf — live join not yet wired',
         registry: getLayer('zoning_dms'),
       },
       {
         key: 'land_use_overlay',
         label: 'Land-use',
-        value: String((parcel.properties as Record<string, unknown> | undefined)?.LU_PRTY_USE_DESC ?? (parcel as unknown as { landUse?: string }).landUse ?? 'Residential'),
-        provenance: (parcel.properties as Record<string, unknown> | undefined)?.LU_PRTY_USE_DESC ? ('live' as const) : ('demo' as const),
+        value: String(
+          (parcel.properties as Record<string, unknown> | undefined)?.LU_PRTY_USE_DESC ??
+            (parcel as unknown as { landUse?: string }).landUse ??
+            'Residential'
+        ),
+        provenance: (parcel.properties as Record<string, unknown> | undefined)?.LU_PRTY_USE_DESC
+          ? ('live' as const)
+          : ('demo' as const),
         registry: getLayer('land_use_overlay'),
       },
       {
@@ -162,7 +180,7 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
     ];
 
     // Filter to those where registry exists; keep all for demo transparency even if registry missing
-    return defs.map(d => ({
+    return defs.map((d) => ({
       ...d,
       registryName: d.registry?.name ?? d.key,
       category: d.registry?.category ?? 'unknown',
@@ -172,22 +190,40 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
 
   if (!parcel) {
     return (
-      <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900', className)}>
-        <p className="text-sm font-medium text-surface-700 dark:text-surface-200">No parcel selected</p>
-        <p className="mt-1 text-xs text-surface-500">Select a parcel to see registry-resolved overlays.</p>
+      <div
+        className={cn(
+          'rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900',
+          className
+        )}
+      >
+        <p className="text-sm font-medium text-surface-700 dark:text-surface-200">
+          No parcel selected
+        </p>
+        <p className="mt-1 text-xs text-surface-500">
+          Select a parcel to see registry-resolved overlays.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className={cn('space-y-2', className)} role="region" aria-label="Parcel overlays from registry">
+    <div
+      className={cn('space-y-2', className)}
+      role="region"
+      aria-label="Parcel overlays from registry"
+    >
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-surface-500">
         <Layers className="h-3 w-3" aria-hidden /> Relevant overlays · MAP_LAYER_REGISTRY
-        <span className="ml-1 rounded-full border border-surface-200 bg-surface-50 px-1.5 py-0.5 text-[9px] font-mono dark:border-surface-700 dark:bg-surface-800">~{MAP_LAYER_REGISTRY.length} layers</span>
+        <span className="ml-1 rounded-full border border-surface-200 bg-surface-50 px-1.5 py-0.5 text-[9px] font-mono dark:border-surface-700 dark:bg-surface-800">
+          ~{MAP_LAYER_REGISTRY.length} layers
+        </span>
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {overlays.map(o => (
-          <div key={o.key} className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+        {overlays.map((o) => (
+          <div
+            key={o.key}
+            className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40"
+          >
             <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-surface-500">
               {o.label}
               <span
@@ -198,12 +234,20 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
                     : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
                 )}
               >
-                {o.isLive ? <ShieldCheck className="h-3 w-3" aria-hidden /> : <AlertTriangle className="h-3 w-3" aria-hidden />}
+                {o.isLive ? (
+                  <ShieldCheck className="h-3 w-3" aria-hidden />
+                ) : (
+                  <AlertTriangle className="h-3 w-3" aria-hidden />
+                )}
                 {o.isLive ? 'LIVE' : 'DEMO'}
               </span>
             </p>
-            <p className="mt-1 text-xs font-semibold leading-tight text-surface-900 dark:text-surface-100">{o.value}</p>
-            <p className="text-[11px] text-surface-500">{(o as unknown as { hint?: string }).hint ?? o.registryName}</p>
+            <p className="mt-1 text-xs font-semibold leading-tight text-surface-900 dark:text-surface-100">
+              {o.value}
+            </p>
+            <p className="text-[11px] text-surface-500">
+              {(o as unknown as { hint?: string }).hint ?? o.registryName}
+            </p>
             <p className="mt-1 flex items-center gap-1 text-[10px] font-mono text-surface-400">
               <Info className="h-3 w-3" aria-hidden />
               Registry: {o.key} · {o.category} · {o.registryName}
@@ -212,7 +256,12 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
         ))}
       </div>
       <p className="text-[11px] leading-relaxed text-surface-500">
-        Overlays resolved from <span className="font-mono font-semibold text-surface-700 dark:text-surface-300">MAP_LAYER_REGISTRY</span> canonical ids. DEMO items are deterministic by erf hash and labelled explicitly; LIVE requires verified source geometry.
+        Overlays resolved from{' '}
+        <span className="font-mono font-semibold text-surface-700 dark:text-surface-300">
+          MAP_LAYER_REGISTRY
+        </span>{' '}
+        canonical ids. DEMO items are deterministic by erf hash and labelled explicitly; LIVE
+        requires verified source geometry.
       </p>
     </div>
   );

@@ -140,10 +140,7 @@ export class AgentEngine {
 
           const reservation = governor.reserve(tool.costEstimateCent);
           const handlerInput = resolvedInput as Record<string, unknown>;
-          result = await tool.handler(
-            handlerInput,
-            { ...ctx, traceId }
-          );
+          result = await tool.handler(handlerInput, { ...ctx, traceId });
           ok = true;
           governor.commit(reservation.reservedCent);
 
@@ -224,21 +221,14 @@ export class AgentEngine {
     }
   }
 
-  private resolveInput(
-    step: AgentPlanStep,
-    prior: AgentStepResult[]
-  ): unknown {
+  private resolveInput(step: AgentPlanStep, prior: AgentStepResult[]): unknown {
     if (!step.input || typeof step.input !== 'object') {
       return step.input;
     }
     const input = step.input as Record<string, unknown>;
     const resolved: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(input)) {
-      if (
-        value &&
-        typeof value === 'object' &&
-        '$step' in (value as Record<string, unknown>)
-      ) {
+      if (value && typeof value === 'object' && '$step' in (value as Record<string, unknown>)) {
         resolved[key] = this.resolveReference(value as { $step: string; field?: string }, prior);
       } else {
         resolved[key] = value;
@@ -275,9 +265,7 @@ export class AgentEngine {
     const successes = steps.filter((s) => s.ok);
     if (successes.length === 0) {
       return `I could not complete the request with the available tools. ${
-        badges.includes('general-knowledge')
-          ? 'This is general knowledge, not city data.'
-          : ''
+        badges.includes('general-knowledge') ? 'This is general knowledge, not city data.' : ''
       }`;
     }
 
@@ -297,9 +285,10 @@ export class AgentEngine {
     const lines =
       textLines.length > 0
         ? textLines
-        : [`Completed ${successes.length} ${successes.length === 1 ? 'step' : 'steps'} with no prose output; see the sources below.`];
-    const badgeSuffix =
-      badges.length > 0 ? ` [${[...new Set(badges)].join(', ')}]` : '';
+        : [
+            `Completed ${successes.length} ${successes.length === 1 ? 'step' : 'steps'} with no prose output; see the sources below.`,
+          ];
+    const badgeSuffix = badges.length > 0 ? ` [${[...new Set(badges)].join(', ')}]` : '';
     const answer = lines.join('\n') + badgeSuffix;
 
     // Source line: what the answer rests on, with tier, so a figure can be traced.
@@ -309,7 +298,8 @@ export class AgentEngine {
           [...new Set(grounded.map((e) => `${e.source} [tier ${e.tier}]`))].join('; ')
         : `\n\nSources: none. No tier-0 (computed) or tier-1 (open data) evidence was produced for this answer, so treat every figure above as unverified and confirm it against the municipal source.`;
 
-    const advisory = '\n\nAdvisory: AI-generated insights are indicative and advisory. Always verify against official municipal certificates.';
+    const advisory =
+      '\n\nAdvisory: AI-generated insights are indicative and advisory. Always verify against official municipal certificates.';
     const composed = answer + sourceLine;
     return composed.includes('AI-generated insights are indicative and advisory')
       ? composed

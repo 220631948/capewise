@@ -222,7 +222,11 @@ export function createAuthorizedSpatialServer(
         content: [
           {
             type: 'text',
-            text: JSON.stringify(hit ? { status: 'found', parcel: hit } : { status: 'not_found', coordinates: [longitude, latitude] }),
+            text: JSON.stringify(
+              hit
+                ? { status: 'found', parcel: hit }
+                : { status: 'not_found', coordinates: [longitude, latitude] }
+            ),
           },
         ],
       };
@@ -307,7 +311,9 @@ export function createAuthorizedSpatialServer(
     'Determine spatial intersection between a geometry and active overlay layers',
     {
       geometryGeoJson: z.string().describe('Target GeoJSON Feature string'),
-      layerType: z.enum(['heritage', 'flood_line', 'coastal_setback', 'biodiversity']).describe('Target overlay layer'),
+      layerType: z
+        .enum(['heritage', 'flood_line', 'coastal_setback', 'biodiversity'])
+        .describe('Target overlay layer'),
     },
     async ({ geometryGeoJson, layerType }) => {
       const stepCheck = governor.checkStep(governor.getStepCount(), 30);

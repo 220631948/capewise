@@ -56,10 +56,7 @@ export interface ThemeToggleProps {
   className?: string;
 }
 
-export const ThemeToggle: React.FC<ThemeToggleProps> = ({
-  variant = 'button',
-  className = '',
-}) => {
+export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = 'button', className = '' }) => {
   const { theme, setTheme } = useTheme();
   const [systemIsDark, setSystemIsDark] = useState<boolean>(false);
 
@@ -86,10 +83,13 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
 
   if (variant === 'segmented') {
     return (
-      <div 
-        role="radiogroup" 
-        aria-label="Select color theme" 
-        className={cn("flex items-center gap-1 p-1 bg-surface-100 rounded-lg border border-surface-200", className)}
+      <div
+        role="radiogroup"
+        aria-label="Select color theme"
+        className={cn(
+          'flex items-center gap-1 p-1 bg-surface-100 rounded-lg border border-surface-200',
+          className
+        )}
       >
         <button
           type="button"
@@ -99,10 +99,10 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           title="Light mode"
           onClick={() => setTheme('light')}
           className={cn(
-            "min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            'min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             theme === 'light'
-              ? "bg-surface-50 text-surface-900 shadow-xs font-semibold"
-              : "text-surface-600 hover:text-surface-900 hover:bg-surface-50/50"
+              ? 'bg-surface-50 text-surface-900 shadow-xs font-semibold'
+              : 'text-surface-600 hover:text-surface-900 hover:bg-surface-50/50'
           )}
         >
           <Sun className="h-4 w-4" />
@@ -115,10 +115,10 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           title="Dark mode"
           onClick={() => setTheme('dark')}
           className={cn(
-            "min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            'min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             theme === 'dark'
-              ? "bg-surface-50 text-amber-400 shadow-xs font-semibold"
-              : "text-surface-600 hover:text-surface-900 hover:bg-surface-50/50"
+              ? 'bg-surface-50 text-amber-400 shadow-xs font-semibold'
+              : 'text-surface-600 hover:text-surface-900 hover:bg-surface-50/50'
           )}
         >
           <Moon className="h-4 w-4" />
@@ -131,10 +131,10 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           title="System default theme"
           onClick={() => setTheme('system')}
           className={cn(
-            "min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            'min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             theme === 'system'
-              ? "bg-surface-50 text-primary-500 shadow-xs font-semibold"
-              : "text-surface-600 hover:text-surface-900 hover:bg-surface-50/50"
+              ? 'bg-surface-50 text-primary-500 shadow-xs font-semibold'
+              : 'text-surface-600 hover:text-surface-900 hover:bg-surface-50/50'
           )}
         >
           <Monitor className="h-4 w-4" />
@@ -147,11 +147,15 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     <button
       type="button"
       onClick={handleToggle}
-      aria-label={isDarkEffective ? "Switch to light theme (currently dark)" : "Switch to dark theme (currently light)"}
+      aria-label={
+        isDarkEffective
+          ? 'Switch to light theme (currently dark)'
+          : 'Switch to dark theme (currently light)'
+      }
       aria-pressed={isDarkEffective}
-      title={isDarkEffective ? "Switch to light theme" : "Switch to dark theme"}
+      title={isDarkEffective ? 'Switch to light theme' : 'Switch to dark theme'}
       className={cn(
-        "inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 text-surface-600 hover:text-surface-900 relative transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 group",
+        'inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 text-surface-600 hover:text-surface-900 relative transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 group',
         className
       )}
     >
@@ -161,7 +165,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         <Moon className="h-4 w-4 text-surface-600 group-hover:text-surface-900 transition-transform group-hover:-rotate-12 group-active:scale-110 duration-200" />
       )}
       <span className="sr-only">
-        {isDarkEffective ? "Switch to light theme" : "Switch to dark theme"}
+        {isDarkEffective ? 'Switch to light theme' : 'Switch to dark theme'}
       </span>
     </button>
   );

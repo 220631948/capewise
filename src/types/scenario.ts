@@ -38,11 +38,7 @@ import type { Feature, Polygon, MultiPolygon } from 'geojson';
 export type ScenarioStatus = 'draft' | 'active' | 'archived';
 
 export type ModificationType =
-  | 'zoning_change'
-  | 'land_use_change'
-  | 'valuation_override'
-  | 'geometry_override'
-  | 'custom_field';
+  'zoning_change' | 'land_use_change' | 'valuation_override' | 'geometry_override' | 'custom_field';
 
 export interface ScenarioParcelModification {
   /** Erf OBJECTID or parcel identifier */
@@ -98,7 +94,9 @@ export interface ScenarioEngineState {
   /** Actions */
   setActiveScenario: (scenario: Scenario | null) => void;
   toggleScenarioMode: (enabled: boolean) => void;
-  createScenario: (scenario: Omit<Scenario, 'id' | 'createdAt' | 'updatedAt' | 'createdByUid' | 'updatedByUid'>) => Promise<void>;
+  createScenario: (
+    scenario: Omit<Scenario, 'id' | 'createdAt' | 'updatedAt' | 'createdByUid' | 'updatedByUid'>
+  ) => Promise<void>;
   updateScenario: (scenarioId: string, updates: Partial<Scenario>) => Promise<void>;
   deleteScenario: (scenarioId: string) => Promise<void>;
   addParcelModification: (modification: ScenarioParcelModification) => void;

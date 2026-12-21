@@ -59,7 +59,13 @@ interface DrawControlProps {
   onUpdate?: (evt: any) => void;
   onDelete?: (evt: any) => void;
   onSelectionChange?: (evt: any) => void;
-  mode?: 'simple_select' | 'direct_select' | 'draw_point' | 'draw_line_string' | 'draw_polygon' | 'draw_rectangle';
+  mode?:
+    | 'simple_select'
+    | 'direct_select'
+    | 'draw_point'
+    | 'draw_line_string'
+    | 'draw_polygon'
+    | 'draw_rectangle';
   controls?: {
     point?: boolean;
     line_string?: boolean;
@@ -80,75 +86,78 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
     const activeStyles = MapboxDraw.lib.theme.map((style: any) => {
       // Apply user-defined properties for INACTIVE features
       if (style.id.includes('inactive') && style.type === 'line') {
-          return {
-              ...style,
-              filter: [...(style.filter || []), ['!=', 'user_isSnapGuide', 'true']],
-              paint: {
-                  ...style.paint,
-                  'line-color': ['coalesce', ['get', 'user_stroke'], style.paint['line-color']],
-                  'line-width': ['coalesce', ['get', 'user_strokeWidth'], style.paint['line-width']]
-              }
-          };
+        return {
+          ...style,
+          filter: [...(style.filter || []), ['!=', 'user_isSnapGuide', 'true']],
+          paint: {
+            ...style.paint,
+            'line-color': ['coalesce', ['get', 'user_stroke'], style.paint['line-color']],
+            'line-width': ['coalesce', ['get', 'user_strokeWidth'], style.paint['line-width']],
+          },
+        };
       }
       if (style.id.includes('inactive') && style.type === 'fill') {
-          return {
-              ...style,
-              paint: {
-                  ...style.paint,
-                  'fill-color': ['coalesce', ['get', 'user_fill'], style.paint['fill-color']],
-                  'fill-opacity': ['coalesce', ['get', 'user_fillOpacity'], style.paint['fill-opacity']]
-              }
-          };
+        return {
+          ...style,
+          paint: {
+            ...style.paint,
+            'fill-color': ['coalesce', ['get', 'user_fill'], style.paint['fill-color']],
+            'fill-opacity': ['coalesce', ['get', 'user_fillOpacity'], style.paint['fill-opacity']],
+          },
+        };
       }
       if (style.id.includes('inactive') && style.type === 'circle') {
-          return {
-              ...style,
-              paint: {
-                  ...style.paint,
-                  'circle-color': ['coalesce', ['get', 'user_fill'], style.paint['circle-color']],
-                  'circle-radius': ['+', 3, ['coalesce', ['get', 'user_strokeWidth'], 4]],
-                  'circle-stroke-color': ['coalesce', ['get', 'user_stroke'], style.paint['circle-stroke-color']],
-                  'circle-stroke-width': 2
-              }
-          };
+        return {
+          ...style,
+          paint: {
+            ...style.paint,
+            'circle-color': ['coalesce', ['get', 'user_fill'], style.paint['circle-color']],
+            'circle-radius': ['+', 3, ['coalesce', ['get', 'user_strokeWidth'], 4]],
+            'circle-stroke-color': [
+              'coalesce',
+              ['get', 'user_stroke'],
+              style.paint['circle-stroke-color'],
+            ],
+            'circle-stroke-width': 2,
+          },
+        };
       }
 
       // Highlight active lines and polygon strokes
       if (style.id.includes('active') && style.type === 'line') {
-
-          return {
-              ...style,
-              paint: {
-                  ...style.paint,
-                  'line-color': '#f59e0b', // amber-500
-                  'line-width': 3,
-                  'line-dasharray': [3, 3]
-              }
-          };
+        return {
+          ...style,
+          paint: {
+            ...style.paint,
+            'line-color': '#f59e0b', // amber-500
+            'line-width': 3,
+            'line-dasharray': [3, 3],
+          },
+        };
       }
       // Highlight active polygon fill
       if (style.id.includes('active') && style.type === 'fill') {
-          return {
-              ...style,
-              paint: {
-                  ...style.paint,
-                  'fill-color': '#f59e0b',
-                  'fill-opacity': 0.3
-              }
-          };
+        return {
+          ...style,
+          paint: {
+            ...style.paint,
+            'fill-color': '#f59e0b',
+            'fill-opacity': 0.3,
+          },
+        };
       }
       // Highlight active points
       if (style.id.includes('active') && style.type === 'circle') {
-          return {
-              ...style,
-              paint: {
-                  ...style.paint,
-                  'circle-color': '#f59e0b',
-                  'circle-radius': 7,
-                  'circle-stroke-width': 2,
-                  'circle-stroke-color': '#fff'
-              }
-          };
+        return {
+          ...style,
+          paint: {
+            ...style.paint,
+            'circle-color': '#f59e0b',
+            'circle-radius': 7,
+            'circle-stroke-width': 2,
+            'circle-stroke-color': '#fff',
+          },
+        };
       }
       return style;
     });
@@ -163,32 +172,28 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
         'text-anchor': 'top',
         'text-offset': [0, 1],
         'text-size': 14,
-        'text-font': ['Noto Sans Bold']
+        'text-font': ['Noto Sans Bold'],
       },
       paint: {
         'text-color': '#000',
         'text-halo-color': '#FFF',
-        'text-halo-width': 2
-      }
+        'text-halo-width': 2,
+      },
     });
 
     activeStyles.push({
-      id: "guide",
-      type: "line",
-      filter: [
-        "all",
-        ["==", "$type", "LineString"],
-        ["==", "user_isSnapGuide", "true"]
-      ],
+      id: 'guide',
+      type: 'line',
+      filter: ['all', ['==', '$type', 'LineString'], ['==', 'user_isSnapGuide', 'true']],
       layout: {
-        "line-cap": "round",
-        "line-join": "round"
+        'line-cap': 'round',
+        'line-join': 'round',
       },
       paint: {
-        "line-color": "#c00c00",
-        "line-width": 1,
-        "line-dasharray": [5, 5]
-      }
+        'line-color': '#c00c00',
+        'line-width': 1,
+        'line-dasharray': [5, 5],
+      },
     });
 
     const draw = new MapboxDraw({
@@ -199,7 +204,7 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
         draw_polygon: SnapPolygonMode as any,
         draw_line_string: SnapLineMode as any,
         direct_select: SnapDirectSelect as any,
-        draw_rectangle: DrawRectangle
+        draw_rectangle: DrawRectangle,
       },
       controls: props.controls,
       defaultMode: 'simple_select',
@@ -216,26 +221,28 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
           try {
             const layers = m.getStyle().layers;
             if (!layers) return [];
-            
+
             // Find all dynamic layers (exclude basemap features to prevent extreme lag)
             const interactiveLayers = layers
               .filter((l: any) => l.id.startsWith('layer-'))
               .map((l: any) => l.id);
 
             if (interactiveLayers.length > 0) {
-              externalFeatures = m.queryRenderedFeatures({
-                layers: interactiveLayers
-              }).map((f: any) => ({
-                type: 'Feature',
-                geometry: f.geometry,
-                properties: f.properties || {}
-              }));
+              externalFeatures = m
+                .queryRenderedFeatures({
+                  layers: interactiveLayers,
+                })
+                .map((f: any) => ({
+                  type: 'Feature',
+                  geometry: f.geometry,
+                  properties: f.properties || {},
+                }));
             }
           } catch {
             // Layers might not be visible or loaded yet
           }
           return [...externalFeatures, ...d.getAll().features];
-        }
+        },
       },
       guides: true,
     });
@@ -268,11 +275,11 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
         map.off('draw.delete', onDelete);
         // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
         map.off('draw.selectionchange', onSelectionChange);
-        
+
         // Remove the control from the map
         const mapboxMap = map.getMap();
         if (mapboxMap.hasControl(drawRef.current as unknown as IControl)) {
-           mapboxMap.removeControl(drawRef.current as unknown as IControl);
+          mapboxMap.removeControl(drawRef.current as unknown as IControl);
         }
         drawRef.current = null;
       }
@@ -284,5 +291,4 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
   return null;
 });
 
-DrawControl.displayName = "DrawControl";
-
+DrawControl.displayName = 'DrawControl';

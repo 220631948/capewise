@@ -93,6 +93,10 @@ describe('chunkErrorRecovery (FUNC-001)', () => {
   test('4. Blocked sessionStorage skips auto-reload to prevent reload loops', () => {
     const stub = installWithStubs({ throwOnStorage: true });
     stub.fire();
-    assert.strictEqual(stub.reloadCount(), 0, 'private-mode browsers skip auto-reload to prevent loops; manual recovery retained');
+    assert.strictEqual(
+      stub.reloadCount(),
+      0,
+      'private-mode browsers skip auto-reload to prevent loops; manual recovery retained'
+    );
   });
 });

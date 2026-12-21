@@ -56,27 +56,31 @@ export interface RecentActivity {
 export const ACTIVITY_EVENT_NAME = 'capewise-activity-updated';
 
 // Global recording utility that updates localStorage and dispatches a window event
-export function recordMapActivity(type: 'parcel' | 'annotation' | 'snapshot', title: string, metadata: any) {
+export function recordMapActivity(
+  type: 'parcel' | 'annotation' | 'snapshot',
+  title: string,
+  metadata: any
+) {
   const activity: RecentActivity = {
     id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
     type,
     title,
     timestamp: new Date().toISOString(),
-    metadata
+    metadata,
   };
 
   try {
     const raw = localStorage.getItem('capewise_recent_activities');
     const existing: RecentActivity[] = raw ? JSON.parse(raw) : [];
-    
+
     // Deduplicate similar activities
     const updated = [
       activity,
-      ...existing.filter(a => {
+      ...existing.filter((a) => {
         if (type === 'parcel' && a.type === 'parcel' && a.metadata.id === metadata.id) return false;
         if (type === 'snapshot' && a.type === 'snapshot' && a.title === title) return false;
         return true;
-      })
+      }),
     ].slice(0, 15); // limit to 15 items in history
 
     localStorage.setItem('capewise_recent_activities', JSON.stringify(updated));

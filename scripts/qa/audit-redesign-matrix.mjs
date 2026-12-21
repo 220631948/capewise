@@ -32,14 +32,22 @@ const sampleParcel = {
   center: [18.4735, -34.0583],
   geometry: {
     type: 'Polygon',
-    coordinates: [[[18.473, -34.058], [18.474, -34.058], [18.474, -34.059], [18.473, -34.059], [18.473, -34.058]]]
+    coordinates: [
+      [
+        [18.473, -34.058],
+        [18.474, -34.058],
+        [18.474, -34.059],
+        [18.473, -34.059],
+        [18.473, -34.058],
+      ],
+    ],
   },
   properties: {
     ERF_NO: '12345',
     SUBURB: 'Retreat',
     ZONING: 'Single Residential 1',
-    'SHAPE.STArea()': 540
-  }
+    'SHAPE.STArea()': 540,
+  },
 };
 
 const VIEWPORTS = [
@@ -58,7 +66,7 @@ async function main() {
   const browser = await chromium.launch({
     executablePath,
     headless: true,
-    args: ['--no-sandbox', '--disable-features=CDPScreenshotNewSurface', '--disable-dev-shm-usage']
+    args: ['--no-sandbox', '--disable-features=CDPScreenshotNewSurface', '--disable-dev-shm-usage'],
   });
 
   const auditReport = {
@@ -131,8 +139,8 @@ async function main() {
 
     // 3. Switch to Environment Tab (PBI-052 Wildfire Risk + PBI-054 NDVI)
     const envClicked = await page.evaluate(() => {
-      const tab = Array.from(document.querySelectorAll('button[role="tab"], button')).find(b => 
-        b.textContent && b.textContent.toLowerCase().includes('environment')
+      const tab = Array.from(document.querySelectorAll('button[role="tab"], button')).find(
+        (b) => b.textContent && b.textContent.toLowerCase().includes('environment')
       );
       if (tab) {
         tab.click();
@@ -159,8 +167,11 @@ async function main() {
 
     // 4. Switch to Property Tab (PBI-053 Accessibility Scorecard)
     const propClicked = await page.evaluate(() => {
-      const tab = Array.from(document.querySelectorAll('button[role="tab"], button')).find(b => 
-        b.textContent && (b.textContent.toLowerCase().includes('property') || b.textContent.toLowerCase().includes('overview'))
+      const tab = Array.from(document.querySelectorAll('button[role="tab"], button')).find(
+        (b) =>
+          b.textContent &&
+          (b.textContent.toLowerCase().includes('property') ||
+            b.textContent.toLowerCase().includes('overview'))
       );
       if (tab) {
         tab.click();
@@ -185,11 +196,18 @@ async function main() {
     const overflowMetrics = await page.evaluate(() => {
       const hasHorizontalOverflow = document.documentElement.scrollWidth > window.innerWidth;
       const overflowDiff = document.documentElement.scrollWidth - window.innerWidth;
-      return { hasHorizontalOverflow, overflowDiff, scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth };
+      return {
+        hasHorizontalOverflow,
+        overflowDiff,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      };
     });
 
     if (overflowMetrics.hasHorizontalOverflow) {
-      console.warn(`  ⚠ Horizontal overflow detected on ${vp.name}: ${overflowMetrics.overflowDiff}px`);
+      console.warn(
+        `  ⚠ Horizontal overflow detected on ${vp.name}: ${overflowMetrics.overflowDiff}px`
+      );
       auditReport.overflowsDetected.push({ viewport: vp.name, ...overflowMetrics });
     } else {
       console.log(`  ✓ Clean responsive containment (0px overflow)`);
@@ -198,7 +216,9 @@ async function main() {
     auditReport.viewportsTested.push({
       viewport: vp.name,
       dimensions: `${vp.width}x${vp.height}`,
-      overflow: overflowMetrics.hasHorizontalOverflow ? `${overflowMetrics.overflowDiff}px` : 'none',
+      overflow: overflowMetrics.hasHorizontalOverflow
+        ? `${overflowMetrics.overflowDiff}px`
+        : 'none',
       status: overflowMetrics.hasHorizontalOverflow ? 'FLAGGED' : 'PASS',
     });
 
@@ -207,12 +227,14 @@ async function main() {
 
   await browser.close();
 
-  const reportPath = path.resolve('docs/performance/artifacts/diagnostics/map-redesign-visual-audit.json');
+  const reportPath = path.resolve(
+    'docs/performance/artifacts/diagnostics/map-redesign-visual-audit.json'
+  );
   fs.writeFileSync(reportPath, JSON.stringify(auditReport, null, 2));
   console.log(`\nAudit completed successfully. Report written to ${reportPath}`);
 }
 
-main().catch(err => {
-  console.error("Audit failed:", err);
+main().catch((err) => {
+  console.error('Audit failed:', err);
   process.exit(1);
 });

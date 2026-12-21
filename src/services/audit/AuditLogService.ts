@@ -145,7 +145,8 @@ export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt
   return createHash('sha256').update(`${cleanIp}:${salt}`).digest('hex').slice(0, 32);
 }
 
-const SENSITIVE_KEY_REGEX = /(?:password|token|authorization|secret|apiKey|idToken|bearer|cookie|credential)/i;
+const SENSITIVE_KEY_REGEX =
+  /(?:password|token|authorization|secret|apiKey|idToken|bearer|cookie|credential)/i;
 
 /**
  * Mask an email-shaped string to `first***@domain`.
@@ -171,7 +172,9 @@ export function redactAuditMetadata(input: unknown): any {
   if (Array.isArray(input)) {
     // Primitive items must pass through the same masking. Recursing a bare
     // string returned it unchanged, so an email inside an array leaked.
-    return input.map(item => (typeof item === 'string' ? maskEmailValue(item) : redactAuditMetadata(item)));
+    return input.map((item) =>
+      typeof item === 'string' ? maskEmailValue(item) : redactAuditMetadata(item)
+    );
   }
   if (!input || typeof input !== 'object') {
     return input;
@@ -206,19 +209,19 @@ export class InMemoryAuditLogStore implements AuditLogStore {
   async queryEntries(filter: AuditLogQueryFilters): Promise<AuditLogEntry[]> {
     let results = [...this.records];
     if (filter.scope) {
-      results = results.filter(r => r.scope === filter.scope);
+      results = results.filter((r) => r.scope === filter.scope);
     }
     if (filter.tenantId) {
-      results = results.filter(r => r.tenantId === filter.tenantId);
+      results = results.filter((r) => r.tenantId === filter.tenantId);
     }
     if (filter.action) {
-      results = results.filter(r => r.action === filter.action);
+      results = results.filter((r) => r.action === filter.action);
     }
     if (filter.outcome) {
-      results = results.filter(r => r.outcome === filter.outcome);
+      results = results.filter((r) => r.outcome === filter.outcome);
     }
     if (filter.actorUid) {
-      results = results.filter(r => r.actor.uid === filter.actorUid);
+      results = results.filter((r) => r.actor.uid === filter.actorUid);
     }
     const limit = filter.limit && filter.limit > 0 ? filter.limit : 50;
     return results.slice(0, limit);
@@ -234,7 +237,12 @@ export class FirestoreAuditLogStore implements AuditLogStore {
       // to report the entry as not persisted.
       throw new Error('[AUDIT_STORE] No Firestore instance provided');
     }
-    if (entry.scope === 'tenant' && entry.tenantId && entry.tenantId !== 'platform' && entry.tenantId !== 'default') {
+    if (
+      entry.scope === 'tenant' &&
+      entry.tenantId &&
+      entry.tenantId !== 'platform' &&
+      entry.tenantId !== 'default'
+    ) {
       await this.db
         .collection('tenants')
         .doc(entry.tenantId)
@@ -282,7 +290,7 @@ export class FirestoreAuditLogStore implements AuditLogStore {
     q = q.limit(limitCount);
 
     const snapshot = await q.get();
-    return snapshot.docs.map((d: any) => ({ id: d.id, ...d.data() } as AuditLogEntry));
+    return snapshot.docs.map((d: any) => ({ id: d.id, ...d.data() }) as AuditLogEntry);
   }
 }
 
@@ -300,12 +308,15 @@ export class AuditLogService {
    * must use it: a swallowed write failure would report an entry that was
    * never stored.
    */
-  async logEvent(input: AuditLogInput, options: { strict?: boolean } = { strict: true }): Promise<AuditLogEntry> {
+  async logEvent(
+    input: AuditLogInput,
+    options: { strict?: boolean } = { strict: true }
+  ): Promise<AuditLogEntry> {
     const isPlatform =
       !input.tenantId ||
       input.tenantId === 'platform' ||
       input.tenantId === 'default' ||
-      input.actor.role === 'super_admin' && (!input.tenantId || input.tenantId === 'platform');
+      (input.actor.role === 'super_admin' && (!input.tenantId || input.tenantId === 'platform'));
 
     const effectiveTenantId = isPlatform ? 'platform' : input.tenantId!;
     const effectiveScope: 'tenant' | 'platform' = isPlatform ? 'platform' : 'tenant';
@@ -369,7 +380,8 @@ export class AuditLogService {
 
     // Tenant admin can only query their own tenant
     if (!isSuperAdmin) {
-      const callerTenantId = typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
+      const callerTenantId =
+        typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
       if (!callerTenantId) {
         throw new AuditAuthorizationError(
           'Tenant administrator must be bound to a valid tenantId to query audit logs',

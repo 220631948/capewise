@@ -83,11 +83,12 @@ export interface PropertyNotesRouteDependencies {
 
 /** GET /api/db/property-notes/:propertyId — list, scoped to the caller. */
 export function createListPropertyNotesHandler(
-  deps: PropertyNotesRouteDependencies,
+  deps: PropertyNotesRouteDependencies
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db)
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { propertyId } = req.params;
 
@@ -95,7 +96,10 @@ export function createListPropertyNotesHandler(
       // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
       // RequesterScope (Phase C): super_admin sees all, others only own rows.
       const { decodedToken, identity } = (req as AuthedRequest).auth;
-      const notes = await deps.getPropertyNotes(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
+      const notes = await deps.getPropertyNotes(String(propertyId), db, {
+        uid: decodedToken.uid,
+        isSuperAdmin: identity.isSuperAdmin,
+      });
       res.json(notes);
     } catch (err: any) {
       console.error('[API] Fetching notes failed:', err);
@@ -106,11 +110,12 @@ export function createListPropertyNotesHandler(
 
 /** POST /api/db/property-notes/:propertyId — create or update a note. */
 export function createSavePropertyNoteHandler(
-  deps: PropertyNotesRouteDependencies,
+  deps: PropertyNotesRouteDependencies
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db)
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const propertyId = String(req.params.propertyId);
     const { title, content, color, isPinned } = req.body ?? {};
 
@@ -127,14 +132,19 @@ export function createSavePropertyNoteHandler(
       const email = (req as AuthedRequest).auth.decodedToken.email || '';
       const tenantId = (req as AuthedRequest).auth.identity.tenantId || '';
 
-      const savedNote = await deps.savePropertyNote(propertyId, {
-        userUid: uid,
-        userEmail: email,
-        title: title || 'Untitled Note',
-        content: content || '',
-        color: color || 'white',
-        isPinned: !!isPinned
-      }, db, tenantId);
+      const savedNote = await deps.savePropertyNote(
+        propertyId,
+        {
+          userUid: uid,
+          userEmail: email,
+          title: title || 'Untitled Note',
+          content: content || '',
+          color: color || 'white',
+          isPinned: !!isPinned,
+        },
+        db,
+        tenantId
+      );
 
       res.json({ success: true, note: savedNote });
     } catch (err: any) {
@@ -146,11 +156,12 @@ export function createSavePropertyNoteHandler(
 
 /** DELETE /api/db/property-notes/:noteId — owner-only, super_admin exempt. */
 export function createDeletePropertyNoteHandler(
-  deps: PropertyNotesRouteDependencies,
+  deps: PropertyNotesRouteDependencies
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db)
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const noteId = String(req.params.noteId);
 
@@ -164,7 +175,9 @@ export function createDeletePropertyNoteHandler(
       }
       const noteData = noteDoc.data();
       if (!isSuper && noteData?.userUid !== decodedToken.uid) {
-        return res.status(403).json({ error: 'Forbidden: Cannot delete property note belonging to another user' });
+        return res
+          .status(403)
+          .json({ error: 'Forbidden: Cannot delete property note belonging to another user' });
       }
 
       await deps.deletePropertyNote(noteId, db);

@@ -54,14 +54,17 @@ async function auditProfile({ profileName, isMobile }) {
   // Seed authentication and bypass onboarding overlays
   await page.addInitScript(() => {
     const uid = 'o2U7PpFq2ofuPvVXNtxF9foxZdw1';
-    localStorage.setItem('capewise_dev_user', JSON.stringify({
-      uid,
-      email: 'fdavids0214@gmail.com',
-      role: 'super_admin',
-      tenantId: null,
-      displayName: 'SuperAdmin',
-      hasCompletedOnboarding: true,
-    }));
+    localStorage.setItem(
+      'capewise_dev_user',
+      JSON.stringify({
+        uid,
+        email: 'fdavids0214@gmail.com',
+        role: 'super_admin',
+        tenantId: null,
+        displayName: 'SuperAdmin',
+        hasCompletedOnboarding: true,
+      })
+    );
     localStorage.setItem(`capewise_onboarded_${uid}`, 'true');
     localStorage.setItem('capewise_onboarded', 'true');
     localStorage.setItem('capewise_onboarding_completed', 'true');
@@ -98,8 +101,22 @@ async function auditProfile({ profileName, isMobile }) {
     // socket that is meant to stay open. This is a measurement concession, not an app change.
     maxWaitForLoad: 25000,
     throttling: isMobile
-      ? { rttMs: 150, throughputKbps: 1600, cpuSlowdownMultiplier: 4, requestLatencyMs: 0, downloadThroughputKbps: 0, uploadThroughputKbps: 0 }
-      : { rttMs: 40, throughputKbps: 10240, cpuSlowdownMultiplier: 1, requestLatencyMs: 0, downloadThroughputKbps: 0, uploadThroughputKbps: 0 },
+      ? {
+          rttMs: 150,
+          throughputKbps: 1600,
+          cpuSlowdownMultiplier: 4,
+          requestLatencyMs: 0,
+          downloadThroughputKbps: 0,
+          uploadThroughputKbps: 0,
+        }
+      : {
+          rttMs: 40,
+          throughputKbps: 10240,
+          cpuSlowdownMultiplier: 1,
+          requestLatencyMs: 0,
+          downloadThroughputKbps: 0,
+          uploadThroughputKbps: 0,
+        },
     screenEmulation: isMobile
       ? { mobile: true, width: 360, height: 800, deviceScaleFactor: 2, disabled: false }
       : { mobile: false, width: 1440, height: 900, deviceScaleFactor: 1, disabled: false },
@@ -130,8 +147,8 @@ async function auditProfile({ profileName, isMobile }) {
   if (scores.performance === null) {
     throw new Error(
       `[${profileName}] Lighthouse produced no performance score. ` +
-      `runtimeError=${JSON.stringify(result.lhr.runtimeError ?? 'none')}. ` +
-      `Refusing to record 0 as a measurement — check the target is serving and CORS-sanctioned.`
+        `runtimeError=${JSON.stringify(result.lhr.runtimeError ?? 'none')}. ` +
+        `Refusing to record 0 as a measurement — check the target is serving and CORS-sanctioned.`
     );
   }
 
@@ -143,11 +160,15 @@ async function auditProfile({ profileName, isMobile }) {
     speedIndex: result.lhr.audits['speed-index']?.displayValue,
   };
 
-  console.log(`\n[${profileName}] Scores: Performance=${scores.performance}, A11y=${scores.accessibility}, BP=${scores.bestPractices}, SEO=${scores.seo}`);
-  console.log(`[${profileName}] Web Vitals: FCP=${metrics.fcp}, LCP=${metrics.lcp}, TBT=${metrics.tbt}, CLS=${metrics.cls}, SpeedIndex=${metrics.speedIndex}`);
+  console.log(
+    `\n[${profileName}] Scores: Performance=${scores.performance}, A11y=${scores.accessibility}, BP=${scores.bestPractices}, SEO=${scores.seo}`
+  );
+  console.log(
+    `[${profileName}] Web Vitals: FCP=${metrics.fcp}, LCP=${metrics.lcp}, TBT=${metrics.tbt}, CLS=${metrics.cls}, SpeedIndex=${metrics.speedIndex}`
+  );
 
   try {
-    await new Promise(r => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, 1500));
     await browser.close();
   } catch (_) {}
   return { profile: profileName, scores, metrics, rawPath };
@@ -175,7 +196,7 @@ async function main() {
   console.log(`\n🎉 Dual Benchmark Complete! Saved summary to ${summaryPath}`);
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error('[Benchmark Error]', err);
   process.exit(1);
 });

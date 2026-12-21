@@ -57,10 +57,10 @@
  * ============================================================
  */
 
-import React from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { Link } from "react-router";
-import { ArrowRight } from "lucide-react";
+import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { Link } from 'react-router';
+import { ArrowRight } from 'lucide-react';
 
 export const HeroCopy: React.FC = () => {
   const reduceMotion = useReducedMotion();
@@ -74,7 +74,7 @@ export const HeroCopy: React.FC = () => {
         transition={reduceMotion ? { duration: 0 } : { delay: 0.1, duration: 0.6 }}
         className="pointer-events-none mb-5 font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-white drop-shadow-md sm:text-5xl lg:text-6xl xl:text-[4.25rem] text-balance"
       >
-        Cape Town,{" "}
+        Cape Town,{' '}
         <span className="text-transparent bg-clip-text bg-gradient-to-br from-surface-50 via-primary-200 to-primary-400">
           mapped.
         </span>
@@ -87,9 +87,8 @@ export const HeroCopy: React.FC = () => {
         transition={reduceMotion ? { duration: 0 } : { delay: 0.2, duration: 0.5 }}
         className="pointer-events-none mb-8 max-w-xl text-base font-light leading-relaxed text-surface-200 drop-shadow text-balance sm:text-lg"
       >
-        Bring the parcel, zoning and building layers around a Cape Town property
-        into one workspace, buffer what actually came back, and export it with the
-        sources and the gaps named.
+        Bring the parcel, zoning and building layers around a Cape Town property into one workspace,
+        buffer what actually came back, and export it with the sources and the gaps named.
       </motion.p>
 
       {/* Primary call-to-action group */}
@@ -103,13 +102,14 @@ export const HeroCopy: React.FC = () => {
           to="/app/map"
           className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl border-0 bg-primary-600 px-7 py-3.5 text-base font-bold text-white shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:w-auto"
         >
-          Search a parcel on the live map <ArrowRight className="ml-2 inline h-4 w-4" aria-hidden="true" />
+          Search a parcel on the live map{' '}
+          <ArrowRight className="ml-2 inline h-4 w-4" aria-hidden="true" />
         </Link>
         <Link
           to="/sources"
           className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl border border-surface-50/25 px-7 py-3.5 text-base font-semibold text-surface-100 transition-transform hover:scale-105 hover:border-surface-50/50 hover:bg-surface-800/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:w-auto"
         >
-          Data Catalog & Provenance{" "}
+          Data Catalog & Provenance{' '}
           <ArrowRight className="ml-1.5 inline h-4 w-4" aria-hidden="true" />
         </Link>
       </motion.div>

@@ -18,10 +18,14 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AccessibilityAmenity, AccessibilityNetworkProvider, NetworkContourSet } from '../src/types/accessibilityScorecard.ts';
+import type {
+  AccessibilityAmenity,
+  AccessibilityNetworkProvider,
+  NetworkContourSet,
+} from '../src/types/accessibilityScorecard.ts';
 import {
   AccessibilityScorecardService,
-  countAmenitiesWithinContour
+  countAmenitiesWithinContour,
 } from '../src/services/urban/AccessibilityScorecardService.ts';
 import { FifteenMinuteCityService } from '../src/services/planning/FifteenMinuteCityService.ts';
 
@@ -33,14 +37,16 @@ function polygonFeature(radius: number, minutes: number): GeoJSON.Feature<GeoJSO
     properties: { minutes },
     geometry: {
       type: 'Polygon',
-      coordinates: [[
-        [origin[0] - radius, origin[1] - radius],
-        [origin[0] + radius, origin[1] - radius],
-        [origin[0] + radius, origin[1] + radius],
-        [origin[0] - radius, origin[1] + radius],
-        [origin[0] - radius, origin[1] - radius]
-      ]]
-    }
+      coordinates: [
+        [
+          [origin[0] - radius, origin[1] - radius],
+          [origin[0] + radius, origin[1] - radius],
+          [origin[0] + radius, origin[1] + radius],
+          [origin[0] - radius, origin[1] + radius],
+          [origin[0] - radius, origin[1] - radius],
+        ],
+      ],
+    },
   };
 }
 
@@ -48,13 +54,13 @@ const contours: NetworkContourSet = {
   minutes5: polygonFeature(0.001, 5),
   minutes10: polygonFeature(0.002, 10),
   minutes15: polygonFeature(0.003, 15),
-  networkVersion: 'test-network'
+  networkVersion: 'test-network',
 };
 
 const availableProvider: AccessibilityNetworkProvider = {
   async getContours() {
     return { status: 'available', contours };
-  }
+  },
 };
 
 function amenity(
@@ -68,8 +74,8 @@ function amenity(
     geometry: {
       type: 'Feature',
       properties: {},
-      geometry: { type: 'Point', coordinates }
-    }
+      geometry: { type: 'Point', coordinates },
+    },
   };
 }
 
@@ -90,43 +96,46 @@ describe('PBI-053 accessibility scorecard', () => {
 
   test('returns validated 5, 10, and 15 minute contours', async () => {
     const scorecard = await new AccessibilityScorecardService({
-      networkProvider: availableProvider
+      networkProvider: availableProvider,
     }).computeScorecard('SG26-1', origin);
     assert.equal(scorecard.status, 'available');
     assert.deepEqual(Object.keys(scorecard.isochroneContours ?? {}).sort(), [
       'minutes10',
       'minutes15',
       'minutes5',
-      'networkVersion'
+      'networkVersion',
     ]);
   });
 
   test('counts amenity categories in one contour pass', () => {
-    const counts = countAmenitiesWithinContour([
-      amenity('school-1', 'schools', [18.4245, -33.9245]),
-      amenity('clinic-1', 'healthcare', [18.423, -33.923]),
-      amenity('bus-1', 'mycitiBusStops', [18.426, -33.927])
-    ], contours.minutes15);
+    const counts = countAmenitiesWithinContour(
+      [
+        amenity('school-1', 'schools', [18.4245, -33.9245]),
+        amenity('clinic-1', 'healthcare', [18.423, -33.923]),
+        amenity('bus-1', 'mycitiBusStops', [18.426, -33.927]),
+      ],
+      contours.minutes15
+    );
     assert.deepEqual(counts, {
       schools: 1,
       healthcare: 1,
       groceryRetail: 0,
       publicParks: 0,
       mycitiBusStops: 1,
-      railStations: 0
+      railStations: 0,
     });
   });
 
   test('bounds slow providers with an explicit timeout', async () => {
     const slowProvider: AccessibilityNetworkProvider = {
       async getContours() {
-        await new Promise(resolve => setTimeout(resolve, 40));
+        await new Promise((resolve) => setTimeout(resolve, 40));
         return { status: 'available', contours };
-      }
+      },
     };
     const scorecard = await new AccessibilityScorecardService({
       networkProvider: slowProvider,
-      timeoutMs: 5
+      timeoutMs: 5,
     }).computeScorecard('SG26-1', origin);
     assert.equal(scorecard.status, 'timeout');
     assert.match(scorecard.unavailableReason ?? '', /bound/);

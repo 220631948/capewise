@@ -54,12 +54,7 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
   return (
     <>
       {/* ── Screen Reader Announcement Region ─────────────────────── */}
-      <div
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className="sr-only"
-      >
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {activeActLabel ? `Current section: ${activeActLabel}` : ''}
       </div>
 
@@ -73,9 +68,7 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
       </a>
 
       {/* ── Motion Control Toggle ─────────────────────────────────── */}
-      <div
-        className={`fixed top-20 right-4 z-40 flex items-center gap-2 ${className}`}
-      >
+      <div className={`fixed top-20 right-4 z-40 flex items-center gap-2 ${className}`}>
         <button
           type="button"
           onClick={toggleMotion}

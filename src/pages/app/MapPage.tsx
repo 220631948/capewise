@@ -300,106 +300,109 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
-import { useLocation, useNavigate } from "react-router";
-import { recordMapActivity } from "@/components/map/RecentActivityPanel";
-import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
+import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { recordMapActivity } from '@/components/map/RecentActivityPanel';
+import { getOpenDatasetById, queryOpenDatasetGeoJson } from '@/services/openDataCatalogService';
 
 import {
-   WorkspacePanelLayout,
-   ViewportStatusBar,
-   MapCanvasControls,
-   MapCanvasStatusOverlay,
-   AgentScratchpadLayers,
-   NeighborhoodMapLayers,
-   RightDetailDrawer,
-   AddBookmarkDialog,
-   SaveMapDialog,
-   OsintDrawer,
-   OsintVerificationModal,
-   PropertyComparisonModal,
-   ExportDataModal,
-   RatesCalculatorModal,
-   CadastreDataTableModal,
-   OpenDataPortalExplorerModal,
-   SpatialSuitabilityStudioDrawer,
-   ValuationAppealStudioDrawer,
-   FilterPanel,
-   RecentActivityPanel,
-   CollaborationPanel,
-   RadiusResultsPanel,
-   FeaturePopup,
-   DrawControl,
-   ProjectPulseLayer,
-   SuburbScanLayer,
-   SuburbChoroplethLayer,
-   SelectionHighlightLayers,
-   ParametricBufferLayers,
-   TimeSeriesSliderHUD,
-   SourceManager,
-   ParcelHoverTooltip,
-   SpatialDiagnosticsOverlay,
-   MapRightRail,
-   ActiveVectorLayer,
-   UnifiedMapContainer,
-   LeftDiscoveryRail,
- } from "./map/mapLazyChrome";
- export { deferredMapChrome } from "./map/mapLazyChrome";
-import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
-import { createMapRefBridge } from "@/components/map/mapRefBridge";
+  WorkspacePanelLayout,
+  ViewportStatusBar,
+  MapCanvasControls,
+  MapCanvasStatusOverlay,
+  AgentScratchpadLayers,
+  NeighborhoodMapLayers,
+  RightDetailDrawer,
+  AddBookmarkDialog,
+  SaveMapDialog,
+  OsintDrawer,
+  OsintVerificationModal,
+  PropertyComparisonModal,
+  ExportDataModal,
+  RatesCalculatorModal,
+  CadastreDataTableModal,
+  OpenDataPortalExplorerModal,
+  SpatialSuitabilityStudioDrawer,
+  ValuationAppealStudioDrawer,
+  FilterPanel,
+  RecentActivityPanel,
+  CollaborationPanel,
+  RadiusResultsPanel,
+  FeaturePopup,
+  DrawControl,
+  ProjectPulseLayer,
+  SuburbScanLayer,
+  SuburbChoroplethLayer,
+  SelectionHighlightLayers,
+  ParametricBufferLayers,
+  TimeSeriesSliderHUD,
+  SourceManager,
+  ParcelHoverTooltip,
+  SpatialDiagnosticsOverlay,
+  MapRightRail,
+  ActiveVectorLayer,
+  UnifiedMapContainer,
+  LeftDiscoveryRail,
+} from './map/mapLazyChrome';
+export { deferredMapChrome } from './map/mapLazyChrome';
+import { SYSTEM_PRESETS } from '@/components/map/MapPresetSelector';
+import { createMapRefBridge } from '@/components/map/mapRefBridge';
 const UnavailableMapPrimitive = () => null;
-import { MapSourceContract } from "@/contracts/MapSourceContract";
-import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
-import { ALL_SOURCES } from "@/sources";
-import { useProjects } from "@/hooks/useProjects";
-import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
-import { AnimatePresence, motion } from "motion/react";
-import { type DrawMode } from "@/components/map/DrawToolbar";
-import { useAddressValidation } from "@/hooks/useAddressValidation";
+import { MapSourceContract } from '@/contracts/MapSourceContract';
+import { useStableDrawOrder } from '@/hooks/useStableDrawOrder';
+import { ALL_SOURCES } from '@/sources';
+import { useProjects } from '@/hooks/useProjects';
+import { ErfRecord, useErfSearch } from '@/hooks/useErfSearch';
+import { AnimatePresence, motion } from 'motion/react';
+import { type DrawMode } from '@/components/map/DrawToolbar';
+import { useAddressValidation } from '@/hooks/useAddressValidation';
 
-import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
-import { useAnnotations } from "@/hooks/useAnnotations";
-import { useSavedMaps } from "@/hooks/useSavedMaps";
-import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
+import { useDrawings, Drawing, DrawingStyle } from '@/hooks/useDrawings';
+import { useAnnotations } from '@/hooks/useAnnotations';
+import { useSavedMaps } from '@/hooks/useSavedMaps';
+import {
+  getLiveErfRecord,
+  getLiveErfRecordById,
+  CADASTRE_PARCELS_STORE,
+} from '@/source_connectors/cctOpenDataClient';
 
-import { useProfile } from "@/contexts/useProfile";
-import { useImpersonation } from "@/contexts/ImpersonationContext";
-import { useWorkspace } from "@/contexts/WorkspaceContext";
-import { useLayerPreferences } from "@/contexts/useLayerPreferences";
-import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
-import { useScenarioEngine } from "@/hooks/useScenarioEngine";
-import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
-import { useCompareState } from "@/contexts/CompareContext";
-import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
-import { mergeParcelGeometries } from "@/services/siteAssemblyService";
+import { useProfile } from '@/contexts/useProfile';
+import { useImpersonation } from '@/contexts/ImpersonationContext';
+import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { useLayerPreferences } from '@/contexts/useLayerPreferences';
+import { useLayerSymbologyStore } from '@/store/layerSymbologyStore';
+import { useScenarioEngine } from '@/hooks/useScenarioEngine';
+import { useEnvironmentalContext } from '@/contexts/EnvironmentalContext';
+import { useCompareState } from '@/contexts/CompareContext';
+import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
+import { mergeParcelGeometries } from '@/services/siteAssemblyService';
 
-import { useOSINTVerification } from "@/hooks/useOSINTVerification";
-import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
-import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
-import { useEntitlement } from "@/hooks/useEntitlement";
-import { useBookmarks } from "@/hooks/useBookmarks";
-import { useToast } from "@/components/ui/useToast";
-import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
-import type { RecentActivity } from "@/components/map/RecentActivityPanel";
+import { useOSINTVerification } from '@/hooks/useOSINTVerification';
+import { useImportedGeoJsonLayers } from '@/hooks/useImportedGeoJsonLayers';
+import { sectionalTitleStore } from '@/services/property/SectionalTitleStore';
+import { useEntitlement } from '@/hooks/useEntitlement';
+import { useBookmarks } from '@/hooks/useBookmarks';
+import { useToast } from '@/components/ui/useToast';
+import { useCoordinateThrottling } from '@/hooks/useCoordinateThrottling';
+import type { RecentActivity } from '@/components/map/RecentActivityPanel';
 
-
-import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
+import type { RightDetailDrawerTab } from '@/components/map/RightDetailDrawer';
 import {
   createZoningEnvelopeFeature,
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
-} from "@/services/ZoningEnvelopeMassingService";
+} from '@/services/ZoningEnvelopeMassingService';
 
-import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
-import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { useWorkspaceEscape } from '@/hooks/useWorkspaceEscape';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
-const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
-const AddressPointLayer = lazy(() => import("@/components/map/AddressPointLayer"));
+const SuburbBoundaryLayer = lazy(() => import('@/components/map/SuburbBoundaryLayer'));
+const AddressPointLayer = lazy(() => import('@/components/map/AddressPointLayer'));
 // Sectional title units (PBI-015): clustered GeoJSON overlay behind the tenant-seeded scheme.
 // Small module, but kept off the eager chunk like its sibling point layers.
 const SectionalUnitsLayer = lazy(() =>
-  import("@/components/map/SectionalUnitsLayer").then((m) => ({ default: m.SectionalUnitsLayer }))
+  import('@/components/map/SectionalUnitsLayer').then((m) => ({ default: m.SectionalUnitsLayer }))
 );
 // Interaction-gated workstation surfaces. Each renders only behind a default-false flag, so
 // keeping them static put ~63 KB of source into the eagerly-parsed MapPage chunk. Every render
@@ -419,11 +422,20 @@ const SectionalUnitsLayer = lazy(() =>
  * src/pages/app/__tests__/MapPageEagerImports.test.tsx — consumers should render the
  * components above, not reach through this object.
  */
-import type MapboxDraw from "@mapbox/mapbox-gl-draw";
+import type MapboxDraw from '@mapbox/mapbox-gl-draw';
 
-
-import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark, Map as MapIcon } from "lucide-react";
-import { useTheme } from "@/contexts/ThemeContext";
+import {
+  X,
+  AlertTriangle,
+  ShieldAlert,
+  Compass,
+  Copy,
+  FileText,
+  Disc3,
+  Bookmark,
+  Map as MapIcon,
+} from 'lucide-react';
+import { useTheme } from '@/contexts/ThemeContext';
 
 import bbox from '@turf/bbox';
 import centroid from '@turf/centroid';
@@ -454,30 +466,41 @@ const turf = {
   destination,
   difference,
 };
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/Button";
-import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
-import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
-import { assertValidLngLat } from "@/types/domain";
-import { getViewportBBox } from "@/utils/getViewportBBox";
-import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
-import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
-import { useSpatialSelection } from "@/hooks/useSpatialSelection";
-import { useParametricBuffer } from "@/hooks/useParametricBuffer";
-import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
-import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
-import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/Button';
+import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from '@/registry/mapLayerRegistry';
+import {
+  queryNearbyFeatures,
+  getBufferPolygon,
+  queryFeaturesInPolygon,
+  queryIntersectingFeatures,
+  collectAllVectorFeatures,
+  computeRadiusBBox,
+} from '@/services/spatialAnalysisBus';
+import { assertValidLngLat } from '@/types/domain';
+import { getViewportBBox } from '@/utils/getViewportBBox';
+import { isFeatureInBBox, computeAABB } from '@/utils/spatialFilter';
+import { queryScopedRenderedFeatures } from '@/utils/scopedViewportQuery';
+import { useSpatialSelection } from '@/hooks/useSpatialSelection';
+import { useParametricBuffer } from '@/hooks/useParametricBuffer';
+import {
+  buildSaveViewViewport,
+  extractSaveViewExtras,
+  isLegacyCameraOnlySave,
+  legacySaveReason,
+} from '@/components/map/workspace/saveViewPayload';
+import { resolveTableIdsToFeatures } from '@/components/map/workspace/tableMapSync';
+import { type ActiveInjectedLayer } from '@/components/map/LayerAttributionBar';
 
-import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
-import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
+import { useAutoSaveProjectMap } from '@/hooks/useAutoSaveProjectMap';
+import { useMapSessionPersistence, migrateLegacyLayerId } from '@/hooks/useMapSessionPersistence';
 
+import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useDeals } from '@/hooks/useDeals';
+import { resolveApiUrl } from '@/utils/apiConfig';
 
-import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { useDeals } from "@/hooks/useDeals";
-import { resolveApiUrl } from "@/utils/apiConfig";
-
-import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
+import { MapErrorBoundary } from '@/components/map/MapErrorBoundary';
 
 /**
  * PERF-005 WP-2: the three planning-overlay services were static imports, so their whole
@@ -558,23 +581,43 @@ export {
 import { applyDrawModeToControl } from './map/mapDrawModeControl';
 
 const DEFAULT_STYLE: DrawingStyle = {
-  strokeColor: "#e11d48", // rose-600
+  strokeColor: '#e11d48', // rose-600
   strokeWidth: 2,
-  fillColor: "#fb7185", // rose-400
+  fillColor: '#fb7185', // rose-400
   fillOpacity: 0.1,
 };
 
 const CRITICAL_UTILITY_POIS = [
-  { name: "Roggebaai Gas Turbine Power Station", type: "power_station", coordinates: [18.4285, -33.9175] },
-  { name: "Athlone Power Station (Substation Hub)", type: "substation", coordinates: [18.5083, -33.9515] },
-  { name: "Mitchells Plain Water Treatment Works", type: "water_treatment", coordinates: [18.5910, -34.0531] },
-  { name: "Voëlvlei Pipeline Water Treatment", type: "pipeline", coordinates: [18.4412, -33.9458] },
-  { name: "Newlands Reservoir Pump Station", type: "reservoir", coordinates: [18.4423, -33.9740] },
-  { name: "Constantia Substation", type: "substation", coordinates: [18.4485, -34.0150] },
-  { name: "Epping Main Grid Substation", type: "substation", coordinates: [18.5422, -33.9318] },
-  { name: "Koeberg Nuclear Power Station Grid Tie", type: "substation", coordinates: [18.4320, -33.6820] },
-  { name: "Zonnebloem Grid Interceptor", type: "power_station", coordinates: [18.4354, -33.9324] },
-  { name: "Bellville South Waste Management & Solar Array", type: "waste_energy", coordinates: [18.6312, -33.9215] }
+  {
+    name: 'Roggebaai Gas Turbine Power Station',
+    type: 'power_station',
+    coordinates: [18.4285, -33.9175],
+  },
+  {
+    name: 'Athlone Power Station (Substation Hub)',
+    type: 'substation',
+    coordinates: [18.5083, -33.9515],
+  },
+  {
+    name: 'Mitchells Plain Water Treatment Works',
+    type: 'water_treatment',
+    coordinates: [18.591, -34.0531],
+  },
+  { name: 'Voëlvlei Pipeline Water Treatment', type: 'pipeline', coordinates: [18.4412, -33.9458] },
+  { name: 'Newlands Reservoir Pump Station', type: 'reservoir', coordinates: [18.4423, -33.974] },
+  { name: 'Constantia Substation', type: 'substation', coordinates: [18.4485, -34.015] },
+  { name: 'Epping Main Grid Substation', type: 'substation', coordinates: [18.5422, -33.9318] },
+  {
+    name: 'Koeberg Nuclear Power Station Grid Tie',
+    type: 'substation',
+    coordinates: [18.432, -33.682],
+  },
+  { name: 'Zonnebloem Grid Interceptor', type: 'power_station', coordinates: [18.4354, -33.9324] },
+  {
+    name: 'Bellville South Waste Management & Solar Array',
+    type: 'waste_energy',
+    coordinates: [18.6312, -33.9215],
+  },
 ];
 
 export const MapPage = () => {
@@ -591,11 +634,8 @@ export const MapPage = () => {
   // Slice 1 Stage 1: URL-session binding state extracted to
   // src/pages/app/map/useMapSessionBinding.ts (commit 9). URL-sync effects
   // and the canonicalizing setter stay in this host component.
-  const {
-    searchParams, setSearchParams,
-    initialSession,
-    activeLayers, setActiveLayersRaw,
-  } = useMapSessionBinding();
+  const { searchParams, setSearchParams, initialSession, activeLayers, setActiveLayersRaw } =
+    useMapSessionBinding();
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
@@ -625,8 +665,6 @@ export const MapPage = () => {
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
 
-  
-
   // 1. View State & Base Configuration States
   const initialViewStateRef = useRef({
     longitude: initialSession.center.lng ?? INITIAL_VIEW_STATE.longitude,
@@ -640,19 +678,32 @@ export const MapPage = () => {
   // src/pages/app/map/useMapViewportState.ts (commit 10). Camera handlers,
   // bbox effects and consumers stay in this host component.
   const {
-    viewState, setViewState,
-    viewportBBox, setViewportBBox,
-    mapTheme, setMapTheme,
-    layerOpacities, setLayerOpacities,
-    showHillshade, setShowHillshade,
-    projectMaskGeoJson, setProjectMaskGeoJson,
-    historicalYear, setHistoricalYear,
-    isTimeSeriesOpen, setIsTimeSeriesOpen,
-    timeSeriesMode, setTimeSeriesMode,
-    timeSeriesFilterStrategy, setTimeSeriesFilterStrategy,
-    layerPanelOpen, setLayerPanelOpen,
-    selectedLayerId, setSelectedLayerId,
-    filterPanelOpen, setFilterPanelOpen,
+    viewState,
+    setViewState,
+    viewportBBox,
+    setViewportBBox,
+    mapTheme,
+    setMapTheme,
+    layerOpacities,
+    setLayerOpacities,
+    showHillshade,
+    setShowHillshade,
+    projectMaskGeoJson,
+    setProjectMaskGeoJson,
+    historicalYear,
+    setHistoricalYear,
+    isTimeSeriesOpen,
+    setIsTimeSeriesOpen,
+    timeSeriesMode,
+    setTimeSeriesMode,
+    timeSeriesFilterStrategy,
+    setTimeSeriesFilterStrategy,
+    layerPanelOpen,
+    setLayerPanelOpen,
+    selectedLayerId,
+    setSelectedLayerId,
+    filterPanelOpen,
+    setFilterPanelOpen,
   } = useMapViewportState(initialSession);
 
   const viewStateRef = useRef(viewState);
@@ -664,20 +715,34 @@ export const MapPage = () => {
   // src/pages/app/map/useDrawSession.ts (commit 6). Handlers, effects and
   // consumers stay in this host component.
   const {
-    drawMode, setDrawMode,
-    drawToolsActivated, setDrawToolsActivated,
-    selectedDrawingId, setSelectedDrawingId,
-    mousePos, setMousePos,
-    showStyleEditor, setShowStyleEditor,
-    showAnnotationEditor, setShowAnnotationEditor,
-    showExportDialog, setShowExportDialog,
-    showCollaborationPanel, setShowCollaborationPanel,
-    contextMenu, setContextMenu,
-    toastMsg, setToastMsg,
-    isMeasuringMode, setIsMeasuringMode,
-    intersectionError, setIntersectionError,
-    lassoFeedback, setLassoFeedback,
-    drawEpoch, setDrawEpoch,
+    drawMode,
+    setDrawMode,
+    drawToolsActivated,
+    setDrawToolsActivated,
+    selectedDrawingId,
+    setSelectedDrawingId,
+    mousePos,
+    setMousePos,
+    showStyleEditor,
+    setShowStyleEditor,
+    showAnnotationEditor,
+    setShowAnnotationEditor,
+    showExportDialog,
+    setShowExportDialog,
+    showCollaborationPanel,
+    setShowCollaborationPanel,
+    contextMenu,
+    setContextMenu,
+    toastMsg,
+    setToastMsg,
+    isMeasuringMode,
+    setIsMeasuringMode,
+    intersectionError,
+    setIntersectionError,
+    lassoFeedback,
+    setLassoFeedback,
+    drawEpoch,
+    setDrawEpoch,
   } = useDrawSession();
   // Task-2 perf: handleDrawReady lives just above handleModeChange (needs
   // setActiveLayers, declared below) — see there.
@@ -692,24 +757,35 @@ export const MapPage = () => {
   const { createDeal } = useDeals();
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
   const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
-    () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
+    () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || 'hybrid'
   );
 
   // Slice 1 Stage 1: map runtime + lifecycle state extracted to
   // src/pages/app/map/useMapRuntime.ts (commit 3). Loaders, effects and
   // bundle consumers stay in this host component.
   const {
-    showCrosshair, setShowCrosshair,
-    isMapMoving, setIsMapMoving,
-    mapsAuthError, setMapsAuthError,
-    canMountMap, setCanMountMap,
-    mapViewportBundle, setMapViewportBundle,
-    mapViewportLoadError, setMapViewportLoadError,
-    mapViewportRetryCount, setMapViewportRetryCount,
-    isMapLoading, setIsMapLoading,
-    isMapReady, setIsMapReady,
-    is3DMap, setIs3DMap,
-    activeHeatmapMode, setActiveHeatmapMode,
+    showCrosshair,
+    setShowCrosshair,
+    isMapMoving,
+    setIsMapMoving,
+    mapsAuthError,
+    setMapsAuthError,
+    canMountMap,
+    setCanMountMap,
+    mapViewportBundle,
+    setMapViewportBundle,
+    mapViewportLoadError,
+    setMapViewportLoadError,
+    mapViewportRetryCount,
+    setMapViewportRetryCount,
+    isMapLoading,
+    setIsMapLoading,
+    isMapReady,
+    setIsMapReady,
+    is3DMap,
+    setIs3DMap,
+    activeHeatmapMode,
+    setActiveHeatmapMode,
   } = useMapRuntime();
   const mapMoveTimerRef = useRef<any>(null);
   const pendingOpacityRef = useRef<globalThis.Map<string, number>>(new globalThis.Map());
@@ -727,11 +803,16 @@ export const MapPage = () => {
     };
   }, []);
   const {
-    sidebarCollapsed, setSidebarCollapsed,
-    isPanelExpanded, setIsPanelExpanded,
-    panelWidth, setPanelWidth,
-    isToolsOpen, setIsToolsOpen,
-    leftDiscoveryTool, setLeftDiscoveryTool,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+    isPanelExpanded,
+    setIsPanelExpanded,
+    panelWidth,
+    setPanelWidth,
+    isToolsOpen,
+    setIsToolsOpen,
+    leftDiscoveryTool,
+    setLeftDiscoveryTool,
   } = useMapChromeState();
   const [isSpreadsheetOpen, setIsSpreadsheetOpen] = useState(false);
   const [showGeoprocessing, setShowGeoprocessing] = useState(false);
@@ -741,11 +822,16 @@ export const MapPage = () => {
   // src/pages/app/map/useOpenDataRuntime.ts (commit 5). Pollers, effects and
   // consumers stay in this host component.
   const {
-    isOpenDataModalOpen, setIsOpenDataModalOpen,
-    basemapMounted, setBasemapMounted,
-    oamHealth, setOamHealth,
-    oamErrorMsg, setOamErrorMsg,
-    customSources, setCustomSources,
+    isOpenDataModalOpen,
+    setIsOpenDataModalOpen,
+    basemapMounted,
+    setBasemapMounted,
+    oamHealth,
+    setOamHealth,
+    oamErrorMsg,
+    setOamErrorMsg,
+    customSources,
+    setCustomSources,
   } = useOpenDataRuntime();
   const [isRatesCalculatorOpen, setIsRatesCalculatorOpen] = useState(false);
   const [ratesCalculatorPrefill, setRatesCalculatorPrefill] = useState<{
@@ -764,10 +850,12 @@ export const MapPage = () => {
     },
     []
   );
-  const historicalRasterPaint = useMemo(() => ({ "raster-opacity": 0.7 }), []);
+  const historicalRasterPaint = useMemo(() => ({ 'raster-opacity': 0.7 }), []);
   const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
-  const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
+  const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(
+    null
+  );
 
   // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
   // (all breakpoints, mobile included — canvas mounts without an explicit user tap).
@@ -777,25 +865,40 @@ export const MapPage = () => {
   const Layer = mapViewportBundle?.Layer ?? UnavailableMapPrimitive;
   const Marker = mapViewportBundle?.Marker ?? UnavailableMapPrimitive;
 
-// Slice 1 Stage 1: suburb-intelligence state extracted to
+  // Slice 1 Stage 1: suburb-intelligence state extracted to
   // src/pages/app/map/useSuburbIntelligence.ts (commit 4). Fetchers, effects
   // and consumers stay in this host component.
   const {
-    suburbs, setSuburbs,
-    isSuburbsLoading, setIsSuburbsLoading,
-    suburbsError, setSuburbsError,
-    suburbMapMetric, setSuburbMapMetric,
-    showSuburbChoropleth, setShowSuburbChoropleth,
-    showPriceHeatmap, setShowPriceHeatmap,
-    showProjectPulse, setShowProjectPulse,
-    showSuburbScan, setShowSuburbScan,
-    suburbChoroplethMetric, setSuburbChoroplethMetric,
-    suburbChoroplethFeatures, setSuburbChoroplethFeatures,
-    suburbChoroplethError, setSuburbChoroplethError,
-    suburbChoroplethLoading, setSuburbChoroplethLoading,
-    showMarketChat, setShowMarketChat,
-    webglAvailable, setWebglAvailable,
-    crimeCategory, setCrimeCategory,
+    suburbs,
+    setSuburbs,
+    isSuburbsLoading,
+    setIsSuburbsLoading,
+    suburbsError,
+    setSuburbsError,
+    suburbMapMetric,
+    setSuburbMapMetric,
+    showSuburbChoropleth,
+    setShowSuburbChoropleth,
+    showPriceHeatmap,
+    setShowPriceHeatmap,
+    showProjectPulse,
+    setShowProjectPulse,
+    showSuburbScan,
+    setShowSuburbScan,
+    suburbChoroplethMetric,
+    setSuburbChoroplethMetric,
+    suburbChoroplethFeatures,
+    setSuburbChoroplethFeatures,
+    suburbChoroplethError,
+    setSuburbChoroplethError,
+    suburbChoroplethLoading,
+    setSuburbChoroplethLoading,
+    showMarketChat,
+    setShowMarketChat,
+    webglAvailable,
+    setWebglAvailable,
+    crimeCategory,
+    setCrimeCategory,
   } = useSuburbIntelligence();
 
   // Suburb Comparison Dashboard data fetching
@@ -828,9 +931,12 @@ export const MapPage = () => {
     if (typeof window === 'undefined') return;
     // PERF-005: Reduce timeout to mount earlier but still after paint
     if ('requestIdleCallback' in window) {
-      const handle = (window as any).requestIdleCallback(() => {
-        setCanMountMap(true);
-      }, { timeout: 1000 });
+      const handle = (window as any).requestIdleCallback(
+        () => {
+          setCanMountMap(true);
+        },
+        { timeout: 1000 }
+      );
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
@@ -842,26 +948,29 @@ export const MapPage = () => {
     }
   }, []);
 
-
   useEffect(() => {
     if (!canMountMap || mapViewportBundle || mapViewportLoadError) return;
     let cancelled = false;
     void Promise.all([
-      import("@/components/map/MapViewportModule"),
-      import("react-map-gl/maplibre"),
-    ]).then(([viewportModule, mapModule]) => {
-      if (cancelled) return;
-      setMapViewportBundle(() => ({
-        Viewport: viewportModule.default,
-        Source: mapModule.Source,
-        Layer: mapModule.Layer,
-        Marker: mapModule.Marker,
-      }));
-    }).catch((error: unknown) => {
-      console.error("[MapPage] Failed to load the interactive map module:", error);
-      if (!cancelled) setMapViewportLoadError(true);
-    });
-    return () => { cancelled = true; };
+      import('@/components/map/MapViewportModule'),
+      import('react-map-gl/maplibre'),
+    ])
+      .then(([viewportModule, mapModule]) => {
+        if (cancelled) return;
+        setMapViewportBundle(() => ({
+          Viewport: viewportModule.default,
+          Source: mapModule.Source,
+          Layer: mapModule.Layer,
+          Marker: mapModule.Marker,
+        }));
+      })
+      .catch((error: unknown) => {
+        console.error('[MapPage] Failed to load the interactive map module:', error);
+        if (!cancelled) setMapViewportLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [canMountMap, mapViewportBundle, mapViewportLoadError, mapViewportRetryCount]);
 
   const retryMapViewportLoad = useCallback(() => {
@@ -881,10 +990,15 @@ export const MapPage = () => {
       // Yield: opening the studio collapses transient HUDs (FAB submenu,
       // controller, legend, minimap) via the exclusive-expand bus. The
       // studio itself never auto-closes (analysis work is preserved).
-      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } }));
+      window.dispatchEvent(
+        new CustomEvent('capewise:hud:exclusive-expand', {
+          detail: { source: 'suitability-studio' },
+        })
+      );
     };
     window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
-    return () => window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
+    return () =>
+      window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
   }, []);
 
   const [isValuationAppealStudioOpen, setIsValuationAppealStudioOpen] = useState(false);
@@ -902,39 +1016,53 @@ export const MapPage = () => {
       setIsValuationAppealStudioOpen(true);
     };
     window.addEventListener('capewise:open-valuation-appeal', handler as EventListener);
-    return () => window.removeEventListener('capewise:open-valuation-appeal', handler as EventListener);
+    return () =>
+      window.removeEventListener('capewise:open-valuation-appeal', handler as EventListener);
   }, []);
 
-  const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<ActiveInjectedLayer & { data: GeoJSON.FeatureCollection; geometryType: string }>>([]);
+  const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<
+    Array<ActiveInjectedLayer & { data: GeoJSON.FeatureCollection; geometryType: string }>
+  >([]);
 
   // Handler for adding dynamic Open Data / Provider layers into MapLibre
   const handleAddDatasetToMap = useCallback((dataset: any, payload?: any) => {
     if (!payload?.featureCollection?.features?.length) return;
-    setInjectedOpenDataLayers(prev => {
-      const filtered = prev.filter(l => l.id !== dataset.id);
-      return [...filtered, {
-        id: dataset.id,
-        title: dataset.title,
-        color: dataset.color || '#0e98d9',
-        geometryType: dataset.geometryType || 'polygon',
-        data: payload.featureCollection,
-        provenance: (dataset.provenance || 'live_external_layer') as any,
-        attribution: dataset.attribution || dataset.metadata?.attribution || 'City of Cape Town Open Data',
-        license: dataset.license || dataset.metadata?.license || 'City of Cape Town Open Data Policy',
-        opacity: 0.35,
-        visible: true
-      }];
+    setInjectedOpenDataLayers((prev) => {
+      const filtered = prev.filter((l) => l.id !== dataset.id);
+      return [
+        ...filtered,
+        {
+          id: dataset.id,
+          title: dataset.title,
+          color: dataset.color || '#0e98d9',
+          geometryType: dataset.geometryType || 'polygon',
+          data: payload.featureCollection,
+          provenance: (dataset.provenance || 'live_external_layer') as any,
+          attribution:
+            dataset.attribution || dataset.metadata?.attribution || 'City of Cape Town Open Data',
+          license:
+            dataset.license || dataset.metadata?.license || 'City of Cape Town Open Data Policy',
+          opacity: 0.35,
+          visible: true,
+        },
+      ];
     });
     try {
       const bbox = turf.bbox(payload.featureCollection);
-      mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 50, maxZoom: 16 });
+      mapRef.current?.fitBounds(
+        [
+          [bbox[0], bbox[1]],
+          [bbox[2], bbox[3]],
+        ],
+        { padding: 50, maxZoom: 16 }
+      );
     } catch {
       // Bounds fit fallback
     }
   }, []);
 
   const handleRemoveInjectedLayer = useCallback((layerId: string) => {
-    setInjectedOpenDataLayers(prev => prev.filter(l => l.id !== layerId));
+    setInjectedOpenDataLayers((prev) => prev.filter((l) => l.id !== layerId));
   }, []);
 
   // Deep link from the landing story panels (LPD-019, 2026-10-13): /app/map?dataset=<catalogId>
@@ -951,14 +1079,21 @@ export const MapPage = () => {
     if (!dataset) return;
     let cancelled = false;
     queryOpenDatasetGeoJson(dataset, { limit: 120 })
-      .then((payload) => { if (!cancelled) handleAddDatasetToMap(dataset, payload); })
-      .catch(() => { /* layer stays unloaded; guest map still usable */ });
-    return () => { cancelled = true; };
+      .then((payload) => {
+        if (!cancelled) handleAddDatasetToMap(dataset, payload);
+      })
+      .catch(() => {
+        /* layer stays unloaded; guest map still usable */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [handleAddDatasetToMap, location.search]);
 
-
   const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {
-    setInjectedOpenDataLayers(prev => prev.map(l => l.id === layerId ? { ...l, opacity } : l));
+    setInjectedOpenDataLayers((prev) =>
+      prev.map((l) => (l.id === layerId ? { ...l, opacity } : l))
+    );
   }, []);
 
   // Handler for syncing Open Data features into CadastreDataTableModal spreadsheet
@@ -966,7 +1101,8 @@ export const MapPage = () => {
     if (!payload?.featureCollection?.features?.length) return;
     const mapped = payload.featureCollection.features.map((f: any, idx: number) => {
       const props = f.properties || {};
-      let lng = 18.4241, lat = -33.9249;
+      let lng = 18.4241,
+        lat = -33.9249;
       try {
         if (f.geometry?.type === 'Point') {
           lng = f.geometry.coordinates[0];
@@ -981,16 +1117,31 @@ export const MapPage = () => {
       }
       return {
         id: String(f.id ?? props.OBJECTID ?? props.FID ?? `item-${idx}`),
-        erfNumber: String(props.ERF_NUMBER ?? props.ERF_NO ?? props.OFFICIAL_SUBURB ?? props.STATION_NAME ?? props.STOP_NAME ?? props.PARK_NAME ?? props.LIBRARY_NAME ?? `Feature #${idx + 1}`),
-        address: String(props.STR_NAME ?? props.ADRS_STRT_NAME ?? props.ADDRESS ?? props.SUBURB ?? dataset.title),
+        erfNumber: String(
+          props.ERF_NUMBER ??
+            props.ERF_NO ??
+            props.OFFICIAL_SUBURB ??
+            props.STATION_NAME ??
+            props.STOP_NAME ??
+            props.PARK_NAME ??
+            props.LIBRARY_NAME ??
+            `Feature #${idx + 1}`
+        ),
+        address: String(
+          props.STR_NAME ?? props.ADRS_STRT_NAME ?? props.ADDRESS ?? props.SUBURB ?? dataset.title
+        ),
         suburb: String(props.SUBURB ?? props.OFFICIAL_SUBURB ?? props.SUB_COUNCIL ?? 'Cape Town'),
         municipality: 'City of Cape Town',
-        allotmentArea: String(props.ALLOTMENT_AREA ?? props.CATCHMENT ?? dataset.category?.toUpperCase() ?? 'Metro'),
-        zoningCode: String(props.ZONING ?? props.INT_ZONING ?? props.CATEGORY ?? dataset.category ?? 'N/A'),
+        allotmentArea: String(
+          props.ALLOTMENT_AREA ?? props.CATCHMENT ?? dataset.category?.toUpperCase() ?? 'Metro'
+        ),
+        zoningCode: String(
+          props.ZONING ?? props.INT_ZONING ?? props.CATEGORY ?? dataset.category ?? 'N/A'
+        ),
         zoningDescription: String(props.USE_DESC ?? dataset.title),
         extentM2: Number(props.SHAPE_Area ?? props.MED_LAND_EXTENT_m2 ?? 0),
         valuationZar: Number(props.GV2025_VAL ?? props.GV2022_VAL ?? 0),
-        center: { lng, lat }
+        center: { lng, lat },
       };
     });
     setSpreadsheetParcels(mapped);
@@ -1003,11 +1154,16 @@ export const MapPage = () => {
   // dual-state defect (store copy vs local copy) is preserved deliberately —
   // see design doc §12.3 finding 1.
   const {
-    pendingGisAgentQuery, setPendingGisAgentQuery,
-    showSpatialBuilder, setShowSpatialBuilder,
-    showGisAgent, setShowGisAgent,
-    rightRailTab, setRightRailTab,
-    gisAgentState, setGisAgentState,
+    pendingGisAgentQuery,
+    setPendingGisAgentQuery,
+    showSpatialBuilder,
+    setShowSpatialBuilder,
+    showGisAgent,
+    setShowGisAgent,
+    rightRailTab,
+    setRightRailTab,
+    gisAgentState,
+    setGisAgentState,
   } = useGisAgentShell();
 
   // Listen for open spreadsheet, open geoprocessing, open data hub, and open gis agent custom events
@@ -1050,8 +1206,6 @@ export const MapPage = () => {
   const lastDrawerFocusedElementRef = useRef<HTMLElement | null>(null);
   const drawerScrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-
-
   const [accordionOpen, setAccordionOpen] = useState({
     layers: false,
     algoliaSearch: false,
@@ -1059,10 +1213,8 @@ export const MapPage = () => {
     crime: false,
     system: false,
     drawing: false,
-    controls: false
+    controls: false,
   });
-
-  
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -1077,8 +1229,12 @@ export const MapPage = () => {
   }, [throttledCoords.latitude, throttledCoords.longitude, viewState.zoom]);
 
   // 3. Database Subscriptions & Fetching Hooks
-  const { drawings, createDrawing, updateDrawing, deleteDrawing, fetchDrawings } = useDrawings(activeProject?.id);
-  const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations(activeProject?.id);
+  const { drawings, createDrawing, updateDrawing, deleteDrawing, fetchDrawings } = useDrawings(
+    activeProject?.id
+  );
+  const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations(
+    activeProject?.id
+  );
   const { savedMaps } = useSavedMaps(activeProject?.id);
   const { bookmarks, createBookmark } = useBookmarks(activeProject?.id);
   const { validateAddress } = useAddressValidation();
@@ -1121,11 +1277,11 @@ export const MapPage = () => {
     const handleMapsFailure = () => {
       setMapsAuthError(true);
     };
-    
+
     const handleCctOffline = () => {
       setCctServerOffline(true);
     };
-    
+
     window.addEventListener('google-maps-auth-failure', handleMapsFailure);
     window.addEventListener('cct-server-offline', handleCctOffline);
     return () => {
@@ -1138,18 +1294,30 @@ export const MapPage = () => {
   // src/pages/app/map/useParcelSelection.ts (commit 2). Handlers, effects and
   // URL sync stay in this host component.
   const {
-    drawerOpen, setDrawerOpen,
-    selectedErf, setSelectedErf,
-    popupInfo, setPopupInfo,
-    hoveredFeature, setHoveredFeature,
-    assembledParcels, setAssembledParcels,
-    is3dEnvelopeActive, setIs3dEnvelopeActive,
-    is3dSetbacksActive, setIs3dSetbacksActive,
-    envelopeScenario, setEnvelopeScenario,
-    rightDrawerTab, setRightDrawerTab,
-    drawerMounted, setDrawerMounted,
-    isFetchingFeature, setIsFetchingFeature,
-    hoveredParcel, setHoveredParcel,
+    drawerOpen,
+    setDrawerOpen,
+    selectedErf,
+    setSelectedErf,
+    popupInfo,
+    setPopupInfo,
+    hoveredFeature,
+    setHoveredFeature,
+    assembledParcels,
+    setAssembledParcels,
+    is3dEnvelopeActive,
+    setIs3dEnvelopeActive,
+    is3dSetbacksActive,
+    setIs3dSetbacksActive,
+    envelopeScenario,
+    setEnvelopeScenario,
+    rightDrawerTab,
+    setRightDrawerTab,
+    drawerMounted,
+    setDrawerMounted,
+    isFetchingFeature,
+    setIsFetchingFeature,
+    hoveredParcel,
+    setHoveredParcel,
   } = useParcelSelection();
 
   // === PBI-015: Sectional Title Unit Disambiguation ===
@@ -1157,9 +1325,7 @@ export const MapPage = () => {
   // (AuthContext). Enrich the selected parcel with its scheme so the
   // RightDetailDrawer 'Scheme Units' tab mounts, and expose the unit
   // roster for SectionalUnitsLayer's clustered markers.
-  const {
-    isEntitled: sectionalRosterPurchased,
-  } = useEntitlement({
+  const { isEntitled: sectionalRosterPurchased } = useEntitlement({
     sg26: selectedErf
       ? String((selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id ?? '')
       : '',
@@ -1226,14 +1392,22 @@ export const MapPage = () => {
   // isBufferPanelOpen dual-state defect (store copy vs local copy) is
   // preserved deliberately — see design doc §12.3 finding 1.
   const {
-    showBuffer, setShowBuffer,
-    bufferFeature, setBufferFeature,
-    bufferResults, setBufferResults,
-    isAnalyzingBuffer, setIsAnalyzingBuffer,
-    proximityAlert, setProximityAlert,
-    isBufferPicking, setIsBufferPicking,
-    isBufferPanelOpen, setIsBufferPanelOpen,
-    isSavingBuffer, setIsSavingBuffer,
+    showBuffer,
+    setShowBuffer,
+    bufferFeature,
+    setBufferFeature,
+    bufferResults,
+    setBufferResults,
+    isAnalyzingBuffer,
+    setIsAnalyzingBuffer,
+    proximityAlert,
+    setProximityAlert,
+    isBufferPicking,
+    setIsBufferPicking,
+    isBufferPanelOpen,
+    setIsBufferPanelOpen,
+    isSavingBuffer,
+    setIsSavingBuffer,
   } = useBufferAnalysis();
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
 
@@ -1264,10 +1438,14 @@ export const MapPage = () => {
       const newParcel: AssembledParcel = {
         id: parcelId,
         erfNumber: selectedErf.erfNumber || String(selectedErf.id),
-        suburb: selectedErf.allotmentArea || (selectedErf as any).suburb || "Cape Town",
-        municipality: selectedErf.municipality || "City of Cape Town",
-        areaSqm: selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || Math.round(turf.area(geom as any)) || 0,
-        currentZoning: selectedErf.zoning || "SR1",
+        suburb: selectedErf.allotmentArea || (selectedErf as any).suburb || 'Cape Town',
+        municipality: selectedErf.municipality || 'City of Cape Town',
+        areaSqm:
+          selectedErf.areaSqm ||
+          (selectedErf.properties as any)?.['SHAPE.STArea()'] ||
+          Math.round(turf.area(geom as any)) ||
+          0,
+        currentZoning: selectedErf.zoning || 'SR1',
         currentValuationZar: Number(selectedErf.lastValuation ?? selectedErf.landValue ?? 0),
         geometry: turf.feature(geom as any) as any,
       };
@@ -1355,8 +1533,16 @@ export const MapPage = () => {
     if (tabParam) {
       // Canonical ids + legacy aliases that normalizeDrawerTab still accepts.
       const validTabs = [
-        'overview', 'planning', 'zoning', 'valuation', 'environment', 'deals',
-        'env', 'massing3d', 'documents', 'scheme-units',
+        'overview',
+        'planning',
+        'zoning',
+        'valuation',
+        'environment',
+        'deals',
+        'env',
+        'massing3d',
+        'documents',
+        'scheme-units',
       ];
       if (validTabs.includes(tabParam.toLowerCase())) {
         setRightDrawerTab(tabParam.toLowerCase() as RightDetailDrawerTab);
@@ -1381,13 +1567,17 @@ export const MapPage = () => {
         nextParams.set('tab', targetTab);
         setSearchParams(nextParams, { replace: true });
       }
-      recordMapActivity('parcel', selectedErf.address || `Erf ${selectedErf.erfNumber || selectedErf.id}`, {
-        id: selectedErf.id,
-        latitude: selectedErf.center?.lat,
-        longitude: selectedErf.center?.lng,
-        suburb: selectedErf.suburb,
-        zoning: selectedErf.zoning
-      });
+      recordMapActivity(
+        'parcel',
+        selectedErf.address || `Erf ${selectedErf.erfNumber || selectedErf.id}`,
+        {
+          id: selectedErf.id,
+          latitude: selectedErf.center?.lat,
+          longitude: selectedErf.center?.lng,
+          suburb: selectedErf.suburb,
+          zoning: selectedErf.zoning,
+        }
+      );
     } else if (!drawerOpen && searchParams.has('erf')) {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('erf');
@@ -1426,18 +1616,19 @@ export const MapPage = () => {
     if (selectedErf?.geometry) {
       try {
         const featAny = selectedErf as Record<string, any>;
-        const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
+        const rawArea =
+          selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
         const envelopeFeat = createZoningEnvelopeFeature({
           id: selectedErf.id,
           erfNumber: selectedErf.erfNumber,
           areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
           zoning: selectedErf.zoning || 'SR1',
           geometry: selectedErf.geometry,
-          applySetbacks: is3dSetbacksActive
+          applySetbacks: is3dSetbacksActive,
         });
         return {
-          type: "FeatureCollection" as const,
-          features: [envelopeFeat]
+          type: 'FeatureCollection' as const,
+          features: [envelopeFeat],
         };
       } catch (err) {
         console.warn('[MapPage] Error generating 3D massing envelope for selected parcel:', err);
@@ -1454,26 +1645,40 @@ export const MapPage = () => {
             areaSqm: combinedAreaSqm,
             zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
             geometry: mergedGeometry.geometry,
-            applySetbacks: is3dSetbacksActive
+            applySetbacks: is3dSetbacksActive,
           });
           return {
-            type: "FeatureCollection" as const,
-            features: [envelopeFeat]
+            type: 'FeatureCollection' as const,
+            features: [envelopeFeat],
           };
         } catch (err) {
-          console.warn('[MapPage] Error generating 3D massing envelope for assembled parcels:', err);
+          console.warn(
+            '[MapPage] Error generating 3D massing envelope for assembled parcels:',
+            err
+          );
         }
       }
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, selectedErf, assembledParcels, envelopeScenario]);
+  }, [
+    drawerOpen,
+    rightDrawerTab,
+    is3dEnvelopeActive,
+    is3dSetbacksActive,
+    selectedErf,
+    assembledParcels,
+    envelopeScenario,
+  ]);
 
   const {
-    liveMeasurement, setLiveMeasurement,
+    liveMeasurement,
+    setLiveMeasurement,
     calculateLiveMeasurement,
-    editingDrawing, setEditingDrawing,
-    editingNote, setEditingNote,
+    editingDrawing,
+    setEditingDrawing,
+    editingNote,
+    setEditingNote,
   } = useDrawingAuthoring();
 
   useEffect(() => {
@@ -1482,10 +1687,12 @@ export const MapPage = () => {
       return () => clearTimeout(timer);
     }
   }, [toastMsg]);
-  
+
   // OSINT state
-  const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
-  const [osintDrawerInfo, setOsintDrawerInfo] = useState<{layerId: string, feature: any} | null>(null);
+  const [osintPending, setOsintPending] = useState<{ layerId: string; feature: any } | null>(null);
+  const [osintDrawerInfo, setOsintDrawerInfo] = useState<{ layerId: string; feature: any } | null>(
+    null
+  );
   const isRightDrawerActive = Boolean(drawerOpen || osintDrawerInfo);
   // Task-2 perf: the RightDetailDrawer subtree (drawer + recharts + pdf-lib,
   // ~680KB) is React.lazy, but the desktop panel renders detailDrawerContent
@@ -1504,15 +1711,12 @@ export const MapPage = () => {
   const { saveVerification } = useOSINTVerification();
   const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
 
-
-  
   // Aerial basemap raster mount is deferred one idle beat past style readiness. Immediately on
   // isMapReady the hybrid basemap issues ~48 zoom-15 JPEG tile requests over HTTP/1.1, which is
   // capped at 6 connections per origin, and those arrive while React is still hydrating the
   // workspace and vector layers are initialising. Same end state and same default basemap; only
   // mount timing changes. The timeout guarantees the basemap still appears if the main thread
   // never goes idle.
-  
 
   // Zero double-padding: let physical react-resizable-panels Panel resizing center the map canvas
   useEffect(() => {
@@ -1523,8 +1727,11 @@ export const MapPage = () => {
   useEffect(() => {
     if (!isMapReady) return;
     let cancelled = false;
-    const reveal = () => { if (!cancelled) setBasemapMounted(true); };
-    const canIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function';
+    const reveal = () => {
+      if (!cancelled) setBasemapMounted(true);
+    };
+    const canIdle =
+      typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function';
     const handle = canIdle
       ? window.requestIdleCallback(reveal, { timeout: 1200 })
       : window.setTimeout(reveal, 120);
@@ -1561,14 +1768,19 @@ export const MapPage = () => {
         }
       }
 
-      if (typeof centerLng === 'number' && typeof centerLat === 'number' && !isNaN(centerLng) && !isNaN(centerLat)) {
+      if (
+        typeof centerLng === 'number' &&
+        typeof centerLat === 'number' &&
+        !isNaN(centerLng) &&
+        !isNaN(centerLat)
+      ) {
         try {
           const cameraConfig = get3DMassingCameraConfig([centerLng, centerLat]);
           mapRef.current.easeTo({
             pitch: cameraConfig.pitch,
             bearing: cameraConfig.bearing,
             center: cameraConfig.center,
-            duration: cameraConfig.duration
+            duration: cameraConfig.duration,
           });
         } catch {
           // Safeguard
@@ -1582,7 +1794,7 @@ export const MapPage = () => {
           mapRef.current.easeTo({
             pitch: resetConfig.pitch,
             bearing: resetConfig.bearing,
-            duration: resetConfig.duration
+            duration: resetConfig.duration,
           });
         }
       } catch {
@@ -1605,31 +1817,31 @@ export const MapPage = () => {
       let distance = Infinity;
 
       try {
-        if (feature.geometry.type === "Point") {
-          distance = turf.distance(feature, poiPoint, { units: "meters" });
-        } else if (feature.geometry.type === "LineString") {
-          distance = turf.pointToLineDistance(poiPoint, feature, { units: "meters" });
-        } else if (feature.geometry.type === "Polygon") {
+        if (feature.geometry.type === 'Point') {
+          distance = turf.distance(feature, poiPoint, { units: 'meters' });
+        } else if (feature.geometry.type === 'LineString') {
+          distance = turf.pointToLineDistance(poiPoint, feature, { units: 'meters' });
+        } else if (feature.geometry.type === 'Polygon') {
           const coords = feature.geometry.coordinates[0];
           if (coords && coords.length >= 3) {
             const line = turf.lineString(coords);
-            distance = turf.pointToLineDistance(poiPoint, line, { units: "meters" });
+            distance = turf.pointToLineDistance(poiPoint, line, { units: 'meters' });
           }
           if (turf.booleanPointInPolygon(poiPoint, feature)) {
             distance = 0;
           }
-        } else if (feature.geometry.type === "MultiPolygon") {
+        } else if (feature.geometry.type === 'MultiPolygon') {
           const coords = feature.geometry.coordinates[0]?.[0];
           if (coords && coords.length >= 3) {
             const line = turf.lineString(coords);
-            distance = turf.pointToLineDistance(poiPoint, line, { units: "meters" });
+            distance = turf.pointToLineDistance(poiPoint, line, { units: 'meters' });
           }
           if (turf.booleanPointInPolygon(poiPoint, feature)) {
             distance = 0;
           }
         }
       } catch (err) {
-        console.warn("Proximity analysis calculation error:", err);
+        console.warn('Proximity analysis calculation error:', err);
       }
 
       if (distance < minDistance) {
@@ -1642,7 +1854,7 @@ export const MapPage = () => {
       setProximityAlert({
         poiName: closestPOI.name,
         distance: Math.round(minDistance),
-        type: closestPOI.type.replace(/_/g, " ")
+        type: closestPOI.type.replace(/_/g, ' '),
       });
     } else {
       setProximityAlert(null);
@@ -1651,20 +1863,23 @@ export const MapPage = () => {
 
   // Radius Analysis state
   const {
-    radiusResults, setRadiusResults,
-    analysisRadius, setAnalysisRadius,
-    analysisCenter, setAnalysisCenter,
-    isAnalyzing, setIsAnalyzing,
-    radiusBuffer, setRadiusBuffer,
+    radiusResults,
+    setRadiusResults,
+    analysisRadius,
+    setAnalysisRadius,
+    analysisCenter,
+    setAnalysisCenter,
+    isAnalyzing,
+    setIsAnalyzing,
+    radiusBuffer,
+    setRadiusBuffer,
   } = useRadiusAnalysis();
   // DEPRECATED legacy radius path kill-switch (hidden, not deleted): all
   // buffer entry routes through ParametricBufferPanel. Resurface for audit
   // only via localStorage 'capewise:legacy-radius' = '1'.
   const showLegacyRadiusPath =
-    typeof window !== 'undefined' &&
-    window.localStorage?.getItem('capewise:legacy-radius') === '1';
+    typeof window !== 'undefined' && window.localStorage?.getItem('capewise:legacy-radius') === '1';
 
-  
   // Slice 1 toolbar hierarchy: hover inspect is always-on (no toggle surface);
   // hover state lives in useParcelSelection (Slice 1) and drives ParcelHoverTooltip.
   const isHoverInspectActive = true;
@@ -1672,7 +1887,6 @@ export const MapPage = () => {
   // === CapeWise Spatial Selection (ArcGIS Pro-inspired) ===
   const spatialSelection = useSpatialSelection();
   const parametricBuffer = useParametricBuffer(null);
-  
 
   // === Compare tray <-> map highlight wiring ===
   // Keeps compare-tray parcels highlighted on the map via the spatial
@@ -1680,9 +1894,7 @@ export const MapPage = () => {
   const compareHighlightedIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const currentCompareIds = new Set(
-      compareItems
-        .filter((ci) => ci.type === 'parcel' && ci.data?.geometry)
-        .map((ci) => ci.id)
+      compareItems.filter((ci) => ci.type === 'parcel' && ci.data?.geometry).map((ci) => ci.id)
     );
 
     // Remove compare parcels no longer in the tray.
@@ -1696,9 +1908,7 @@ export const MapPage = () => {
     const parcelFeatures = compareItems
       .filter(
         (ci) =>
-          ci.type === 'parcel' &&
-          ci.data?.geometry &&
-          !compareHighlightedIdsRef.current.has(ci.id)
+          ci.type === 'parcel' && ci.data?.geometry && !compareHighlightedIdsRef.current.has(ci.id)
       )
       .map((ci) => {
         const data = ci.data as any;
@@ -1738,7 +1948,11 @@ export const MapPage = () => {
       const last = spatialSelection.selectedFeatures[spatialSelection.selectedFeatures.length - 1];
       if (last?.lngLat) return last.lngLat as [number, number];
     }
-    if (selectedErf?.center && typeof selectedErf.center.lng === 'number' && typeof selectedErf.center.lat === 'number') {
+    if (
+      selectedErf?.center &&
+      typeof selectedErf.center.lng === 'number' &&
+      typeof selectedErf.center.lat === 'number'
+    ) {
       return [selectedErf.center.lng, selectedErf.center.lat] as [number, number];
     }
     if (selectedErf?.geometry) {
@@ -1751,7 +1965,6 @@ export const MapPage = () => {
     }
     return null;
   })();
-
 
   const selectedParcelsList = useMemo(() => {
     return spatialSelection.selectedFeatures.map((f) => {
@@ -1770,7 +1983,7 @@ export const MapPage = () => {
 
   // Animated camera transition for 2D vs 3D map views
   const handleToggle3D = useCallback(() => {
-    setIs3DMap(prev => {
+    setIs3DMap((prev) => {
       const next = !prev;
       if (mapRef.current) {
         if (next) {
@@ -1778,17 +1991,17 @@ export const MapPage = () => {
             pitch: 55,
             bearing: 30,
             duration: 1500,
-            essential: true
+            essential: true,
           });
-          setViewState(vs => ({ ...vs, pitch: 55, bearing: 30 }));
+          setViewState((vs) => ({ ...vs, pitch: 55, bearing: 30 }));
         } else {
           mapRef.current.flyTo({
             pitch: 0,
             bearing: 0,
             duration: 1200,
-            essential: true
+            essential: true,
           });
-          setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
+          setViewState((vs) => ({ ...vs, pitch: 0, bearing: 0 }));
         }
       }
       return next;
@@ -1801,9 +2014,9 @@ export const MapPage = () => {
         pitch: 0,
         bearing: 0,
         duration: 1000,
-        essential: true
+        essential: true,
       });
-      setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
+      setViewState((vs) => ({ ...vs, pitch: 0, bearing: 0 }));
     }
   }, []);
 
@@ -1813,9 +2026,9 @@ export const MapPage = () => {
         center: [center.lng, center.lat],
         zoom,
         duration: 1600,
-        essential: true
+        essential: true,
       });
-      setViewState(vs => ({ ...vs, latitude: center.lat, longitude: center.lng, zoom }));
+      setViewState((vs) => ({ ...vs, latitude: center.lat, longitude: center.lng, zoom }));
     }
   }, []);
 
@@ -1829,26 +2042,27 @@ export const MapPage = () => {
 
   const heatmapGeoJSON = useMemo(() => {
     if (activeHeatmapMode === 'none') return null;
-    const points = CAPE_TOWN_MUNICIPAL_AREAS.map(area => ({
+    const points = CAPE_TOWN_MUNICIPAL_AREAS.map((area) => ({
       type: 'Feature' as const,
       geometry: {
         type: 'Point' as const,
-        coordinates: [area.center.lng, area.center.lat]
+        coordinates: [area.center.lng, area.center.lat],
       },
       properties: {
-        weight: activeHeatmapMode === 'valuation'
-          ? area.avgLandValueZar / 25000000
-          : activeHeatmapMode === 'price_sqm'
-          ? area.avgLandValueZar / 1000000
-          : 0.8
-      }
+        weight:
+          activeHeatmapMode === 'valuation'
+            ? area.avgLandValueZar / 25000000
+            : activeHeatmapMode === 'price_sqm'
+              ? area.avgLandValueZar / 1000000
+              : 0.8,
+      },
     }));
     return {
       type: 'FeatureCollection' as const,
-      features: points
+      features: points,
     };
   }, [activeHeatmapMode]);
-  
+
   // Requirement 2: Auto-Save
   useAutoSaveProjectMap({
     center: { lat: viewState.latitude, lng: viewState.longitude },
@@ -1856,24 +2070,24 @@ export const MapPage = () => {
     pitch: viewState.pitch,
     bearing: viewState.bearing,
     mapType: baseMap,
-    is3D: is3DMap
+    is3D: is3DMap,
   });
 
   useEffect(() => {
     const handleAddCustomSource = (e: any) => {
       const source = e.detail;
-      setCustomSources(prev => {
+      setCustomSources((prev) => {
         // Prevent duplicates
-        if (prev.find(s => s.id === source.id)) return prev;
+        if (prev.find((s) => s.id === source.id)) return prev;
         return [...prev, source];
       });
-      
+
       // also ensure it's "active" if it's not already
       if (source.id) {
-         setActiveLayers(prev => prev.includes(source.id) ? prev : [...prev, source.id]);
+        setActiveLayers((prev) => (prev.includes(source.id) ? prev : [...prev, source.id]));
       }
     };
-    
+
     window.addEventListener('map:add-custom-source', handleAddCustomSource);
     return () => window.removeEventListener('map:add-custom-source', handleAddCustomSource);
   }, []);
@@ -1887,10 +2101,10 @@ export const MapPage = () => {
       if (geometry) {
         try {
           const bounds = turf.bbox(geometry as any);
-          map.fitBounds([bounds[0], bounds[1], bounds[2], bounds[3]], { 
-            padding: 100, 
+          map.fitBounds([bounds[0], bounds[1], bounds[2], bounds[3]], {
+            padding: 100,
             duration: 1500,
-            maxZoom: 18
+            maxZoom: 18,
           });
         } catch (err) {
           console.error('Failed to fit bounds to geometry:', err);
@@ -1901,35 +2115,35 @@ export const MapPage = () => {
         if (selectedErf && String(selectedErf.id) === String(parcelId)) {
           const center = selectedErf.center;
           if (center) {
-             map.flyTo({ center: [center.lng, center.lat], zoom: 17, duration: 1500 });
+            map.flyTo({ center: [center.lng, center.lat], zoom: 17, duration: 1500 });
           }
         }
       }
     };
 
     window.addEventListener('map:center-on-feature', handleCenterOnFeature);
-    
+
     // Add programmatic fit to geometry support
     const handleFitToGeometry = (e: any) => {
-       const { geometry, padding } = e.detail;
-       const map = mapRef.current?.getMap();
-       if (!map || !geometry) return;
+      const { geometry, padding } = e.detail;
+      const map = mapRef.current?.getMap();
+      if (!map || !geometry) return;
 
-       try {
-          const bounds = turf.bbox(geometry);
-          map.fitBounds([bounds[0], bounds[1], bounds[2], bounds[3]], { 
-            padding: padding || 100, 
-            duration: 1000
-          });
-       } catch (err) {
-          console.error('Failed to fit bounds to geometry:', err);
-       }
+      try {
+        const bounds = turf.bbox(geometry);
+        map.fitBounds([bounds[0], bounds[1], bounds[2], bounds[3]], {
+          padding: padding || 100,
+          duration: 1000,
+        });
+      } catch (err) {
+        console.error('Failed to fit bounds to geometry:', err);
+      }
     };
     window.addEventListener('map:fit-to-geometry', handleFitToGeometry);
-    
+
     return () => {
-        window.removeEventListener('map:center-on-feature', handleCenterOnFeature);
-        window.removeEventListener('map:fit-to-geometry', handleFitToGeometry);
+      window.removeEventListener('map:center-on-feature', handleCenterOnFeature);
+      window.removeEventListener('map:fit-to-geometry', handleFitToGeometry);
     };
   }, [selectedErf]);
 
@@ -1937,11 +2151,11 @@ export const MapPage = () => {
     const handleDeleteEvent = (e: any) => {
       const id = e.detail.id;
       if (id) {
-         fetchDrawings();
-         drawRef.current?.delete(id);
-         setSelectedErf(null);
-         setDrawerOpen(false);
-         setSelectedDrawingId(null);
+        fetchDrawings();
+        drawRef.current?.delete(id);
+        setSelectedErf(null);
+        setDrawerOpen(false);
+        setSelectedDrawingId(null);
       }
     };
     window.addEventListener('drawing:delete', handleDeleteEvent);
@@ -1950,56 +2164,62 @@ export const MapPage = () => {
 
   useEffect(() => {
     const handleBufferEvent = async (e: any) => {
-        const { id, radius } = e.detail;
-        const drawingCode = drawings.find(d => d.id === id);
-        if (drawingCode && drawingCode.geometry && drawRef.current) {
-            try {
-               const buffered = turf.buffer(drawingCode.geometry, radius, { units: 'meters' });
-               if (buffered) {
-                 const bufferedGeom = buffered.type === 'FeatureCollection' ? buffered.features[0]?.geometry : buffered.geometry;
-                 if (bufferedGeom) {
-                   const newId = await createDrawing({
-                      title: `${drawingCode.title} (${radius}m Buffer)`,
-                      geometryType: bufferedGeom.type as any,
-                      geometry: bufferedGeom,
-                      privacy: 'private',
-                      sourceRefs: [],
-                      style: {
-                         fillColor: '#818cf8',
-                         fillOpacity: 0.2,
-                         strokeColor: '#6366f1',
-                         strokeWidth: 2,
-                      }
-                   });
-                   if (newId) {
-                     drawRef.current.add({
-                        id: newId,
-                        type: 'Feature',
-                        properties: {},
-                        geometry: bufferedGeom
-                     });
-                   }
-                 }
-               }
-            } catch (err) {
-               const msg = err instanceof Error ? err.message : String(err);
-               if (msg === 'Must be logged in.') {
-                 toast({
-                   title: 'Create an account to save your work',
-                   description: 'Sign up to keep your buffers, drawings, and annotations.',
-                   variant: 'default',
-                 });
-               } else {
-                 console.error("Buffer error:", err);
-               }
+      const { id, radius } = e.detail;
+      const drawingCode = drawings.find((d) => d.id === id);
+      if (drawingCode && drawingCode.geometry && drawRef.current) {
+        try {
+          const buffered = turf.buffer(drawingCode.geometry, radius, { units: 'meters' });
+          if (buffered) {
+            const bufferedGeom =
+              buffered.type === 'FeatureCollection'
+                ? buffered.features[0]?.geometry
+                : buffered.geometry;
+            if (bufferedGeom) {
+              const newId = await createDrawing({
+                title: `${drawingCode.title} (${radius}m Buffer)`,
+                geometryType: bufferedGeom.type as any,
+                geometry: bufferedGeom,
+                privacy: 'private',
+                sourceRefs: [],
+                style: {
+                  fillColor: '#818cf8',
+                  fillOpacity: 0.2,
+                  strokeColor: '#6366f1',
+                  strokeWidth: 2,
+                },
+              });
+              if (newId) {
+                drawRef.current.add({
+                  id: newId,
+                  type: 'Feature',
+                  properties: {},
+                  geometry: bufferedGeom,
+                });
+              }
             }
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg === 'Must be logged in.') {
+            toast({
+              title: 'Create an account to save your work',
+              description: 'Sign up to keep your buffers, drawings, and annotations.',
+              variant: 'default',
+            });
+          } else {
+            console.error('Buffer error:', err);
+          }
         }
+      }
     };
     window.addEventListener('drawing:buffer', handleBufferEvent);
     return () => window.removeEventListener('drawing:buffer', handleBufferEvent);
   }, [drawings, createDrawing]);
 
-  const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
+  const isLighthouseAudit = useMemo(
+    () => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined),
+    []
+  );
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
 
@@ -2026,7 +2246,9 @@ export const MapPage = () => {
       })
       .catch((err: unknown) => {
         if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
-        setSuburbChoroplethError(err instanceof Error ? err.message : 'Failed to load suburb choropleth');
+        setSuburbChoroplethError(
+          err instanceof Error ? err.message : 'Failed to load suburb choropleth'
+        );
         setSuburbChoroplethFeatures([]);
       })
       .finally(() => {
@@ -2038,7 +2260,6 @@ export const MapPage = () => {
     };
   }, [showSuburbChoropleth, suburbChoroplethMetric]);
 
-  
   const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
     setActiveLayersRaw((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
@@ -2069,9 +2290,8 @@ export const MapPage = () => {
     pitch: viewState.pitch,
     bearing: viewState.bearing,
     activeLayers,
-    baseMap
+    baseMap,
   });
-  
 
   // Keyboard Shortcuts for Presets (Cmd/Ctrl + 1 to 5)
   useEffect(() => {
@@ -2084,24 +2304,26 @@ export const MapPage = () => {
           if (targetPreset) {
             setActiveLayers(targetPreset.layers);
             console.log(`[Keyboard Shortcut] Activated Preset: ${targetPreset.name}`);
-            
+
             // Log keyboard trigger audit event
-            import('@/services/AuditService').then(({ auditService }) => {
-              // Returned so the rejection is chained to the .catch below;
-              // an unreturned promise here escapes as an unhandled rejection.
-              return auditService.logAction({
-                action: 'map_preset_saved',
-                targetId: targetPreset.id,
-                targetTenant: profile?.tenantId || 'tenant_coct_statutory',
-                metadata: {
-                  triggeredViaShortcut: true,
-                  keyCombination: `${e.metaKey ? 'Cmd' : 'Ctrl'}+${e.key}`,
-                  presetName: targetPreset.name,
-                }
+            import('@/services/AuditService')
+              .then(({ auditService }) => {
+                // Returned so the rejection is chained to the .catch below;
+                // an unreturned promise here escapes as an unhandled rejection.
+                return auditService.logAction({
+                  action: 'map_preset_saved',
+                  targetId: targetPreset.id,
+                  targetTenant: profile?.tenantId || 'tenant_coct_statutory',
+                  metadata: {
+                    triggeredViaShortcut: true,
+                    keyCombination: `${e.metaKey ? 'Cmd' : 'Ctrl'}+${e.key}`,
+                    presetName: targetPreset.name,
+                  },
+                });
+              })
+              .catch((err) => {
+                console.warn('[MapPage] Failed to log preset shortcut audit event', err);
               });
-            }).catch((err) => {
-              console.warn('[MapPage] Failed to log preset shortcut audit event', err);
-            });
           }
         }
       }
@@ -2124,7 +2346,7 @@ export const MapPage = () => {
           basemapContrast: 0.1,
           basemapBrightness: 0.8,
           invertBasemap: true,
-          selectionColor: '#fbbf24'
+          selectionColor: '#fbbf24',
         };
       case 'high-contrast-review':
         return {
@@ -2138,7 +2360,7 @@ export const MapPage = () => {
           basemapContrast: 0.3,
           basemapBrightness: 1,
           invertBasemap: false,
-          selectionColor: '#f59e0b'
+          selectionColor: '#f59e0b',
         };
       default: // analyst-neutral
         return {
@@ -2152,15 +2374,10 @@ export const MapPage = () => {
           basemapContrast: 0,
           basemapBrightness: 1,
           invertBasemap: false,
-          selectionColor: '#ef4444'
+          selectionColor: '#ef4444',
         };
     }
   }, [mapTheme]);
-
-  
-  
-
-  
 
   const handleSelectLayer = useCallback((layerId: string | null) => {
     setSelectedLayerId(layerId);
@@ -2170,8 +2387,8 @@ export const MapPage = () => {
   }, []);
 
   const handleToggleLayerPanel = useCallback(() => {
-    setLayerPanelOpen(prev => !prev);
-    setAccordionOpen(prev => ({ ...prev, layers: true }));
+    setLayerPanelOpen((prev) => !prev);
+    setAccordionOpen((prev) => ({ ...prev, layers: true }));
     setTimeout(() => {
       mapRef.current?.resize();
     }, 100);
@@ -2179,7 +2396,7 @@ export const MapPage = () => {
 
   const handleToggleFilterPanel = useCallback(() => {
     setLayerPanelOpen(true);
-    setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }));
+    setAccordionOpen((prev) => ({ ...prev, filters: !prev.filters }));
     setTimeout(() => {
       mapRef.current?.resize();
     }, 100);
@@ -2203,9 +2420,14 @@ export const MapPage = () => {
     const t = setTimeout(() => setIsBasemapSwitching(false), 650);
     return () => clearTimeout(t);
   }, [baseMap]);
-  useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear, isMapReady], isBasemapSwitching);
-  
-  const { similarParcelsState, setSimilarParcelsState, handleFindSimilar } = useSimilarParcels(mapRef);
+  useStableDrawOrder(
+    mapRef as any,
+    [baseMap, activeLayers, layerOpacities, historicalYear, isMapReady],
+    isBasemapSwitching
+  );
+
+  const { similarParcelsState, setSimilarParcelsState, handleFindSimilar } =
+    useSimilarParcels(mapRef);
 
   const mapInitRef = useRef(false);
   const initialLockRef = useRef(false);
@@ -2225,22 +2447,24 @@ export const MapPage = () => {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
-            ...layerPrefs.viewState
+            ...layerPrefs.viewState,
           }));
         } else {
           setViewState((prev) => ({
             ...prev,
             latitude: profile.defaultMapCenter.lat,
             longitude: profile.defaultMapCenter.lng,
-            zoom: (profile.defaultZoom && profile.defaultZoom >= 13) ? profile.defaultZoom : 14,
+            zoom: profile.defaultZoom && profile.defaultZoom >= 13 ? profile.defaultZoom : 14,
           }));
         }
       }
       if (layerPrefs?.defaultViews || profile?.preferredLayers) {
         const allDesiredLayers = Array.from(
-          new Set(layerPrefs?.defaultViews?.length
-            ? layerPrefs.defaultViews
-            : (profile?.preferredLayers ?? []))
+          new Set(
+            layerPrefs?.defaultViews?.length
+              ? layerPrefs.defaultViews
+              : (profile?.preferredLayers ?? [])
+          )
         );
         if (allDesiredLayers.length > 0) {
           // Lean Core Default: Keep initial active layers lean on cold start (<= 5).
@@ -2296,14 +2520,11 @@ export const MapPage = () => {
     }
   }, [activeLayers, updatePreferences, isLighthouseAudit]);
 
-  const {
-    planningIsochronesGeoJSON,
-    planningFloodlinesGeoJSON,
-    planningHotspotsGeoJSON,
-  } = usePlanningOverlays({ activeLayers, selectedErf, toast });
+  const { planningIsochronesGeoJSON, planningFloodlinesGeoJSON, planningHotspotsGeoJSON } =
+    usePlanningOverlays({ activeLayers, selectedErf, toast });
 
   const handleOpacityChange = (layerId: string, opacity: number) => {
-    setLayerOpacities(prev => ({ ...prev, [layerId]: opacity }));
+    setLayerOpacities((prev) => ({ ...prev, [layerId]: opacity }));
   };
 
   const lastSyncedOpacitiesRef = useRef<string>('');
@@ -2357,12 +2578,12 @@ export const MapPage = () => {
     if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (!prefs || !initialLockRef.current) return;
-    
+
     const preVS = (prefs.viewState as any) || {};
     const latDiff = Math.abs(viewState.latitude - (preVS.latitude || 0)) > 0.0001;
     const lngDiff = Math.abs(viewState.longitude - (preVS.longitude || 0)) > 0.0001;
     const zoomDiff = Math.abs(viewState.zoom - (preVS.zoom || 0)) > 0.1;
-    
+
     if (!latDiff && !lngDiff && !zoomDiff) {
       return;
     }
@@ -2374,20 +2595,20 @@ export const MapPage = () => {
           longitude: viewState.longitude,
           zoom: viewState.zoom,
           pitch: viewState.pitch,
-          bearing: viewState.bearing
-        }
+          bearing: viewState.bearing,
+        },
       });
     }, 2000);
-    
+
     return () => clearTimeout(handler);
   }, [
-    viewState.latitude, 
-    viewState.longitude, 
-    viewState.zoom, 
-    viewState.pitch, 
-    viewState.bearing, 
+    viewState.latitude,
+    viewState.longitude,
+    viewState.zoom,
+    viewState.pitch,
+    viewState.bearing,
     updatePreferences,
-    isLighthouseAudit
+    isLighthouseAudit,
   ]);
 
   // GIS Agent Spatial Event Listeners
@@ -2395,22 +2616,24 @@ export const MapPage = () => {
     const handleGisBuffer = (e: Event) => {
       const { lat, lng, radius, label } = (e as CustomEvent).detail;
       const targetRadius = radius || 500;
-      
-      console.log(`[GIS Map Action] Flying to [${lng}, ${lat}] and drawing ${targetRadius}m buffer: ${label}`);
-      
+
+      console.log(
+        `[GIS Map Action] Flying to [${lng}, ${lat}] and drawing ${targetRadius}m buffer: ${label}`
+      );
+
       mapRef.current?.flyTo({
         center: [lng, lat],
         zoom: 14.5,
-        duration: 2000
+        duration: 2000,
       });
-      
+
       setAnalysisCenter([lng, lat]);
-      
+
       const bufGeojson = getBufferPolygon([lng, lat], targetRadius);
       setRadiusBuffer(bufGeojson);
       setBufferFeature(bufGeojson);
       setShowBuffer(true);
-      
+
       setTimeout(() => {
         const map = mapRef.current?.getMap();
         if (map && bufGeojson) {
@@ -2425,13 +2648,13 @@ export const MapPage = () => {
     const handleGisHighlight = (e: Event) => {
       const { lat, lng, label } = (e as CustomEvent).detail;
       console.log(`[GIS Map Action] Highlighting coordinate [${lng}, ${lat}]: ${label}`);
-      
+
       mapRef.current?.flyTo({
         center: [lng, lat],
         zoom: 15.5,
-        duration: 2000
+        duration: 2000,
       });
-      
+
       setAnalysisCenter([lng, lat]);
     };
 
@@ -2439,9 +2662,9 @@ export const MapPage = () => {
       const { layers } = (e as CustomEvent).detail;
       console.log(`[GIS Map Action] Syncing opacity for targeted layers:`, layers);
       if (Array.isArray(layers) && layers.length > 0) {
-        setLayerOpacities(prev => {
+        setLayerOpacities((prev) => {
           const next = { ...prev };
-          layers.forEach(layer => {
+          layers.forEach((layer) => {
             const lLow = layer.toLowerCase();
             if (lLow.includes('zoning')) next['Zoning'] = 0.8;
             if (lLow.includes('transit') || lLow.includes('station')) next['Transit Line'] = 0.8;
@@ -2455,7 +2678,7 @@ export const MapPage = () => {
     const handleActivateLayer = (e: Event) => {
       const { layerId } = (e as CustomEvent).detail || {};
       if (layerId && typeof layerId === 'string') {
-        setActiveLayers(prev => Array.from(new Set([...prev, layerId])));
+        setActiveLayers((prev) => Array.from(new Set([...prev, layerId])));
       }
     };
 
@@ -2478,9 +2701,10 @@ export const MapPage = () => {
       if (selectedErf?.geometry) {
         featureGeometry = selectedErf.geometry;
       } else if (selectedDrawingId) {
-        const drawing = drawings.find(d => d.id === selectedDrawingId);
+        const drawing = drawings.find((d) => d.id === selectedDrawingId);
         if (drawing) {
-           featureGeometry = typeof drawing.geometry === 'string' ? JSON.parse(drawing.geometry) : drawing.geometry;
+          featureGeometry =
+            typeof drawing.geometry === 'string' ? JSON.parse(drawing.geometry) : drawing.geometry;
         }
       } else if (selectedErf?.center) {
         const center = selectedErf.center as any;
@@ -2513,15 +2737,19 @@ export const MapPage = () => {
       try {
         const buffered = turf.buffer(featureGeometry as any, 500, { units: 'meters' });
         setBufferFeature(buffered);
-        
+
         // Analyze buffer with true geometry intersection
         setIsAnalyzingBuffer(true);
         setTimeout(() => {
           const map = mapRef.current?.getMap();
           if (map && buffered) {
-            const targetPolygon = (buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
+            const targetPolygon = (
+              buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered
+            ) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
             if (targetPolygon) {
-              const features = queryScopedRenderedFeatures(map, { bbox: computeAABB(targetPolygon) });
+              const features = queryScopedRenderedFeatures(map, {
+                bbox: computeAABB(targetPolygon),
+              });
               const { grouped } = queryIntersectingFeatures(targetPolygon, features);
               setBufferResults(grouped);
             }
@@ -2529,7 +2757,7 @@ export const MapPage = () => {
           setIsAnalyzingBuffer(false);
         }, 500);
       } catch (e) {
-        console.error("Buffer error", e);
+        console.error('Buffer error', e);
         setBufferFeature(null);
         setBufferResults([]);
       }
@@ -2548,14 +2776,16 @@ export const MapPage = () => {
     }
   }, [selectedErf]);
 
-  
-
   const handleSaveBufferToDrawings = useCallback(async () => {
     if (!bufferFeature || !selectedErf) return;
     setIsSavingBuffer(true);
     try {
-      const targetGeom = (bufferFeature.type === 'FeatureCollection' ? bufferFeature.features[0]?.geometry : bufferFeature.geometry) || bufferFeature;
-      const erfNum = selectedErf.erfNumber || (selectedErf as any)?.properties?.PRTY_NMBR || 'Parcel';
+      const targetGeom =
+        (bufferFeature.type === 'FeatureCollection'
+          ? bufferFeature.features[0]?.geometry
+          : bufferFeature.geometry) || bufferFeature;
+      const erfNum =
+        selectedErf.erfNumber || (selectedErf as any)?.properties?.PRTY_NMBR || 'Parcel';
       const address = selectedErf.address || `ERF ${erfNum}`;
 
       const newId = await createDrawing({
@@ -2575,7 +2805,7 @@ export const MapPage = () => {
       });
 
       if (!activeLayers.includes('user_drawings')) {
-        setActiveLayers(prev => [...prev, 'user_drawings']);
+        setActiveLayers((prev) => [...prev, 'user_drawings']);
       }
 
       toast({
@@ -2616,17 +2846,25 @@ export const MapPage = () => {
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
 
-    console.log("MapPage location.state updated:", stateA);
+    console.log('MapPage location.state updated:', stateA);
 
     if (stateA?.showBuffer) {
       setShowBuffer(true);
     }
 
-    if (stateA?.activateLayers && Array.isArray(stateA.activateLayers) && stateA.activateLayers.length > 0) {
-      setActiveLayers(prev => Array.from(new Set([...prev, ...stateA.activateLayers!])));
+    if (
+      stateA?.activateLayers &&
+      Array.isArray(stateA.activateLayers) &&
+      stateA.activateLayers.length > 0
+    ) {
+      setActiveLayers((prev) => Array.from(new Set([...prev, ...stateA.activateLayers!])));
     }
 
-    if (stateA?.targetCoordinates && Array.isArray(stateA.targetCoordinates) && stateA.targetCoordinates.length === 2) {
+    if (
+      stateA?.targetCoordinates &&
+      Array.isArray(stateA.targetCoordinates) &&
+      stateA.targetCoordinates.length === 2
+    ) {
       mapRef.current?.flyTo({
         center: stateA.targetCoordinates,
         zoom: stateA.targetZoom ?? 16,
@@ -2642,7 +2880,7 @@ export const MapPage = () => {
           const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
           const { db } = await import('@/lib/firebase');
           const q = query(
-            collection(db, 'erfs'), 
+            collection(db, 'erfs'),
             where('erfNumber', '==', stateA.queryErfNumber),
             limit(1)
           );
@@ -2662,7 +2900,7 @@ export const MapPage = () => {
             setDrawerOpen(true);
           }
         } catch (e) {
-          console.error("Failed to query ERF by number:", e);
+          console.error('Failed to query ERF by number:', e);
         }
       };
       fetchErfByNumber();
@@ -2684,12 +2922,20 @@ export const MapPage = () => {
             console.info(`[SavedView] ${legacySaveReason(sm)}`);
           }
           try {
-            const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
+            const extras = extractSaveViewExtras(
+              sm as unknown as {
+                viewport?: Record<string, unknown>;
+                activeFilters?: Record<string, unknown>;
+              }
+            );
             if (extras.baseMap) setBaseMap(extras.baseMap as any);
             if (extras.mapTheme) setMapTheme(extras.mapTheme);
-            if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
+            if (extras.layerOpacities)
+              setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
             if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
-              console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
+              console.info(
+                `[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`
+              );
             }
           } catch (err) {
             void err;
@@ -2697,16 +2943,23 @@ export const MapPage = () => {
           // Restore workspace context: selected parcel + compare tray
           if (sm.selectedParcelId) {
             (async () => {
-              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
+              const { collection, query, where, limit, getDocs } =
+                await import('firebase/firestore');
               const { db } = await import('@/lib/firebase');
               try {
-                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
+                const q = query(
+                  collection(db, 'erfs'),
+                  where('erfNumber', '==', sm.selectedParcelId),
+                  limit(1)
+                );
                 const snap = await getDocs(q);
                 if (cancelled) return;
                 if (!snap.empty) {
                   setSelectedErf(snap.docs[0].data() as ErfRecord);
                 } else {
-                  const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
+                  const match = CADASTRE_PARCELS_STORE.find(
+                    (p) => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId
+                  );
                   if (match) setSelectedErf(match as unknown as ErfRecord);
                 }
               } catch {
@@ -2715,9 +2968,14 @@ export const MapPage = () => {
             })();
           }
           if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-            sm.compareTrayIds.slice(0, 4).forEach(cid => {
-              if (!compareItems.find(ci => ci.id === cid)) {
-                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
+            sm.compareTrayIds.slice(0, 4).forEach((cid) => {
+              if (!compareItems.find((ci) => ci.id === cid)) {
+                addToCompare({
+                  id: cid,
+                  type: 'parcel',
+                  title: cid,
+                  projectId: sm.projectId ?? null,
+                });
               }
             });
           }
@@ -2725,30 +2983,39 @@ export const MapPage = () => {
       }
     } else if (stateA?.focusErf) {
       const rawErf = stateA.focusErf;
-      const cleanId = String(rawErf.erfNumber || rawErf.id || '').replace(/^erf\s*/i, '').replace(/^mock-/i, '').replace(/^wcgp-/i, '');
+      const cleanId = String(rawErf.erfNumber || rawErf.id || '')
+        .replace(/^erf\s*/i, '')
+        .replace(/^mock-/i, '')
+        .replace(/^wcgp-/i, '');
       const matched = CADASTRE_PARCELS_STORE.find(
-        p => p.id === rawErf.id || p.erfNumber === rawErf.id || p.erfNumber === cleanId || p.id.endsWith(cleanId)
+        (p) =>
+          p.id === rawErf.id ||
+          p.erfNumber === rawErf.id ||
+          p.erfNumber === cleanId ||
+          p.id.endsWith(cleanId)
       );
-      const enrichedErf = matched ? {
-        ...rawErf,
-        id: matched.id,
-        erfNumber: matched.erfNumber,
-        allotmentArea: matched.allotmentArea,
-        suburb: matched.suburb,
-        municipality: matched.municipality,
-        zoning: matched.zoningCode,
-        center: rawErf.center || matched.center,
-        geometry: rawErf.geometry || { type: 'Polygon', coordinates: matched.coordinates },
-        areaSqm: matched.extentM2,
-        properties: {
-          ...(rawErf.properties || {}),
-          'SHAPE.STArea()': matched.extentM2,
-          extentM2: matched.extentM2,
-          ERF_NO: matched.erfNumber,
-          SUBURB: matched.suburb,
-          ZONING: matched.zoningDescription
-        }
-      } : rawErf;
+      const enrichedErf = matched
+        ? {
+            ...rawErf,
+            id: matched.id,
+            erfNumber: matched.erfNumber,
+            allotmentArea: matched.allotmentArea,
+            suburb: matched.suburb,
+            municipality: matched.municipality,
+            zoning: matched.zoningCode,
+            center: rawErf.center || matched.center,
+            geometry: rawErf.geometry || { type: 'Polygon', coordinates: matched.coordinates },
+            areaSqm: matched.extentM2,
+            properties: {
+              ...(rawErf.properties || {}),
+              'SHAPE.STArea()': matched.extentM2,
+              extentM2: matched.extentM2,
+              ERF_NO: matched.erfNumber,
+              SUBURB: matched.suburb,
+              ZONING: matched.zoningDescription,
+            },
+          }
+        : rawErf;
 
       const erfKey = enrichedErf.id || enrichedErf.erfNumber || JSON.stringify(enrichedErf.center);
       if (handledFocusErfIdRef.current !== erfKey) {
@@ -2763,14 +3030,11 @@ export const MapPage = () => {
         handledDrawingIdRef.current = drawingKey;
         const drawing = stateA.focusDrawing;
         let center: [number, number] = [18.4241, -33.9249];
-        if (drawing.geometryType === "Point") {
+        if (drawing.geometryType === 'Point') {
           center = drawing.geometry.coordinates;
-        } else if (
-          drawing.geometryType === "LineString" ||
-          drawing.geometryType === "Polygon"
-        ) {
+        } else if (drawing.geometryType === 'LineString' || drawing.geometryType === 'Polygon') {
           center =
-            drawing.geometryType === "Polygon"
+            drawing.geometryType === 'Polygon'
               ? drawing.geometry.coordinates[0][0]
               : drawing.geometry.coordinates[0];
         }
@@ -2782,7 +3046,9 @@ export const MapPage = () => {
         });
       }
     }
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [location.state, savedMaps, lastProcessedLocationStateRef]);
 
   // Listen for omni:select-property events from OmniSearchPalette
@@ -2814,7 +3080,7 @@ export const MapPage = () => {
       const currentIds = draw.getAll().features.map((f) => f.id);
       const dbDrawingIds = drawings.map((d) => d.id);
 
-      const showDrawings = activeLayers.includes("user_drawings");
+      const showDrawings = activeLayers.includes('user_drawings');
 
       if (showDrawings) {
         // Add or update existing drawings
@@ -2822,19 +3088,19 @@ export const MapPage = () => {
           if (!currentIds.includes(d.id)) {
             draw.add({
               id: d.id,
-              type: "Feature",
-              properties: { 
+              type: 'Feature',
+              properties: {
                 user_stroke: d.style?.strokeColor,
                 user_strokeWidth: d.style?.strokeWidth,
                 user_fill: d.style?.fillColor,
                 user_fillOpacity: d.style?.fillOpacity,
-                user_title: d.title 
+                user_title: d.title,
               },
               geometry: d.geometry,
             });
           } else {
             // Update existing feature properties
-            draw.setFeatureProperty(d.id, "user_title", d.title);
+            draw.setFeatureProperty(d.id, 'user_title', d.title);
             if (d.style) {
               Object.entries(d.style).forEach(([k, v]) => {
                 draw.setFeatureProperty(d.id, `user_${k}`, v);
@@ -2904,10 +3170,10 @@ export const MapPage = () => {
 
   const handleMiniMapClick = useCallback((lng: number, lat: number) => {
     mapRef.current?.flyTo({ center: [lng, lat], duration: 800 });
-    setViewState(prev => ({
+    setViewState((prev) => ({
       ...prev,
       longitude: lng,
-      latitude: lat
+      latitude: lat,
     }));
   }, []);
 
@@ -2927,7 +3193,12 @@ export const MapPage = () => {
           return;
         }
         setUserLocation([lng, lat]);
-        setViewState(prev => ({ ...prev, longitude: lng, latitude: lat, zoom: Math.max(prev.zoom, 16) }));
+        setViewState((prev) => ({
+          ...prev,
+          longitude: lng,
+          latitude: lat,
+          zoom: Math.max(prev.zoom, 16),
+        }));
         mapRef.current?.flyTo({ center: [lng, lat], zoom: 16, duration: 1200 });
       },
       () => {
@@ -2938,59 +3209,75 @@ export const MapPage = () => {
   }, []);
 
   const mouseMoveRafRef = useRef<number | null>(null);
-  const mousePosRef = useRef<{x: number, y: number} | null>(null);
+  const mousePosRef = useRef<{ x: number; y: number } | null>(null);
   const hoveredFeatureRef = useRef<any>(null);
   const oamHealthRef = useRef<'healthy' | 'degraded' | 'offline'>('healthy');
   const contextMenuRef = useRef<{ x: number; y: number; lng: number; lat: number } | null>(null);
 
-  const handleMapMouseMove = useCallback((evt: any) => {
-    if (mouseMoveRafRef.current !== null) {
-      cancelAnimationFrame(mouseMoveRafRef.current);
-    }
-    mouseMoveRafRef.current = requestAnimationFrame(() => {
-      if (isHoverInspectActive) {
-        if (evt.features && evt.features.length > 0) {
-          const feat = evt.features[0];
-          setHoveredParcel({
-            lngLat: { x: evt.point.x, y: evt.point.y },
-            properties: feat.properties
-          });
-        } else {
-          setHoveredParcel(null);
+  const handleMapMouseMove = useCallback(
+    (evt: any) => {
+      if (mouseMoveRafRef.current !== null) {
+        cancelAnimationFrame(mouseMoveRafRef.current);
+      }
+      mouseMoveRafRef.current = requestAnimationFrame(() => {
+        if (isHoverInspectActive) {
+          if (evt.features && evt.features.length > 0) {
+            const feat = evt.features[0];
+            setHoveredParcel({
+              lngLat: { x: evt.point.x, y: evt.point.y },
+              properties: feat.properties,
+            });
+          } else {
+            setHoveredParcel(null);
+          }
         }
-      }
 
-      if (drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit') {
-        setMousePos({ x: evt.point.x, y: evt.point.y });
-      } else if (mousePosRef.current) {
-        setMousePos(null);
-      }
+        if (drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit') {
+          setMousePos({ x: evt.point.x, y: evt.point.y });
+        } else if (mousePosRef.current) {
+          setMousePos(null);
+        }
 
-      if (drawMode === 'select' && evt.features && evt.features.length > 0) {
-        setHoveredFeature(evt.features[0]);
-      } else if (hoveredFeatureRef.current) {
-        setHoveredFeature(null);
-      }
-      mouseMoveRafRef.current = null;
-    });
-  }, [isHoverInspectActive, drawMode]);
+        if (drawMode === 'select' && evt.features && evt.features.length > 0) {
+          setHoveredFeature(evt.features[0]);
+        } else if (hoveredFeatureRef.current) {
+          setHoveredFeature(null);
+        }
+        mouseMoveRafRef.current = null;
+      });
+    },
+    [isHoverInspectActive, drawMode]
+  );
 
   // Keep refs in sync with state so event-handler callbacks can drop
   // mousePos/hoveredFeature from their dep arrays. These were updated by the
   // very handlers that read them, recreating the callback on every frame and
   // forcing react-map-gl to re-register MapLibre listeners continuously.
-  useEffect(() => { mousePosRef.current = mousePos; }, [mousePos]);
-  useEffect(() => { hoveredFeatureRef.current = hoveredFeature; }, [hoveredFeature]);
-  useEffect(() => { oamHealthRef.current = oamHealth; }, [oamHealth]);
-  useEffect(() => { contextMenuRef.current = contextMenu; }, [contextMenu]);
+  useEffect(() => {
+    mousePosRef.current = mousePos;
+  }, [mousePos]);
+  useEffect(() => {
+    hoveredFeatureRef.current = hoveredFeature;
+  }, [hoveredFeature]);
+  useEffect(() => {
+    oamHealthRef.current = oamHealth;
+  }, [oamHealth]);
+  useEffect(() => {
+    contextMenuRef.current = contextMenu;
+  }, [contextMenu]);
 
   // Stable viewport event handlers — wrapped in useCallback so react-map-gl does
   // not re-register MapLibre listeners on every render. State reads use refs
   // synced above to keep callback identity stable.
   const handleViewportMouseLeave = useCallback(() => setHoveredParcel(null), []);
-  const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, []);
+  const handleViewportLoad = useCallback(() => {
+    setIsMapLoading(false);
+    setIsMapReady(true);
+  }, []);
   const handleViewportIdle = useCallback(() => setIsMapLoading(false), []);
-  const handleViewportMouseOut = useCallback(() => { if (mousePosRef.current) setMousePos(null); }, []);
+  const handleViewportMouseOut = useCallback(() => {
+    if (mousePosRef.current) setMousePos(null);
+  }, []);
   const handleViewportContextMenu = useCallback((evt: any) => {
     evt.preventDefault();
     const { lng, lat } = evt.lngLat;
@@ -3001,7 +3288,7 @@ export const MapPage = () => {
     if (msg.includes('openaerialmap.org')) {
       if (oamHealthRef.current !== 'offline') {
         setOamHealth('offline');
-        setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
+        setActiveLayers((prev) => prev.filter((Id) => Id !== 'openaerialmap'));
       }
       return;
     }
@@ -3016,7 +3303,7 @@ export const MapPage = () => {
       setContextMenu(null);
       return;
     }
-    if (drawMode === "radius") {
+    if (drawMode === 'radius') {
       const { lng, lat } = evt.lngLat;
       setAnalysisCenter([lng, lat]);
       setIsAnalyzing(true);
@@ -3046,7 +3333,7 @@ export const MapPage = () => {
       }
       return;
     }
-    if (drawMode !== "select") return;
+    if (drawMode !== 'select') return;
     const { lng, lat } = evt.lngLat;
     try {
       setIsFetchingFeature(true);
@@ -3069,19 +3356,24 @@ export const MapPage = () => {
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
   // user_drawings layer ensure) so tools activate identically to the eager path.
-  const handleDrawReady = useCallback((_draw: MapboxDraw) => {
-    setDrawEpoch(prev => prev + 1);
-    const pending = pendingDrawModeRef.current;
-    pendingDrawModeRef.current = null;
-    if (pending && drawRef.current) {
-      setActiveLayers((prev) => (prev.includes("user_drawings") ? prev : [...prev, "user_drawings"]));
-      applyDrawModeToControl(drawRef.current, pending, () => setIsBufferPanelOpen(true));
-    }
-  }, [setActiveLayers]);
+  const handleDrawReady = useCallback(
+    (_draw: MapboxDraw) => {
+      setDrawEpoch((prev) => prev + 1);
+      const pending = pendingDrawModeRef.current;
+      pendingDrawModeRef.current = null;
+      if (pending && drawRef.current) {
+        setActiveLayers((prev) =>
+          prev.includes('user_drawings') ? prev : [...prev, 'user_drawings']
+        );
+        applyDrawModeToControl(drawRef.current, pending, () => setIsBufferPanelOpen(true));
+      }
+    },
+    [setActiveLayers]
+  );
 
   const handleModeChange = (mode: DrawMode) => {
     setDrawMode(mode);
-    if (mode === "radius") {
+    if (mode === 'radius') {
       // Radius needs no draw control — open the panel even before first mount
       // (previously this sat behind the drawRef guard and never fired pre-mount).
       setIsBufferPanelOpen(true);
@@ -3089,7 +3381,7 @@ export const MapPage = () => {
     if (!drawRef.current) {
       // Task-2 perf: control not mounted yet — wake it and stash the mode for
       // the post-mount flush in handleDrawReady (see above).
-      if (mode !== "select" && mode !== "radius") {
+      if (mode !== 'select' && mode !== 'radius') {
         setDrawToolsActivated(true);
         pendingDrawModeRef.current = mode;
       } else {
@@ -3099,15 +3391,15 @@ export const MapPage = () => {
     }
     pendingDrawModeRef.current = null;
 
-    if (mode !== "select" && !activeLayers.includes("user_drawings")) {
-      setActiveLayers((prev) => [...prev, "user_drawings"]);
+    if (mode !== 'select' && !activeLayers.includes('user_drawings')) {
+      setActiveLayers((prev) => [...prev, 'user_drawings']);
     }
 
     applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   };
 
   // Sync selection mode -> map draw mode for lasso/box
-  const handleSelectionModeChange = (m: import("@/hooks/useSpatialSelection").SelectionMode) => {
+  const handleSelectionModeChange = (m: import('@/hooks/useSpatialSelection').SelectionMode) => {
     spatialSelection.setMode(m);
     if (m === 'lasso') {
       setDrawMode('polygon');
@@ -3120,7 +3412,9 @@ export const MapPage = () => {
         setDrawToolsActivated(true);
         pendingDrawModeRef.current = 'polygon';
       }
-      setLassoFeedback('Draw a polygon — intersecting features will be selected (true intersects: point/line/polygon).');
+      setLassoFeedback(
+        'Draw a polygon — intersecting features will be selected (true intersects: point/line/polygon).'
+      );
       setTimeout(() => setLassoFeedback(null), 4000);
     } else if (m === 'box') {
       setDrawMode('square');
@@ -3147,7 +3441,7 @@ export const MapPage = () => {
       try {
         const geom = feature.geometry;
         // Topology guard via SpatialComputationService
-        const { SpatialComputationService } = await import("@/services/SpatialComputationService");
+        const { SpatialComputationService } = await import('@/services/SpatialComputationService');
         const topo = SpatialComputationService.validateGeometry(geom);
         if (!topo.isValid) {
           setIntersectionError(
@@ -3161,9 +3455,20 @@ export const MapPage = () => {
         // Additive selection if features already selected
         const isAdditive = spatialSelection.selectedCount > 0;
         // Use spatial bus true intersects
-        const flat = spatialSelection.selectByPolygon(geom, allFeatures as unknown[], isAdditive) as unknown[] | undefined;
+        const flat = spatialSelection.selectByPolygon(
+          geom,
+          allFeatures as unknown[],
+          isAdditive
+        ) as unknown[] | undefined;
         const count = flat?.length ?? 0;
-        toast({ title: count > 0 ? `Selected ${count} features` : 'No intersecting features', description: count > 0 ? 'True geometry intersects (point/line/polygon — centroid fallback only when needed).' : 'Try a different area or enable more vector layers.', variant: count > 0 ? 'default' : 'default' });
+        toast({
+          title: count > 0 ? `Selected ${count} features` : 'No intersecting features',
+          description:
+            count > 0
+              ? 'True geometry intersects (point/line/polygon — centroid fallback only when needed).'
+              : 'Try a different area or enable more vector layers.',
+          variant: count > 0 ? 'default' : 'default',
+        });
         // Reflect in table ad-hoc: keep selection state; also clear temp polygon from draw so it doesn't persist
         drawRef.current?.delete(feature.id);
         setIntersectionError(null);
@@ -3181,11 +3486,11 @@ export const MapPage = () => {
     let newDrawingId: string | null = null;
     try {
       newDrawingId = await createDrawing({
-        title: "New Drawing",
+        title: 'New Drawing',
         geometryType: feature.geometry.type,
         geometry: feature.geometry,
         style: DEFAULT_STYLE,
-        privacy: "private",
+        privacy: 'private',
         sourceRefs: [],
         projectId: activeProject?.id || null,
       });
@@ -3198,7 +3503,7 @@ export const MapPage = () => {
           variant: 'default',
         });
       } else {
-        console.error("Create drawing error:", err);
+        console.error('Create drawing error:', err);
       }
       drawRef.current?.delete(feature.id);
       return;
@@ -3208,15 +3513,15 @@ export const MapPage = () => {
     drawRef.current?.add({
       ...feature,
       id: newDrawingId,
-      properties: { 
+      properties: {
         user_stroke: DEFAULT_STYLE.strokeColor,
         user_strokeWidth: DEFAULT_STYLE.strokeWidth,
         user_fill: DEFAULT_STYLE.fillColor,
         user_fillOpacity: DEFAULT_STYLE.fillOpacity,
-        user_title: "New Drawing" 
+        user_title: 'New Drawing',
       },
     });
-    setDrawMode("select");
+    setDrawMode('select');
   };
 
   const onDrawUpdate = async (evt: any) => {
@@ -3239,28 +3544,28 @@ export const MapPage = () => {
       calculateLiveMeasurement(feature);
       const d = drawings.find((draw) => draw.id === feature.id);
       if (d) {
-        setEditingDrawing({ 
-          title: d.title, 
-          style: d.style, 
+        setEditingDrawing({
+          title: d.title,
+          style: d.style,
           projectId: d.projectId || null,
-          imageUrl: d.imageUrl || null
+          imageUrl: d.imageUrl || null,
         });
-        
+
         // Open drawer for drawing details
         setSelectedErf({
           id: d.id,
-          erfNumber: d.title || "User Drawing",
+          erfNumber: d.title || 'User Drawing',
           allotmentArea: `Project: ${d.projectId || 'Default'}`,
           status: 'live',
           center: { lat: 0, lng: 0 }, // Will be handled by Drawer for overview tab
-          zoning: "Manual Annotation",
-          zoningCategory: "Drawing",
+          zoning: 'Manual Annotation',
+          zoningCategory: 'Drawing',
           geometry: feature.geometry,
           properties: {
-             ...d.style,
+            ...d.style,
             isDrawing: true,
-            drawingId: d.id
-          }
+            drawingId: d.id,
+          },
         } as any);
         setDrawerOpen(true);
       }
@@ -3278,7 +3583,11 @@ export const MapPage = () => {
   React.useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      )
+        return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === '1') handleSelectionModeChange('single');
       if (e.key === '2') handleSelectionModeChange('multi');
@@ -3310,7 +3619,16 @@ export const MapPage = () => {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [spatialSelection.mode, spatialSelection.selectedCount, spatialSelection.clear, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf]);
+  }, [
+    spatialSelection.mode,
+    spatialSelection.selectedCount,
+    spatialSelection.clear,
+    contextMenu,
+    osintDrawerInfo,
+    drawerOpen,
+    popupInfo,
+    selectedErf,
+  ]);
 
   const handleDeleteDrawing = async () => {
     if (selectedDrawingId) {
@@ -3336,11 +3654,7 @@ export const MapPage = () => {
         imageUrl: editingDrawing.imageUrl,
       });
       // Update properties in MapboxDraw for immediate visual feedback
-      drawRef.current?.setFeatureProperty(
-        selectedDrawingId,
-        "user_title",
-        editingDrawing.title,
-      );
+      drawRef.current?.setFeatureProperty(selectedDrawingId, 'user_title', editingDrawing.title);
       Object.entries(editingDrawing.style).forEach(([k, v]) => {
         drawRef.current?.setFeatureProperty(selectedDrawingId, `user_${k}`, v);
       });
@@ -3353,10 +3667,10 @@ export const MapPage = () => {
       if (editingNote) {
         await updateAnnotation(editingNote.id, data);
       } else {
-        const targetType = selectedDrawingId ? "drawing" : "parcel";
-        const targetId = selectedDrawingId || selectedErf?.id || "";
-        const geometry = selectedDrawingId 
-          ? drawRef.current?.get(selectedDrawingId)?.geometry 
+        const targetType = selectedDrawingId ? 'drawing' : 'parcel';
+        const targetId = selectedDrawingId || selectedErf?.id || '';
+        const geometry = selectedDrawingId
+          ? drawRef.current?.get(selectedDrawingId)?.geometry
           : selectedErf?.geometry;
 
         let annotationId: string | null = null;
@@ -3366,7 +3680,7 @@ export const MapPage = () => {
             targetType,
             targetId,
             geometry: geometry || null,
-            projectId: activeProject?.id || null
+            projectId: activeProject?.id || null,
           });
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -3377,7 +3691,7 @@ export const MapPage = () => {
               variant: 'default',
             });
           } else {
-            console.error("Create annotation error:", err);
+            console.error('Create annotation error:', err);
           }
           setShowAnnotationEditor(false);
           setEditingNote(null);
@@ -3392,15 +3706,15 @@ export const MapPage = () => {
   // Custom Right-Click Context Menu Actions
   const handleCreateAnnotationAt = async (lng: number, lat: number) => {
     const title = `Erf Annotation Node (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
-    const geom = { type: "Point", coordinates: [lng, lat] };
+    const geom = { type: 'Point', coordinates: [lng, lat] };
     let newDrawingId: string | null = null;
     try {
       newDrawingId = await createDrawing({
         title,
-        geometryType: "Point",
+        geometryType: 'Point',
         geometry: geom as any,
         style: DEFAULT_STYLE,
-        privacy: "private",
+        privacy: 'private',
         sourceRefs: [],
         projectId: activeProject?.id || null,
       });
@@ -3413,42 +3727,42 @@ export const MapPage = () => {
           variant: 'default',
         });
       } else {
-        console.error("Create annotation error:", err);
+        console.error('Create annotation error:', err);
       }
       return;
     }
-    
+
     drawRef.current?.add({
       id: newDrawingId,
-      type: "Feature",
+      type: 'Feature',
       geometry: geom as any,
       properties: {
         user_stroke: DEFAULT_STYLE.strokeColor,
         user_strokeWidth: DEFAULT_STYLE.strokeWidth,
         user_fill: DEFAULT_STYLE.fillColor,
         user_fillOpacity: DEFAULT_STYLE.fillOpacity,
-        user_title: title
-      }
+        user_title: title,
+      },
     });
 
     setSelectedDrawingId(newDrawingId);
     setEditingNote(null);
     setShowAnnotationEditor(true);
     setContextMenu(null);
-    setToastMsg("Placed drawing node! Add annotation details below.");
+    setToastMsg('Placed drawing node! Add annotation details below.');
   };
 
   const handleCopyCoordinates = (lng: number, lat: number) => {
     navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
     setContextMenu(null);
-    setToastMsg("Secured: WGS84 Coordinates copied to workspace clipboard!");
+    setToastMsg('Secured: WGS84 Coordinates copied to workspace clipboard!');
   };
 
   const handleCenterHere = (lng: number, lat: number) => {
     mapRef.current?.flyTo({
       center: [lng, lat],
       duration: 1000,
-      essential: true
+      essential: true,
     });
     setContextMenu(null);
   };
@@ -3456,7 +3770,7 @@ export const MapPage = () => {
   const handleStartRadiusSearchAt = (lng: number, lat: number) => {
     setAnalysisCenter([lng, lat]);
     setIsAnalyzing(true);
-    
+
     // Generate buffer for visual
     const buffer = getBufferPolygon([lng, lat], analysisRadius);
     setRadiusBuffer(buffer);
@@ -3473,13 +3787,15 @@ export const MapPage = () => {
       }
       setIsAnalyzing(false);
     }, 800);
-    
-    setDrawMode("radius");
+
+    setDrawMode('radius');
     setContextMenu(null);
-    setToastMsg("Started radial spatial buffer audit at coordinates.");
+    setToastMsg('Started radial spatial buffer audit at coordinates.');
   };
 
-  const drawingAnnotations = annotations.filter(a => a.targetId === selectedDrawingId && a.targetType === 'drawing');
+  const drawingAnnotations = annotations.filter(
+    (a) => a.targetId === selectedDrawingId && a.targetType === 'drawing'
+  );
 
   const handleRestoreActivity = (activity: RecentActivity) => {
     if (activity.type === 'parcel') {
@@ -3490,15 +3806,15 @@ export const MapPage = () => {
           center: { lat: activity.metadata.latitude, lng: activity.metadata.longitude },
           erfNumber: activity.title,
           suburb: activity.metadata.suburb || '',
-          zoningCode: activity.metadata.zoning || ''
-        }
+          zoningCode: activity.metadata.zoning || '',
+        },
       });
     } else {
       if (mapRef.current) {
         mapRef.current.easeTo({
           center: [activity.metadata.longitude, activity.metadata.latitude],
           zoom: 16,
-          duration: 1000
+          duration: 1000,
         });
       }
     }
@@ -3512,7 +3828,10 @@ export const MapPage = () => {
         const bbox = turf.bbox({ type: 'Feature', geometry: geom, properties: {} } as any);
         if (bbox && bbox.length === 4 && mapRef.current) {
           mapRef.current.fitBounds(
-            [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
+            [
+              [bbox[0], bbox[1]],
+              [bbox[2], bbox[3]],
+            ],
             { padding: dynamicCameraPadding, maxZoom: 19.5, duration: 1200 }
           );
           return;
@@ -3528,7 +3847,11 @@ export const MapPage = () => {
         // Array format: [lng, lat] per EPSG:4326 invariant, or [lat, lng] from legacy API
         // AGENTS.md mandates [lng, lat] for WGS84; treat array as [lng, lat]
         flyCenter = [center[0], center[1]];
-      } else if (typeof center === 'object' && center.lat !== undefined && center.lng !== undefined) {
+      } else if (
+        typeof center === 'object' &&
+        center.lat !== undefined &&
+        center.lng !== undefined
+      ) {
         // Object format: { lat, lng } per ErfRecord interface
         flyCenter = [center.lng, center.lat];
       } else {
@@ -3539,7 +3862,7 @@ export const MapPage = () => {
         center: flyCenter,
         zoom: 18.5,
         duration: 1200,
-        padding: dynamicCameraPadding
+        padding: dynamicCameraPadding,
       });
     }
   };
@@ -3551,14 +3874,18 @@ export const MapPage = () => {
         setIsFetchingFeature(true);
         // Fetch full details
         let targetErf = await fetchErfDetails(erf.id);
-        
+
         // If fetch fails or lacks geometry, fallback/combine with result.data
         if (!targetErf) {
-           targetErf = erf;
+          targetErf = erf;
         } else if (!targetErf.geometry && erf.geometry) {
-           targetErf = { ...targetErf, geometry: erf.geometry, parcelFeature: erf.parcelFeature || targetErf.parcelFeature };
+          targetErf = {
+            ...targetErf,
+            geometry: erf.geometry,
+            parcelFeature: erf.parcelFeature || targetErf.parcelFeature,
+          };
         }
-        
+
         if (targetErf) {
           setSelectedErf(targetErf);
           zoomToErfPolygon(targetErf);
@@ -3568,9 +3895,10 @@ export const MapPage = () => {
       } else if (result.type === 'drawing') {
         const drawing = result.data;
         let center: [number, number] = [18.4241, -33.9249];
-        const geom = typeof drawing.geometry === 'string' ? JSON.parse(drawing.geometry) : drawing.geometry;
-        
-        if (drawing.geometryType === "Point") {
+        const geom =
+          typeof drawing.geometry === 'string' ? JSON.parse(drawing.geometry) : drawing.geometry;
+
+        if (drawing.geometryType === 'Point') {
           center = geom.coordinates;
         } else {
           const centroid = turf.centroid(geom as any);
@@ -3585,31 +3913,31 @@ export const MapPage = () => {
             essential: true,
           });
         }
-        
+
         // Ensure layer is visible
         if (!activeLayers.includes('user_drawings')) {
-          setActiveLayers(prev => [...prev, 'user_drawings']);
+          setActiveLayers((prev) => [...prev, 'user_drawings']);
         }
-        
+
         // Select the drawing
         setSelectedDrawingId(drawing.id);
         setEditingDrawing({
           title: drawing.title,
           style: drawing.style,
           projectId: drawing.projectId || null,
-          imageUrl: drawing.imageUrl || null
+          imageUrl: drawing.imageUrl || null,
         });
         setShowStyleEditor(true);
       } else if (result.type === 'annotation') {
         const annotation = result.data;
         // Search results for annotations should probably zoom to the target
         if (annotation.targetType === 'drawing') {
-           const targetDrawing = drawings.find(d => d.id === annotation.targetId);
-           if (targetDrawing) {
-             handleSearchResultSelect({ type: 'drawing', data: targetDrawing });
-             setEditingNote(annotation);
-             setShowAnnotationEditor(true);
-           }
+          const targetDrawing = drawings.find((d) => d.id === annotation.targetId);
+          if (targetDrawing) {
+            handleSearchResultSelect({ type: 'drawing', data: targetDrawing });
+            setEditingNote(annotation);
+            setShowAnnotationEditor(true);
+          }
         }
       } else if (result.type === 'google_place' || result.type === 'opencage') {
         const place = result.data;
@@ -3619,49 +3947,54 @@ export const MapPage = () => {
         let formattedStr = place.formattedAddress || place.displayName || place.address || '';
         const pId = place.id || `geo-${Date.now()}`;
 
-        if (!location?.lat && (place.lat && place.lng)) {
+        if (!location?.lat && place.lat && place.lng) {
           location = { lat: place.lat, lng: place.lng };
         }
 
-        const validated = place.types?.includes('opencage_address') ? null : await validateAddress([formattedStr]);
+        const validated = place.types?.includes('opencage_address')
+          ? null
+          : await validateAddress([formattedStr]);
         if (validated?.geocode?.location?.latitude) {
-            location = { 
-               lat: validated.geocode.location.latitude,
-               lng: validated.geocode.location.longitude
-            };
+          location = {
+            lat: validated.geocode.location.latitude,
+            lng: validated.geocode.location.longitude,
+          };
         }
         if (validated?.address?.formattedAddress) {
-            formattedStr = validated.address.formattedAddress;
+          formattedStr = validated.address.formattedAddress;
         }
 
         // Hydrate with local/live cadastre record for spatial polygon & zoning
-        const liveRecord = (location?.lat && location?.lng) 
-          ? await getLiveErfRecord(location.lng, location.lat).catch(() => null)
-          : null;
-        
-        const resolvedErf: any = liveRecord ? {
-          ...liveRecord,
-          address: formattedStr || liveRecord.address,
-          googlePlaceId: place.id,
-          allotmentArea: liveRecord.allotmentArea || (place.types?.[0] || 'Cape Town Metro')
-        } : {
-           id: pId,
-           googlePlaceId: place.id,
-           erfNumber: "Geocoded Location",
-           allotmentArea: place.types?.[0] || 'Cape Town Metro',
-           address: formattedStr,
-           center: location,
-           properties: {},
-           provenance: {
-              sourceId: "geocoding-service",
-              sourceName: "Geocoding Intelligence",
-              recordId: pId,
-              geometryType: "Point",
-              verificationStatus: validated ? "verified-source-record" : "geocoded-coordinate",
-              displayMode: "point-overview"
-           }
-        };
-        
+        const liveRecord =
+          location?.lat && location?.lng
+            ? await getLiveErfRecord(location.lng, location.lat).catch(() => null)
+            : null;
+
+        const resolvedErf: any = liveRecord
+          ? {
+              ...liveRecord,
+              address: formattedStr || liveRecord.address,
+              googlePlaceId: place.id,
+              allotmentArea: liveRecord.allotmentArea || place.types?.[0] || 'Cape Town Metro',
+            }
+          : {
+              id: pId,
+              googlePlaceId: place.id,
+              erfNumber: 'Geocoded Location',
+              allotmentArea: place.types?.[0] || 'Cape Town Metro',
+              address: formattedStr,
+              center: location,
+              properties: {},
+              provenance: {
+                sourceId: 'geocoding-service',
+                sourceName: 'Geocoding Intelligence',
+                recordId: pId,
+                geometryType: 'Point',
+                verificationStatus: validated ? 'verified-source-record' : 'geocoded-coordinate',
+                displayMode: 'point-overview',
+              },
+            };
+
         setSelectedErf(resolvedErf);
         setDrawerOpen(true);
 
@@ -3695,8 +4028,6 @@ export const MapPage = () => {
     return { lat: center.lat, lng: center.lng };
   };
 
-  
-
   // Auto-collapse docked drawer/panels during active spatial drawing (Zero Viewport Occlusion)
   useEffect(() => {
     if (drawMode !== 'select') {
@@ -3707,7 +4038,15 @@ export const MapPage = () => {
       if (showMarketChat) setShowMarketChat(false);
       if (showGisAgent) setShowGisAgent(false);
     }
-  }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent]);
+  }, [
+    drawMode,
+    layerPanelOpen,
+    filterPanelOpen,
+    drawerOpen,
+    isBufferPanelOpen,
+    showMarketChat,
+    showGisAgent,
+  ]);
 
   // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
   useEffect(() => {
@@ -3729,7 +4068,10 @@ export const MapPage = () => {
           scrollable.scrollTop = drawerScrollTopRef.current;
         }
       }
-      if (lastDrawerFocusedElementRef.current && document.contains(lastDrawerFocusedElementRef.current)) {
+      if (
+        lastDrawerFocusedElementRef.current &&
+        document.contains(lastDrawerFocusedElementRef.current)
+      ) {
         lastDrawerFocusedElementRef.current.focus();
       }
     }
@@ -3739,18 +4081,20 @@ export const MapPage = () => {
     if (filters.withinProject) {
       if (drawings && drawings.length > 0) {
         const polygons = drawings
-          .map(d => d.geometry)
-          .filter(g => g && (g.type === 'Polygon' || g.type === 'MultiPolygon'));
-          
+          .map((d) => d.geometry)
+          .filter((g) => g && (g.type === 'Polygon' || g.type === 'MultiPolygon'));
+
         if (polygons.length > 0) {
-          const world = turf.polygon([[
-            [-180, -90],
-            [180, -90],
-            [180, 90],
-            [-180, 90],
-            [-180, -90]
-          ]]);
-          
+          const world = turf.polygon([
+            [
+              [-180, -90],
+              [180, -90],
+              [180, 90],
+              [-180, 90],
+              [-180, -90],
+            ],
+          ]);
+
           let mask: any = world;
           try {
             for (const poly of polygons) {
@@ -3766,9 +4110,9 @@ export const MapPage = () => {
               }
             }
             setProjectMaskGeoJson(mask);
-            console.log("Spatial project mask applied with geometries:", polygons.length);
+            console.log('Spatial project mask applied with geometries:', polygons.length);
           } catch (err) {
-            console.warn("Could not compute spatial mask differences: ", err);
+            console.warn('Could not compute spatial mask differences: ', err);
             setProjectMaskGeoJson(null);
           }
         } else {
@@ -3782,12 +4126,12 @@ export const MapPage = () => {
     }
 
     if (mapRef.current) {
-        mapRef.current.flyTo({
-           center: [18.4232, -33.918861], // Cape Town center
-           zoom: filters.location ? 14 : 13,
-           duration: 2000
-        });
-        console.log("Applied spatial filters:", filters);
+      mapRef.current.flyTo({
+        center: [18.4232, -33.918861], // Cape Town center
+        zoom: filters.location ? 14 : 13,
+        duration: 2000,
+      });
+      console.log('Applied spatial filters:', filters);
     }
     setShowSpatialBuilder(false);
   };
@@ -3798,7 +4142,7 @@ export const MapPage = () => {
       const response = await fetch('/api/gisAgent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, userId: profile?.uid, phase })
+        body: JSON.stringify({ query, userId: profile?.uid, phase }),
       });
       const data = await response.json();
       if (data.reportId) {
@@ -3812,10 +4156,13 @@ export const MapPage = () => {
   const handleZoomToFitFilters = () => {
     setFilterPanelOpen(false);
     if (mapRef.current) {
-       mapRef.current.fitBounds([
-         [18.3, -34.4],
-         [19.0, -33.5]
-       ], { padding: 40, duration: 1000 });
+      mapRef.current.fitBounds(
+        [
+          [18.3, -34.4],
+          [19.0, -33.5],
+        ],
+        { padding: 40, duration: 1000 }
+      );
     }
   };
 
@@ -3824,7 +4171,7 @@ export const MapPage = () => {
     if (map) {
       const canvas = map.getCanvas();
       const dataUrl = canvas.toDataURL('image/png');
-      
+
       const link = document.createElement('a');
       link.href = dataUrl;
       link.download = `capewise-capture-${Date.now()}.png`;
@@ -3838,16 +4185,27 @@ export const MapPage = () => {
     if (!popupInfo) return;
     try {
       await createBookmark({
-        label: popupInfo.feature.properties?.label || popupInfo.feature.properties?.NAME || `Feature in ${popupInfo.layerId}`,
+        label:
+          popupInfo.feature.properties?.label ||
+          popupInfo.feature.properties?.NAME ||
+          `Feature in ${popupInfo.layerId}`,
         type: 'feature',
         projectId: activeProject?.id || null,
         featureRef: popupInfo.feature,
         sourceRefs: [popupInfo.layerId],
-        notes: `Bookmarked from map view: ${popupInfo.layerId}`
+        notes: `Bookmarked from map view: ${popupInfo.layerId}`,
       });
-      toast({ title: "Feature Bookmarked", description: "Feature bookmarked successfully.", variant: "success" });
+      toast({
+        title: 'Feature Bookmarked',
+        description: 'Feature bookmarked successfully.',
+        variant: 'success',
+      });
     } catch (e) {
-      toast({ title: "Bookmark Failed", description: "Failed to bookmark feature.", variant: "destructive" });
+      toast({
+        title: 'Bookmark Failed',
+        description: 'Failed to bookmark feature.',
+        variant: 'destructive',
+      });
     }
   };
 
@@ -3856,13 +4214,17 @@ export const MapPage = () => {
       try {
         await createAnnotation({
           ...data,
-          targetType: "map",
+          targetType: 'map',
           targetId: selectedErf.id,
-          projectId: data.projectId || undefined
+          projectId: data.projectId || undefined,
         });
         setShowAnnotationEditor(false);
         setEditingNote(null);
-        toast({ title: "Annotation Added", description: "Private annotation added to parcel.", variant: "success" });
+        toast({
+          title: 'Annotation Added',
+          description: 'Private annotation added to parcel.',
+          variant: 'success',
+        });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg === 'Must be logged in.') {
@@ -3872,8 +4234,12 @@ export const MapPage = () => {
             variant: 'default',
           });
         } else {
-          console.error("Add parcel annotation error:", err);
-          toast({ title: "Annotation Failed", description: "Failed to add annotation.", variant: "destructive" });
+          console.error('Add parcel annotation error:', err);
+          toast({
+            title: 'Annotation Failed',
+            description: 'Failed to add annotation.',
+            variant: 'destructive',
+          });
         }
         setShowAnnotationEditor(false);
         setEditingNote(null);
@@ -3881,39 +4247,46 @@ export const MapPage = () => {
     }
   };
 
-  const mapStyle = useMemo(() => ({
-    version: 8 as const,
-    sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
-    sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
-    layers: [
-      {
-        id: 'background',
-        type: 'background' as const,
-        paint: {
-          'background-color': mapTheme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
-        }
-      }
-    ]
-  }), [mapTheme]);
+  const mapStyle = useMemo(
+    () => ({
+      version: 8 as const,
+      sources: {},
+      glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+      sprite:
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/assets/sprites/osm-bright/sprite`
+          : '/assets/sprites/osm-bright/sprite',
+      layers: [
+        {
+          id: 'background',
+          type: 'background' as const,
+          paint: {
+            'background-color': mapTheme === 'dark-intelligence' ? '#0f172a' : '#f8fafc',
+          },
+        },
+      ],
+    }),
+    [mapTheme]
+  );
 
   const memoizedInteractiveLayerIds = useMemo(() => {
     if (!isMapReady) return [];
     const map = mapRef.current?.getMap();
     if (!map || !map.isStyleLoaded()) return [];
     const candidateIds = [
-      ...activeLayers.map(id => `layer-${id}`),
-      ...activeLayers.map(id => `layer-${id}-fill`),
-      ...activeLayers.map(id => `layer-${id}-line`),
-      ...activeLayers.map(id => `layer-${id}-circle`),
-      ...activeLayers.map(id => `layer-${id}-clusters`),
-      ...activeLayers.map(id => `layer-${id}-cluster-count`),
-      ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
-        .flatMap(s => s.mapLibreLayers.map(l => l.id)),
-      "drawing-annotation-images",
-      ...(showSuburbScan ? ["suburb-anomaly-fill", "suburb-anomaly-symbol"] : [])
+      ...activeLayers.map((id) => `layer-${id}`),
+      ...activeLayers.map((id) => `layer-${id}-fill`),
+      ...activeLayers.map((id) => `layer-${id}-line`),
+      ...activeLayers.map((id) => `layer-${id}-circle`),
+      ...activeLayers.map((id) => `layer-${id}-clusters`),
+      ...activeLayers.map((id) => `layer-${id}-cluster-count`),
+      ...ALL_SOURCES.filter((s) => activeLayers.includes(s.id)).flatMap((s) =>
+        s.mapLibreLayers.map((l) => l.id)
+      ),
+      'drawing-annotation-images',
+      ...(showSuburbScan ? ['suburb-anomaly-fill', 'suburb-anomaly-symbol'] : []),
     ];
-    return candidateIds.filter(id => Boolean(map.getLayer(id)));
+    return candidateIds.filter((id) => Boolean(map.getLayer(id)));
   }, [activeLayers, isMapReady, showSuburbScan]);
 
   const terrainSpecification = useMemo(
@@ -3921,30 +4294,39 @@ export const MapPage = () => {
     [showHillshade]
   );
 
-  const getMapStyle = useCallback((theme: string) => ({
-    version: 8 as const,
-    sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
-    sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
-    layers: [
-      {
-        id: 'background',
-        type: 'background' as const,
-        paint: {
-          'background-color': theme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
-        }
-      }
-    ]
-  }), []);
+  const getMapStyle = useCallback(
+    (theme: string) => ({
+      version: 8 as const,
+      sources: {},
+      glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+      sprite:
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/assets/sprites/osm-bright/sprite`
+          : '/assets/sprites/osm-bright/sprite',
+      layers: [
+        {
+          id: 'background',
+          type: 'background' as const,
+          paint: {
+            'background-color': theme === 'dark-intelligence' ? '#0f172a' : '#f8fafc',
+          },
+        },
+      ],
+    }),
+    []
+  );
 
   if (isSuperAdmin && browseMode === 'admin' && !isImpersonating) {
     return (
-      <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto">
+      <div
+        id="superadmin-map-restriction"
+        className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto"
+      >
         <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
           <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/30 rounded-full flex items-center justify-center">
             <ShieldAlert className="w-8 h-8 text-state-warning" />
           </div>
-          
+
           <div className="space-y-2">
             <h2 className="text-xl font-bold tracking-tight text-surface-900 font-display">
               SuperAdmin Map Barrier Mode
@@ -3953,14 +4335,21 @@ export const MapPage = () => {
               System Invariant Enforced
             </p>
           </div>
-          
+
           <p className="text-sm text-surface-600 leading-relaxed">
-            The Interactive GIS Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
+            The Interactive GIS Map Canvas is restricted for global platform administrators to
+            safeguard spatial buffer calculations, protect multi-tenant organizational isolation,
+            and enforce EPSG geographic boundaries.
           </p>
 
           <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-100 p-3.5 rounded-lg border border-surface-200 dark:border-surface-300 text-left font-mono leading-relaxed">
-            <span className="font-bold text-surface-900 block mb-1">Administrative Guidelines:</span>
-            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-900">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
+            <span className="font-bold text-surface-900 block mb-1">
+              Administrative Guidelines:
+            </span>
+            To access client-side map visualizers, custom drawing tools, or Cape Town statutory
+            tariff matrices, go to the <b className="text-surface-900">User Directory</b> and
+            trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant
+            administration account.
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 pt-2">
@@ -3984,2591 +4373,3217 @@ export const MapPage = () => {
 
   return (
     <MapWorkspaceProvider>
-      <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
-      <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
-      <WorkspacePanelLayout
-        className="flex-1 min-h-0"
-        leftPanelContent={
-          <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading rail…</div>}>
-            <LeftDiscoveryRail
-              activeTool={leftDiscoveryTool}
-              onToolChange={setLeftDiscoveryTool}
-              isExpanded={isPanelExpanded}
-              onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
-            filterContent={
-              <div className="p-3 bg-surface-50 dark:bg-surface-100">
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setIsPanelExpanded(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
-              </div>
-            }
-            bookmarksContent={
-              <div className="p-4 bg-surface-50 dark:bg-surface-100 space-y-3">
-                <p className="text-xs text-surface-600 dark:text-surface-400">
-                  Save current parcel views, extents, and spatial analysis snapshots to your project bookmarks.
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setBookmarkDialogOpen(true)}
-                  className="w-full text-xs font-semibold cursor-pointer"
-                >
-                  <Bookmark className="w-3.5 h-3.5 mr-1.5" />
-                  Add New Bookmark
-                </Button>
-              </div>
-            }
-            layerPanelContent={
-              <MapWorkspacePanels
+      <div
+        id="app-root-container"
+        role="region"
+        aria-label="Interactive Spatial Intelligence Map"
+        className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden"
+      >
+        <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
+        <WorkspacePanelLayout
+          className="flex-1 min-h-0"
+          leftPanelContent={
+            <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading rail…</div>}>
+              <LeftDiscoveryRail
+                activeTool={leftDiscoveryTool}
+                onToolChange={setLeftDiscoveryTool}
                 isExpanded={isPanelExpanded}
-                accordionOpen={accordionOpen}
-                setAccordionOpen={setAccordionOpen}
-                activeLayers={activeLayers}
-                selectedLayerId={selectedLayerId}
-                onSelectLayer={handleSelectLayer}
-                onToggleLayer={handleToggleLayer}
-                onReorderActiveLayers={setActiveLayers}
-                baseMap={baseMap}
-                setBaseMap={setBaseMap}
-                is3DMap={is3DMap}
-                setIs3DMap={setIs3DMap}
-                mapTheme={mapTheme}
-                setMapTheme={setMapTheme}
-                showHillshade={showHillshade}
-                setShowHillshade={setShowHillshade}
-                showProjectPulse={showProjectPulse}
-                setShowProjectPulse={setShowProjectPulse}
-                showSuburbChoropleth={showSuburbChoropleth}
-                setShowSuburbChoropleth={setShowSuburbChoropleth}
-                suburbChoroplethLoading={suburbChoroplethLoading}
-                suburbChoroplethError={suburbChoroplethError}
-                historicalYear={historicalYear}
-                setHistoricalYear={setHistoricalYear}
-                layerOpacities={layerOpacities}
-                onOpacityChange={handleOpacityChange}
-                crimeCategory={crimeCategory}
-                setCrimeCategory={setCrimeCategory}
-                onToggleSpatialBuilder={() => setShowSpatialBuilder(!showSpatialBuilder)}
-                showSpatialBuilder={showSpatialBuilder}
-                onToggleGisAgent={() => {
-                  const next = !showGisAgent;
-                  setShowGisAgent(next);
-                  if (next) {
-                    setRightRailTab("agent");
-                    window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
-                  }
-                }}
-                showGisAgent={showGisAgent}
-                onCaptureView={handleCaptureView}
-                onToggleExportDialog={() => setShowExportDialog(!showExportDialog)}
-                onToggleCollaborationPanel={() => setShowCollaborationPanel(!showCollaborationPanel)}
-                showCollaborationPanel={showCollaborationPanel}
-                showMarketChat={showMarketChat}
-                onToggleMarketChat={() => setShowMarketChat(!showMarketChat)}
-                showPriceHeatmap={showPriceHeatmap}
-                onTogglePriceHeatmap={() => setShowPriceHeatmap(!showPriceHeatmap)}
-                setIsOpenDataModalOpen={setIsOpenDataModalOpen}
-                setIsSpreadsheetOpen={setIsSpreadsheetOpen}
-                setBookmarkDialogOpen={setBookmarkDialogOpen}
-                setIsPanelExpanded={setIsPanelExpanded}
-                setFilterPanelOpen={setFilterPanelOpen}
-                setFilterAccordion={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
-                onZoomToFitFilters={handleZoomToFitFilters}
-                drawMode={drawMode}
-                onSelectDistance={() => { setDrawMode("line"); setIsToolsOpen(true); }}
-                onSelectArea={() => { setDrawMode("polygon"); setIsMeasuringMode(true); setIsToolsOpen(true); }}
-                onSelectRadius={() => { setDrawMode("radius"); setIsToolsOpen(true); }}
-                onSelectPoint={() => { setDrawMode("point"); setIsToolsOpen(true); }}
-                projects={projects}
-                annotations={annotations}
-                selectedDrawingId={selectedDrawingId}
-                editingNote={editingNote}
-                drawingAnnotations={drawingAnnotations}
-                setEditingNote={setEditingNote}
-                setShowAnnotationEditor={setShowAnnotationEditor}
-                onSaveAnnotation={handleSaveAnnotation}
-                onDeleteAnnotation={deleteAnnotation}
-                onOpenRatesCalculator={openRatesCalculator}
+                onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
+                filterContent={
+                  <div className="p-3 bg-surface-50 dark:bg-surface-100">
+                    <Suspense
+                      fallback={
+                        <div className="p-4 text-xs text-surface-400">Loading filters...</div>
+                      }
+                    >
+                      <FilterPanel
+                        onClose={() => setIsPanelExpanded(false)}
+                        onZoomToFit={handleZoomToFitFilters}
+                      />
+                    </Suspense>
+                  </div>
+                }
+                bookmarksContent={
+                  <div className="p-4 bg-surface-50 dark:bg-surface-100 space-y-3">
+                    <p className="text-xs text-surface-600 dark:text-surface-400">
+                      Save current parcel views, extents, and spatial analysis snapshots to your
+                      project bookmarks.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setBookmarkDialogOpen(true)}
+                      className="w-full text-xs font-semibold cursor-pointer"
+                    >
+                      <Bookmark className="w-3.5 h-3.5 mr-1.5" />
+                      Add New Bookmark
+                    </Button>
+                  </div>
+                }
+                layerPanelContent={
+                  <MapWorkspacePanels
+                    isExpanded={isPanelExpanded}
+                    accordionOpen={accordionOpen}
+                    setAccordionOpen={setAccordionOpen}
+                    activeLayers={activeLayers}
+                    selectedLayerId={selectedLayerId}
+                    onSelectLayer={handleSelectLayer}
+                    onToggleLayer={handleToggleLayer}
+                    onReorderActiveLayers={setActiveLayers}
+                    baseMap={baseMap}
+                    setBaseMap={setBaseMap}
+                    is3DMap={is3DMap}
+                    setIs3DMap={setIs3DMap}
+                    mapTheme={mapTheme}
+                    setMapTheme={setMapTheme}
+                    showHillshade={showHillshade}
+                    setShowHillshade={setShowHillshade}
+                    showProjectPulse={showProjectPulse}
+                    setShowProjectPulse={setShowProjectPulse}
+                    showSuburbChoropleth={showSuburbChoropleth}
+                    setShowSuburbChoropleth={setShowSuburbChoropleth}
+                    suburbChoroplethLoading={suburbChoroplethLoading}
+                    suburbChoroplethError={suburbChoroplethError}
+                    historicalYear={historicalYear}
+                    setHistoricalYear={setHistoricalYear}
+                    layerOpacities={layerOpacities}
+                    onOpacityChange={handleOpacityChange}
+                    crimeCategory={crimeCategory}
+                    setCrimeCategory={setCrimeCategory}
+                    onToggleSpatialBuilder={() => setShowSpatialBuilder(!showSpatialBuilder)}
+                    showSpatialBuilder={showSpatialBuilder}
+                    onToggleGisAgent={() => {
+                      const next = !showGisAgent;
+                      setShowGisAgent(next);
+                      if (next) {
+                        setRightRailTab('agent');
+                        window.dispatchEvent(
+                          new CustomEvent('capewise:hud:exclusive-expand', {
+                            detail: { source: 'gis-agent' },
+                          })
+                        );
+                      }
+                    }}
+                    showGisAgent={showGisAgent}
+                    onCaptureView={handleCaptureView}
+                    onToggleExportDialog={() => setShowExportDialog(!showExportDialog)}
+                    onToggleCollaborationPanel={() =>
+                      setShowCollaborationPanel(!showCollaborationPanel)
+                    }
+                    showCollaborationPanel={showCollaborationPanel}
+                    showMarketChat={showMarketChat}
+                    onToggleMarketChat={() => setShowMarketChat(!showMarketChat)}
+                    showPriceHeatmap={showPriceHeatmap}
+                    onTogglePriceHeatmap={() => setShowPriceHeatmap(!showPriceHeatmap)}
+                    setIsOpenDataModalOpen={setIsOpenDataModalOpen}
+                    setIsSpreadsheetOpen={setIsSpreadsheetOpen}
+                    setBookmarkDialogOpen={setBookmarkDialogOpen}
+                    setIsPanelExpanded={setIsPanelExpanded}
+                    setFilterPanelOpen={setFilterPanelOpen}
+                    setFilterAccordion={() =>
+                      setAccordionOpen((prev) => ({ ...prev, filters: !prev.filters }))
+                    }
+                    onZoomToFitFilters={handleZoomToFitFilters}
+                    drawMode={drawMode}
+                    onSelectDistance={() => {
+                      setDrawMode('line');
+                      setIsToolsOpen(true);
+                    }}
+                    onSelectArea={() => {
+                      setDrawMode('polygon');
+                      setIsMeasuringMode(true);
+                      setIsToolsOpen(true);
+                    }}
+                    onSelectRadius={() => {
+                      setDrawMode('radius');
+                      setIsToolsOpen(true);
+                    }}
+                    onSelectPoint={() => {
+                      setDrawMode('point');
+                      setIsToolsOpen(true);
+                    }}
+                    projects={projects}
+                    annotations={annotations}
+                    selectedDrawingId={selectedDrawingId}
+                    editingNote={editingNote}
+                    drawingAnnotations={drawingAnnotations}
+                    setEditingNote={setEditingNote}
+                    setShowAnnotationEditor={setShowAnnotationEditor}
+                    onSaveAnnotation={handleSaveAnnotation}
+                    onDeleteAnnotation={deleteAnnotation}
+                    onOpenRatesCalculator={openRatesCalculator}
+                  />
+                }
               />
-            }
-          />
-        </Suspense>
-        }
-        mapViewportContent={
-          <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
-            {/* Dynamic Right Offset Helper for Drawer Layering */}
-            {(() => null)()}
-            <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
-              {/* Map title badge. The only visible title on the canvas: the sr-only
+            </Suspense>
+          }
+          mapViewportContent={
+            <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
+              {/* Dynamic Right Offset Helper for Drawer Layering */}
+              {(() => null)()}
+              <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
+                {/* Map title badge. The only visible title on the canvas: the sr-only
                 h1 at the page root names the surface for assistive tech, but a
                 printed or shared screenshot had nothing identifying the map.
                 Sits top-left, clear of the top-centre search strip.
                 Non-interactive, so it needs no touch target. */}
-              <div
-                className={cn(
-                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-center gap-2 rounded-lg border border-surface-200/70 bg-surface-50/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] transition-[left] duration-300",
-                  !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
-                )}
-              >
-                <MapIcon className="h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
-                <span className="truncate text-[11px] font-semibold tracking-tight text-surface-900">
-                  CapeWise — City of Cape Town Spatial Intelligence
-                </span>
-              </div>
-
-              {/* Top Dynamic Morphing Search Zone (idle command bar + tool parameter morphing) */}
-              <MapSearchZone
-                showSpatialBuilder={showSpatialBuilder}
-                setShowSpatialBuilder={setShowSpatialBuilder}
-                onSpatialFiltersApplied={handleSpatialFiltersApplied}
-              />
-
-              {/* Spatial GIS Action Pill & Tool Parameter Zone */}
-              <MapToolsZone
-                spatialSelection={spatialSelection}
-                handleSelectionModeChange={handleSelectionModeChange}
-                drawMode={drawMode}
-                setDrawMode={setDrawMode}
-                showBuffer={showBuffer}
-                setShowBuffer={setShowBuffer}
-                isMeasuringMode={isMeasuringMode}
-                setIsMeasuringMode={setIsMeasuringMode}
-                lassoFeedback={lassoFeedback}
-                isBufferPicking={isBufferPicking}
-                setIsBufferPicking={setIsBufferPicking}
-                isBufferPanelOpen={isBufferPanelOpen}
-                setIsBufferPanelOpen={setIsBufferPanelOpen}
-                parametricBuffer={parametricBuffer}
-                selectedParcelCenter={selectedParcelCenter}
-                intersectionError={intersectionError}
-                setIntersectionError={setIntersectionError}
-                toast={toast}
-                mapRef={mapRef}
-                setIsSpreadsheetOpen={setIsSpreadsheetOpen}
-                similarParcelsState={similarParcelsState}
-                setSimilarParcelsState={setSimilarParcelsState}
-                liveMeasurement={liveMeasurement}
-                setLiveMeasurement={setLiveMeasurement}
-                selectedErf={selectedErf}
-                showGeoprocessing={showGeoprocessing}
-                setShowGeoprocessing={setShowGeoprocessing}
-                centerCoordinate={selectedParcelCenter ?? undefined}
-                activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
-                onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
-                onOpenSpreadsheet={(parcels) => {
-                  setSpreadsheetParcels(parcels);
-                  setIsSpreadsheetOpen(true);
-                }}
-                onCreateDeal={async (dealData) => {
-                  try {
-                    await createDeal(dealData as any);
-                    toast({
-                      title: "Deal Saved to Pipeline",
-                      description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
-                    });
-                  } catch {
-                    window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
-                    toast({
-                      title: "Deal Created From Intersect",
-                      description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
-                    });
-                  }
-                }}
-                getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
-              />
-            
-            {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
-            <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
-              {!webglAvailable ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
-                  <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                    <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
-                      <AlertTriangle className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
-                    <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
-                      CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
-                    </p>
-                    {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 overflow-hidden mb-6">
-                      <svg
-                        className="w-full h-full"
-                        viewBox="0 0 400 240"
-                        xmlns="http://www.w3.org/2000/svg"
-                        role="img"
-                        aria-label="Static Cape Town cadastral preview — WebGL unavailable"
-                      >
-                        <defs>
-                          <linearGradient id="capeGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                            <stop offset="0%" stopColor="#0e98d9" stopOpacity="0.15" />
-                            <stop offset="100%" stopColor="#0e98d9" stopOpacity="0.05" />
-                          </linearGradient>
-                        </defs>
-                        {/* Ocean */}
-                        <rect width="400" height="240" fill="url(#capeGradient)" />
-                        {/* Table Mountain silhouette */}
-                        <path d="M 0 200 Q 60 120 120 160 Q 180 100 240 160 Q 300 100 360 160 L 400 200 Z" fill="#334155" />
-                        {/* Cadastral parcels */}
-                        <g stroke="#0e98d9" strokeWidth="1" fill="none" opacity="0.6">
-                          <rect x="40" y="130" width="50" height="40" />
-                          <rect x="110" y="140" width="50" height="35" />
-                          <rect x="180" y="125" width="50" height="45" />
-                          <rect x="250" y="135" width="50" height="40" />
-                          <rect x="60" y="180" width="50" height="35" />
-                          <rect x="140" y="185" width="50" height="30" />
-                          <rect x="220" y="175" width="50" height="40" />
-                          <rect x="300" y="180" width="50" height="35" />
-                        </g>
-                        {/* Center marker */}
-                        <circle cx="200" cy="160" r="3" fill="#ffffff" />
-                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
-                      </svg>
-                    </div>
-                    <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
-                      Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
-                      hardware acceleration to restore the interactive MapLibre canvas.
-                    </p>
-                    <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                      <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
-                      <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
-                        <li>Ensure hardware acceleration is enabled in your browser settings.</li>
-                        <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
-                        <li>Open this application in a new tab outside of an iframe view.</li>
-                      </ul>
-                    </div>
-                  </div>
+                <div
+                  className={cn(
+                    'hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-center gap-2 rounded-lg border border-surface-200/70 bg-surface-50/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] transition-[left] duration-300',
+                    !isPanelExpanded || isMapFullscreen ? 'left-16' : 'left-4'
+                  )}
+                >
+                  <MapIcon className="h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
+                  <span className="truncate text-[11px] font-semibold tracking-tight text-surface-900">
+                    CapeWise — City of Cape Town Spatial Intelligence
+                  </span>
                 </div>
-              ) : (
-                <MapErrorBoundary fallbackTitle="Map canvas unavailable">
-                  <UnifiedMapContainer
-                    className={cn("w-full h-full relative", isMapMoving && "map-is-moving")}
-                    id="unified-map-wrapper"
-                    onResize={() => {
-                      mapRef.current?.resize();
-                    }}
-                  >
-                  {!canMountMap ? (
-                    <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
-                      <span className="sr-only">Loading interactive map</span>
-                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                    </div>
-                  ) : mapViewportLoadError ? (
-                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
-                      <p className="text-sm text-surface-700 dark:text-surface-800">The interactive map could not load. Check your connection and try again.</p>
-                      <button
-                        type="button"
-                        onClick={retryMapViewportLoad}
-                        className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-5 py-2 text-sm font-semibold text-white hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      >
-                        Retry loading map
-                      </button>
-                    </div>
-                  ) : !mapViewportBundle || !Viewport ? (
-                    <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
-                      <span className="sr-only">Loading interactive map</span>
-                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+
+                {/* Top Dynamic Morphing Search Zone (idle command bar + tool parameter morphing) */}
+                <MapSearchZone
+                  showSpatialBuilder={showSpatialBuilder}
+                  setShowSpatialBuilder={setShowSpatialBuilder}
+                  onSpatialFiltersApplied={handleSpatialFiltersApplied}
+                />
+
+                {/* Spatial GIS Action Pill & Tool Parameter Zone */}
+                <MapToolsZone
+                  spatialSelection={spatialSelection}
+                  handleSelectionModeChange={handleSelectionModeChange}
+                  drawMode={drawMode}
+                  setDrawMode={setDrawMode}
+                  showBuffer={showBuffer}
+                  setShowBuffer={setShowBuffer}
+                  isMeasuringMode={isMeasuringMode}
+                  setIsMeasuringMode={setIsMeasuringMode}
+                  lassoFeedback={lassoFeedback}
+                  isBufferPicking={isBufferPicking}
+                  setIsBufferPicking={setIsBufferPicking}
+                  isBufferPanelOpen={isBufferPanelOpen}
+                  setIsBufferPanelOpen={setIsBufferPanelOpen}
+                  parametricBuffer={parametricBuffer}
+                  selectedParcelCenter={selectedParcelCenter}
+                  intersectionError={intersectionError}
+                  setIntersectionError={setIntersectionError}
+                  toast={toast}
+                  mapRef={mapRef}
+                  setIsSpreadsheetOpen={setIsSpreadsheetOpen}
+                  similarParcelsState={similarParcelsState}
+                  setSimilarParcelsState={setSimilarParcelsState}
+                  liveMeasurement={liveMeasurement}
+                  setLiveMeasurement={setLiveMeasurement}
+                  selectedErf={selectedErf}
+                  showGeoprocessing={showGeoprocessing}
+                  setShowGeoprocessing={setShowGeoprocessing}
+                  centerCoordinate={selectedParcelCenter ?? undefined}
+                  activePolygon={
+                    drawings.find((d) => d.id === selectedDrawingId)?.geometry
+                      ? { geometry: drawings.find((d) => d.id === selectedDrawingId)?.geometry }
+                      : null
+                  }
+                  onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
+                  onOpenSpreadsheet={(parcels) => {
+                    setSpreadsheetParcels(parcels);
+                    setIsSpreadsheetOpen(true);
+                  }}
+                  onCreateDeal={async (dealData) => {
+                    try {
+                      await createDeal(dealData as any);
+                      toast({
+                        title: 'Deal Saved to Pipeline',
+                        description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`,
+                      });
+                    } catch {
+                      window.dispatchEvent(
+                        new CustomEvent('capewise:create-deal', { detail: dealData })
+                      );
+                      toast({
+                        title: 'Deal Created From Intersect',
+                        description: `Dispatched "${dealData.projectName}" to CRM pipeline.`,
+                      });
+                    }
+                  }}
+                  getSelectionFeatures={() =>
+                    collectAllVectorFeatures({ importedLayers, drawings })
+                  }
+                />
+
+                {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
+                <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
+                  {!webglAvailable ? (
+                    <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
+                      <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
+                        <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
+                          <AlertTriangle className="h-5 w-5" />
+                        </div>
+                        <h3 className="text-sm font-bold text-surface-900 mb-2">
+                          WebGL Graphics Acceleration Required
+                        </h3>
+                        <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
+                          CapeWise GIS maps require WebGL2 hardware acceleration. Your current
+                          environment does not support it.
+                        </p>
+                        {/* Static SVG Cape Town cadastral preview */}
+                        <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 overflow-hidden mb-6">
+                          <svg
+                            className="w-full h-full"
+                            viewBox="0 0 400 240"
+                            xmlns="http://www.w3.org/2000/svg"
+                            role="img"
+                            aria-label="Static Cape Town cadastral preview — WebGL unavailable"
+                          >
+                            <defs>
+                              <linearGradient id="capeGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" stopColor="#0e98d9" stopOpacity="0.15" />
+                                <stop offset="100%" stopColor="#0e98d9" stopOpacity="0.05" />
+                              </linearGradient>
+                            </defs>
+                            {/* Ocean */}
+                            <rect width="400" height="240" fill="url(#capeGradient)" />
+                            {/* Table Mountain silhouette */}
+                            <path
+                              d="M 0 200 Q 60 120 120 160 Q 180 100 240 160 Q 300 100 360 160 L 400 200 Z"
+                              fill="#334155"
+                            />
+                            {/* Cadastral parcels */}
+                            <g stroke="#0e98d9" strokeWidth="1" fill="none" opacity="0.6">
+                              <rect x="40" y="130" width="50" height="40" />
+                              <rect x="110" y="140" width="50" height="35" />
+                              <rect x="180" y="125" width="50" height="45" />
+                              <rect x="250" y="135" width="50" height="40" />
+                              <rect x="60" y="180" width="50" height="35" />
+                              <rect x="140" y="185" width="50" height="30" />
+                              <rect x="220" y="175" width="50" height="40" />
+                              <rect x="300" y="180" width="50" height="35" />
+                            </g>
+                            {/* Center marker */}
+                            <circle cx="200" cy="160" r="3" fill="#ffffff" />
+                            <text
+                              x="200"
+                              y="175"
+                              font-family="monospace"
+                              font-size="10"
+                              fill="#0e98d9"
+                              text-anchor="middle"
+                            >
+                              18.4241° E · 33.9249° S
+                            </text>
+                          </svg>
+                        </div>
+                        <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
+                          Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable
+                          WebGL2 hardware acceleration to restore the interactive MapLibre canvas.
+                        </p>
+                        <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
+                          <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">
+                            Recommended Steps
+                          </h4>
+                          <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
+                            <li>
+                              Ensure hardware acceleration is enabled in your browser settings.
+                            </li>
+                            <li>
+                              Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla
+                              Firefox, Microsoft Edge).
+                            </li>
+                            <li>Open this application in a new tab outside of an iframe view.</li>
+                          </ul>
+                        </div>
+                      </div>
                     </div>
                   ) : (
-                    <Suspense fallback={
-                      <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
-                        <span className="sr-only">Loading interactive map</span>
-                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                      </div>
-                    }>
-                      <Viewport
-                        bridge={mapRef.current}
-                        id="map-canvas"
-                        attributionControl={true}
-                        padding={dynamicCameraPadding}
-                        preserveDrawingBuffer={true}
-                        initialViewState={initialViewStateRef.current}
-                      onMove={onMove}
-                      onMoveEnd={onMoveEnd}
-                      onMouseMove={handleMapMouseMove}
-                    onMouseLeave={handleViewportMouseLeave}
-                    onLoad={handleViewportLoad}
-                    terrain={terrainSpecification}
-                    onContextMenu={handleViewportContextMenu}
-                    onIdle={handleViewportIdle}
-                    onError={handleViewportError}
-                    mapStyle={mapStyle}
-                    interactiveLayerIds={memoizedInteractiveLayerIds}
-              onMouseOut={handleViewportMouseOut}
-              onClick={handleViewportClick}
+                    <MapErrorBoundary fallbackTitle="Map canvas unavailable">
+                      <UnifiedMapContainer
+                        className={cn('w-full h-full relative', isMapMoving && 'map-is-moving')}
+                        id="unified-map-wrapper"
+                        onResize={() => {
+                          mapRef.current?.resize();
+                        }}
+                      >
+                        {!canMountMap ? (
+                          <div
+                            role="status"
+                            aria-live="polite"
+                            className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200"
+                          >
+                            <span className="sr-only">Loading interactive map</span>
+                            <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                          </div>
+                        ) : mapViewportLoadError ? (
+                          <div
+                            role="alert"
+                            className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200"
+                          >
+                            <p className="text-sm text-surface-700 dark:text-surface-800">
+                              The interactive map could not load. Check your connection and try
+                              again.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={retryMapViewportLoad}
+                              className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-5 py-2 text-sm font-semibold text-white hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            >
+                              Retry loading map
+                            </button>
+                          </div>
+                        ) : !mapViewportBundle || !Viewport ? (
+                          <div
+                            role="status"
+                            aria-live="polite"
+                            className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200"
+                          >
+                            <span className="sr-only">Loading interactive map</span>
+                            <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                          </div>
+                        ) : (
+                          <Suspense
+                            fallback={
+                              <div
+                                role="status"
+                                aria-live="polite"
+                                className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200"
+                              >
+                                <span className="sr-only">Loading interactive map</span>
+                                <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                              </div>
+                            }
+                          >
+                            <Viewport
+                              bridge={mapRef.current}
+                              id="map-canvas"
+                              attributionControl={true}
+                              padding={dynamicCameraPadding}
+                              preserveDrawingBuffer={true}
+                              initialViewState={initialViewStateRef.current}
+                              onMove={onMove}
+                              onMoveEnd={onMoveEnd}
+                              onMouseMove={handleMapMouseMove}
+                              onMouseLeave={handleViewportMouseLeave}
+                              onLoad={handleViewportLoad}
+                              terrain={terrainSpecification}
+                              onContextMenu={handleViewportContextMenu}
+                              onIdle={handleViewportIdle}
+                              onError={handleViewportError}
+                              mapStyle={mapStyle}
+                              interactiveLayerIds={memoizedInteractiveLayerIds}
+                              onMouseOut={handleViewportMouseOut}
+                              onClick={handleViewportClick}
 
-        style={{ width: "100%", height: "100%" }}
-      >
-        {isMapReady && (
-          <>
-            {basemapMounted && (
-            <>
-            <Source 
-              id="open-mapgl-basemap" 
-          type="raster" 
-          tiles={[
-            baseMap === 'satellite' || baseMap === 'hybrid'
-              ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-              : baseMap === 'terrain'
-              ? "https://tile.opentopomap.org/{z}/{x}/{y}.png"
-              : mapTheme === 'dark-intelligence' || baseMap === 'dark'
-              ? "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
-              : baseMap === 'streets'
-              ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
-              : "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
-          ]} 
-          tileSize={256} 
-          maxzoom={19}
-          attribution={
-            baseMap === 'terrain'
-              ? '© OpenTopoMap (CC-BY-SA)'
-              : '© Esri, Maxar, Earthstar Geographics'
-          }
-        >
-          <Layer 
-            id="open-mapgl-basemap-layer" 
-            type="raster" 
-            paint={{ 
-              "raster-opacity": 1,
-              "raster-saturation": themeConfig.basemapSaturation || 0,
-              "raster-contrast": themeConfig.basemapContrast || 0,
-              "raster-brightness-max": themeConfig.basemapBrightness || 1
-            }} 
-          />
-        </Source>
+                              style={{ width: '100%', height: '100%' }}
+                            >
+                              {isMapReady && (
+                                <>
+                                  {basemapMounted && (
+                                    <>
+                                      <Source
+                                        id="open-mapgl-basemap"
+                                        type="raster"
+                                        tiles={[
+                                          baseMap === 'satellite' || baseMap === 'hybrid'
+                                            ? 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+                                            : baseMap === 'terrain'
+                                              ? 'https://tile.opentopomap.org/{z}/{x}/{y}.png'
+                                              : mapTheme === 'dark-intelligence' ||
+                                                  baseMap === 'dark'
+                                                ? 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+                                                : baseMap === 'streets'
+                                                  ? 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+                                                  : 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+                                        ]}
+                                        tileSize={256}
+                                        maxzoom={19}
+                                        attribution={
+                                          baseMap === 'terrain'
+                                            ? '© OpenTopoMap (CC-BY-SA)'
+                                            : '© Esri, Maxar, Earthstar Geographics'
+                                        }
+                                      >
+                                        <Layer
+                                          id="open-mapgl-basemap-layer"
+                                          type="raster"
+                                          paint={{
+                                            'raster-opacity': 1,
+                                            'raster-saturation': themeConfig.basemapSaturation || 0,
+                                            'raster-contrast': themeConfig.basemapContrast || 0,
+                                            'raster-brightness-max':
+                                              themeConfig.basemapBrightness || 1,
+                                          }}
+                                        />
+                                      </Source>
 
-        {baseMap === 'hybrid' && (
-          <Source
-            id="open-mapgl-hybrid-labels"
-            type="raster"
-            tiles={["https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"]}
-            tileSize={256}
-            maxzoom={19}
-            attribution="© Esri, Maxar, Earthstar Geographics"
-          >
-            <Layer
-              id="open-mapgl-hybrid-labels-layer"
-              type="raster"
-              paint={{
-                "raster-opacity": 0.85
-              }}
-            />
-          </Source>
-        )}
-            </>
-            )}
-
-        {/* Project Mask Layer */}
-        {projectMaskGeoJson && (
-          <Source id="project-mask-src" type="geojson" data={projectMaskGeoJson}>
-            <Layer
-              id="project-mask-layer"
-              type="fill"
-              paint={{
-                'fill-color': '#0f172a',
-                'fill-opacity': 0.65
-              }}
-            />
-          </Source>
-        )}
-
-        {/* Base Map AWS DEM terrain tiles for 3D/Hillshade rendering */}
-        {(showHillshade || is3DMap) && (
-          <Source
-              id="aws-terrarium"
-              type="raster-dem"
-              tiles={["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"]}
-              encoding="terrarium"
-              tileSize={256}
-              maxzoom={15}
-          >
-            {showHillshade && (
-               <Layer
-                  id="hillshade-layer"
-                  type="hillshade"
-                  paint={{
-                      "hillshade-shadow-color": "#475569",
-                      "hillshade-highlight-color": "#ffffff",
-                      "hillshade-accent-color": "#cbd5e1"
-                  }}
-               />
-            )}
-          </Source>
-        )}
-
-        {historicalYear !== null && (
-          <React.Fragment key={`ee-historical-${historicalYear}`}>
-            <Source 
-              id={`ee-historical-${historicalYear}`} 
-              type="raster" 
-              tiles={[`/api/earth-engine/tiles/${historicalYear}/{z}/{x}/{y}`]} 
-              tileSize={256} 
-              maxzoom={14}
-            >
-              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={historicalRasterPaint} />
-            </Source>
-          </React.Fragment>
-        )}
-
-        {/* Topographic Contours Layer */}
-        {activeLayers.includes('contours') && (
-          <Source
-            id="contours-src"
-            type="vector"
-            tiles={[resolveApiUrl("/api/tiles/contours/{z}/{x}/{y}.pbf")]}
-            minzoom={10}
-            maxzoom={20}
-          >
-            <Layer
-              id="contours-lines"
-              type="line"
-              source-layer="Contours"
-              paint={{
-                'line-color': '#059669',
-                'line-width': 1.2,
-                'line-opacity': 0.6
-              }}
-            />
-          </Source>
-        )}
-        
-        {/* User Location */}
-        {userLocation && (
-          <Source id="user-location-src" type="geojson" data={{
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: userLocation },
-            properties: {}
-          }}>
-            <Layer
-              id="user-location-halo"
-              type="circle"
-              paint={{
-                'circle-radius': 12,
-                'circle-color': '#3b82f6',
-                'circle-opacity': 0.2,
-                'circle-stroke-width': 2,
-                'circle-stroke-color': '#3b82f6'
-              }}
-            />
-            <Layer
-              id="user-location-point"
-              type="circle"
-              paint={{
-                'circle-radius': 6,
-                'circle-color': '#3b82f6',
-                'circle-stroke-width': 2,
-                'circle-stroke-color': '#ffffff'
-              }}
-            />
-          </Source>
-        )}
-
-        {/* Hover Highlight */}
-        {hoveredFeature && (
-          <Source id="hover-highlight-src" type="geojson" data={hoveredFeature}>
-            <Layer
-              id="hover-highlight-layer"
-              type="line"
-              paint={{
-                'line-color': '#f59e0b',
-                'line-width': 3,
-                'line-opacity': 1,
-                'line-dasharray': [2, 2]
-              }}
-            />
-          </Source>
-        )}
-
-        {/* Selection Highlight */}
-        {selectedErf?.geometry && (
-          <Source id="selection-highlight-src" type="geojson" data={{
-            type: 'Feature',
-            geometry: selectedErf.geometry as any,
-            properties: {}
-          }}>
-            <Layer
-              id="selection-highlight-layer"
-              type="line"
-              paint={{
-                'line-color': '#ef4444',
-                'line-width': 4,
-                'line-opacity': 1
-              }}
-            />
-            <Layer
-              id="selection-highlight-fill"
-              type="fill"
-              paint={{
-                'fill-color': '#ef4444',
-                'fill-opacity': 0.1
-              }}
-            />
-          </Source>
-        )}
-
-        {/* Similar Parcels Highlight Overlay */}
-        {similarParcelsState && similarParcelsState.matches.length > 0 && (
-          <>
-          {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
-            <div
-              role="status"
-              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
-            >
-              Simulated Fixture Geometry — Not Official Deeds/CMA Sales
-            </div>
-          )}
-          <Source id="similar-parcels-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: similarParcelsState.matches.map(m => ({
-              type: 'Feature',
-              geometry: m.geometry,
-              properties: {
-                erfNo: m.erfNo,
-                similarityScore: m.similarityScore,
-                zoning: m.zoning
-              }
-            }))
-          }}>
-            <Layer
-              id="similar-parcels-fill"
-              type="fill"
-              paint={{
-                'fill-color': '#f59e0b',
-                'fill-opacity': 0.35
-              }}
-            />
-            <Layer
-              id="similar-parcels-line"
-              type="line"
-              paint={{
-                'line-color': '#f59e0b',
-                'line-width': 3.5,
-                'line-dasharray': [2, 1]
-              }}
-            />
-          </Source>
-          </>
-        )}
-
-        {/* Similar Parcels Markers / Badges */}
-        {similarParcelsState?.matches.map(m => (
-          <Marker key={`similar-marker-${m.id}`} longitude={m.lngLat[0]} latitude={m.lngLat[1]} anchor="center">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
-              }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 dark:text-surface-100 border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
-              title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
-            >
-              <span>ERF {m.erfNo}</span>
-              <span className="text-state-warning tabular-nums">{m.similarityScore}%</span>
-            </button>
-          </Marker>
-        ))}
-
-        {isMapReady && (
-          <Suspense fallback={null}>
-            <SourceManager 
-               sources={sourceManagerSources} 
-               activeLayerIds={sourceManagerActiveLayers} 
-               layerOpacities={layerOpacities}
-               themeConfig={themeConfig}
-            />
-          </Suspense>
-        )}
-
-        {/* Dynamic Custom Sources (e.g. from URL) */}
-        {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => {
-          const opacity = layerOpacities[source.id] ?? 1;
-          return (
-          <Source key={source.id} id={source.id} type="geojson" data={source.url}>
-            <Layer 
-              id={`${source.id}-fill`} 
-              type="fill" 
-              filter={["==", "$type", "Polygon"]}
-              paint={{"fill-color": "#4f46e5", "fill-opacity": 0.3 * opacity}} 
-            />
-            <Layer 
-              id={`${source.id}-line`} 
-              type="line" 
-              filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-              paint={{"line-color": "#4f46e5", "line-width": 2, "line-opacity": opacity}} 
-            />
-            <Layer 
-              id={`${source.id}-circle`} 
-              type="circle" 
-              filter={["==", "$type", "Point"]}
-              paint={{"circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": opacity}} 
-            />
-          </Source>
-          );
-        })}
-
-        {showProjectPulse && (
-          <Suspense fallback={null}>
-            <ProjectPulseLayer visible={showProjectPulse} />
-          </Suspense>
-        )}
-        {showSuburbScan && (
-          <Suspense fallback={null}>
-            <SuburbScanLayer visible={showSuburbScan} />
-          </Suspense>
-        )}
-        {isMapReady && showSuburbChoropleth && (
-          <Suspense fallback={null}>
-            <SuburbChoroplethLayer
-               features={suburbChoroplethFeatures}
-               metric={suburbChoroplethMetric}
-              mapRef={mapRef}
-            />
-          </Suspense>
-        )}
-        {/* Sectional title units (PBI-015): clustered unit markers over the
+                                      {baseMap === 'hybrid' && (
+                                        <Source
+                                          id="open-mapgl-hybrid-labels"
+                                          type="raster"
+                                          tiles={[
+                                            'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+                                          ]}
+                                          tileSize={256}
+                                          maxzoom={19}
+                                          attribution="© Esri, Maxar, Earthstar Geographics"
+                                        >
+                                          <Layer
+                                            id="open-mapgl-hybrid-labels-layer"
+                                            type="raster"
+                                            paint={{
+                                              'raster-opacity': 0.85,
+                                            }}
+                                          />
+                                        </Source>
+                                      )}
+                                    </>
+                                  )}
+                                  {/* Project Mask Layer */}
+                                  {projectMaskGeoJson && (
+                                    <Source
+                                      id="project-mask-src"
+                                      type="geojson"
+                                      data={projectMaskGeoJson}
+                                    >
+                                      <Layer
+                                        id="project-mask-layer"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': '#0f172a',
+                                          'fill-opacity': 0.65,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* Base Map AWS DEM terrain tiles for 3D/Hillshade rendering */}
+                                  {(showHillshade || is3DMap) && (
+                                    <Source
+                                      id="aws-terrarium"
+                                      type="raster-dem"
+                                      tiles={[
+                                        'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+                                      ]}
+                                      encoding="terrarium"
+                                      tileSize={256}
+                                      maxzoom={15}
+                                    >
+                                      {showHillshade && (
+                                        <Layer
+                                          id="hillshade-layer"
+                                          type="hillshade"
+                                          paint={{
+                                            'hillshade-shadow-color': '#475569',
+                                            'hillshade-highlight-color': '#ffffff',
+                                            'hillshade-accent-color': '#cbd5e1',
+                                          }}
+                                        />
+                                      )}
+                                    </Source>
+                                  )}
+                                  {historicalYear !== null && (
+                                    <React.Fragment key={`ee-historical-${historicalYear}`}>
+                                      <Source
+                                        id={`ee-historical-${historicalYear}`}
+                                        type="raster"
+                                        tiles={[
+                                          `/api/earth-engine/tiles/${historicalYear}/{z}/{x}/{y}`,
+                                        ]}
+                                        tileSize={256}
+                                        maxzoom={14}
+                                      >
+                                        <Layer
+                                          id={`ee-historical-layer-${historicalYear}`}
+                                          type="raster"
+                                          paint={historicalRasterPaint}
+                                        />
+                                      </Source>
+                                    </React.Fragment>
+                                  )}
+                                  {/* Topographic Contours Layer */}
+                                  {activeLayers.includes('contours') && (
+                                    <Source
+                                      id="contours-src"
+                                      type="vector"
+                                      tiles={[resolveApiUrl('/api/tiles/contours/{z}/{x}/{y}.pbf')]}
+                                      minzoom={10}
+                                      maxzoom={20}
+                                    >
+                                      <Layer
+                                        id="contours-lines"
+                                        type="line"
+                                        source-layer="Contours"
+                                        paint={{
+                                          'line-color': '#059669',
+                                          'line-width': 1.2,
+                                          'line-opacity': 0.6,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* User Location */}
+                                  {userLocation && (
+                                    <Source
+                                      id="user-location-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'Feature',
+                                        geometry: { type: 'Point', coordinates: userLocation },
+                                        properties: {},
+                                      }}
+                                    >
+                                      <Layer
+                                        id="user-location-halo"
+                                        type="circle"
+                                        paint={{
+                                          'circle-radius': 12,
+                                          'circle-color': '#3b82f6',
+                                          'circle-opacity': 0.2,
+                                          'circle-stroke-width': 2,
+                                          'circle-stroke-color': '#3b82f6',
+                                        }}
+                                      />
+                                      <Layer
+                                        id="user-location-point"
+                                        type="circle"
+                                        paint={{
+                                          'circle-radius': 6,
+                                          'circle-color': '#3b82f6',
+                                          'circle-stroke-width': 2,
+                                          'circle-stroke-color': '#ffffff',
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* Hover Highlight */}
+                                  {hoveredFeature && (
+                                    <Source
+                                      id="hover-highlight-src"
+                                      type="geojson"
+                                      data={hoveredFeature}
+                                    >
+                                      <Layer
+                                        id="hover-highlight-layer"
+                                        type="line"
+                                        paint={{
+                                          'line-color': '#f59e0b',
+                                          'line-width': 3,
+                                          'line-opacity': 1,
+                                          'line-dasharray': [2, 2],
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* Selection Highlight */}
+                                  {selectedErf?.geometry && (
+                                    <Source
+                                      id="selection-highlight-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'Feature',
+                                        geometry: selectedErf.geometry as any,
+                                        properties: {},
+                                      }}
+                                    >
+                                      <Layer
+                                        id="selection-highlight-layer"
+                                        type="line"
+                                        paint={{
+                                          'line-color': '#ef4444',
+                                          'line-width': 4,
+                                          'line-opacity': 1,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="selection-highlight-fill"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': '#ef4444',
+                                          'fill-opacity': 0.1,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* Similar Parcels Highlight Overlay */}
+                                  {similarParcelsState &&
+                                    similarParcelsState.matches.length > 0 && (
+                                      <>
+                                        {similarParcelsState.matches.some((m) =>
+                                          String(m.id).startsWith('synth-erf-')
+                                        ) && (
+                                          <div
+                                            role="status"
+                                            className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
+                                          >
+                                            Simulated Fixture Geometry — Not Official Deeds/CMA
+                                            Sales
+                                          </div>
+                                        )}
+                                        <Source
+                                          id="similar-parcels-src"
+                                          type="geojson"
+                                          data={{
+                                            type: 'FeatureCollection',
+                                            features: similarParcelsState.matches.map((m) => ({
+                                              type: 'Feature',
+                                              geometry: m.geometry,
+                                              properties: {
+                                                erfNo: m.erfNo,
+                                                similarityScore: m.similarityScore,
+                                                zoning: m.zoning,
+                                              },
+                                            })),
+                                          }}
+                                        >
+                                          <Layer
+                                            id="similar-parcels-fill"
+                                            type="fill"
+                                            paint={{
+                                              'fill-color': '#f59e0b',
+                                              'fill-opacity': 0.35,
+                                            }}
+                                          />
+                                          <Layer
+                                            id="similar-parcels-line"
+                                            type="line"
+                                            paint={{
+                                              'line-color': '#f59e0b',
+                                              'line-width': 3.5,
+                                              'line-dasharray': [2, 1],
+                                            }}
+                                          />
+                                        </Source>
+                                      </>
+                                    )}
+                                  {/* Similar Parcels Markers / Badges */}
+                                  {similarParcelsState?.matches.map((m) => (
+                                    <Marker
+                                      key={`similar-marker-${m.id}`}
+                                      longitude={m.lngLat[0]}
+                                      latitude={m.lngLat[1]}
+                                      anchor="center"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          mapRef.current?.flyTo({
+                                            center: m.lngLat,
+                                            zoom: 17.5,
+                                            duration: 1200,
+                                          });
+                                        }}
+                                        className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 dark:text-surface-100 border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+                                        title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
+                                      >
+                                        <span>ERF {m.erfNo}</span>
+                                        <span className="text-state-warning tabular-nums">
+                                          {m.similarityScore}%
+                                        </span>
+                                      </button>
+                                    </Marker>
+                                  ))}
+                                  {isMapReady && (
+                                    <Suspense fallback={null}>
+                                      <SourceManager
+                                        sources={sourceManagerSources}
+                                        activeLayerIds={sourceManagerActiveLayers}
+                                        layerOpacities={layerOpacities}
+                                        themeConfig={themeConfig}
+                                      />
+                                    </Suspense>
+                                  )}
+                                  {/* Dynamic Custom Sources (e.g. from URL) */}
+                                  {customSources
+                                    .filter(
+                                      (s) => s.type === 'geojson' && activeLayers.includes(s.id)
+                                    )
+                                    .map((source) => {
+                                      const opacity = layerOpacities[source.id] ?? 1;
+                                      return (
+                                        <Source
+                                          key={source.id}
+                                          id={source.id}
+                                          type="geojson"
+                                          data={source.url}
+                                        >
+                                          <Layer
+                                            id={`${source.id}-fill`}
+                                            type="fill"
+                                            filter={['==', '$type', 'Polygon']}
+                                            paint={{
+                                              'fill-color': '#4f46e5',
+                                              'fill-opacity': 0.3 * opacity,
+                                            }}
+                                          />
+                                          <Layer
+                                            id={`${source.id}-line`}
+                                            type="line"
+                                            filter={[
+                                              'any',
+                                              ['==', '$type', 'Polygon'],
+                                              ['==', '$type', 'LineString'],
+                                            ]}
+                                            paint={{
+                                              'line-color': '#4f46e5',
+                                              'line-width': 2,
+                                              'line-opacity': opacity,
+                                            }}
+                                          />
+                                          <Layer
+                                            id={`${source.id}-circle`}
+                                            type="circle"
+                                            filter={['==', '$type', 'Point']}
+                                            paint={{
+                                              'circle-radius': 5,
+                                              'circle-color': '#4f46e5',
+                                              'circle-opacity': opacity,
+                                            }}
+                                          />
+                                        </Source>
+                                      );
+                                    })}
+                                  {showProjectPulse && (
+                                    <Suspense fallback={null}>
+                                      <ProjectPulseLayer visible={showProjectPulse} />
+                                    </Suspense>
+                                  )}
+                                  {showSuburbScan && (
+                                    <Suspense fallback={null}>
+                                      <SuburbScanLayer visible={showSuburbScan} />
+                                    </Suspense>
+                                  )}
+                                  {isMapReady && showSuburbChoropleth && (
+                                    <Suspense fallback={null}>
+                                      <SuburbChoroplethLayer
+                                        features={suburbChoroplethFeatures}
+                                        metric={suburbChoroplethMetric}
+                                        mapRef={mapRef}
+                                      />
+                                    </Suspense>
+                                  )}
+                                  {/* Sectional title units (PBI-015): clustered unit markers over the
             selected parent erf. Renders only when the parcel resolves a scheme
             for this tenant (seeded on first sign-in) and the roster is
             Pro-gated; clicking a marker opens the unit detail in the drawer. */}
-        {sectionalSchemeRecord && selectedErf && (
-          <Suspense fallback={null}>
-            <SectionalUnitsLayer
-              visible={sectionalRosterPro}
-              units={sectionalUnits}
-              parentErfId={String(selectedErf.id)}
-              onUnitSelect={() => {
-                setDrawerOpen(true);
-                setRightDrawerTab('scheme-units' as unknown as RightDetailDrawerTab);
-              }}
-            />
-          </Suspense>
-        )}
-        {/* Official CoCT suburb boundaries — default-on, independently toggleable.
+                                  {sectionalSchemeRecord && selectedErf && (
+                                    <Suspense fallback={null}>
+                                      <SectionalUnitsLayer
+                                        visible={sectionalRosterPro}
+                                        units={sectionalUnits}
+                                        parentErfId={String(selectedErf.id)}
+                                        onUnitSelect={() => {
+                                          setDrawerOpen(true);
+                                          setRightDrawerTab(
+                                            'scheme-units' as unknown as RightDetailDrawerTab
+                                          );
+                                        }}
+                                      />
+                                    </Suspense>
+                                  )}
+                                  {/* Official CoCT suburb boundaries — default-on, independently toggleable.
             Queryable-only (no source contract): geometry arrives at runtime through
             /api/proxy from the municipal suburbs FeatureServer. */}
-        {activeLayers.includes('suburb_boundaries') && (
-          <Suspense fallback={null}>
-            <SuburbBoundaryLayer
-              visible={activeLayers.includes('suburb_boundaries')}
-              bbox={viewportBBox}
-              themeKey={mapTheme}
-            />
-          </Suspense>
-        )}
-        {/* Street address numbers (ODP_SPLIT_6/layer 1) — clustered point layer.
+                                  {activeLayers.includes('suburb_boundaries') && (
+                                    <Suspense fallback={null}>
+                                      <SuburbBoundaryLayer
+                                        visible={activeLayers.includes('suburb_boundaries')}
+                                        bbox={viewportBBox}
+                                        themeKey={mapTheme}
+                                      />
+                                    </Suspense>
+                                  )}
+                                  {/* Street address numbers (ODP_SPLIT_6/layer 1) — clustered point layer.
             Server-side spatial query around viewport center + client-side clustering
             (60px radius, breakout at zoom 14). */}
-        {activeLayers.includes('address_points') && (
-          <Suspense fallback={null}>
-            <AddressPointLayer
-              visible={activeLayers.includes('address_points')}
-              center={[viewState.longitude, viewState.latitude]}
-              radiusM={2000}
-            />
-          </Suspense>
-        )}
-        {/* Dynamic Property Price & Valuation Heatmap Layer */}        {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
-          <Source
-            id="price-valuation-heatmap-source"
-            type="geojson"
-            data={
-              heatmapGeoJSON || {
-                type: 'FeatureCollection',
-                features: CADASTRE_PARCELS_STORE.map((p) => ({
-                  type: 'Feature',
-                  geometry: {
-                    type: 'Point',
-                    coordinates: [p.center.lng, p.center.lat],
-                  },
-                  properties: {
-                    valuation: p.valuationZar,
-                    weight: Math.min(1, Math.max(0.1, p.valuationZar / 10000000)),
-                  },
-                })),
-              }
-            }
-          >
-            <Layer 
-              id="price-valuation-heatmap-layer"
-              type="heatmap"
-              paint={{
-                'heatmap-weight': [
-                  'interpolate',
-                  ['linear'],
-                  ['get', 'valuation'],
-                  0, 0,
-                  10000000, 1
-                ],
-                'heatmap-intensity': [
-                  'interpolate',
-                  ['linear'],
-                  ['zoom'],
-                  0, 1,
-                  15, 3
-                ],
-                'heatmap-color': [
-                  'interpolate',
-                  ['linear'],
-                  ['heatmap-density'],
-                  0, 'rgba(33,102,172,0)',
-                  0.2, 'rgb(103,169,207)',
-                  0.4, 'rgb(209,229,240)',
-                  0.6, 'rgb(253,219,199)',
-                  0.8, 'rgb(239,138,98)',
-                  1, 'rgb(178,24,43)'
-                ],
-                'heatmap-radius': [
-                  'interpolate',
-                  ['linear'],
-                  ['zoom'],
-                  0, 6,
-                  15, 35
-                ],
-                'heatmap-opacity': 0.85
-              } as any}
-            />
-            <Layer
-              id="price-valuation-point-layer"
-              type="circle"
-              minzoom={14}
-              paint={{
-                'circle-radius': 6,
-                'circle-color': [
-                  'step',
-                  ['get', 'valuation'],
-                  '#0e98d9',
-                  2000000, '#10b981',
-                  5000000, '#f59e0b',
-                  8000000, '#ef4444'
-                ],
-                'circle-stroke-width': 1.5,
-                'circle-stroke-color': '#ffffff'
-              } as any}
-            />
-          </Source>
-        )}
-
-        {/* Map Intelligence Layers */}
-        {activeLayers.includes('development_applications') && (
-          <Source id="dev-apps-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: {
-                  id: 'dev-1',
-                  title: 'High-Density Residential Block GB5 Rezoning',
-                  status: 'Under Assessment',
-                  applicant: 'Redefine Acquisitions',
-                  dateSubmitted: '2026-03-12',
-                  description: 'Rezoning application to merge 3 single residential erven into a consolidated 8-story block.'
-                },
-                geometry: { type: 'Point', coordinates: [18.4682, -33.9812] }
-              },
-              {
-                type: 'Feature',
-                properties: {
-                  id: 'dev-2',
-                  title: 'Mixed-Use Retail & Office Tower',
-                  status: 'Public Comment Phase',
-                  applicant: 'Growthpoint Ltd',
-                  dateSubmitted: '2026-05-18',
-                  description: 'Proposed 15-story mixed use tower with active retail ground level and premium workspace units.'
-                },
-                geometry: { type: 'Point', coordinates: [18.4231, -33.9184] }
-              },
-              {
-                type: 'Feature',
-                properties: {
-                  id: 'dev-3',
-                  title: 'BELMONT Student Housing Appeal',
-                  status: 'Appeals Tribunal',
-                  applicant: 'Sectional Title Trustees',
-                  dateSubmitted: '2026-01-22',
-                  description: 'Application to relax rear and boundary side setback regulations to allow R500/mo student accommodation.'
-                },
-                geometry: { type: 'Point', coordinates: [18.4651, -33.9682] }
-              }
-            ]
-          }}>
-             <Layer 
-               id="dev-apps-circle-marker"
-               type="circle"
-               paint={{
-                 'circle-radius': 8,
-                 'circle-color': '#f59e0b',
-                 'circle-stroke-width': 2,
-                 'circle-stroke-color': '#fff',
-                 'circle-opacity': 0.95
-               }}
-             />
-          </Source>
-        )}
-
-        {activeLayers.includes('crime_heatmap') && (
-          <Source id="crime-heatmap-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: {
-                   suburb: 'Claremont',
-                   crimeRate: crimeCategory === 'burglary' ? 68 : crimeCategory === 'contact' ? 42 : 79,
-                },
-                geometry: { type: 'Point', coordinates: [18.4650, -33.9800] }
-              },
-              {
-                type: 'Feature',
-                properties: {
-                   suburb: 'Green Point',
-                   crimeRate: crimeCategory === 'burglary' ? 32 : crimeCategory === 'contact' ? 18 : 55,
-                },
-                geometry: { type: 'Point', coordinates: [18.4050, -33.9080] }
-              },
-              {
-                type: 'Feature',
-                properties: {
-                   suburb: 'Rondebosch',
-                   crimeRate: crimeCategory === 'burglary' ? 82 : crimeCategory === 'contact' ? 51 : 94,
-                },
-                geometry: { type: 'Point', coordinates: [18.4600, -33.9600] }
-              },
-              {
-                type: 'Feature',
-                properties: {
-                   suburb: 'Cape Town CBD',
-                   crimeRate: crimeCategory === 'burglary' ? 95 : crimeCategory === 'contact' ? 88 : 120,
-                },
-                geometry: { type: 'Point', coordinates: [18.4200, -33.9250] }
-              },
-              {
-                type: 'Feature',
-                properties: {
-                   suburb: 'Sea Point',
-                   crimeRate: crimeCategory === 'burglary' ? 24 : crimeCategory === 'contact' ? 15 : 40,
-                },
-                geometry: { type: 'Point', coordinates: [18.3900, -33.9200] }
-              }
-            ]
-          }}>
-             <Layer 
-               id="crime-circles-layer"
-               type="circle"
-               paint={{
-                 'circle-radius': [
-                   'interpolate', ['linear'], ['get', 'crimeRate'],
-                   10, 25,
-                   120, 75
-                 ],
-                 'circle-color': [
-                   'interpolate', ['linear'], ['get', 'crimeRate'],
-                   15, 'rgba(234, 179, 8, 0.4)',
-                   55, 'rgba(249, 115, 22, 0.5)',
-                   95, 'rgba(239, 68, 68, 0.6)'
-                 ],
-                 'circle-stroke-width': 1.5,
-                 'circle-stroke-color': '#ffffff',
-                 'circle-opacity': 0.8
-               }}
-             />
-          </Source>
-        )}
-
-        {activeLayers.includes('solar_potential') && (
-          <Source id="solar-potential-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: { yield: 'Outstanding' },
-                geometry: { type: 'Point', coordinates: [18.4682, -33.9812] }
-              },
-              {
-                type: 'Feature',
-                properties: { yield: 'High' },
-                geometry: { type: 'Point', coordinates: [18.4231, -33.9184] }
-              },
-              {
-                type: 'Feature',
-                properties: { yield: 'Moderate' },
-                geometry: { type: 'Point', coordinates: [18.4651, -33.9682] }
-              }
-            ]
-          }}>
-             <Layer 
-               id="solar-circles-layer"
-               type="circle"
-               paint={{
-                 'circle-radius': 14,
-                 'circle-color': '#eab308',
-                 'circle-opacity': 0.55,
-                 'circle-stroke-width': 2.5,
-                 'circle-stroke-color': '#fef08a'
-               }}
-             />
-          </Source>
-        )}
-
-        {activeLayers.includes('shared_annotations') && (
-          <Source id="shared-annotations-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: { title: 'Acquisition Target' },
-                geometry: { type: 'Point', coordinates: [18.4699, -33.9805] }
-              }
-            ]
-          }}>
-             <Layer 
-               id="shared-annotations-layer"
-               type="circle"
-               paint={{
-                 'circle-radius': 9,
-                 'circle-color': '#4f46e5',
-                 'circle-stroke-width': 2,
-                 'circle-stroke-color': '#fff'
-               }}
-             />
-          </Source>
-        )}
-        
-        {activeLayers.includes('land_use_overlay') && (
-          <Source id="land-use-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: { use: 'Claremont Residential', color: '#13a18a' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [[
-                    [18.455, -33.985],
-                    [18.475, -33.985],
-                    [18.475, -33.975],
-                    [18.455, -33.975],
-                    [18.455, -33.985]
-                  ]]
-                }
-              },
-              {
-                type: 'Feature',
-                properties: { use: 'Green Point Commercial', color: '#ec4899' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [[
-                    [18.395, -33.912],
-                    [18.415, -33.912],
-                    [18.415, -33.902],
-                    [18.395, -33.902],
-                    [18.395, -33.912]
-                  ]]
-                }
-              },
-              {
-                type: 'Feature',
-                properties: { use: 'Rondebosch Educational', color: '#0ea5e9' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [[
-                    [18.465, -33.970],
-                    [18.485, -33.970],
-                    [18.485, -33.960],
-                    [18.465, -33.960],
-                    [18.465, -33.970]
-                  ]]
-                }
-              }
-            ]
-          }}>
-            <Layer
-              id="land-use-layer"
-              type="fill"
-              paint={{
-                'fill-color': ['get', 'color'],
-                'fill-opacity': 0.35,
-                'fill-outline-color': '#111827'
-              }}
-            />
-          </Source>
-        )}
-
-        {activeLayers.includes('zonation_overlay') && (
-          <Source id="zonation-overlay-src" type="geojson" data={zonationOverlayGeoJson}>
-            <Layer
-              id="zonation-overlay-layer"
-              type="fill"
-              paint={{
-                'fill-color': ['get', 'color'],
-                'fill-opacity': 0.4,
-                'fill-outline-color': '#111827'
-              }}
-            />
-            <Layer
-              id="zonation-overlay-labels"
-              type="symbol"
-              layout={{
-                'text-field': ['get', 'label'],
-                'text-size': 10,
-                'text-allow-overlap': true
-              }}
-              paint={{
-                'text-color': '#ffffff',
-                'text-halo-color': '#111827',
-                'text-halo-width': 1
-              }}
-            />
-          </Source>
-        )}
-
-        {(activeLayers.includes('heritage_protection') || activeLayers.includes('heritage_protection_overlay')) && (
-          <Source id="heritage-overlay-src" type="geojson" data={heritageOverlayGeoJson}>
-            <Layer
-              id="heritage-overlay-layer"
-              type="fill"
-              paint={{
-                'fill-color': ['get', 'color'],
-                'fill-opacity': 0.35,
-                'fill-outline-color': '#166534'
-              }}
-            />
-          </Source>
-        )}
-
-        {activeLayers.includes('zoning_intensity') && (
-          <Source id="d3-zoning-intensity-src" type="geojson" data={d3ZoningIntensityGeoJson}>
-            <Layer
-              id="d3-zoning-intensity-layer"
-              type="fill"
-              paint={{
-                'fill-color': ['get', 'color'],
-                'fill-opacity': ['get', 'opacity'],
-                'fill-outline-color': 'transparent'
-              }}
-            />
-          </Source>
-        )}
-
-        {/* Assembled Parcels Highlight & Boundary Layer */}
-        {assembledParcels.length > 0 && (
-          <Source id="capewise-assembled-parcels-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: assembledParcels.map(p => p.geometry)
-          }}>
-            <Layer
-              id="capewise-assembled-parcels-fill"
-              type="fill"
-              paint={{
-                'fill-color': '#6366f1',
-                'fill-opacity': 0.2
-              }}
-            />
-            <Layer
-              id="capewise-assembled-parcels-line"
-              type="line"
-              paint={{
-                'line-color': '#4f46e5',
-                'line-width': 2.5,
-                'line-dasharray': [2, 1]
-              }}
-            />
-          </Source>
-        )}
-
-        {/* 3D Massing & Statutory Zoning Envelope Fill-Extrusion Layer */}
-        {parcel3dMassingEnvelopeGeoJson && (
-          <Source id="capewise-zoning-envelope-src" type="geojson" data={parcel3dMassingEnvelopeGeoJson}>
-            <Layer
-              id="capewise-zoning-envelope-extrusion"
-              type="fill-extrusion"
-              paint={{
-                'fill-extrusion-color': ['get', 'color'],
-                'fill-extrusion-height': ['get', 'height'],
-                'fill-extrusion-base': ['get', 'baseHeight'],
-                'fill-extrusion-opacity': 0.45
-              }}
-            />
-            <Layer
-              id="capewise-zoning-envelope-outline"
-              type="line"
-              paint={{
-                'line-color': '#0284c7',
-                'line-width': 2.5,
-                'line-opacity': 0.9
-              }}
-            />
-          </Source>
-        )}
-
-        {activeLayers.includes('infrastructure_overlay') && (
-          <Source id="infrastructure-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: { type: 'Transmission Line' },
-                geometry: {
-                  type: 'LineString',
-                  coordinates: [
-                    [18.4231, -33.9184],
-                    [18.4410, -33.9350],
-                    [18.4682, -33.9812]
-                  ]
-                }
-              },
-              {
-                type: 'Feature',
-                properties: { type: 'Water Pipeline' },
-                geometry: {
-                  type: 'LineString',
-                  coordinates: [
-                    [18.3950, -33.9020],
-                    [18.4350, -33.9300],
-                    [18.4750, -33.9600]
-                  ]
-                }
-              },
-              {
-                type: 'Feature',
-                properties: { type: 'Substation', name: 'Roggebaai Station' },
-                geometry: { type: 'Point', coordinates: [18.4231, -33.9184] }
-              },
-              {
-                type: 'Feature',
-                properties: { type: 'Substation', name: 'Claremont Interceptor' },
-                geometry: { type: 'Point', coordinates: [18.4682, -33.9812] }
-              }
-            ]
-          }}>
-            <Layer
-              id="infrastructure-lines"
-              type="line"
-              filter={['==', ['geometry-type'], 'LineString']}
-              paint={{
-                'line-color': ['match', ['get', 'type'],
-                  'Transmission Line', '#d946ef',
-                  'Water Pipeline', '#38bdf8',
-                  '#a855f7'
-                ],
-                'line-width': 3,
-                'line-opacity': 0.8
-              }}
-            />
-            <Layer
-              id="infrastructure-points"
-              type="circle"
-              filter={['==', ['geometry-type'], 'Point']}
-              paint={{
-                'circle-radius': 7,
-                'circle-color': '#d946ef',
-                'circle-stroke-width': 1.5,
-                'circle-stroke-color': '#ffffff',
-                'circle-opacity': 0.9
-              }}
-            />
-          </Source>
-        )}
-
-              {/* DEPRECATED legacy radius-buffer render path (hidden, not deleted):
+                                  {activeLayers.includes('address_points') && (
+                                    <Suspense fallback={null}>
+                                      <AddressPointLayer
+                                        visible={activeLayers.includes('address_points')}
+                                        center={[viewState.longitude, viewState.latitude]}
+                                        radiusM={2000}
+                                      />
+                                    </Suspense>
+                                  )}
+                                  {/* Dynamic Property Price & Valuation Heatmap Layer */}{' '}
+                                  {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
+                                    <Source
+                                      id="price-valuation-heatmap-source"
+                                      type="geojson"
+                                      data={
+                                        heatmapGeoJSON || {
+                                          type: 'FeatureCollection',
+                                          features: CADASTRE_PARCELS_STORE.map((p) => ({
+                                            type: 'Feature',
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [p.center.lng, p.center.lat],
+                                            },
+                                            properties: {
+                                              valuation: p.valuationZar,
+                                              weight: Math.min(
+                                                1,
+                                                Math.max(0.1, p.valuationZar / 10000000)
+                                              ),
+                                            },
+                                          })),
+                                        }
+                                      }
+                                    >
+                                      <Layer
+                                        id="price-valuation-heatmap-layer"
+                                        type="heatmap"
+                                        paint={
+                                          {
+                                            'heatmap-weight': [
+                                              'interpolate',
+                                              ['linear'],
+                                              ['get', 'valuation'],
+                                              0,
+                                              0,
+                                              10000000,
+                                              1,
+                                            ],
+                                            'heatmap-intensity': [
+                                              'interpolate',
+                                              ['linear'],
+                                              ['zoom'],
+                                              0,
+                                              1,
+                                              15,
+                                              3,
+                                            ],
+                                            'heatmap-color': [
+                                              'interpolate',
+                                              ['linear'],
+                                              ['heatmap-density'],
+                                              0,
+                                              'rgba(33,102,172,0)',
+                                              0.2,
+                                              'rgb(103,169,207)',
+                                              0.4,
+                                              'rgb(209,229,240)',
+                                              0.6,
+                                              'rgb(253,219,199)',
+                                              0.8,
+                                              'rgb(239,138,98)',
+                                              1,
+                                              'rgb(178,24,43)',
+                                            ],
+                                            'heatmap-radius': [
+                                              'interpolate',
+                                              ['linear'],
+                                              ['zoom'],
+                                              0,
+                                              6,
+                                              15,
+                                              35,
+                                            ],
+                                            'heatmap-opacity': 0.85,
+                                          } as any
+                                        }
+                                      />
+                                      <Layer
+                                        id="price-valuation-point-layer"
+                                        type="circle"
+                                        minzoom={14}
+                                        paint={
+                                          {
+                                            'circle-radius': 6,
+                                            'circle-color': [
+                                              'step',
+                                              ['get', 'valuation'],
+                                              '#0e98d9',
+                                              2000000,
+                                              '#10b981',
+                                              5000000,
+                                              '#f59e0b',
+                                              8000000,
+                                              '#ef4444',
+                                            ],
+                                            'circle-stroke-width': 1.5,
+                                            'circle-stroke-color': '#ffffff',
+                                          } as any
+                                        }
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* Map Intelligence Layers */}
+                                  {activeLayers.includes('development_applications') && (
+                                    <Source
+                                      id="dev-apps-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: [
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              id: 'dev-1',
+                                              title: 'High-Density Residential Block GB5 Rezoning',
+                                              status: 'Under Assessment',
+                                              applicant: 'Redefine Acquisitions',
+                                              dateSubmitted: '2026-03-12',
+                                              description:
+                                                'Rezoning application to merge 3 single residential erven into a consolidated 8-story block.',
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4682, -33.9812],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              id: 'dev-2',
+                                              title: 'Mixed-Use Retail & Office Tower',
+                                              status: 'Public Comment Phase',
+                                              applicant: 'Growthpoint Ltd',
+                                              dateSubmitted: '2026-05-18',
+                                              description:
+                                                'Proposed 15-story mixed use tower with active retail ground level and premium workspace units.',
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4231, -33.9184],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              id: 'dev-3',
+                                              title: 'BELMONT Student Housing Appeal',
+                                              status: 'Appeals Tribunal',
+                                              applicant: 'Sectional Title Trustees',
+                                              dateSubmitted: '2026-01-22',
+                                              description:
+                                                'Application to relax rear and boundary side setback regulations to allow R500/mo student accommodation.',
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4651, -33.9682],
+                                            },
+                                          },
+                                        ],
+                                      }}
+                                    >
+                                      <Layer
+                                        id="dev-apps-circle-marker"
+                                        type="circle"
+                                        paint={{
+                                          'circle-radius': 8,
+                                          'circle-color': '#f59e0b',
+                                          'circle-stroke-width': 2,
+                                          'circle-stroke-color': '#fff',
+                                          'circle-opacity': 0.95,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {activeLayers.includes('crime_heatmap') && (
+                                    <Source
+                                      id="crime-heatmap-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: [
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              suburb: 'Claremont',
+                                              crimeRate:
+                                                crimeCategory === 'burglary'
+                                                  ? 68
+                                                  : crimeCategory === 'contact'
+                                                    ? 42
+                                                    : 79,
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.465, -33.98],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              suburb: 'Green Point',
+                                              crimeRate:
+                                                crimeCategory === 'burglary'
+                                                  ? 32
+                                                  : crimeCategory === 'contact'
+                                                    ? 18
+                                                    : 55,
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.405, -33.908],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              suburb: 'Rondebosch',
+                                              crimeRate:
+                                                crimeCategory === 'burglary'
+                                                  ? 82
+                                                  : crimeCategory === 'contact'
+                                                    ? 51
+                                                    : 94,
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.46, -33.96],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              suburb: 'Cape Town CBD',
+                                              crimeRate:
+                                                crimeCategory === 'burglary'
+                                                  ? 95
+                                                  : crimeCategory === 'contact'
+                                                    ? 88
+                                                    : 120,
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.42, -33.925],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              suburb: 'Sea Point',
+                                              crimeRate:
+                                                crimeCategory === 'burglary'
+                                                  ? 24
+                                                  : crimeCategory === 'contact'
+                                                    ? 15
+                                                    : 40,
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.39, -33.92],
+                                            },
+                                          },
+                                        ],
+                                      }}
+                                    >
+                                      <Layer
+                                        id="crime-circles-layer"
+                                        type="circle"
+                                        paint={{
+                                          'circle-radius': [
+                                            'interpolate',
+                                            ['linear'],
+                                            ['get', 'crimeRate'],
+                                            10,
+                                            25,
+                                            120,
+                                            75,
+                                          ],
+                                          'circle-color': [
+                                            'interpolate',
+                                            ['linear'],
+                                            ['get', 'crimeRate'],
+                                            15,
+                                            'rgba(234, 179, 8, 0.4)',
+                                            55,
+                                            'rgba(249, 115, 22, 0.5)',
+                                            95,
+                                            'rgba(239, 68, 68, 0.6)',
+                                          ],
+                                          'circle-stroke-width': 1.5,
+                                          'circle-stroke-color': '#ffffff',
+                                          'circle-opacity': 0.8,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {activeLayers.includes('solar_potential') && (
+                                    <Source
+                                      id="solar-potential-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: [
+                                          {
+                                            type: 'Feature',
+                                            properties: { yield: 'Outstanding' },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4682, -33.9812],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: { yield: 'High' },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4231, -33.9184],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: { yield: 'Moderate' },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4651, -33.9682],
+                                            },
+                                          },
+                                        ],
+                                      }}
+                                    >
+                                      <Layer
+                                        id="solar-circles-layer"
+                                        type="circle"
+                                        paint={{
+                                          'circle-radius': 14,
+                                          'circle-color': '#eab308',
+                                          'circle-opacity': 0.55,
+                                          'circle-stroke-width': 2.5,
+                                          'circle-stroke-color': '#fef08a',
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {activeLayers.includes('shared_annotations') && (
+                                    <Source
+                                      id="shared-annotations-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: [
+                                          {
+                                            type: 'Feature',
+                                            properties: { title: 'Acquisition Target' },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4699, -33.9805],
+                                            },
+                                          },
+                                        ],
+                                      }}
+                                    >
+                                      <Layer
+                                        id="shared-annotations-layer"
+                                        type="circle"
+                                        paint={{
+                                          'circle-radius': 9,
+                                          'circle-color': '#4f46e5',
+                                          'circle-stroke-width': 2,
+                                          'circle-stroke-color': '#fff',
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {activeLayers.includes('land_use_overlay') && (
+                                    <Source
+                                      id="land-use-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: [
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              use: 'Claremont Residential',
+                                              color: '#13a18a',
+                                            },
+                                            geometry: {
+                                              type: 'Polygon',
+                                              coordinates: [
+                                                [
+                                                  [18.455, -33.985],
+                                                  [18.475, -33.985],
+                                                  [18.475, -33.975],
+                                                  [18.455, -33.975],
+                                                  [18.455, -33.985],
+                                                ],
+                                              ],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              use: 'Green Point Commercial',
+                                              color: '#ec4899',
+                                            },
+                                            geometry: {
+                                              type: 'Polygon',
+                                              coordinates: [
+                                                [
+                                                  [18.395, -33.912],
+                                                  [18.415, -33.912],
+                                                  [18.415, -33.902],
+                                                  [18.395, -33.902],
+                                                  [18.395, -33.912],
+                                                ],
+                                              ],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              use: 'Rondebosch Educational',
+                                              color: '#0ea5e9',
+                                            },
+                                            geometry: {
+                                              type: 'Polygon',
+                                              coordinates: [
+                                                [
+                                                  [18.465, -33.97],
+                                                  [18.485, -33.97],
+                                                  [18.485, -33.96],
+                                                  [18.465, -33.96],
+                                                  [18.465, -33.97],
+                                                ],
+                                              ],
+                                            },
+                                          },
+                                        ],
+                                      }}
+                                    >
+                                      <Layer
+                                        id="land-use-layer"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': ['get', 'color'],
+                                          'fill-opacity': 0.35,
+                                          'fill-outline-color': '#111827',
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {activeLayers.includes('zonation_overlay') && (
+                                    <Source
+                                      id="zonation-overlay-src"
+                                      type="geojson"
+                                      data={zonationOverlayGeoJson}
+                                    >
+                                      <Layer
+                                        id="zonation-overlay-layer"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': ['get', 'color'],
+                                          'fill-opacity': 0.4,
+                                          'fill-outline-color': '#111827',
+                                        }}
+                                      />
+                                      <Layer
+                                        id="zonation-overlay-labels"
+                                        type="symbol"
+                                        layout={{
+                                          'text-field': ['get', 'label'],
+                                          'text-size': 10,
+                                          'text-allow-overlap': true,
+                                        }}
+                                        paint={{
+                                          'text-color': '#ffffff',
+                                          'text-halo-color': '#111827',
+                                          'text-halo-width': 1,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {(activeLayers.includes('heritage_protection') ||
+                                    activeLayers.includes('heritage_protection_overlay')) && (
+                                    <Source
+                                      id="heritage-overlay-src"
+                                      type="geojson"
+                                      data={heritageOverlayGeoJson}
+                                    >
+                                      <Layer
+                                        id="heritage-overlay-layer"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': ['get', 'color'],
+                                          'fill-opacity': 0.35,
+                                          'fill-outline-color': '#166534',
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {activeLayers.includes('zoning_intensity') && (
+                                    <Source
+                                      id="d3-zoning-intensity-src"
+                                      type="geojson"
+                                      data={d3ZoningIntensityGeoJson}
+                                    >
+                                      <Layer
+                                        id="d3-zoning-intensity-layer"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': ['get', 'color'],
+                                          'fill-opacity': ['get', 'opacity'],
+                                          'fill-outline-color': 'transparent',
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* Assembled Parcels Highlight & Boundary Layer */}
+                                  {assembledParcels.length > 0 && (
+                                    <Source
+                                      id="capewise-assembled-parcels-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: assembledParcels.map((p) => p.geometry),
+                                      }}
+                                    >
+                                      <Layer
+                                        id="capewise-assembled-parcels-fill"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': '#6366f1',
+                                          'fill-opacity': 0.2,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="capewise-assembled-parcels-line"
+                                        type="line"
+                                        paint={{
+                                          'line-color': '#4f46e5',
+                                          'line-width': 2.5,
+                                          'line-dasharray': [2, 1],
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* 3D Massing & Statutory Zoning Envelope Fill-Extrusion Layer */}
+                                  {parcel3dMassingEnvelopeGeoJson && (
+                                    <Source
+                                      id="capewise-zoning-envelope-src"
+                                      type="geojson"
+                                      data={parcel3dMassingEnvelopeGeoJson}
+                                    >
+                                      <Layer
+                                        id="capewise-zoning-envelope-extrusion"
+                                        type="fill-extrusion"
+                                        paint={{
+                                          'fill-extrusion-color': ['get', 'color'],
+                                          'fill-extrusion-height': ['get', 'height'],
+                                          'fill-extrusion-base': ['get', 'baseHeight'],
+                                          'fill-extrusion-opacity': 0.45,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="capewise-zoning-envelope-outline"
+                                        type="line"
+                                        paint={{
+                                          'line-color': '#0284c7',
+                                          'line-width': 2.5,
+                                          'line-opacity': 0.9,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {activeLayers.includes('infrastructure_overlay') && (
+                                    <Source
+                                      id="infrastructure-src"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: [
+                                          {
+                                            type: 'Feature',
+                                            properties: { type: 'Transmission Line' },
+                                            geometry: {
+                                              type: 'LineString',
+                                              coordinates: [
+                                                [18.4231, -33.9184],
+                                                [18.441, -33.935],
+                                                [18.4682, -33.9812],
+                                              ],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: { type: 'Water Pipeline' },
+                                            geometry: {
+                                              type: 'LineString',
+                                              coordinates: [
+                                                [18.395, -33.902],
+                                                [18.435, -33.93],
+                                                [18.475, -33.96],
+                                              ],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              type: 'Substation',
+                                              name: 'Roggebaai Station',
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4231, -33.9184],
+                                            },
+                                          },
+                                          {
+                                            type: 'Feature',
+                                            properties: {
+                                              type: 'Substation',
+                                              name: 'Claremont Interceptor',
+                                            },
+                                            geometry: {
+                                              type: 'Point',
+                                              coordinates: [18.4682, -33.9812],
+                                            },
+                                          },
+                                        ],
+                                      }}
+                                    >
+                                      <Layer
+                                        id="infrastructure-lines"
+                                        type="line"
+                                        filter={['==', ['geometry-type'], 'LineString']}
+                                        paint={{
+                                          'line-color': [
+                                            'match',
+                                            ['get', 'type'],
+                                            'Transmission Line',
+                                            '#d946ef',
+                                            'Water Pipeline',
+                                            '#38bdf8',
+                                            '#a855f7',
+                                          ],
+                                          'line-width': 3,
+                                          'line-opacity': 0.8,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="infrastructure-points"
+                                        type="circle"
+                                        filter={['==', ['geometry-type'], 'Point']}
+                                        paint={{
+                                          'circle-radius': 7,
+                                          'circle-color': '#d946ef',
+                                          'circle-stroke-width': 1.5,
+                                          'circle-stroke-color': '#ffffff',
+                                          'circle-opacity': 0.9,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* DEPRECATED legacy radius-buffer render path (hidden, not deleted):
                   all buffer entry is routed through ParametricBufferPanel +
                   ParametricBufferLayers. Kept for audit trail only. */}
-              {showLegacyRadiusPath && radiusBuffer && (
-                <Source id="radius-buffer" type="geojson" data={radiusBuffer}>
-                  <Layer
-                    id="radius-buffer-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": "#6366f1", // primary-500
-                      "fill-opacity": 0.1,
-                    }}
-                  />
-                  <Layer
-                    id="radius-buffer-line"
-                    type="line"
-                    paint={{
-                      "line-color": "#6366f1",
-                      "line-width": 2,
-                      "line-dasharray": [4, 4],
-                    }}
-                  />
-                </Source>
-              )}
-
-              {geoprocessingBuffer && (
-                <Source id="geoprocessing-buffer" type="geojson" data={geoprocessingBuffer}>
-                  <Layer
-                    id="geoprocessing-buffer-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": "#0ea5e9", // sky-500
-                      "fill-opacity": 0.18,
-                    }}
-                  />
-                  <Layer
-                    id="geoprocessing-buffer-line"
-                    type="line"
-                    paint={{
-                      "line-color": "#0284c7", // sky-600
-                      "line-width": 2.5,
-                      "line-dasharray": [3, 3],
-                    }}
-                  />
-                </Source>
-              )}
-
-              {VECTOR_LAYERS.map(layer => (
-                activeLayers.includes(layer.id) ? (
-                  <Suspense key={layer.id} fallback={null}>
-                    <ActiveVectorLayer
-                      layerId={layer.id}
-                      opacity={layerOpacities[layer.id] ?? 1}
-                      themeConfig={themeConfig}
-                      symbologyConfig={layerSymbologyConfigs[layer.id]}
-                    />
-                  </Suspense>
-                ) : null
-              ))}
-
-              {/* === Parametric Buffer (EPSG:4326 Turf buffer steps 64) — under selection, above vectors === */}
-              {parametricBuffer.bufferFeature && (
-                <Suspense fallback={null}>
-                  <ParametricBufferLayers bufferFeature={parametricBuffer.bufferFeature as any} />
-                </Suspense>
-              )}
-
-              {/* === Agent Scratchpad (Live Streaming Intelligence Vector Overlay) === */}
-              <Suspense fallback={null}>
-                <AgentScratchpadLayers />
-              </Suspense>
-
-              {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
-              {spatialSelection.selectedCount > 0 && (
-                <Suspense fallback={null}>
-                  <SelectionHighlightLayers selectionCollection={spatialSelection.selectionCollection as any} />
-                </Suspense>
-              )}
-
-
-{(selectedErf?.zoningFeature as any)?.geometry && (
-                <Source
-                  id="selected-erf-zoning-source"
-                  type="geojson"
-                  data={{
-                    type: "FeatureCollection",
-                    features: [
-                      {
-                        type: "Feature",
-                        geometry: (selectedErf.zoningFeature as any).geometry,
-                        properties: {},
-                      },
-                    ],
-                  }}
-                >
-                  <Layer
-                    id="selected-erf-zoning-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b", // amber-400 or amber-500
-                      "fill-opacity": 0.4
-                    } as any}
-                  />
-                  <Layer
-                    id="selected-erf-zoning-line"
-                    type="line"
-                    paint={{
-                      "line-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b",
-                      "line-width": 4,
-                      "line-blur": 1
-                    }}
-                  />
-                  <Layer
-                    id="selected-erf-zoning-glow"
-                    type="line"
-                    paint={{
-                      "line-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b",
-                      "line-width": 12,
-                      "line-opacity": 0.3,
-                      "line-blur": 10
-                    }}
-                  />
-                </Source>
-              )}
-              {selectedErf?.geometry && (
-                <Source
-                  id="selected-erf-source"
-                  type="geojson"
-                  data={{
-                    type: "FeatureCollection",
-                    features: [
-                      {
-                        type: "Feature",
-                        geometry: selectedErf.geometry as any,
-                        properties: {},
-                      },
-                    ],
-                  }}
-                >
-                  <Layer
-                    id="selected-erf-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": themeConfig.highContrast ? "#60a5fa" : "#38bdf8",
-                      "fill-opacity": 0.5
-                    }}
-                  />
-                  <Layer
-                    id="selected-erf-line"
-                    type="line"
-                    paint={{
-                      "line-color": themeConfig.highContrast ? "#60a5fa" : "#0ea5e9",
-                      "line-width": 5
-                    }}
-                  />
-                  <Layer
-                    id="selected-erf-glow"
-                    type="line"
-                    paint={{
-                      "line-color": themeConfig.highContrast ? "#60a5fa" : "#0ea5e9",
-                      "line-width": 15,
-                      "line-opacity": 0.4,
-                      "line-blur": 15
-                    }}
-                  />
-                </Source>
-              )}
-
-
-              {/* Task-2 perf: DrawControl (mapbox-gl-draw ~187KB vendor-draw) mounts
+                                  {showLegacyRadiusPath && radiusBuffer && (
+                                    <Source id="radius-buffer" type="geojson" data={radiusBuffer}>
+                                      <Layer
+                                        id="radius-buffer-fill"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': '#6366f1', // primary-500
+                                          'fill-opacity': 0.1,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="radius-buffer-line"
+                                        type="line"
+                                        paint={{
+                                          'line-color': '#6366f1',
+                                          'line-width': 2,
+                                          'line-dasharray': [4, 4],
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {geoprocessingBuffer && (
+                                    <Source
+                                      id="geoprocessing-buffer"
+                                      type="geojson"
+                                      data={geoprocessingBuffer}
+                                    >
+                                      <Layer
+                                        id="geoprocessing-buffer-fill"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': '#0ea5e9', // sky-500
+                                          'fill-opacity': 0.18,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="geoprocessing-buffer-line"
+                                        type="line"
+                                        paint={{
+                                          'line-color': '#0284c7', // sky-600
+                                          'line-width': 2.5,
+                                          'line-dasharray': [3, 3],
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {VECTOR_LAYERS.map((layer) =>
+                                    activeLayers.includes(layer.id) ? (
+                                      <Suspense key={layer.id} fallback={null}>
+                                        <ActiveVectorLayer
+                                          layerId={layer.id}
+                                          opacity={layerOpacities[layer.id] ?? 1}
+                                          themeConfig={themeConfig}
+                                          symbologyConfig={layerSymbologyConfigs[layer.id]}
+                                        />
+                                      </Suspense>
+                                    ) : null
+                                  )}
+                                  {/* === Parametric Buffer (EPSG:4326 Turf buffer steps 64) — under selection, above vectors === */}
+                                  {parametricBuffer.bufferFeature && (
+                                    <Suspense fallback={null}>
+                                      <ParametricBufferLayers
+                                        bufferFeature={parametricBuffer.bufferFeature as any}
+                                      />
+                                    </Suspense>
+                                  )}
+                                  {/* === Agent Scratchpad (Live Streaming Intelligence Vector Overlay) === */}
+                                  <Suspense fallback={null}>
+                                    <AgentScratchpadLayers />
+                                  </Suspense>
+                                  {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
+                                  {spatialSelection.selectedCount > 0 && (
+                                    <Suspense fallback={null}>
+                                      <SelectionHighlightLayers
+                                        selectionCollection={
+                                          spatialSelection.selectionCollection as any
+                                        }
+                                      />
+                                    </Suspense>
+                                  )}
+                                  {(selectedErf?.zoningFeature as any)?.geometry && (
+                                    <Source
+                                      id="selected-erf-zoning-source"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: [
+                                          {
+                                            type: 'Feature',
+                                            geometry: (selectedErf.zoningFeature as any).geometry,
+                                            properties: {},
+                                          },
+                                        ],
+                                      }}
+                                    >
+                                      <Layer
+                                        id="selected-erf-zoning-fill"
+                                        type="fill"
+                                        paint={
+                                          {
+                                            'fill-color': themeConfig.highContrast
+                                              ? '#fbbf24'
+                                              : '#f59e0b', // amber-400 or amber-500
+                                            'fill-opacity': 0.4,
+                                          } as any
+                                        }
+                                      />
+                                      <Layer
+                                        id="selected-erf-zoning-line"
+                                        type="line"
+                                        paint={{
+                                          'line-color': themeConfig.highContrast
+                                            ? '#fbbf24'
+                                            : '#f59e0b',
+                                          'line-width': 4,
+                                          'line-blur': 1,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="selected-erf-zoning-glow"
+                                        type="line"
+                                        paint={{
+                                          'line-color': themeConfig.highContrast
+                                            ? '#fbbf24'
+                                            : '#f59e0b',
+                                          'line-width': 12,
+                                          'line-opacity': 0.3,
+                                          'line-blur': 10,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {selectedErf?.geometry && (
+                                    <Source
+                                      id="selected-erf-source"
+                                      type="geojson"
+                                      data={{
+                                        type: 'FeatureCollection',
+                                        features: [
+                                          {
+                                            type: 'Feature',
+                                            geometry: selectedErf.geometry as any,
+                                            properties: {},
+                                          },
+                                        ],
+                                      }}
+                                    >
+                                      <Layer
+                                        id="selected-erf-fill"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': themeConfig.highContrast
+                                            ? '#60a5fa'
+                                            : '#38bdf8',
+                                          'fill-opacity': 0.5,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="selected-erf-line"
+                                        type="line"
+                                        paint={{
+                                          'line-color': themeConfig.highContrast
+                                            ? '#60a5fa'
+                                            : '#0ea5e9',
+                                          'line-width': 5,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="selected-erf-glow"
+                                        type="line"
+                                        paint={{
+                                          'line-color': themeConfig.highContrast
+                                            ? '#60a5fa'
+                                            : '#0ea5e9',
+                                          'line-width': 15,
+                                          'line-opacity': 0.4,
+                                          'line-blur': 15,
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* Task-2 perf: DrawControl (mapbox-gl-draw ~187KB vendor-draw) mounts
                   only once draw tools activate or the user_drawings layer is
                   visible (saved drawings render through this control) — never
                   before first map paint. Latched via drawToolsActivated. */}
-              {(isMapReady && (drawToolsActivated || activeLayers.includes("user_drawings"))) && (
-                <Suspense fallback={null}>
-                  <DrawControl
-                    ref={drawRef}
-                    onReady={handleDrawReady}
-                    onCreate={onDrawCreate}
-                    onUpdate={onDrawUpdate}
-                    onSelectionChange={onSelectionChange}
-                  />
-                </Suspense>
-              )}
+                                  {isMapReady &&
+                                    (drawToolsActivated ||
+                                      activeLayers.includes('user_drawings')) && (
+                                      <Suspense fallback={null}>
+                                        <DrawControl
+                                          ref={drawRef}
+                                          onReady={handleDrawReady}
+                                          onCreate={onDrawCreate}
+                                          onUpdate={onDrawUpdate}
+                                          onSelectionChange={onSelectionChange}
+                                        />
+                                      </Suspense>
+                                    )}
+                                  {/* Selected ERF highlight */}
+                                  {/* Buffer Layer */}
+                                  {showBuffer && bufferFeature && (
+                                    <Source id="buffer-source" type="geojson" data={bufferFeature}>
+                                      <Layer
+                                        id="buffer-fill"
+                                        type="fill"
+                                        paint={{
+                                          'fill-color': '#8b5cf6', // violet-500
+                                          'fill-opacity': 0.15,
+                                        }}
+                                      />
+                                      <Layer
+                                        id="buffer-line"
+                                        type="line"
+                                        paint={{
+                                          'line-color': '#8b5cf6', // violet-500
+                                          'line-width': 2,
+                                          'line-dasharray': [2, 2],
+                                        }}
+                                      />
+                                    </Source>
+                                  )}
+                                  {/* === 15-Minute City Walkability Isochrones Overlay === */}
+                                  {activeLayers.includes('planning_isochrones') &&
+                                    planningIsochronesGeoJSON && (
+                                      <Source
+                                        id="planning-isochrones-src"
+                                        type="geojson"
+                                        data={planningIsochronesGeoJSON}
+                                      >
+                                        <Layer
+                                          id="planning-isochrones-fill"
+                                          type="fill"
+                                          paint={{
+                                            'fill-color': ['get', 'color'],
+                                            'fill-opacity':
+                                              (layerOpacities['planning_isochrones'] ?? 0.35) *
+                                              0.45,
+                                          }}
+                                        />
+                                        <Layer
+                                          id="planning-isochrones-line"
+                                          type="line"
+                                          paint={{
+                                            'line-color': ['get', 'color'],
+                                            'line-width': 2,
+                                            'line-dasharray': [2, 2],
+                                            'line-opacity': 0.8,
+                                          }}
+                                        />
+                                      </Source>
+                                    )}
+                                  {/* === Catchment Floodlines (1:100 Year) & Coastal Setbacks Overlay (PBI-016) === */}
+                                  {(activeLayers.includes('planning_floodlines') ||
+                                    activeLayers.includes('environmental_hazards')) &&
+                                    planningFloodlinesGeoJSON && (
+                                      <Source
+                                        id="planning-floodlines-src"
+                                        type="geojson"
+                                        data={planningFloodlinesGeoJSON}
+                                      >
+                                        <Layer
+                                          id="planning-floodlines-fill"
+                                          type="fill"
+                                          paint={{
+                                            'fill-color': '#06b6d4',
+                                            'fill-opacity':
+                                              (layerOpacities['environmental_hazards'] ??
+                                                layerOpacities['planning_floodlines'] ??
+                                                0.4) * 0.5,
+                                          }}
+                                        />
+                                        <Layer
+                                          id="planning-floodlines-line"
+                                          type="line"
+                                          paint={{
+                                            'line-color': '#0284c7',
+                                            'line-width': 2.5,
+                                            'line-dasharray': [4, 2],
+                                          }}
+                                        />
+                                      </Source>
+                                    )}
+                                  {/* === C3 Service Request Maintenance Hotspots Overlay === */}
+                                  {activeLayers.includes('planning_hotspots') &&
+                                    planningHotspotsGeoJSON && (
+                                      <Source
+                                        id="planning-hotspots-src"
+                                        type="geojson"
+                                        data={planningHotspotsGeoJSON}
+                                      >
+                                        <Layer
+                                          id="planning-hotspots-circles"
+                                          type="circle"
+                                          paint={{
+                                            'circle-radius': 9,
+                                            'circle-color': ['get', 'color'],
+                                            'circle-stroke-width': 2,
+                                            'circle-stroke-color': '#ffffff',
+                                            'circle-opacity':
+                                              layerOpacities['planning_hotspots'] ?? 0.85,
+                                          }}
+                                        />
+                                        <Layer
+                                          id="planning-hotspots-glow"
+                                          type="circle"
+                                          paint={{
+                                            'circle-radius': 18,
+                                            'circle-color': ['get', 'color'],
+                                            'circle-opacity': 0.25,
+                                            'circle-blur': 0.8,
+                                          }}
+                                        />
+                                      </Source>
+                                    )}
+                                  {/* Neighborhood Profile & Accessibility Intelligence: Amenity Points & Buffer */}
+                                  <Suspense fallback={null}>
+                                    <NeighborhoodMapLayers
+                                      selectedParcelId={selectedErf ? String(selectedErf.id) : null}
+                                    />
+                                  </Suspense>
+                                  {activeLayers.includes('imported_geojson') &&
+                                    importedLayers.map((layer) => {
+                                      const data =
+                                        layer.geojson ||
+                                        (layer.features
+                                          ? { type: 'FeatureCollection', features: layer.features }
+                                          : null);
+                                      if (!data) return null;
 
-              {/* Selected ERF highlight */}
-                            {/* Buffer Layer */}
-              {showBuffer && bufferFeature && (
-                <Source
-                  id="buffer-source"
-                  type="geojson"
-                  data={bufferFeature}
-                >
-                  <Layer
-                    id="buffer-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": "#8b5cf6", // violet-500
-                      "fill-opacity": 0.15,
-                    }}
-                  />
-                  <Layer
-                    id="buffer-line"
-                    type="line"
-                    paint={{
-                      "line-color": "#8b5cf6", // violet-500
-                      "line-width": 2,
-                      "line-dasharray": [2, 2],
-                    }}
-                  />
-                </Source>
-              )}
+                                      // Build paint expressions based on styleRules
+                                      // Expected styleRules: array of { property, operator, value, color }
+                                      let fillColor: any = '#4f46e5';
+                                      let lineColor: any = '#4338ca';
+                                      let circleColor: any = '#4f46e5';
 
-              {/* === 15-Minute City Walkability Isochrones Overlay === */}
-              {activeLayers.includes('planning_isochrones') && planningIsochronesGeoJSON && (
-                <Source id="planning-isochrones-src" type="geojson" data={planningIsochronesGeoJSON}>
-                  <Layer
-                    id="planning-isochrones-fill"
-                    type="fill"
-                    paint={{
-                      'fill-color': ['get', 'color'],
-                      'fill-opacity': (layerOpacities['planning_isochrones'] ?? 0.35) * 0.45
-                    }}
-                  />
-                  <Layer
-                    id="planning-isochrones-line"
-                    type="line"
-                    paint={{
-                      'line-color': ['get', 'color'],
-                      'line-width': 2,
-                      'line-dasharray': [2, 2],
-                      'line-opacity': 0.8
-                    }}
-                  />
-                </Source>
-              )}
+                                      if (layer.styleRules && layer.styleRules.length > 0) {
+                                        const caseExpr: any[] = ['case'];
+                                        layer.styleRules.forEach((rule: any) => {
+                                          // Support various simple operators
+                                          if (rule.operator === '==') {
+                                            caseExpr.push(
+                                              ['==', ['get', rule.property], rule.value],
+                                              rule.color
+                                            );
+                                          } else if (rule.operator === '!=') {
+                                            caseExpr.push(
+                                              ['!=', ['get', rule.property], rule.value],
+                                              rule.color
+                                            );
+                                          } else if (rule.operator === '>') {
+                                            caseExpr.push(
+                                              ['>', ['get', rule.property], Number(rule.value)],
+                                              rule.color
+                                            );
+                                          } else if (rule.operator === '<') {
+                                            caseExpr.push(
+                                              ['<', ['get', rule.property], Number(rule.value)],
+                                              rule.color
+                                            );
+                                          } else {
+                                            // default to match
+                                            caseExpr.push(
+                                              ['==', ['get', rule.property], rule.value],
+                                              rule.color
+                                            );
+                                          }
+                                        });
+                                        caseExpr.push('#4f46e5'); // fallback
+                                        fillColor = caseExpr;
+                                        lineColor = caseExpr;
+                                        circleColor = caseExpr;
+                                      }
 
-              {/* === Catchment Floodlines (1:100 Year) & Coastal Setbacks Overlay (PBI-016) === */}
-              {(activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && planningFloodlinesGeoJSON && (
-                <Source id="planning-floodlines-src" type="geojson" data={planningFloodlinesGeoJSON}>
-                  <Layer
-                    id="planning-floodlines-fill"
-                    type="fill"
-                    paint={{
-                      'fill-color': '#06b6d4',
-                      'fill-opacity': (layerOpacities['environmental_hazards'] ?? layerOpacities['planning_floodlines'] ?? 0.4) * 0.5
-                    }}
-                  />
-                  <Layer
-                    id="planning-floodlines-line"
-                    type="line"
-                    paint={{
-                      'line-color': '#0284c7',
-                      'line-width': 2.5,
-                      'line-dasharray': [4, 2]
-                    }}
-                  />
-                </Source>
-              )}
+                                      const isPointLayer = data.features?.some(
+                                        (f: any) =>
+                                          f.geometry?.type === 'Point' ||
+                                          f.geometry?.type === 'MultiPoint'
+                                      );
 
-              {/* === C3 Service Request Maintenance Hotspots Overlay === */}
-              {activeLayers.includes('planning_hotspots') && planningHotspotsGeoJSON && (
-                <Source id="planning-hotspots-src" type="geojson" data={planningHotspotsGeoJSON}>
-                  <Layer
-                    id="planning-hotspots-circles"
-                    type="circle"
-                    paint={{
-                      'circle-radius': 9,
-                      'circle-color': ['get', 'color'],
-                      'circle-stroke-width': 2,
-                      'circle-stroke-color': '#ffffff',
-                      'circle-opacity': layerOpacities['planning_hotspots'] ?? 0.85
-                    }}
-                  />
-                  <Layer
-                    id="planning-hotspots-glow"
-                    type="circle"
-                    paint={{
-                      'circle-radius': 18,
-                      'circle-color': ['get', 'color'],
-                      'circle-opacity': 0.25,
-                      'circle-blur': 0.8
-                    }}
-                  />
-                </Source>
-              )}
+                                      return (
+                                        <React.Fragment key={`imported-${layer.id}`}>
+                                          <Source
+                                            id={`imported-src-${layer.id}`}
+                                            type="geojson"
+                                            data={data as any}
+                                            cluster={isPointLayer}
+                                            clusterMaxZoom={14}
+                                            clusterRadius={50}
+                                          >
+                                            {isPointLayer && (
+                                              <Layer
+                                                id={`imported-clusters-${layer.id}`}
+                                                type="circle"
+                                                filter={['has', 'point_count']}
+                                                paint={
+                                                  {
+                                                    'circle-color': [
+                                                      'step',
+                                                      ['get', 'point_count'],
+                                                      '#4f46e5',
+                                                      100,
+                                                      '#4338ca',
+                                                      750,
+                                                      '#312e81',
+                                                    ],
+                                                    'circle-radius': [
+                                                      'step',
+                                                      ['get', 'point_count'],
+                                                      20,
+                                                      100,
+                                                      30,
+                                                      750,
+                                                      40,
+                                                    ],
+                                                    'circle-stroke-width': 2,
+                                                    'circle-stroke-color': '#fff',
+                                                  } as any
+                                                }
+                                              />
+                                            )}
+                                            {isPointLayer && (
+                                              <Layer
+                                                id={`imported-cluster-count-${layer.id}`}
+                                                type="symbol"
+                                                filter={['has', 'point_count']}
+                                                layout={{
+                                                  'text-field': '{point_count_abbreviated}',
+                                                  'text-font': ['Noto Sans Bold'],
+                                                  'text-size': 12,
+                                                }}
+                                                paint={{
+                                                  'text-color': '#ffffff',
+                                                }}
+                                              />
+                                            )}
+                                            <Layer
+                                              id={`imported-fill-${layer.id}`}
+                                              type="fill"
+                                              filter={['==', '$type', 'Polygon']}
+                                              paint={{
+                                                'fill-color': fillColor,
+                                                'fill-opacity': 0.3,
+                                              }}
+                                            />
+                                            <Layer
+                                              id={`imported-line-${layer.id}`}
+                                              type="line"
+                                              filter={[
+                                                'any',
+                                                ['==', '$type', 'Polygon'],
+                                                ['==', '$type', 'LineString'],
+                                              ]}
+                                              paint={{
+                                                'line-color': lineColor,
+                                                'line-width': 2,
+                                              }}
+                                            />
+                                            <Layer
+                                              id={`imported-circle-${layer.id}`}
+                                              type="circle"
+                                              filter={[
+                                                'all',
+                                                ['==', '$type', 'Point'],
+                                                ['!', ['has', 'point_count']],
+                                              ]}
+                                              paint={{
+                                                'circle-radius': 5,
+                                                'circle-color': circleColor,
+                                                'circle-stroke-width': 2,
+                                                'circle-stroke-color': '#ffffff',
+                                              }}
+                                            />
+                                          </Source>
+                                        </React.Fragment>
+                                      );
+                                    })}
+                                  {/* === Injected City of Cape Town / Western Cape Open Data Portal Layers === */}
+                                  {injectedOpenDataLayers.map((layer) => (
+                                    <Source
+                                      key={`injected-opendata-${layer.id}`}
+                                      id={`injected-opendata-${layer.id}`}
+                                      type="geojson"
+                                      data={layer.data as any}
+                                    >
+                                      <Layer
+                                        id={`injected-opendata-fill-${layer.id}`}
+                                        type="fill"
+                                        filter={['==', '$type', 'Polygon']}
+                                        paint={{
+                                          'fill-color': layer.color,
+                                          'fill-opacity': layer.opacity ?? 0.35,
+                                        }}
+                                      />
+                                      <Layer
+                                        id={`injected-opendata-line-${layer.id}`}
+                                        type="line"
+                                        filter={[
+                                          'any',
+                                          ['==', '$type', 'Polygon'],
+                                          ['==', '$type', 'LineString'],
+                                        ]}
+                                        paint={{
+                                          'line-color': layer.color,
+                                          'line-width': 2,
+                                          'line-opacity': Math.min(1, (layer.opacity ?? 0.35) * 2),
+                                        }}
+                                      />
+                                      <Layer
+                                        id={`injected-opendata-circle-${layer.id}`}
+                                        type="circle"
+                                        filter={['==', '$type', 'Point']}
+                                        paint={{
+                                          'circle-radius': 6,
+                                          'circle-color': layer.color,
+                                          'circle-stroke-width': 2,
+                                          'circle-stroke-color': '#ffffff',
+                                          'circle-opacity': layer.opacity
+                                            ? Math.min(1, layer.opacity + 0.2)
+                                            : 0.9,
+                                        }}
+                                      />
+                                    </Source>
+                                  ))}
+                                  <Source
+                                    id="map-annotations"
+                                    type="geojson"
+                                    data={
+                                      {
+                                        type: 'FeatureCollection',
+                                        features: visibleAnnotations
+                                          .filter((a) => a.geometry)
+                                          .map((a) => ({
+                                            type: 'Feature',
+                                            id: a.id,
+                                            geometry: a.geometry,
+                                            properties: {
+                                              ...a.style,
+                                              title: a.title,
+                                              id: a.id,
+                                            },
+                                          })),
+                                      } as any
+                                    }
+                                  >
+                                    <Layer
+                                      id="annotation-fill"
+                                      type="fill"
+                                      filter={['==', '$type', 'Polygon']}
+                                      paint={
+                                        {
+                                          'fill-color': ['coalesce', ['get', 'fill'], '#e11d48'],
+                                          'fill-opacity': ['coalesce', ['get', 'fillOpacity'], 0.1],
+                                        } as any
+                                      }
+                                    />
+                                    <Layer
+                                      id="annotation-line"
+                                      type="line"
+                                      filter={[
+                                        'any',
+                                        ['==', '$type', 'Polygon'],
+                                        ['==', '$type', 'LineString'],
+                                      ]}
+                                      paint={
+                                        {
+                                          'line-color': ['coalesce', ['get', 'stroke'], '#e11d48'],
+                                          'line-width': ['coalesce', ['get', 'strokeWidth'], 2],
+                                        } as any
+                                      }
+                                    />
+                                    <Layer
+                                      id="annotation-label"
+                                      type="symbol"
+                                      layout={
+                                        {
+                                          'text-field': ['get', 'title'],
+                                          'text-size': 12,
+                                          'text-anchor': 'center',
+                                          'text-font': ['Noto Sans Bold'],
+                                        } as any
+                                      }
+                                      paint={{
+                                        'text-color': ['coalesce', ['get', 'stroke'], '#000'],
+                                        'text-halo-color': '#ffffff',
+                                        'text-halo-width': 1,
+                                      }}
+                                    />
+                                  </Source>
+                                  <Source
+                                    id="drawing-annotations"
+                                    type="geojson"
+                                    data={drawingAnnotationMarkers}
+                                  >
+                                    <Layer
+                                      id="drawing-annotation-images"
+                                      type="symbol"
+                                      layout={{
+                                        'icon-image': 'camera-15', // standard maplibre-gl icon if using a style that has it
+                                        'icon-size': 1,
+                                        'icon-allow-overlap': true,
+                                      }}
+                                      paint={{
+                                        'icon-color': '#4f46e5',
+                                        'icon-halo-color': '#ffffff',
+                                        'icon-halo-width': 1,
+                                      }}
+                                    />
+                                  </Source>
+                                </>
+                              )}
 
-              {/* Neighborhood Profile & Accessibility Intelligence: Amenity Points & Buffer */}
-              <Suspense fallback={null}>
-                <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
-              </Suspense>
+                              {popupInfo && !drawerOpen && (
+                                <Suspense fallback={null}>
+                                  <FeaturePopup
+                                    popupInfo={popupInfo}
+                                    onClose={() => setPopupInfo(null)}
+                                    onBookmark={() => setBookmarkDialogOpen(true)}
+                                    onVerify={() => {
+                                      setOsintPending({
+                                        layerId: popupInfo.layerId,
+                                        feature: popupInfo.feature,
+                                      });
+                                      setPopupInfo(null);
+                                    }}
+                                    onOpenDrawer={() => {
+                                      setDrawerOpen(true);
+                                    }}
+                                    onStartMeasure={() => {
+                                      setIsMeasuringMode(true);
+                                    }}
+                                    onFindSimilar={handleFindSimilar}
+                                  />
+                                </Suspense>
+                              )}
+                              <Suspense fallback={null}>
+                                <MapCanvasControls
+                                  showNavigation={false}
+                                  showGeolocate={false}
+                                  showFullscreen={false}
+                                  showScale={!showGeoprocessing}
+                                />
+                              </Suspense>
+                            </Viewport>
+                          </Suspense>
+                        )}
+                        <Suspense fallback={null}>
+                          <MapCanvasStatusOverlay
+                            activeLayers={sourceManagerActiveLayers}
+                            hasSelection={Boolean(selectedErf) || showSpatialBuilder}
+                          />
+                        </Suspense>
 
-              {activeLayers.includes("imported_geojson") && importedLayers.map(layer => {
-                const data = layer.geojson || (layer.features ? { type: "FeatureCollection", features: layer.features } : null);
-                if (!data) return null;
+                        {/* Crosshair Overlay */}
+                        {showCrosshair && (
+                          <div
+                            id="map-crosshair"
+                            className="absolute inset-0 pointer-events-none flex items-center justify-center z-[var(--z-controls,20)]"
+                          >
+                            {/* Center plus and circle */}
+                            <div className="relative flex items-center justify-center">
+                              {/* Horizontal line */}
+                              <div className="absolute w-8 h-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
+                              {/* Vertical line */}
+                              <div className="absolute h-8 w-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
+                              {/* Center circle */}
+                              <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-rose-500 bg-surface-50/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
 
-                // Build paint expressions based on styleRules
-                // Expected styleRules: array of { property, operator, value, color }
-                let fillColor: any = "#4f46e5";
-                let lineColor: any = "#4338ca";
-                let circleColor: any = "#4f46e5";
-
-                if (layer.styleRules && layer.styleRules.length > 0) {
-                   const caseExpr: any[] = ["case"];
-                   layer.styleRules.forEach((rule: any) => {
-                     // Support various simple operators
-                     if (rule.operator === '==') {
-                       caseExpr.push(["==", ["get", rule.property], rule.value], rule.color);
-                     } else if (rule.operator === '!=') {
-                       caseExpr.push(["!=", ["get", rule.property], rule.value], rule.color);
-                     } else if (rule.operator === '>') {
-                       caseExpr.push([">", ["get", rule.property], Number(rule.value)], rule.color);
-                     } else if (rule.operator === '<') {
-                       caseExpr.push(["<", ["get", rule.property], Number(rule.value)], rule.color);
-                     } else {
-                       // default to match
-                       caseExpr.push(["==", ["get", rule.property], rule.value], rule.color);
-                     }
-                   });
-                   caseExpr.push("#4f46e5"); // fallback
-                   fillColor = caseExpr;
-                   lineColor = caseExpr;
-                   circleColor = caseExpr;
-                }
-
-                const isPointLayer = data.features?.some((f: any) => f.geometry?.type === 'Point' || f.geometry?.type === 'MultiPoint');
-
-                return (
-                  <React.Fragment key={`imported-${layer.id}`}>
-                    <Source
-                      id={`imported-src-${layer.id}`}
-                      type="geojson"
-                      data={data as any}
-                      cluster={isPointLayer}
-                      clusterMaxZoom={14}
-                      clusterRadius={50}
-                    >
-                    {isPointLayer && (
-                      <Layer
-                        id={`imported-clusters-${layer.id}`}
-                        type="circle"
-                        filter={['has', 'point_count']}
-                        paint={{
-                          'circle-color': ['step', ['get', 'point_count'], '#4f46e5', 100, '#4338ca', 750, '#312e81'],
-                          'circle-radius': ['step', ['get', 'point_count'], 20, 100, 30, 750, 40],
-                          'circle-stroke-width': 2,
-                          'circle-stroke-color': '#fff'
-                        } as any}
-                      />
-                    )}
-                    {isPointLayer && (
-                      <Layer
-                        id={`imported-cluster-count-${layer.id}`}
-                        type="symbol"
-                        filter={['has', 'point_count']}
-                        layout={{
-                          'text-field': '{point_count_abbreviated}',
-                          'text-font': ['Noto Sans Bold'],
-                          'text-size': 12
-                        }}
-                        paint={{
-                          'text-color': '#ffffff'
-                        }}
-                      />
-                    )}
-                    <Layer
-                      id={`imported-fill-${layer.id}`}
-                      type="fill"
-                      filter={["==", "$type", "Polygon"]}
-                      paint={{
-                        "fill-color": fillColor,
-                        "fill-opacity": 0.3,
-                      }}
-                    />
-                    <Layer
-                      id={`imported-line-${layer.id}`}
-                      type="line"
-                      filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-                      paint={{
-                        "line-color": lineColor,
-                        "line-width": 2,
-                      }}
-                    />
-                    <Layer
-                      id={`imported-circle-${layer.id}`}
-                      type="circle"
-                      filter={["all", ["==", "$type", "Point"], ["!", ["has", "point_count"]]]}
-                      paint={{
-                        "circle-radius": 5,
-                        "circle-color": circleColor,
-                        "circle-stroke-width": 2,
-                        "circle-stroke-color": "#ffffff"
-                      }}
-                    />
-                  </Source>
-                </React.Fragment>
-              );
-              })}
-
-              {/* === Injected City of Cape Town / Western Cape Open Data Portal Layers === */}
-              {injectedOpenDataLayers.map(layer => (
-                <Source
-                  key={`injected-opendata-${layer.id}`}
-                  id={`injected-opendata-${layer.id}`}
-                  type="geojson"
-                  data={layer.data as any}
-                >
-                  <Layer
-                    id={`injected-opendata-fill-${layer.id}`}
-                    type="fill"
-                    filter={["==", "$type", "Polygon"]}
-                    paint={{
-                      "fill-color": layer.color,
-                      "fill-opacity": layer.opacity ?? 0.35,
-                    }}
-                  />
-                  <Layer
-                    id={`injected-opendata-line-${layer.id}`}
-                    type="line"
-                    filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-                    paint={{
-                      "line-color": layer.color,
-                      "line-width": 2,
-                      "line-opacity": Math.min(1, (layer.opacity ?? 0.35) * 2),
-                    }}
-                  />
-                  <Layer
-                    id={`injected-opendata-circle-${layer.id}`}
-                    type="circle"
-                    filter={["==", "$type", "Point"]}
-                    paint={{
-                      "circle-radius": 6,
-                      "circle-color": layer.color,
-                      "circle-stroke-width": 2,
-                      "circle-stroke-color": "#ffffff",
-                      "circle-opacity": layer.opacity ? Math.min(1, layer.opacity + 0.2) : 0.9,
-                    }}
-                  />
-                </Source>
-              ))}
-
-              <Source id="map-annotations" type="geojson" data={{
-                type: 'FeatureCollection',
-                features: visibleAnnotations.filter(a => a.geometry).map(a => ({
-                   type: 'Feature',
-                   id: a.id,
-                   geometry: a.geometry,
-                   properties: {
-                     ...a.style,
-                     title: a.title,
-                     id: a.id
-                   }
-                }))
-              } as any}>
-                 <Layer
-                   id="annotation-fill"
-                   type="fill"
-                   filter={["==", "$type", "Polygon"]}
-                   paint={{
-                      "fill-color": ["coalesce", ["get", "fill"], "#e11d48"],
-                      "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.1]
-                   } as any}
-                 />
-                 <Layer
-                   id="annotation-line"
-                   type="line"
-                   filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-                   paint={{
-                      "line-color": ["coalesce", ["get", "stroke"], "#e11d48"],
-                      "line-width": ["coalesce", ["get", "strokeWidth"], 2]
-                   } as any}
-                 />
-                 <Layer
-                   id="annotation-label"
-                   type="symbol"
-                   layout={{
-                      "text-field": ["get", "title"],
-                      "text-size": 12,
-                      "text-anchor": "center",
-                      "text-font": ["Noto Sans Bold"]
-                   } as any}
-                   paint={{
-                      "text-color": ["coalesce", ["get", "stroke"], "#000"],
-                      "text-halo-color": "#ffffff",
-                      "text-halo-width": 1
-                   }}
-                 />
-              </Source>
-
-              <Source id="drawing-annotations" type="geojson" data={drawingAnnotationMarkers}>
-                <Layer
-                  id="drawing-annotation-images"
-                  type="symbol"
-                  layout={{
-                    "icon-image": "camera-15", // standard maplibre-gl icon if using a style that has it
-                    "icon-size": 1,
-                    "icon-allow-overlap": true,
-                  }}
-                  paint={{
-                    "icon-color": "#4f46e5",
-                    "icon-halo-color": "#ffffff",
-                    "icon-halo-width": 1,
-                  }}
-                />
-              </Source>
-            </>
-          )}
-
-          {popupInfo && !drawerOpen && (
-                <Suspense fallback={null}>
-                  <FeaturePopup
-                    popupInfo={popupInfo}
-                    onClose={() => setPopupInfo(null)}
-                    onBookmark={() => setBookmarkDialogOpen(true)}
-                    onVerify={() => {
-                      setOsintPending({layerId: popupInfo.layerId, feature: popupInfo.feature});
-                      setPopupInfo(null);
-                    }}
-                    onOpenDrawer={() => {
-                      setDrawerOpen(true);
-                    }}
-                    onStartMeasure={() => {
-                      setIsMeasuringMode(true);
-                    }}
-                    onFindSimilar={handleFindSimilar}
-                  />
-                </Suspense>
-              )}
-              <Suspense fallback={null}>
-                <MapCanvasControls showNavigation={false} showGeolocate={false} showFullscreen={false} showScale={!showGeoprocessing} />
-              </Suspense>
-            </Viewport>
-                    </Suspense>
-          )}
-          <Suspense fallback={null}>
-            <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
-          </Suspense>
-
-            {/* Crosshair Overlay */}
-            {showCrosshair && (
-              <div id="map-crosshair" className="absolute inset-0 pointer-events-none flex items-center justify-center z-[var(--z-controls,20)]">
-                {/* Center plus and circle */}
-                <div className="relative flex items-center justify-center">
-                  {/* Horizontal line */}
-                  <div className="absolute w-8 h-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
-                  {/* Vertical line */}
-                  <div className="absolute h-8 w-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
-                  {/* Center circle */}
-                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-rose-500 bg-surface-50/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
-                  
-                  {/* Coordinate Display Badge */}
-                  <div className={cn(
-                    "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[color,background-color,border-color,opacity,transform] duration-300 ease-in-out origin-top",
-                    isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
-                  )}>
-                    <div className="flex items-center gap-1">
-                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
-                      <span className="font-bold text-surface-900 tracking-tight">{viewState.latitude.toFixed(6)}°</span>
-                    </div>
-                    <div className="flex items-center gap-1 border-t border-surface-200 dark:border-surface-300 pt-0.5 mt-0.5 w-full justify-center">
-                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
-                      <span className="font-bold text-surface-900 tracking-tight">{viewState.longitude.toFixed(6)}°</span>
-                    </div>
-                  </div>
+                              {/* Coordinate Display Badge */}
+                              <div
+                                className={cn(
+                                  'absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[color,background-color,border-color,opacity,transform] duration-300 ease-in-out origin-top',
+                                  isMapMoving
+                                    ? 'opacity-20 scale-95 blur-[0.5px]'
+                                    : 'opacity-100 scale-100'
+                                )}
+                              >
+                                <div className="flex items-center gap-1">
+                                  <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">
+                                    Lat:
+                                  </span>
+                                  <span className="font-bold text-surface-900 tracking-tight">
+                                    {viewState.latitude.toFixed(6)}°
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1 border-t border-surface-200 dark:border-surface-300 pt-0.5 mt-0.5 w-full justify-center">
+                                  <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">
+                                    Lng:
+                                  </span>
+                                  <span className="font-bold text-surface-900 tracking-tight">
+                                    {viewState.longitude.toFixed(6)}°
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </UnifiedMapContainer>
+                    </MapErrorBoundary>
+                  )}
                 </div>
-              </div>
-            )}
-            </UnifiedMapContainer>
-            </MapErrorBoundary>
-            )}
-            </div>
 
-            {/* Phase 2 Extracted Zone: Map Status, Legend, Attribution, MiniMap, Controls */}
-            <MapStatusZone
-              viewState={viewState}
-              activeLayers={activeLayers}
-              setActiveLayers={setActiveLayers}
-              is3D={is3DMap}
-              onToggle3D={handleToggle3D}
-              onResetNorth={handleResetNorth}
-              isMapFullscreen={isMapFullscreen}
-              setIsMapFullscreen={setIsMapFullscreen}
-              showCrosshair={showCrosshair}
-              onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
-              isTimeSeriesActive={isTimeSeriesOpen}
-              onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
-              isTrafficActive={activeLayers.includes('google-traffic')}
-              currentBaseMap={baseMap}
-              onSelectBaseMap={setBaseMap}
-              activeHeatmap={activeHeatmapMode}
-              onSelectHeatmap={setActiveHeatmapMode}
-              mapRef={mapRef}
-              injectedOpenDataLayers={injectedOpenDataLayers}
-              onRemoveInjectedLayer={handleRemoveInjectedLayer}
-              onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
-              viewportBBox={viewportBBox}
-              mapTheme={mapTheme}
-              getMapStyle={getMapStyle}
-              handleMiniMapClick={handleMiniMapClick}
-              isMapReady={isMapReady}
-              isPanelExpanded={isPanelExpanded}
-              showGeoprocessing={showGeoprocessing}
-              isTableDrawerOpen={isSpreadsheetOpen}
-              onLocateUser={handleLocateUser}
-            />
-
-
-            {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
-
-            {showExportDialog && (
-              <Suspense fallback={null}>
-                <ExportDataModal
-                  isOpen={showExportDialog}
-                  onClose={() => setShowExportDialog(false)}
-                  selectedErf={selectedErf}
-                  drawings={drawings}
-                  annotations={annotations}
+                {/* Phase 2 Extracted Zone: Map Status, Legend, Attribution, MiniMap, Controls */}
+                <MapStatusZone
+                  viewState={viewState}
                   activeLayers={activeLayers}
+                  setActiveLayers={setActiveLayers}
+                  is3D={is3DMap}
+                  onToggle3D={handleToggle3D}
+                  onResetNorth={handleResetNorth}
+                  isMapFullscreen={isMapFullscreen}
+                  setIsMapFullscreen={setIsMapFullscreen}
+                  showCrosshair={showCrosshair}
+                  onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
+                  isTimeSeriesActive={isTimeSeriesOpen}
+                  onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
+                  isTrafficActive={activeLayers.includes('google-traffic')}
+                  currentBaseMap={baseMap}
+                  onSelectBaseMap={setBaseMap}
+                  activeHeatmap={activeHeatmapMode}
+                  onSelectHeatmap={setActiveHeatmapMode}
+                  mapRef={mapRef}
+                  injectedOpenDataLayers={injectedOpenDataLayers}
+                  onRemoveInjectedLayer={handleRemoveInjectedLayer}
+                  onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
+                  viewportBBox={viewportBBox}
+                  mapTheme={mapTheme}
+                  getMapStyle={getMapStyle}
+                  handleMiniMapClick={handleMiniMapClick}
+                  isMapReady={isMapReady}
+                  isPanelExpanded={isPanelExpanded}
+                  showGeoprocessing={showGeoprocessing}
+                  isTableDrawerOpen={isSpreadsheetOpen}
+                  onLocateUser={handleLocateUser}
                 />
-              </Suspense>
-            )}
 
-            {isSpreadsheetOpen && (
-              <Suspense fallback={null}>
-                <CadastreDataTableModal
-                  isOpen={isSpreadsheetOpen}
-                  onClose={() => {
-                    setIsSpreadsheetOpen(false);
-                    setSpreadsheetParcels(undefined);
-                  }}
-                  parcels={
-                    spreadsheetParcels ??
-                    (parametricBuffer.intersectingFlat.length > 0
-                      ? (parametricBuffer.intersectingFlat as unknown as GeoJSON.Feature[]).map((f: GeoJSON.Feature & { properties: Record<string, unknown> }) => {
-                          const props = (f.properties ?? {}) as Record<string, unknown>;
-                          let lng = 18.4241, lat = -33.9249;
-                          try {
-                            const cc = turf.centroid(f as unknown as GeoJSON.Feature);
-                            lng = (cc.geometry.coordinates as [number, number])[0];
-                            lat = (cc.geometry.coordinates as [number, number])[1];
-                          } catch { if (f.geometry?.type === 'Point') { const c = (f.geometry as GeoJSON.Point).coordinates as [number, number]; lng = c[0]; lat = c[1]; } }
-                          const erf = String(props.ERF_NO ?? props.erfNumber ?? props.TAG_VALUE ?? f.id ?? 'Unknown');
-                          return {
-                            id: String(f.id ?? erf),
-                            erfNumber: erf,
-                            address: String(props.ADRS_STRT_NAME ?? props.address ?? `${props.SUBURB ?? ''}, Cape Town`),
-                            suburb: String(props.SUBURB ?? props.suburb ?? props.Town_name ?? 'Cape Town'),
-                            municipality: String(props.MUNICIPALITY ?? props.municipality ?? 'City of Cape Town'),
-                            allotmentArea: String(props.ALLOTMENT_AREA ?? props.allotmentArea ?? props.SUBURB ?? 'Cape Town'),
-                            zoningCode: String(props.ZONING_CODE ?? props.ZONING ?? props.zoning ?? 'SR1'),
-                            zoningDescription: String(props.ZONING ?? props.zoning ?? 'Unknown'),
-                            valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 0,
-                            center: { lng, lat },
-                            coordinates: (f.geometry as GeoJSON.Polygon)?.coordinates as unknown as [number, number][][]
-                          };
-                        })
-                      : undefined)
-                  }
-                  selectedIds={spatialSelection.selectedIds}
-                  onSelectionChange={(ids) => {
-                    // P0-2 table-to-map sync: resolve table checkbox ids through
-                    // the single vector seam (id/OBJECTID/ERF_NO index) so the
-                    // map highlight follows the table. Empty set clears.
-                    try {
-                      const features = resolveTableIdsToFeatures(ids, {
-                        importedLayers: importedLayers as unknown as Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>,
-                        drawings: drawings as unknown as Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>,
-                        fallbackRows: (spreadsheetParcels ?? []) as unknown as Array<{ id: string; center?: { lng: number; lat: number } | null; coordinates?: unknown }>,
-                      });
-                      if (features.length === 0) {
-                        spatialSelection.clear();
-                      } else {
-                        spatialSelection.replaceWithMany(features as unknown[]);
-                      }
-                    } catch (err) {
-                      void err;
-                    }
-                  }}
-                  onSelectParcel={(parcel) => {
-                    if (parcel.center) {
-                      mapRef.current?.flyTo({
-                        center: [parcel.center.lng, parcel.center.lat],
-                        zoom: 17.5,
-                        duration: 1200
-                      });
-                      // Reflect selection in map: add to spatial selection (EPSG:4326)
-                      const feat: GeoJSON.Feature = {
-                        type: 'Feature',
-                        id: parcel.id,
-                        geometry: parcel.coordinates ? { type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry : { type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] },
-                        properties: { ERF_NO: parcel.erfNumber, SUBURB: parcel.suburb, ZONING: parcel.zoningDescription, ZONING_CODE: parcel.zoningCode, VALUATION: parcel.valuationZar, layerId: 'wcgp-cadastre-vector', category: 'cadastre' }
-                      };
-                      spatialSelection.toggleOne(feat);
-                      // Surgical MAP→TABLE→DETAIL bridge: also hydrate RightDetailDrawer directly (avoids race on dispatch)
-                      try {
-                        const erfLike = {
-                          id: parcel.id,
-                          erfNumber: parcel.erfNumber,
-                          address: parcel.address,
-                          allotmentArea: parcel.allotmentArea,
-                          municipality: parcel.municipality,
-                          zoning: parcel.zoningCode,
-                          zoningCategory: parcel.zoningCode.split(' ')[0],
-                          center: parcel.center,
-                          geometry: parcel.coordinates ? ({ type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry) : ({ type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] } as unknown as GeoJSON.Geometry),
-                          lastValuation: parcel.valuationZar,
-                          landValue: parcel.valuationZar,
-                          properties: { 'SHAPE.STArea()': parcel.extentM2 } as unknown as Record<string, unknown>,
-                          status: 'live' as const,
-                        } as unknown as typeof selectedErf;
-                        setSelectedErf(erfLike);
-                        setDrawerOpen(true);
-                      } catch {
-                        // fallback to dispatch path
-                        window.dispatchEvent(new CustomEvent('omni:select-property', { detail: parcel }));
-                      }
-                    }
-                  }}
-                />
-              </Suspense>
-            )}
+                {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
-
-
-            {isOpenDataModalOpen && (
-              <Suspense fallback={null}>
-                <OpenDataPortalExplorerModal
-                  isOpen={isOpenDataModalOpen}
-                  onClose={() => setIsOpenDataModalOpen(false)}
-                  onAddDatasetToMap={handleAddDatasetToMap}
-                  onOpenInSpreadsheet={handleOpenDatasetInSpreadsheet}
-                />
-              </Suspense>
-            )}
-
-            {isSuitabilityStudioOpen && (
-              <Suspense fallback={null}>
-                <SpatialSuitabilityStudioDrawer
-                  isOpen={isSuitabilityStudioOpen}
-                  onClose={() => setIsSuitabilityStudioOpen(false)}
-                  selectedParcel={suitabilityStudioParcel || (selectedErf ? {
-                    erfNumber: selectedErf.erfNumber || selectedErf.id,
-                    suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
-                    zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
-                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
-                    valuationZar: Number(selectedErf.valuation || 0) || undefined,
-                    address: selectedErf.address,
-                  } : null)}
-                  coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
-                  tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
-                />
-              </Suspense>
-            )}
-
-            {isValuationAppealStudioOpen && (
-              <Suspense fallback={null}>
-                <ValuationAppealStudioDrawer
-                  isOpen={isValuationAppealStudioOpen}
-                  onClose={() => setIsValuationAppealStudioOpen(false)}
-                  selectedParcel={valuationAppealParcel || (selectedErf ? {
-                    erfNumber: selectedErf.erfNumber || selectedErf.id,
-                    suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
-                    address: selectedErf.address,
-                    allotmentArea: selectedErf.allotmentArea,
-                    zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'SR1',
-                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
-                    valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || 0) || undefined,
-                    lastValuation: Number(selectedErf.lastValuation || 0) || undefined,
-                    historicValuations: (selectedErf as any).historicValuations
-                  } : null)}
-                  coordinates={valuationAppealCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
-                  tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
-                />
-              </Suspense>
-            )}
-
-            {!showGeoprocessing && (
-              <>
-                <Suspense
-                  fallback={
-                    // Same dock slot and collapsed-pill footprint as the diagnostics
-                    // trigger (px-3 py-1 rounded-lg), so nothing else moves when it lands.
-                    <div
-                      role="status"
-                      aria-live="polite"
-                      aria-label="Loading spatial diagnostics"
-                      className="absolute bottom-1.5 left-4 z-[var(--z-status,10)] h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
+                {showExportDialog && (
+                  <Suspense fallback={null}>
+                    <ExportDataModal
+                      isOpen={showExportDialog}
+                      onClose={() => setShowExportDialog(false)}
+                      selectedErf={selectedErf}
+                      drawings={drawings}
+                      annotations={annotations}
+                      activeLayers={activeLayers}
                     />
-                  }
-                >
-                  <SpatialDiagnosticsOverlay className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+0.375rem)] left-2 sm:left-4 z-[var(--z-status,10)] pointer-events-auto max-w-[calc(100vw-1rem)]" />
-                </Suspense>
-                <Suspense fallback={null}>
-                  <RecentActivityPanel 
-                    onRestoreActivity={handleRestoreActivity} 
-                    className="absolute bottom-1.5 left-[216px] z-[var(--z-status,10)] hidden sm:flex" 
-                  />
-                </Suspense>
-              </>
-            )}
-            {compareItems.length > 0 && (
-              <Suspense fallback={null}>
-                <PropertyComparisonModal />
-              </Suspense>
-            )}
+                  </Suspense>
+                )}
 
-            {/* Hover Parcel Details Tooltip
+                {isSpreadsheetOpen && (
+                  <Suspense fallback={null}>
+                    <CadastreDataTableModal
+                      isOpen={isSpreadsheetOpen}
+                      onClose={() => {
+                        setIsSpreadsheetOpen(false);
+                        setSpreadsheetParcels(undefined);
+                      }}
+                      parcels={
+                        spreadsheetParcels ??
+                        (parametricBuffer.intersectingFlat.length > 0
+                          ? (parametricBuffer.intersectingFlat as unknown as GeoJSON.Feature[]).map(
+                              (f: GeoJSON.Feature & { properties: Record<string, unknown> }) => {
+                                const props = (f.properties ?? {}) as Record<string, unknown>;
+                                let lng = 18.4241,
+                                  lat = -33.9249;
+                                try {
+                                  const cc = turf.centroid(f as unknown as GeoJSON.Feature);
+                                  lng = (cc.geometry.coordinates as [number, number])[0];
+                                  lat = (cc.geometry.coordinates as [number, number])[1];
+                                } catch {
+                                  if (f.geometry?.type === 'Point') {
+                                    const c = (f.geometry as GeoJSON.Point).coordinates as [
+                                      number,
+                                      number,
+                                    ];
+                                    lng = c[0];
+                                    lat = c[1];
+                                  }
+                                }
+                                const erf = String(
+                                  props.ERF_NO ??
+                                    props.erfNumber ??
+                                    props.TAG_VALUE ??
+                                    f.id ??
+                                    'Unknown'
+                                );
+                                return {
+                                  id: String(f.id ?? erf),
+                                  erfNumber: erf,
+                                  address: String(
+                                    props.ADRS_STRT_NAME ??
+                                      props.address ??
+                                      `${props.SUBURB ?? ''}, Cape Town`
+                                  ),
+                                  suburb: String(
+                                    props.SUBURB ?? props.suburb ?? props.Town_name ?? 'Cape Town'
+                                  ),
+                                  municipality: String(
+                                    props.MUNICIPALITY ?? props.municipality ?? 'City of Cape Town'
+                                  ),
+                                  allotmentArea: String(
+                                    props.ALLOTMENT_AREA ??
+                                      props.allotmentArea ??
+                                      props.SUBURB ??
+                                      'Cape Town'
+                                  ),
+                                  zoningCode: String(
+                                    props.ZONING_CODE ?? props.ZONING ?? props.zoning ?? 'SR1'
+                                  ),
+                                  zoningDescription: String(
+                                    props.ZONING ?? props.zoning ?? 'Unknown'
+                                  ),
+                                  valuationZar:
+                                    Number(
+                                      props.VALUATION ??
+                                        props.valuationZar ??
+                                        props.MARKET_VALUATION ??
+                                        0
+                                    ) || 0,
+                                  center: { lng, lat },
+                                  coordinates: (f.geometry as GeoJSON.Polygon)
+                                    ?.coordinates as unknown as [number, number][][],
+                                };
+                              }
+                            )
+                          : undefined)
+                      }
+                      selectedIds={spatialSelection.selectedIds}
+                      onSelectionChange={(ids) => {
+                        // P0-2 table-to-map sync: resolve table checkbox ids through
+                        // the single vector seam (id/OBJECTID/ERF_NO index) so the
+                        // map highlight follows the table. Empty set clears.
+                        try {
+                          const features = resolveTableIdsToFeatures(ids, {
+                            importedLayers: importedLayers as unknown as Array<{
+                              id: string;
+                              geojson?: GeoJSON.FeatureCollection;
+                              features?: GeoJSON.Feature[];
+                            }>,
+                            drawings: drawings as unknown as Array<{
+                              id: string;
+                              geometry?: GeoJSON.Geometry;
+                              title?: string;
+                            }>,
+                            fallbackRows: (spreadsheetParcels ?? []) as unknown as Array<{
+                              id: string;
+                              center?: { lng: number; lat: number } | null;
+                              coordinates?: unknown;
+                            }>,
+                          });
+                          if (features.length === 0) {
+                            spatialSelection.clear();
+                          } else {
+                            spatialSelection.replaceWithMany(features as unknown[]);
+                          }
+                        } catch (err) {
+                          void err;
+                        }
+                      }}
+                      onSelectParcel={(parcel) => {
+                        if (parcel.center) {
+                          mapRef.current?.flyTo({
+                            center: [parcel.center.lng, parcel.center.lat],
+                            zoom: 17.5,
+                            duration: 1200,
+                          });
+                          // Reflect selection in map: add to spatial selection (EPSG:4326)
+                          const feat: GeoJSON.Feature = {
+                            type: 'Feature',
+                            id: parcel.id,
+                            geometry: parcel.coordinates
+                              ? ({
+                                  type: 'Polygon',
+                                  coordinates: parcel.coordinates,
+                                } as unknown as GeoJSON.Geometry)
+                              : {
+                                  type: 'Point',
+                                  coordinates: [parcel.center.lng, parcel.center.lat],
+                                },
+                            properties: {
+                              ERF_NO: parcel.erfNumber,
+                              SUBURB: parcel.suburb,
+                              ZONING: parcel.zoningDescription,
+                              ZONING_CODE: parcel.zoningCode,
+                              VALUATION: parcel.valuationZar,
+                              layerId: 'wcgp-cadastre-vector',
+                              category: 'cadastre',
+                            },
+                          };
+                          spatialSelection.toggleOne(feat);
+                          // Surgical MAP→TABLE→DETAIL bridge: also hydrate RightDetailDrawer directly (avoids race on dispatch)
+                          try {
+                            const erfLike = {
+                              id: parcel.id,
+                              erfNumber: parcel.erfNumber,
+                              address: parcel.address,
+                              allotmentArea: parcel.allotmentArea,
+                              municipality: parcel.municipality,
+                              zoning: parcel.zoningCode,
+                              zoningCategory: parcel.zoningCode.split(' ')[0],
+                              center: parcel.center,
+                              geometry: parcel.coordinates
+                                ? ({
+                                    type: 'Polygon',
+                                    coordinates: parcel.coordinates,
+                                  } as unknown as GeoJSON.Geometry)
+                                : ({
+                                    type: 'Point',
+                                    coordinates: [parcel.center.lng, parcel.center.lat],
+                                  } as unknown as GeoJSON.Geometry),
+                              lastValuation: parcel.valuationZar,
+                              landValue: parcel.valuationZar,
+                              properties: {
+                                'SHAPE.STArea()': parcel.extentM2,
+                              } as unknown as Record<string, unknown>,
+                              status: 'live' as const,
+                            } as unknown as typeof selectedErf;
+                            setSelectedErf(erfLike);
+                            setDrawerOpen(true);
+                          } catch {
+                            // fallback to dispatch path
+                            window.dispatchEvent(
+                              new CustomEvent('omni:select-property', { detail: parcel })
+                            );
+                          }
+                        }
+                      }}
+                    />
+                  </Suspense>
+                )}
+
+                {isOpenDataModalOpen && (
+                  <Suspense fallback={null}>
+                    <OpenDataPortalExplorerModal
+                      isOpen={isOpenDataModalOpen}
+                      onClose={() => setIsOpenDataModalOpen(false)}
+                      onAddDatasetToMap={handleAddDatasetToMap}
+                      onOpenInSpreadsheet={handleOpenDatasetInSpreadsheet}
+                    />
+                  </Suspense>
+                )}
+
+                {isSuitabilityStudioOpen && (
+                  <Suspense fallback={null}>
+                    <SpatialSuitabilityStudioDrawer
+                      isOpen={isSuitabilityStudioOpen}
+                      onClose={() => setIsSuitabilityStudioOpen(false)}
+                      selectedParcel={
+                        suitabilityStudioParcel ||
+                        (selectedErf
+                          ? {
+                              erfNumber: selectedErf.erfNumber || selectedErf.id,
+                              suburb:
+                                selectedErf.suburb ||
+                                selectedErf.allotmentArea ||
+                                'Cape Town Metro',
+                              zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
+                              extentM2:
+                                Number(
+                                  selectedErf.areaSqm ||
+                                    (selectedErf.properties as any)?.['SHAPE.STArea()'] ||
+                                    0
+                                ) || undefined,
+                              valuationZar: Number(selectedErf.valuation || 0) || undefined,
+                              address: selectedErf.address,
+                            }
+                          : null)
+                      }
+                      coordinates={
+                        suitabilityStudioCoords ||
+                        (selectedErf?.center
+                          ? [selectedErf.center.lng, selectedErf.center.lat]
+                          : null)
+                      }
+                      tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
+                    />
+                  </Suspense>
+                )}
+
+                {isValuationAppealStudioOpen && (
+                  <Suspense fallback={null}>
+                    <ValuationAppealStudioDrawer
+                      isOpen={isValuationAppealStudioOpen}
+                      onClose={() => setIsValuationAppealStudioOpen(false)}
+                      selectedParcel={
+                        valuationAppealParcel ||
+                        (selectedErf
+                          ? {
+                              erfNumber: selectedErf.erfNumber || selectedErf.id,
+                              suburb:
+                                selectedErf.suburb ||
+                                selectedErf.allotmentArea ||
+                                'Cape Town Metro',
+                              address: selectedErf.address,
+                              allotmentArea: selectedErf.allotmentArea,
+                              zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'SR1',
+                              extentM2:
+                                Number(
+                                  selectedErf.areaSqm ||
+                                    (selectedErf.properties as any)?.['SHAPE.STArea()'] ||
+                                    0
+                                ) || undefined,
+                              valuationZar:
+                                Number(selectedErf.valuation || selectedErf.lastValuation || 0) ||
+                                undefined,
+                              lastValuation: Number(selectedErf.lastValuation || 0) || undefined,
+                              historicValuations: (selectedErf as any).historicValuations,
+                            }
+                          : null)
+                      }
+                      coordinates={
+                        valuationAppealCoords ||
+                        (selectedErf?.center
+                          ? [selectedErf.center.lng, selectedErf.center.lat]
+                          : null)
+                      }
+                      tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
+                    />
+                  </Suspense>
+                )}
+
+                {!showGeoprocessing && (
+                  <>
+                    <Suspense
+                      fallback={
+                        // Same dock slot and collapsed-pill footprint as the diagnostics
+                        // trigger (px-3 py-1 rounded-lg), so nothing else moves when it lands.
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          aria-label="Loading spatial diagnostics"
+                          className="absolute bottom-1.5 left-4 z-[var(--z-status,10)] h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
+                        />
+                      }
+                    >
+                      <SpatialDiagnosticsOverlay className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+0.375rem)] left-2 sm:left-4 z-[var(--z-status,10)] pointer-events-auto max-w-[calc(100vw-1rem)]" />
+                    </Suspense>
+                    <Suspense fallback={null}>
+                      <RecentActivityPanel
+                        onRestoreActivity={handleRestoreActivity}
+                        className="absolute bottom-1.5 left-[216px] z-[var(--z-status,10)] hidden sm:flex"
+                      />
+                    </Suspense>
+                  </>
+                )}
+                {compareItems.length > 0 && (
+                  <Suspense fallback={null}>
+                    <PropertyComparisonModal />
+                  </Suspense>
+                )}
+
+                {/* Hover Parcel Details Tooltip
                 PERF-005 WP-2: fallback is deliberately null. The tooltip is pointer-following,
                 absolutely positioned and reserves zero layout, so a placeholder box would flash
                 at a meaningless coordinate. This site renders unconditionally, so the chunk
                 fetch still starts at mount — hover feedback is not made to wait for an
                 interaction. */}
-            <Suspense fallback={null}>
-              <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />
-            </Suspense>
+                <Suspense fallback={null}>
+                  <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />
+                </Suspense>
 
-            {/* Time-Series Slider Overlay for property transactions and historical urban layers */}
-            {isTimeSeriesOpen && (
-              <Suspense fallback={null}>
-                <TimeSeriesSliderHUD
-                  selectedYear={historicalYear}
-                  onYearChange={setHistoricalYear}
-                  isOpen={isTimeSeriesOpen}
-                  onClose={() => setIsTimeSeriesOpen(false)}
-                  mode={timeSeriesMode}
-                  onModeChange={setTimeSeriesMode}
-                  filterStrategy={timeSeriesFilterStrategy}
-                  onFilterStrategyChange={setTimeSeriesFilterStrategy}
-                />
-              </Suspense>
-            )}
+                {/* Time-Series Slider Overlay for property transactions and historical urban layers */}
+                {isTimeSeriesOpen && (
+                  <Suspense fallback={null}>
+                    <TimeSeriesSliderHUD
+                      selectedYear={historicalYear}
+                      onYearChange={setHistoricalYear}
+                      isOpen={isTimeSeriesOpen}
+                      onClose={() => setIsTimeSeriesOpen(false)}
+                      mode={timeSeriesMode}
+                      onModeChange={setTimeSeriesMode}
+                      filterStrategy={timeSeriesFilterStrategy}
+                      onFilterStrategyChange={setTimeSeriesFilterStrategy}
+                    />
+                  </Suspense>
+                )}
 
-            {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
-               <div 
-                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none animate-in fade-in duration-200 uppercase"
-                 style={{ 
-                   left: mousePos.x + 15,
-                   top: mousePos.y + 15,
-                 }}
-               >
-                 Double-click or press Enter to finish
-               </div>
-            )}
-               {osintPending && (
-              <Suspense fallback={null}>
-                <OsintVerificationModal
-                  isOpen={!!osintPending}
-                  onClose={() => setOsintPending(null)}
-                  featureInfo={osintPending}
-                  onVerifyComplete={() => {
-                     setOsintPending(null);
-                     setOsintDrawerInfo(null);
-                  }}
-                />
-              </Suspense>
-            )}
+                {mousePos &&
+                  drawMode !== 'select' &&
+                  drawMode !== 'radius' &&
+                  drawMode !== 'edit' && (
+                    <div
+                      className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none animate-in fade-in duration-200 uppercase"
+                      style={{
+                        left: mousePos.x + 15,
+                        top: mousePos.y + 15,
+                      }}
+                    >
+                      Double-click or press Enter to finish
+                    </div>
+                  )}
+                {osintPending && (
+                  <Suspense fallback={null}>
+                    <OsintVerificationModal
+                      isOpen={!!osintPending}
+                      onClose={() => setOsintPending(null)}
+                      featureInfo={osintPending}
+                      onVerifyComplete={() => {
+                        setOsintPending(null);
+                        setOsintDrawerInfo(null);
+                      }}
+                    />
+                  </Suspense>
+                )}
 
-             {mapsAuthError && (
-               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-state-error/10 dark:bg-state-error/20 border border-state-error/30 dark:border-state-error rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
-                 <div className="flex gap-3">
-                   <AlertTriangle className="h-5 w-5 text-state-error dark:text-state-error shrink-0 mt-0.5" />
-                   <div className="flex-1">
-                     <h4 className="text-xs font-bold text-state-error dark:text-state-error">Google Maps Authorization Issue</h4>
-                     <p className="text-[10px] text-state-error dark:text-state-error mt-1 leading-relaxed">
-                       The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
-                       Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
-                     </p>
-                     <p className="text-[11px] text-state-error dark:text-state-error mt-1.5 font-mono">
-                       Sandbox Origin: {window.location.origin}
-                     </p>
-                     <div className="flex gap-2 mt-3">
-                       <button 
-                         onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                         className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error dark:text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                       >
-                         Manage Credentials Referrer
-                       </button>
-                       <button 
-                         onClick={() => setMapsAuthError(false)}
-                         aria-label="Dismiss Google Maps authorization warning"
-                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error dark:text-state-error dark:hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                       >
-                         Dismiss
-                       </button>
-                     </div>
-                   </div>
-                 </div>
-               </div>
-             )}
+                {mapsAuthError && (
+                  <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-state-error/10 dark:bg-state-error/20 border border-state-error/30 dark:border-state-error rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
+                    <div className="flex gap-3">
+                      <AlertTriangle className="h-5 w-5 text-state-error dark:text-state-error shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <h4 className="text-xs font-bold text-state-error dark:text-state-error">
+                          Google Maps Authorization Issue
+                        </h4>
+                        <p className="text-[10px] text-state-error dark:text-state-error mt-1 leading-relaxed">
+                          The Google Maps key failed to validate (e.g.,{' '}
+                          <strong>RefererNotAllowedMapError</strong>). Street view sessions,
+                          geocoding address autocomplete, or 3D elevation rendering might be
+                          restricted.
+                        </p>
+                        <p className="text-[11px] text-state-error dark:text-state-error mt-1.5 font-mono">
+                          Sandbox Origin: {window.location.origin}
+                        </p>
+                        <div className="flex gap-2 mt-3">
+                          <button
+                            onClick={() =>
+                              window.open(
+                                'https://console.cloud.google.com/apis/credentials',
+                                '_blank'
+                              )
+                            }
+                            className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error dark:text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          >
+                            Manage Credentials Referrer
+                          </button>
+                          <button
+                            onClick={() => setMapsAuthError(false)}
+                            aria-label="Dismiss Google Maps authorization warning"
+                            className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error dark:text-state-error dark:hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
-              {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
-              {/* PERF-005 WP-2: mounted only while the rail is visible. MapRightRail already
+                {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
+                {/* PERF-005 WP-2: mounted only while the rail is visible. MapRightRail already
                   returns null when hidden and keeps no internal state of its own (its tab and
                   visibility are props), so gating the mount changes nothing observable — it
                   just stops the rail chunk being requested during the first paint. */}
-              {(showGisAgent || showMarketChat) && (
-              <Suspense
-                fallback={
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    aria-label="Loading context rail"
-                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)] w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
-                  />
-                }
-              >
-              <MapRightRail
-                activeTab={rightRailTab}
-                onTabChange={(tab) => {
-                  setRightRailTab(tab);
-                  if (tab === 'agent') {
-                    setShowGisAgent(true);
-                    setShowMarketChat(false);
-                  } else {
-                    setShowMarketChat(true);
-                    setShowGisAgent(false);
-                  }
-                }}
-                showGisAgent={showGisAgent}
-                showMarketChat={showMarketChat}
-                onClose={() => {
-                  setShowGisAgent(false);
-                  setShowMarketChat(false);
-                }}
-                initialQuery={pendingGisAgentQuery || undefined}
-                viewportCenter={
-                  mapRef.current?.getCenter()
-                    ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
-                    : undefined
-                }
-                activeLayers={activeLayers}
-                viewportStats={{
-                  center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
-                  zoom: mapRef.current?.getZoom(),
-                  visibleBounds: mapRef.current?.getBounds()?.toArray(),
-                  activeLayers: activeLayers,
-                  message: 'Aggregated stats for current visible bounds based on active map layers.',
-                }}
-                getVisibleFeatures={() => {
-                  const map = mapRef.current?.getMap();
-                  if (!map) return [];
-                  const features = map.queryRenderedFeatures();
-                  return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
-                }}
-              />
-              </Suspense>
-              )}
+                {(showGisAgent || showMarketChat) && (
+                  <Suspense
+                    fallback={
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        aria-label="Loading context rail"
+                        className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)] w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
+                      />
+                    }
+                  >
+                    <MapRightRail
+                      activeTab={rightRailTab}
+                      onTabChange={(tab) => {
+                        setRightRailTab(tab);
+                        if (tab === 'agent') {
+                          setShowGisAgent(true);
+                          setShowMarketChat(false);
+                        } else {
+                          setShowMarketChat(true);
+                          setShowGisAgent(false);
+                        }
+                      }}
+                      showGisAgent={showGisAgent}
+                      showMarketChat={showMarketChat}
+                      onClose={() => {
+                        setShowGisAgent(false);
+                        setShowMarketChat(false);
+                      }}
+                      initialQuery={pendingGisAgentQuery || undefined}
+                      viewportCenter={
+                        mapRef.current?.getCenter()
+                          ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
+                          : undefined
+                      }
+                      activeLayers={activeLayers}
+                      viewportStats={{
+                        center: [
+                          mapRef.current?.getCenter()?.lng,
+                          mapRef.current?.getCenter()?.lat,
+                        ],
+                        zoom: mapRef.current?.getZoom(),
+                        visibleBounds: mapRef.current?.getBounds()?.toArray(),
+                        activeLayers: activeLayers,
+                        message:
+                          'Aggregated stats for current visible bounds based on active map layers.',
+                      }}
+                      getVisibleFeatures={() => {
+                        const map = mapRef.current?.getMap();
+                        if (!map) return [];
+                        const features = map.queryRenderedFeatures();
+                        return features
+                          .map((f) => f.properties || {})
+                          .filter((p) => Object.keys(p).length > 2);
+                      }}
+                    />
+                  </Suspense>
+                )}
 
-        {/* Simulated empty state overlay for unlinked datasets */}
-        <div className="absolute top-0 left-0 right-0 z-[var(--z-drawer,50)] pointer-events-none">
-          <AnimatePresence>
-            {isMapLoading && (
-              <div className="h-0.5 bg-state-warning/30 overflow-hidden animate-pulse">
-                <div className="h-full w-1/3 bg-state-warning" />
-              </div>
-            )}
-          </AnimatePresence>
-        </div>
-
-
-
-        {/* Floating Filter Panel Overlay */}
-        <AnimatePresence>
-          {filterPanelOpen && (
-            <>
-              {/* Mobile Backdrop */}
-              <motion.div 
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                onClick={() => setFilterPanelOpen(false)}
-                className="fixed inset-0 bg-surface-900/20 z-[var(--z-dock,40)] md:hidden backdrop-blur-sm"
-              />
-              {/* Panel */}
-              <motion.div
-                initial={{ x: -10, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: -10, opacity: 0 }}
-                transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="absolute top-20 left-4 bottom-8 z-[var(--z-drawer,50)] w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
-              >
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
-              </motion.div>
-
-              {/* Mobile Bottom Sheet */}
-              <motion.div
-                initial={{ y: "100%" }}
-                animate={{ y: 0 }}
-                exit={{ y: "100%" }}
-                transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="fixed bottom-0 left-0 right-0 z-[var(--z-drawer,50)] h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
-              >
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
-
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
-          <AnimatePresence>
-            {isFetchingFeature && (
-              <motion.div
-                initial={{ y: -20, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: -20, opacity: 0 }}
-                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
-              >
-                <div className="flex gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.2s]"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
+                {/* Simulated empty state overlay for unlinked datasets */}
+                <div className="absolute top-0 left-0 right-0 z-[var(--z-drawer,50)] pointer-events-none">
+                  <AnimatePresence>
+                    {isMapLoading && (
+                      <div className="h-0.5 bg-state-warning/30 overflow-hidden animate-pulse">
+                        <div className="h-full w-1/3 bg-state-warning" />
+                      </div>
+                    )}
+                  </AnimatePresence>
                 </div>
-                <span>Querying Cadastre Source...</span>
-              </motion.div>
-            )}
 
-            {proximityAlert && (
-              <motion.div
-                initial={{ scale: 0.9, y: -10, opacity: 0 }}
-                animate={{ scale: 1, y: 0, opacity: 1 }}
-                exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-red-500/20"
-              >
-                <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
-                <div className="flex-1 min-w-0 pr-4">
-                  <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                  <p className="leading-normal font-medium text-state-error">
-                    Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
-                  </p>
-                </div>
-                <button 
-                  onClick={() => setProximityAlert(null)}
-                  className="text-state-error hover:text-state-error text-base leading-none p-0.5 transition-colors shrink-0"
-                  aria-label="Dismiss alert"
-                >
-                  &times;
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                {/* Floating Filter Panel Overlay */}
+                <AnimatePresence>
+                  {filterPanelOpen && (
+                    <>
+                      {/* Mobile Backdrop */}
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        onClick={() => setFilterPanelOpen(false)}
+                        className="fixed inset-0 bg-surface-900/20 z-[var(--z-dock,40)] md:hidden backdrop-blur-sm"
+                      />
+                      {/* Panel */}
+                      <motion.div
+                        initial={{ x: -10, opacity: 0 }}
+                        animate={{ x: 0, opacity: 1 }}
+                        exit={{ x: -10, opacity: 0 }}
+                        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+                        className="absolute top-20 left-4 bottom-8 z-[var(--z-drawer,50)] w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
+                      >
+                        <Suspense
+                          fallback={
+                            <div className="p-4 text-xs text-surface-400">Loading filters...</div>
+                          }
+                        >
+                          <FilterPanel
+                            onClose={() => setFilterPanelOpen(false)}
+                            onZoomToFit={handleZoomToFitFilters}
+                          />
+                        </Suspense>
+                      </motion.div>
 
-          {/* Basemap empty state is owned by MapCanvasStatusOverlay (data-overlay-id
+                      {/* Mobile Bottom Sheet */}
+                      <motion.div
+                        initial={{ y: '100%' }}
+                        animate={{ y: 0 }}
+                        exit={{ y: '100%' }}
+                        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+                        className="fixed bottom-0 left-0 right-0 z-[var(--z-drawer,50)] h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
+                      >
+                        <Suspense
+                          fallback={
+                            <div className="p-4 text-xs text-surface-400">Loading filters...</div>
+                          }
+                        >
+                          <FilterPanel
+                            onClose={() => setFilterPanelOpen(false)}
+                            onZoomToFit={handleZoomToFitFilters}
+                          />
+                        </Suspense>
+                      </motion.div>
+                    </>
+                  )}
+                </AnimatePresence>
+
+                <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
+                  <AnimatePresence>
+                    {isFetchingFeature && (
+                      <motion.div
+                        initial={{ y: -20, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        exit={{ y: -20, opacity: 0 }}
+                        className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
+                      >
+                        <div className="flex gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.2s]"></span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
+                        </div>
+                        <span>Querying Cadastre Source...</span>
+                      </motion.div>
+                    )}
+
+                    {proximityAlert && (
+                      <motion.div
+                        initial={{ scale: 0.9, y: -10, opacity: 0 }}
+                        animate={{ scale: 1, y: 0, opacity: 1 }}
+                        exit={{ scale: 0.9, y: -10, opacity: 0 }}
+                        className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-red-500/20"
+                      >
+                        <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
+                        <div className="flex-1 min-w-0 pr-4">
+                          <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">
+                            Critical Utility Buffer Proximity Alert
+                          </span>
+                          <p className="leading-normal font-medium text-state-error">
+                            Your drawn shape lies within{' '}
+                            <span className="font-bold text-state-error">
+                              {proximityAlert.distance}m
+                            </span>{' '}
+                            of{' '}
+                            <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">
+                              {proximityAlert.poiName}
+                            </span>{' '}
+                            ({proximityAlert.type}).
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => setProximityAlert(null)}
+                          className="text-state-error hover:text-state-error text-base leading-none p-0.5 transition-colors shrink-0"
+                          aria-label="Dismiss alert"
+                        >
+                          &times;
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* Basemap empty state is owned by MapCanvasStatusOverlay (data-overlay-id
               "map-empty-state"), which now receives the vector + Earth Engine union. A second
               pill used to render here for the same condition with different wording. */}
 
-          {oamErrorMsg && (
-            <div className="bg-state-error/10 backdrop-blur border border-state-error/30 shadow-md rounded-md px-3 py-2 text-xs font-medium text-state-error shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
-              <span>{oamErrorMsg}</span>
-              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-state-error hover:text-state-error text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
-            </div>
-          )}
+                  {oamErrorMsg && (
+                    <div className="bg-state-error/10 backdrop-blur border border-state-error/30 shadow-md rounded-md px-3 py-2 text-xs font-medium text-state-error shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
+                      <span>{oamErrorMsg}</span>
+                      <button
+                        onClick={() => setOamErrorMsg(null)}
+                        aria-label="Dismiss aerial imagery warning"
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-state-error hover:text-state-error text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  )}
 
-          {baseMap === 'satellite' && (
-            <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
-               <strong className="block text-surface-900 mb-1">Satellite Imagery (Google Maps Platform)</strong>
-               <p className="mb-1 leading-tight">Map Data &copy; Google</p>
-               <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
-                 Imagery is contextual and does not replace official cadastral or planning records.
-               </p>
-            </div>
-          )}
+                  {baseMap === 'satellite' && (
+                    <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
+                      <strong className="block text-surface-900 mb-1">
+                        Satellite Imagery (Google Maps Platform)
+                      </strong>
+                      <p className="mb-1 leading-tight">Map Data &copy; Google</p>
+                      <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
+                        Imagery is contextual and does not replace official cadastral or planning
+                        records.
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        }
-        detailDrawerContent={
-          // Task-2 perf: gate the lazy drawer subtree on first open so its
-          // chunk (drawer + recharts + pdf-lib) transfers only on use.
-          drawerMounted ? (
-          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
-            <div
-              ref={drawerScrollContainerRef}
-              inert={(showGisAgent || showMarketChat) ? true : undefined}
-              className={cn(
-                "h-full w-full transition-opacity duration-200",
-                (showGisAgent || showMarketChat) ? "pointer-events-none opacity-0 select-none" : "opacity-100"
-              )}
-            >
-            {osintDrawerInfo ? (
-              <OsintDrawer
-                isOpen={!!osintDrawerInfo && !osintPending}
-                onClose={() => setOsintDrawerInfo(null)}
-                featureInfo={osintDrawerInfo}
-                onInitiateLocationCorrection={() => {
-                  setOsintPending(osintDrawerInfo);
-                }}
-              />
-            ) : (
-              <RightDetailDrawer
-                isOpen={drawerOpen || selectedParcelsList.length > 1}
-                setIsOpen={setDrawerOpen}
-                feature={drawerFeature}
-                selectedParcels={selectedParcelsList}
-                onClearSelection={() => spatialSelection.clear()}
-                onSelectSingleParcel={(p) => {
-                  setSelectedErf(p);
-                  zoomToErfPolygon(p);
-                }}
-                onRemoveParcel={(idOrErf) => {
-                  const match = spatialSelection.selectedFeatures.find(
-                    (f) =>
-                      String(f.id) === idOrErf ||
-                      String((f.properties as Record<string, unknown>)?.ERF_NO) === idOrErf ||
-                      String((f.properties as Record<string, unknown>)?.erfNumber) === idOrErf
-                  );
-                  if (match) {
-                    spatialSelection.removeOne(match.id);
-                  } else {
-                    spatialSelection.removeOne(idOrErf);
-                  }
-                }}
-                onBulkExport={() => setShowExportDialog(true)}
-                showBuffer={showBuffer}
-                setShowBuffer={setShowBuffer}
-                bufferResults={bufferResults}
-                isAnalyzingBuffer={isAnalyzingBuffer}
-                bufferFeature={bufferFeature}
-                onSaveBufferToDrawings={handleSaveBufferToDrawings}
-                isSavingBuffer={isSavingBuffer}
-                assembledParcels={assembledParcels}
-                onRemoveAssembledParcel={handleRemoveAssembledParcel}
-                onClearAssembly={handleClearAssembly}
-                onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
-                onToggle3dEnvelope={handleToggle3dEnvelope}
-                is3dEnvelopeActive={is3dEnvelopeActive}
-                activeTab={rightDrawerTab}
-                onTabChange={setRightDrawerTab}
-                isActive={!(showGisAgent || showMarketChat)}
-                isInert={showGisAgent || showMarketChat}
-                onOpenRatesCalculator={openRatesCalculator}
-              />
-            )}
-            </div>
-          </Suspense>
-          ) : null
-        }
-        isLeftOpen={isPanelExpanded && !isMapFullscreen}
-        isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
-        isLayerOpen={isPanelExpanded && !isMapFullscreen}
-        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) && !(showGisAgent || showMarketChat))}
-        onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
-        onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
-        onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
-        onToggleDetail={(open) => {
-          if (!open) {
-            setDrawerOpen(false);
-            setOsintDrawerInfo(null);
-            if (selectedParcelsList.length > 1) {
-              spatialSelection.clear();
-            }
-          } else {
-            setDrawerOpen(true);
           }
-        }}
-      />
-
-      {bookmarkDialogOpen && (
-        <Suspense fallback={null}>
-          <AddBookmarkDialog
-            isOpen={bookmarkDialogOpen}
-            onClose={() => setBookmarkDialogOpen(false)}
-            currentFeatureId={popupInfo?.feature.properties?.id || popupInfo?.feature.properties?.OBJECTID || selectedErf?.id}
-            mapState={{
-              zoom: viewState.zoom,
-              lat: viewState.latitude,
-              lng: viewState.longitude,
-            }}
-          />
-        </Suspense>
-      )}
-
-      {saveMapDialogOpen && (
-        <Suspense fallback={null}>
-          <SaveMapDialog
-            isOpen={saveMapDialogOpen}
-            onClose={() => setSaveMapDialogOpen(false)}
-            viewport={buildSaveViewViewport(viewState, { baseMap: baseMap as string, mapTheme, layerOpacities })}
-            visibleLayers={activeLayers}
-            selectedParcelId={selectedErf ? String(selectedErf.id) : null}
-            compareTrayIds={compareItems.map(ci => ci.id)}
-          />
-        </Suspense>
-      )}
-
-      {isRatesCalculatorOpen && (
-        <Suspense fallback={null}>
-          <RatesCalculatorModal
-            isOpen={isRatesCalculatorOpen}
-            onClose={() => {
-              setIsRatesCalculatorOpen(false);
-              setRatesCalculatorPrefill(null);
-            }}
-            initialValuationZar={
-              ratesCalculatorPrefill?.valuationZar ??
-              (typeof selectedErf?.valuation === 'number' && Number.isFinite(selectedErf.valuation)
-                ? selectedErf.valuation
-                : typeof selectedErf?.lastValuation === 'number' && Number.isFinite(selectedErf.lastValuation)
-                ? selectedErf.lastValuation
-                : undefined)
+          detailDrawerContent={
+            // Task-2 perf: gate the lazy drawer subtree on first open so its
+            // chunk (drawer + recharts + pdf-lib) transfers only on use.
+            drawerMounted ? (
+              <Suspense
+                fallback={
+                  <div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">
+                    Loading property details...
+                  </div>
+                }
+              >
+                <div
+                  ref={drawerScrollContainerRef}
+                  inert={showGisAgent || showMarketChat ? true : undefined}
+                  className={cn(
+                    'h-full w-full transition-opacity duration-200',
+                    showGisAgent || showMarketChat
+                      ? 'pointer-events-none opacity-0 select-none'
+                      : 'opacity-100'
+                  )}
+                >
+                  {osintDrawerInfo ? (
+                    <OsintDrawer
+                      isOpen={!!osintDrawerInfo && !osintPending}
+                      onClose={() => setOsintDrawerInfo(null)}
+                      featureInfo={osintDrawerInfo}
+                      onInitiateLocationCorrection={() => {
+                        setOsintPending(osintDrawerInfo);
+                      }}
+                    />
+                  ) : (
+                    <RightDetailDrawer
+                      isOpen={drawerOpen || selectedParcelsList.length > 1}
+                      setIsOpen={setDrawerOpen}
+                      feature={drawerFeature}
+                      selectedParcels={selectedParcelsList}
+                      onClearSelection={() => spatialSelection.clear()}
+                      onSelectSingleParcel={(p) => {
+                        setSelectedErf(p);
+                        zoomToErfPolygon(p);
+                      }}
+                      onRemoveParcel={(idOrErf) => {
+                        const match = spatialSelection.selectedFeatures.find(
+                          (f) =>
+                            String(f.id) === idOrErf ||
+                            String((f.properties as Record<string, unknown>)?.ERF_NO) === idOrErf ||
+                            String((f.properties as Record<string, unknown>)?.erfNumber) === idOrErf
+                        );
+                        if (match) {
+                          spatialSelection.removeOne(match.id);
+                        } else {
+                          spatialSelection.removeOne(idOrErf);
+                        }
+                      }}
+                      onBulkExport={() => setShowExportDialog(true)}
+                      showBuffer={showBuffer}
+                      setShowBuffer={setShowBuffer}
+                      bufferResults={bufferResults}
+                      isAnalyzingBuffer={isAnalyzingBuffer}
+                      bufferFeature={bufferFeature}
+                      onSaveBufferToDrawings={handleSaveBufferToDrawings}
+                      isSavingBuffer={isSavingBuffer}
+                      assembledParcels={assembledParcels}
+                      onRemoveAssembledParcel={handleRemoveAssembledParcel}
+                      onClearAssembly={handleClearAssembly}
+                      onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                      onToggle3dEnvelope={handleToggle3dEnvelope}
+                      is3dEnvelopeActive={is3dEnvelopeActive}
+                      activeTab={rightDrawerTab}
+                      onTabChange={setRightDrawerTab}
+                      isActive={!(showGisAgent || showMarketChat)}
+                      isInert={showGisAgent || showMarketChat}
+                      onOpenRatesCalculator={openRatesCalculator}
+                    />
+                  )}
+                </div>
+              </Suspense>
+            ) : null
+          }
+          isLeftOpen={isPanelExpanded && !isMapFullscreen}
+          isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
+          isLayerOpen={isPanelExpanded && !isMapFullscreen}
+          isDetailOpen={Boolean(
+            (drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) &&
+            !(showGisAgent || showMarketChat)
+          )}
+          onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
+          onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
+          onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
+          onToggleDetail={(open) => {
+            if (!open) {
+              setDrawerOpen(false);
+              setOsintDrawerInfo(null);
+              if (selectedParcelsList.length > 1) {
+                spatialSelection.clear();
+              }
+            } else {
+              setDrawerOpen(true);
             }
-            initialCategory={ratesCalculatorPrefill?.category}
-            erfNumber={
-              selectedErf?.erfNumber ||
-              (selectedErf?.id ? String(selectedErf.id) : ratesCalculatorPrefill?.label)
-            }
-            zoning={selectedErf?.zoning || selectedErf?.zoningCategory}
-          />
-        </Suspense>
-      )}
+          }}
+        />
 
-
-
-      {showCollaborationPanel && (
-        <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
+        {bookmarkDialogOpen && (
           <Suspense fallback={null}>
-            <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
+            <AddBookmarkDialog
+              isOpen={bookmarkDialogOpen}
+              onClose={() => setBookmarkDialogOpen(false)}
+              currentFeatureId={
+                popupInfo?.feature.properties?.id ||
+                popupInfo?.feature.properties?.OBJECTID ||
+                selectedErf?.id
+              }
+              mapState={{
+                zoom: viewState.zoom,
+                lat: viewState.latitude,
+                lng: viewState.longitude,
+              }}
+            />
           </Suspense>
-        </div>
-      )}
+        )}
 
-      {/* DEPRECATED legacy RadiusResultsPanel path (hidden, not deleted):
+        {saveMapDialogOpen && (
+          <Suspense fallback={null}>
+            <SaveMapDialog
+              isOpen={saveMapDialogOpen}
+              onClose={() => setSaveMapDialogOpen(false)}
+              viewport={buildSaveViewViewport(viewState, {
+                baseMap: baseMap as string,
+                mapTheme,
+                layerOpacities,
+              })}
+              visibleLayers={activeLayers}
+              selectedParcelId={selectedErf ? String(selectedErf.id) : null}
+              compareTrayIds={compareItems.map((ci) => ci.id)}
+            />
+          </Suspense>
+        )}
+
+        {isRatesCalculatorOpen && (
+          <Suspense fallback={null}>
+            <RatesCalculatorModal
+              isOpen={isRatesCalculatorOpen}
+              onClose={() => {
+                setIsRatesCalculatorOpen(false);
+                setRatesCalculatorPrefill(null);
+              }}
+              initialValuationZar={
+                ratesCalculatorPrefill?.valuationZar ??
+                (typeof selectedErf?.valuation === 'number' &&
+                Number.isFinite(selectedErf.valuation)
+                  ? selectedErf.valuation
+                  : typeof selectedErf?.lastValuation === 'number' &&
+                      Number.isFinite(selectedErf.lastValuation)
+                    ? selectedErf.lastValuation
+                    : undefined)
+              }
+              initialCategory={ratesCalculatorPrefill?.category}
+              erfNumber={
+                selectedErf?.erfNumber ||
+                (selectedErf?.id ? String(selectedErf.id) : ratesCalculatorPrefill?.label)
+              }
+              zoning={selectedErf?.zoning || selectedErf?.zoningCategory}
+            />
+          </Suspense>
+        )}
+
+        {showCollaborationPanel && (
+          <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
+            <Suspense fallback={null}>
+              <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
+            </Suspense>
+          </div>
+        )}
+
+        {/* DEPRECATED legacy RadiusResultsPanel path (hidden, not deleted):
           superseded by ParametricBufferPanel + IntersectionResultsPanel.
           All buffer entry is routed through the parametric panel. */}
-      {showLegacyRadiusPath && analysisCenter && radiusBuffer && (
-        <Suspense fallback={null}>
-          <RadiusResultsPanel 
-            radius={analysisRadius}
-            center={analysisCenter}
-            results={radiusResults}
-            isLoading={isAnalyzing}
-            onRadiusChange={(newRadius) => {
-              setAnalysisRadius(newRadius);
-              const buffer = getBufferPolygon(analysisCenter, newRadius);
-              setRadiusBuffer(buffer);
-              setIsAnalyzing(true);
-              setTimeout(() => {
-                const map = mapRef.current?.getMap();
-                if (map) {
-                  // Type fix (2026-09-05): queryNearbyFeatures takes
-                  // (center, radius, features) — mirror the canonical call
-                  // sites; previously passed (map, center, radius), which
-                  // could never typecheck or run correctly.
-                  const features = queryScopedRenderedFeatures(map, {
-                    bbox: computeRadiusBBox(analysisCenter, newRadius),
-                  });
-                  const nearby = queryNearbyFeatures(analysisCenter, newRadius, features);
-                  setRadiusResults(nearby);
-                }
-                setIsAnalyzing(false);
-              }, 600);
-            }}
-            onClose={() => {
-              setRadiusBuffer(null);
-              setRadiusResults([]);
-              setAnalysisCenter(null);
-            }}
+        {showLegacyRadiusPath && analysisCenter && radiusBuffer && (
+          <Suspense fallback={null}>
+            <RadiusResultsPanel
+              radius={analysisRadius}
+              center={analysisCenter}
+              results={radiusResults}
+              isLoading={isAnalyzing}
+              onRadiusChange={(newRadius) => {
+                setAnalysisRadius(newRadius);
+                const buffer = getBufferPolygon(analysisCenter, newRadius);
+                setRadiusBuffer(buffer);
+                setIsAnalyzing(true);
+                setTimeout(() => {
+                  const map = mapRef.current?.getMap();
+                  if (map) {
+                    // Type fix (2026-09-05): queryNearbyFeatures takes
+                    // (center, radius, features) — mirror the canonical call
+                    // sites; previously passed (map, center, radius), which
+                    // could never typecheck or run correctly.
+                    const features = queryScopedRenderedFeatures(map, {
+                      bbox: computeRadiusBBox(analysisCenter, newRadius),
+                    });
+                    const nearby = queryNearbyFeatures(analysisCenter, newRadius, features);
+                    setRadiusResults(nearby);
+                  }
+                  setIsAnalyzing(false);
+                }, 600);
+              }}
+              onClose={() => {
+                setRadiusBuffer(null);
+                setRadiusResults([]);
+                setAnalysisCenter(null);
+              }}
+            />
+          </Suspense>
+        )}
+
+        {/* Custom Right-Click Context Menu */}
+        <AnimatePresence>
+          {contextMenu && (
+            <motion.div
+              key="custom-context-menu"
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.12 }}
+              className="absolute rounded-xl bg-surface-50 dark:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-surface-900"
+              style={{ top: contextMenu.y, left: contextMenu.x }}
+            >
+              <div className="px-2 py-1.5 border-b border-surface-200 dark:border-surface-300 mb-1 text-[11px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
+                <span>Map Coordinates</span>
+                <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
+              </div>
+
+              <button
+                onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
+                className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              >
+                <Compass className="h-4 w-4 text-violet-400" />
+                <span>Center Here</span>
+              </button>
+
+              <button
+                onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
+                className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              >
+                <Copy className="h-4 w-4 text-surface-400" />
+                <span>Copy Coordinates</span>
+              </button>
+
+              <button
+                onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
+                className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              >
+                <FileText className="h-4 w-4 text-blue-400" />
+                <span>Create New Annotation</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  // Canonical buffer entry: route through ParametricBufferPanel
+                  // (legacy radius path hidden). EPSG:4326 + Null-Island guards.
+                  const lng = contextMenu.lng;
+                  const lat = contextMenu.lat;
+                  try {
+                    assertValidLngLat([lng, lat] as [number, number]);
+                  } catch {
+                    setContextMenu(null);
+                    return;
+                  }
+                  parametricBuffer.setCenter([lng, lat]);
+                  setIsBufferPanelOpen(true);
+                  setContextMenu(null);
+                  setToastMsg('Center set — adjust distance in Buffer Tools.');
+                }}
+                className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
+              >
+                <Disc3 className="h-4 w-4 text-pink-400 animate-spin" />
+                <span>Start Radius Search</span>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Real-Time Context Menu Success Toast Notification */}
+        <AnimatePresence>
+          {toastMsg && (
+            <motion.div
+              key="custom-toast"
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -20, scale: 0.95 }}
+              className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-900 font-semibold backdrop-blur-md"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-state-success" />
+              <span>{toastMsg}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {cctServerOffline && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
+          >
+            <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
+              <AlertTriangle className="w-4 h-4" />
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="font-semibold text-state-warning">
+                Municipal Cadastre Server Offline (Viewing Cached Data)
+              </span>
+              <span className="text-[11px] text-surface-300">
+                Offline cached data — verify latest DMS zoning before legal/commercial reliance.
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 ml-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setCctServerOffline(false);
+                  window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
+                }}
+                className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => setCctServerOffline(false)}
+                className="p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
+                aria-label="Dismiss offline warning"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Status Bar */}
+        <Suspense
+          fallback={<div className="h-8 bg-surface-100 dark:bg-surface-200 w-full animate-pulse" />}
+        >
+          <ViewportStatusBar
+            zoom={viewState.zoom}
+            lat={viewState.latitude}
+            lng={viewState.longitude}
           />
         </Suspense>
-      )}
-
-      {/* Custom Right-Click Context Menu */}
-      <AnimatePresence>
-        {contextMenu && (
-          <motion.div
-            key="custom-context-menu"
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ duration: 0.12 }}
-            className="absolute rounded-xl bg-surface-50 dark:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-surface-900"
-            style={{ top: contextMenu.y, left: contextMenu.x }}
-          >
-            <div className="px-2 py-1.5 border-b border-surface-200 dark:border-surface-300 mb-1 text-[11px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
-              <span>Map Coordinates</span>
-              <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
-            </div>
-            
-            <button
-              onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
-            >
-              <Compass className="h-4 w-4 text-violet-400" />
-              <span>Center Here</span>
-            </button>
-
-            <button
-              onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
-            >
-              <Copy className="h-4 w-4 text-surface-400" />
-              <span>Copy Coordinates</span>
-            </button>
-
-            <button
-              onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
-            >
-              <FileText className="h-4 w-4 text-blue-400" />
-              <span>Create New Annotation</span>
-            </button>
-
-            <button
-              onClick={() => {
-                // Canonical buffer entry: route through ParametricBufferPanel
-                // (legacy radius path hidden). EPSG:4326 + Null-Island guards.
-                const lng = contextMenu.lng;
-                const lat = contextMenu.lat;
-                try {
-                  assertValidLngLat([lng, lat] as [number, number]);
-                } catch {
-                  setContextMenu(null);
-                  return;
-                }
-                parametricBuffer.setCenter([lng, lat]);
-                setIsBufferPanelOpen(true);
-                setContextMenu(null);
-                setToastMsg("Center set — adjust distance in Buffer Tools.");
-              }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
-            >
-              <Disc3 className="h-4 w-4 text-pink-400 animate-spin" />
-              <span>Start Radius Search</span>
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Real-Time Context Menu Success Toast Notification */}
-      <AnimatePresence>
-        {toastMsg && (
-          <motion.div
-            key="custom-toast"
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-900 font-semibold backdrop-blur-md"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-state-success" />
-            <span>{toastMsg}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {cctServerOffline && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
-        >
-          <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
-            <AlertTriangle className="w-4 h-4" />
-          </div>
-          <div className="flex flex-col min-w-0">
-            <span className="font-semibold text-state-warning">
-              Municipal Cadastre Server Offline (Viewing Cached Data)
-            </span>
-            <span className="text-[11px] text-surface-300">
-              Offline cached data — verify latest DMS zoning before legal/commercial reliance.
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 ml-auto shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setCctServerOffline(false);
-                window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
-              }}
-              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
-            >
-              Retry
-            </button>
-            <button
-              type="button"
-              onClick={() => setCctServerOffline(false)}
-              className="p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
-              aria-label="Dismiss offline warning"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Status Bar */}
-      <Suspense fallback={<div className="h-8 bg-surface-100 dark:bg-surface-200 w-full animate-pulse" />}>
-        <ViewportStatusBar
-          zoom={viewState.zoom}
-          lat={viewState.latitude}
-          lng={viewState.longitude}
+        <ConfirmDialog
+          open={confirmDialog.open}
+          onOpenChange={(open) => setConfirmDialog((prev) => ({ ...prev, open }))}
+          title={confirmDialog.title}
+          description={confirmDialog.description}
+          confirmText="Delete"
+          variant="destructive"
+          onConfirm={confirmDialog.onConfirm}
         />
-      </Suspense>
-      <ConfirmDialog
-        open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
-        title={confirmDialog.title}
-        description={confirmDialog.description}
-        confirmText="Delete"
-        variant="destructive"
-        onConfirm={confirmDialog.onConfirm}
-      />
       </div>
     </MapWorkspaceProvider>
   );

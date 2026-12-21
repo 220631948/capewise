@@ -50,7 +50,7 @@ export type QuotaOutcome =
 export async function checkTenantQuota(
   db: Firestore,
   tenantId: string,
-  quotaKey: string,
+  quotaKey: string
 ): Promise<QuotaOutcome> {
   try {
     const snap = await db.collection('tenantQuotas').doc(quotaKey).get();
@@ -84,21 +84,24 @@ export async function recordTenantQuotaCall(
   db: Firestore,
   tenantId: string,
   quotaKey: string,
-  increment: (n: number) => unknown,
+  increment: (n: number) => unknown
 ): Promise<boolean> {
   try {
-    await db.collection('tenantQuotas').doc(quotaKey).set(
-      {
-        tenantId,
-        date: todayUtc(),
-        geminiCalls: increment(1),
-        googleSolarCalls: 0,
-        openAqCalls: 0,
-        openMeteoCalls: 0,
-        updatedAt: new Date().toISOString(),
-      } satisfies Omit<TenantQuotaDoc, 'geminiCalls'> & { geminiCalls: unknown },
-      { merge: true },
-    );
+    await db
+      .collection('tenantQuotas')
+      .doc(quotaKey)
+      .set(
+        {
+          tenantId,
+          date: todayUtc(),
+          geminiCalls: increment(1),
+          googleSolarCalls: 0,
+          openAqCalls: 0,
+          openMeteoCalls: 0,
+          updatedAt: new Date().toISOString(),
+        } satisfies Omit<TenantQuotaDoc, 'geminiCalls'> & { geminiCalls: unknown },
+        { merge: true }
+      );
     return true;
   } catch {
     return false;

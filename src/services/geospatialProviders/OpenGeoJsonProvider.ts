@@ -50,7 +50,7 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   GeospatialLayerMetadata,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 import type { FeatureCollection, Feature, Geometry } from 'geojson';
 
@@ -77,7 +77,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
       status: 'ready',
       message: 'Client-side GeoJSON validation engine ready',
       lastChecked: new Date().toISOString(),
-      latencyMs: 0
+      latencyMs: 0,
     };
   }
 
@@ -97,12 +97,13 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
     } else if (obj.type === 'Feature' && obj.geometry) {
       collection = {
         type: 'FeatureCollection',
-        features: [obj as unknown as Feature]
+        features: [obj as unknown as Feature],
       };
     } else {
       return {
         valid: false,
-        error: "JSON is not a GeoJSON FeatureCollection or Feature (type must be 'FeatureCollection')"
+        error:
+          "JSON is not a GeoJSON FeatureCollection or Feature (type must be 'FeatureCollection')",
       };
     }
 
@@ -110,7 +111,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
       return {
         valid: true,
         featureCount: 0,
-        normalizedCollection: collection
+        normalizedCollection: collection,
       };
     }
 
@@ -161,7 +162,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
       } catch (err: unknown) {
         return {
           valid: false,
-          error: err instanceof Error ? err.message : 'Invalid coordinate structure in GeoJSON'
+          error: err instanceof Error ? err.message : 'Invalid coordinate structure in GeoJSON',
         };
       }
     }
@@ -169,7 +170,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
     if (nullIslandCount > 0 && sanitizedFeatures.length === 0) {
       return {
         valid: false,
-        error: 'Geospatial rejection: All features center on Null-Island [0,0]'
+        error: 'Geospatial rejection: All features center on Null-Island [0,0]',
       };
     }
 
@@ -184,8 +185,8 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
       bbox,
       normalizedCollection: {
         type: 'FeatureCollection',
-        features: sanitizedFeatures
-      }
+        features: sanitizedFeatures,
+      },
     };
   }
 
@@ -228,7 +229,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
       spatialCoverage: 'Specified in Ingested Extent',
       defaultColor: '#0e98d9',
       defaultOpacity: 0.85,
-      tags: ['custom-feed', 'open-data', 'geojson']
+      tags: ['custom-feed', 'open-data', 'geojson'],
     };
 
     const layer: DiscoveredGeospatialLayer = {
@@ -245,7 +246,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
       serviceUrl: url,
       isConfigured: true,
       featureCountEstimate: validation.featureCount,
-      featured: false
+      featured: false,
     };
 
     this.registeredLayers.set(layerId, layer);
@@ -256,7 +257,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
     const layers = Array.from(this.registeredLayers.values());
     const cleanQuery = (query || '').toLowerCase().trim();
 
-    return layers.filter(l => {
+    return layers.filter((l) => {
       const matchesCat = !category || category === 'all' || l.category === category;
       const matchesQ =
         !cleanQuery ||

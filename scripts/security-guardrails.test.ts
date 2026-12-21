@@ -133,7 +133,7 @@ const serverCode = stripComments(server);
 function guardRegistered(routePath: string): boolean {
   const escaped = routePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(
-    `app\\.(?:get|post|put|patch|delete)\\(\\s*['"\`]${escaped}['"\`],\\s*(?:[\\w.]+\\s*,\\s*)*(?:adminRequireRole|requireAuth)\\s*\\(`,
+    `app\\.(?:get|post|put|patch|delete)\\(\\s*['"\`]${escaped}['"\`],\\s*(?:[\\w.]+\\s*,\\s*)*(?:adminRequireRole|requireAuth)\\s*\\(`
   ).test(serverCode);
 }
 
@@ -165,19 +165,21 @@ test('dev-login routes are gated behind explicit opt-in', () => {
   assert.match(
     server,
     /ALLOW_DEV_LOGIN\s*===\s*'true'/,
-    'dev-login must require the exact string opt-in value',
+    'dev-login must require the exact string opt-in value'
   );
   // The route block must be inside an `if (DEV_LOGIN_ENABLED)` guard.
   assert.match(
     server,
     /if\s*\(\s*DEV_LOGIN_ENABLED\s*\)[\s\S]{0,4000}?\/api\/auth\/dev-login/,
-    '/api/auth/dev-login must be registered only inside the DEV_LOGIN_ENABLED guard',
+    '/api/auth/dev-login must be registered only inside the DEV_LOGIN_ENABLED guard'
   );
   // Startup logging must not print the identity table.
-  const devLoginBlock = server.slice(server.indexOf('DEV_AUTH_ENABLED'.replace('DEV_AUTH_ENABLED', 'DEV_LOGIN_ENABLED')));
+  const devLoginBlock = server.slice(
+    server.indexOf('DEV_AUTH_ENABLED'.replace('DEV_AUTH_ENABLED', 'DEV_LOGIN_ENABLED'))
+  );
   assert.ok(
     !/console\.(log|info|warn|error)\([^)]*DEV_AUTH_USERS\s*\)/.test(server),
-    'dev-login must not log the DEV_AUTH_USERS payload',
+    'dev-login must not log the DEV_AUTH_USERS payload'
   );
   assert.ok(devLoginBlock.length > 0);
 });
@@ -200,7 +202,7 @@ test('no hardcoded dev credential identities remain in server.ts', () => {
   for (const literal of devCredentialLiterals) {
     assert.ok(
       !serverCode.includes(literal),
-      `server.ts must not embed dev credential literal ${literal}; identities must come from DEV_AUTH_USERS / DEV_TEST_* env instead`,
+      `server.ts must not embed dev credential literal ${literal}; identities must come from DEV_AUTH_USERS / DEV_TEST_* env instead`
     );
   }
 });
@@ -210,12 +212,12 @@ test('privileged seed bootstrap is gated behind explicit opt-in', () => {
   assert.match(
     server,
     /ALLOW_DEV_SEED\s*===\s*'true'/,
-    'seed bootstrap must require the exact string opt-in value',
+    'seed bootstrap must require the exact string opt-in value'
   );
   assert.match(
     server,
     /if\s*\(\s*DEV_SEED_ENABLED\s*\)[\s\S]{0,4000}?\/api\/auth\/seed-if-empty/,
-    '/api/auth/seed-if-empty must be registered only inside the DEV_SEED_ENABLED guard',
+    '/api/auth/seed-if-empty must be registered only inside the DEV_SEED_ENABLED guard'
   );
 });
 
@@ -223,21 +225,24 @@ test('no forged mock identity remains in server authorization', () => {
   // The dev bearer shortcut that granted a super_admin planning identity is gone.
   assert.ok(
     !/bearerToken\s*===\s*'dev-mock-id-token'/.test(server),
-    'the dev-mock bearer bypass must not exist in resolvePlanningTenant',
+    'the dev-mock bearer bypass must not exist in resolvePlanningTenant'
   );
   // M15: header identity trust is removed; missing Bearer tokens must throw unconditionally.
   const planningStart = server.indexOf('const resolvePlanningTenant');
   const planningEnd = server.indexOf('const resolvePlanningParcel', planningStart);
-  assert.ok(planningStart !== -1 && planningEnd > planningStart, 'resolvePlanningTenant body must exist');
+  assert.ok(
+    planningStart !== -1 && planningEnd > planningStart,
+    'resolvePlanningTenant body must exist'
+  );
   const planningBody = stripComments(server.slice(planningStart, planningEnd));
   assert.ok(
     !/req\.headers\[['"]x-(?:user-role|tenant-id|user-id)['"]\]/.test(planningBody),
-    'resolvePlanningTenant must never trust caller identity headers (M15)',
+    'resolvePlanningTenant must never trust caller identity headers (M15)'
   );
   assert.match(
     planningBody,
     /bearerToken\.length\s*===\s*0[\s\S]{0,200}?throw/,
-    'resolvePlanningTenant must fail closed when Bearer token is missing',
+    'resolvePlanningTenant must fail closed when Bearer token is missing'
   );
 });
 
@@ -245,32 +250,32 @@ test('client never hydrates a mock privileged user', () => {
   const auth = readRepoFile('src/contexts/AuthContext.tsx');
   assert.ok(
     !/dev-mock-id-token/.test(auth),
-    'the mock bearer token marker must not remain in AuthContext',
+    'the mock bearer token marker must not remain in AuthContext'
   );
   assert.ok(
     !/setDevUser|getInitialDevUser|initialDev/.test(auth),
-    'mock dev-user state must be removed from AuthContext',
+    'mock dev-user state must be removed from AuthContext'
   );
   // The legacy key may remain only for purge, never for hydration.
   const legacyUses = auth.split('LEGACY_DEV_SESSION_KEY').length - 1;
   assert.ok(legacyUses > 0, 'legacy key should still be purged');
   assert.ok(
     !/getItem\(\s*LEGACY_DEV_SESSION_KEY\s*\)[\s\S]{0,80}?(setUser|setClaims)/.test(auth),
-    'the legacy key must never be read back into auth state',
+    'the legacy key must never be read back into auth state'
   );
 });
 
 test('client has no anonymous bootstrap-seed call', () => {
   assert.ok(
     !fs.existsSync(path.join(ROOT, 'src/utils/dataSeeding.ts')),
-    'src/utils/dataSeeding.ts must be deleted',
+    'src/utils/dataSeeding.ts must be deleted'
   );
   for (const rel of walkRepoFiles('src')) {
     const code = stripComments(readRepoFile(rel));
     assert.ok(!/checkAndSeedDatabase/.test(code), `${rel} must not call checkAndSeedDatabase`);
     assert.ok(
       !/\/api\/auth\/seed-if-empty/.test(code),
-      `${rel} must not reference the privileged seed bootstrap`,
+      `${rel} must not reference the privileged seed bootstrap`
     );
   }
 });
@@ -279,11 +284,11 @@ test('sign-in page cannot mint a privileged session', () => {
   const signIn = readRepoFile('src/pages/SignInPage.tsx');
   assert.ok(
     !/signInWithCustomToken/.test(signIn),
-    'SignInPage must not exchange a server token for a Firebase session',
+    'SignInPage must not exchange a server token for a Firebase session'
   );
   assert.ok(
     !/api\/auth\/dev-login/.test(signIn) || signIn.includes('NOTE: no dev-login fallback'),
-    'SignInPage must not call the privileged dev-login route',
+    'SignInPage must not call the privileged dev-login route'
   );
 });
 
@@ -296,14 +301,14 @@ test('requester identity is resolved claims-only without profile fallback (M13)'
   assert.match(
     server,
     /SUPER_ADMIN_ROLES\s*=\s*\[\s*['"]super_admin['"]\s*,\s*['"]superadmin['"]\s*\]/,
-    'SUPER_ADMIN_ROLES must contain both super_admin and superadmin',
+    'SUPER_ADMIN_ROLES must contain both super_admin and superadmin'
   );
 
   // 2. The legacy alias normalizes to the canonical spelling.
   assert.match(
     serverCode,
     /role\s*===\s*['"]superadmin['"]\s*\?\s*['"]super_admin['"]/,
-    'the superadmin alias must normalize to super_admin',
+    'the superadmin alias must normalize to super_admin'
   );
 
   // 3. Least privilege & M13 claims-only boundary: resolver never reads req.body
@@ -314,18 +319,18 @@ test('requester identity is resolved claims-only without profile fallback (M13)'
   const resolverBody = serverCode.slice(resolverStart, resolverEnd);
   assert.ok(
     !/req\.body/.test(resolverBody),
-    'the resolver must not read role or tenant from the request body',
+    'the resolver must not read role or tenant from the request body'
   );
   assert.ok(
     !/['"](?:users|user_profiles)['"]/.test(resolverBody),
-    'M13: resolveRequesterIdentity must authorize from verified claims only (no /users or /user_profiles fallback)',
+    'M13: resolveRequesterIdentity must authorize from verified claims only (no /users or /user_profiles fallback)'
   );
 
   // 4. The provisioning path floors unknown identities at standard_user.
   assert.match(
     serverCode,
     /currentClaims\.role\s*\|\|\s*profileRole\s*\|\|\s*['"]standard_user['"]/,
-    'verifyOrProvisionUser must floor an unresolved identity at standard_user',
+    'verifyOrProvisionUser must floor an unresolved identity at standard_user'
   );
 });
 
@@ -336,7 +341,7 @@ test('email is never used as an authorization signal', () => {
     /(?:role|tenantId|isSuperAdmin|isTenantAdmin|canAccess)\s*(?::[^=]*)?=(?!=)(?!.*(?:req\.body|body)\s*$)[^;]*\.(?:email|lower\(\)\s*===)[^;]*;/i;
   assert.ok(
     !emailAuth.test(serverCode),
-    'no role/tenant/access decision may be derived from an email address',
+    'no role/tenant/access decision may be derived from an email address'
   );
   // The server must not reintroduce a well-known-admin-email gate at all. The
   // former ADMIN_EMAILS allow-list has been removed from server.ts, so assert
@@ -346,7 +351,7 @@ test('email is never used as an authorization signal', () => {
   assert.ok(
     !/\bADMIN_EMAILS\b/.test(serverCode),
     'server.ts must not reintroduce an ADMIN_EMAILS allow-list; authorize from ' +
-      'verified claims and the server-maintained profile only',
+      'verified claims and the server-maintained profile only'
   );
 });
 
@@ -362,27 +367,22 @@ test('Firestore rules never authorize from an email address', () => {
   assert.deepEqual(
     emailPredicates,
     [],
-    `Firestore rules must not branch on the email claim: ${emailPredicates.join(' | ')}`,
+    `Firestore rules must not branch on the email claim: ${emailPredicates.join(' | ')}`
   );
 
   // isSuperAdmin() is the platform-wide gate (46 call sites); it must depend
   // only on the verified role/superadmin claims that server.ts mints.
-  const superAdminFn = rulesCode.match(
-    /function isSuperAdmin\(\)\s*\{[\s\S]*?\n\s{4}\}/,
-  )?.[0];
+  const superAdminFn = rulesCode.match(/function isSuperAdmin\(\)\s*\{[\s\S]*?\n\s{4}\}/)?.[0];
   assert.ok(superAdminFn, 'isSuperAdmin() helper must exist in firestore.rules');
   assert.match(superAdminFn, /'role',\s*''\)\s*==\s*'super_admin'/);
-  assert.ok(
-    !/email/i.test(superAdminFn),
-    'isSuperAdmin() must not reference the email claim',
-  );
+  assert.ok(!/email/i.test(superAdminFn), 'isSuperAdmin() must not reference the email claim');
 });
 
 test('Firestore profile creation cannot self-escalate privilege', () => {
   const rulesCode = stripComments(readRepoFile('firestore.rules'));
   const createRuleFor = (collection: string): string => {
     const rule = rulesCode.match(
-      new RegExp(`match\\s+\\/${collection}\\/\\{uid\\}\\s*\\{[\\s\\S]*?allow create:[^;]+;`),
+      new RegExp(`match\\s+\\/${collection}\\/\\{uid\\}\\s*\\{[\\s\\S]*?allow create:[^;]+;`)
     )?.[0];
     assert.ok(rule, `${collection}/{uid} must have an explicit create rule`);
     return rule;
@@ -394,12 +394,12 @@ test('Firestore profile creation cannot self-escalate privilege', () => {
     assert.match(
       createRule,
       /\(isSuperAdmin\(\)\s*\|\|\s*!isSelfEscalatingCreate\(\)\)/,
-      'profile creation must allow only a claims-verified super-admin or non-escalating state',
+      'profile creation must allow only a claims-verified super-admin or non-escalating state'
     );
   }
   assert.ok(
     !/allow create:\s*if\s*isOwner\(uid\)\s*&&\s*isRequestUidMatch\(\)\s*;/.test(rulesCode),
-    'profile creation must not rely only on owner and UID matching',
+    'profile creation must not rely only on owner and UID matching'
   );
 
   const guard = rulesCode.match(/function isSelfEscalatingCreate\(\)\s*\{[\s\S]*?\n    \}/)?.[0];
@@ -407,16 +407,16 @@ test('Firestore profile creation cannot self-escalate privilege', () => {
   for (const alias of ['super_admin', 'superadmin', 'tenant_admin', 'owner']) {
     assert.ok(
       guard.includes(`'${alias}'`),
-      `create guard must block the privileged role alias ${alias}`,
+      `create guard must block the privileged role alias ${alias}`
     );
   }
   assert.ok(
     /get\('isSuperAdmin'/.test(guard) && /get\('role'/.test(guard) && /\.hasAny\(/.test(guard),
-    'create guard must inspect isSuperAdmin, role, and the roles array',
+    'create guard must inspect isSuperAdmin, role, and the roles array'
   );
   assert.ok(
     /get\('tenantId',\s*null\)/.test(guard),
-    'create guard must distinguish an absent tenant from an asserted tenant',
+    'create guard must distinguish an absent tenant from an asserted tenant'
   );
 });
 
@@ -436,19 +436,17 @@ test('privileged routes authorize through the shared resolver', () => {
   for (const route of privilegedRoutes) {
     const body = stripComments(routeBlock(server, route));
     assert.ok(
-      !/getUser\(\s*(?:decodedToken\.uid|uid)\s*\)\s*\.?\s*then|callerClaims|requesterClaims/.test(body),
-      `${route} must not fall back to a raw customClaims read`,
+      !/getUser\(\s*(?:decodedToken\.uid|uid)\s*\)\s*\.?\s*then|callerClaims|requesterClaims/.test(
+        body
+      ),
+      `${route} must not fall back to a raw customClaims read`
     );
     if (guardRegistered(route)) continue; // verify + resolve delegated to the shared guard
-    assert.match(
-      body,
-      /verifyIdToken/,
-      `${route} must verify the caller ID token`,
-    );
+    assert.match(body, /verifyIdToken/, `${route} must verify the caller ID token`);
     assert.match(
       body,
       /resolveRequesterIdentity/,
-      `${route} must authorize via resolveRequesterIdentity, not a raw claims read`,
+      `${route} must authorize via resolveRequesterIdentity, not a raw claims read`
     );
   }
 });
@@ -457,15 +455,11 @@ test('adminRequireRole routes verification and resolution through the shared res
   const idx = serverCode.indexOf('const adminRequireRole');
   assert.ok(idx !== -1, 'server.ts must define the adminRequireRole guard factory');
   const factory = serverCode.slice(idx, idx + 1400);
-  assert.match(
-    factory,
-    /verifyIdToken/,
-    'adminRequireRole must verify the caller ID token',
-  );
+  assert.match(factory, /verifyIdToken/, 'adminRequireRole must verify the caller ID token');
   assert.match(
     factory,
     /resolveRequesterIdentity/,
-    'adminRequireRole must authorize via resolveRequesterIdentity',
+    'adminRequireRole must authorize via resolveRequesterIdentity'
   );
 });
 
@@ -475,11 +469,13 @@ test('role assignment is allowlisted and cannot be escalated by a tenant admin',
     assert.match(
       body,
       /ASSIGNABLE_ROLES|allowedRoles|VALID_ROLES/,
-      `${route} must validate the requested role against an allowlist`,
+      `${route} must validate the requested role against an allowlist`
     );
     assert.ok(
-      /isSuper[\s\S]{0,400}?(super_admin|superadmin)[\s\S]{0,200}?403|!isSuper[\s\S]{0,400}?403/.test(body),
-      `${route} must forbid a non-super-admin from assigning super_admin`,
+      /isSuper[\s\S]{0,400}?(super_admin|superadmin)[\s\S]{0,200}?403|!isSuper[\s\S]{0,400}?403/.test(
+        body
+      ),
+      `${route} must forbid a non-super-admin from assigning super_admin`
     );
   }
 });
@@ -488,25 +484,25 @@ test('/api/validateAccess ignores body-supplied caller claims', () => {
   const body = stripComments(routeBlock(server, '/api/validateAccess'));
   assert.ok(
     !/adminClaims/.test(body),
-    '/api/validateAccess must not read caller claims from the request body',
+    '/api/validateAccess must not read caller claims from the request body'
   );
   if (!guardRegistered('/api/validateAccess')) {
     assert.match(
       body,
       /verifyIdToken/,
-      '/api/validateAccess must authenticate the requester with a verified ID token',
+      '/api/validateAccess must authenticate the requester with a verified ID token'
     );
     assert.match(
       body,
       /resolveRequesterIdentity\s*\(\s*decodedToken/,
-      '/api/validateAccess must resolve the requester server-side',
+      '/api/validateAccess must resolve the requester server-side'
     );
   }
   // Only the target may come from the body.
   assert.match(
     body,
     /targetUser/,
-    '/api/validateAccess must take the target (not the requester) from the body',
+    '/api/validateAccess must take the target (not the requester) from the body'
   );
 });
 
@@ -515,7 +511,7 @@ test('auto-provisioning never sets a static password and is super-admin gated', 
   const passwordLiteral = /(?:password|passwd|pwd)\s*[:=]\s*['"`][^'"`]{4,}['"`]/i;
   assert.ok(
     !passwordLiteral.test(serverCode),
-    'server.ts must not contain a static password literal',
+    'server.ts must not contain a static password literal'
   );
 
   // 2. Accounts created by the server are never silently signed-in-able.
@@ -523,29 +519,29 @@ test('auto-provisioning never sets a static password and is super-admin gated', 
     const body = stripComments(routeBlock(server, route));
     assert.ok(
       !/createUser\(\s*\{[^}]*password/.test(body),
-      `${route} must not create an account with a caller-independent password`,
+      `${route} must not create an account with a caller-independent password`
     );
     assert.match(
       body,
       /createUser\(\s*\{[^}]*emailVerified:\s*false/,
-      `${route} must not pre-verify an address it cannot prove`,
+      `${route} must not pre-verify an address it cannot prove`
     );
   }
 
   // 3. Auto-provisioning helpers are only reachable for platform admins.
   assert.ok(
     serverCode.indexOf('async function verifyOrProvisionUser') !== -1,
-    'verifyOrProvisionUser must exist',
+    'verifyOrProvisionUser must exist'
   );
   assert.ok(
     guardRegistered('/api/admin/sync-user-roles') ||
       /Only super administrators can synchronize user roles/.test(serverCode),
-    'role synchronization must remain super-admin only (adminRequireRole guard or explicit 403)',
+    'role synchronization must remain super-admin only (adminRequireRole guard or explicit 403)'
   );
   assert.match(
     serverCode,
     /Only administrators can impersonate/,
-    'impersonation must remain administrator-only',
+    'impersonation must remain administrator-only'
   );
 });
 
@@ -553,13 +549,15 @@ test('no unauthenticated privileged seeding endpoint exists', () => {
   // The former POST /api/seed minted a hardcoded super_admin with no auth.
   assert.ok(
     !/app\.post\(\s*['"`]\/api\/seed['"`]/.test(serverCode),
-    'the unauthenticated POST /api/seed route must not be reinstated',
+    'the unauthenticated POST /api/seed route must not be reinstated'
   );
 
   // Any route that can mint a super_admin must either be env-gated or
   // super-admin authorized. Use routeScope so an enclosing `if (DEV_SEED_ENABLED)`
   // around the registration is visible.
-  const registrations = [...serverCode.matchAll(/app\.post\(\s*['"`]([^'"`]+)['"`]/g)].map((m) => m[1]!);
+  const registrations = [...serverCode.matchAll(/app\.post\(\s*['"`]([^'"`]+)['"`]/g)].map(
+    (m) => m[1]!
+  );
   for (const route of registrations) {
     const scope = stripComments(routeScope(serverCode, route));
     const mintsPrivileged =
@@ -567,19 +565,21 @@ test('no unauthenticated privileged seeding endpoint exists', () => {
       /role\s*:\s*['"`]super_admin['"`]/.test(scope);
     if (!mintsPrivileged) continue;
     assert.ok(
-      /DEV_SEED_ENABLED|ALLOW_DEV_SEED|DEV_LOGIN_ENABLED|resolveRequesterIdentity|adminRequireRole|requireAuth/.test(scope),
-      `${route} can mint a super_admin and must be env-gated or resolver-authorized`,
+      /DEV_SEED_ENABLED|ALLOW_DEV_SEED|DEV_LOGIN_ENABLED|resolveRequesterIdentity|adminRequireRole|requireAuth/.test(
+        scope
+      ),
+      `${route} can mint a super_admin and must be env-gated or resolver-authorized`
     );
   }
 
   // Generated credentials must never be logged or written to disk.
   assert.ok(
     !/console\.(log|info|warn|error)\([^)]*\.password/.test(serverCode),
-    'generated passwords must never be logged',
+    'generated passwords must never be logged'
   );
   assert.ok(
     !/seeded_credentials|credentials_export/.test(serverCode),
-    'the server must not write credential files to disk',
+    'the server must not write credential files to disk'
   );
 });
 
@@ -593,22 +593,21 @@ test('no credential literals are embedded in shipped client code', () => {
     'src/components/TenantSwitcher.tsx',
   ];
   const customTokenUsers = walkRepoFiles('src').filter((rel) =>
-    /signInWithCustomToken/.test(readRepoFile(rel)),
+    /signInWithCustomToken/.test(readRepoFile(rel))
   );
   for (const rel of customTokenUsers) {
     assert.ok(
       allowedCustomTokenConsumers.includes(rel),
-      `${rel} uses signInWithCustomToken and must be an authorized, server-issued flow`,
+      `${rel} uses signInWithCustomToken and must be an authorized, server-issued flow`
     );
   }
 
   // A password-shaped literal in client code is the red flag we care about.
-  const passwordLiteral =
-    /(?:password|passwd|pwd)\s*[:=]\s*['"][^'"]{6,}['"]/i;
+  const passwordLiteral = /(?:password|passwd|pwd)\s*[:=]\s*['"][^'"]{6,}['"]/i;
   for (const rel of walkRepoFiles('src')) {
     assert.ok(
       !passwordLiteral.test(stripComments(readRepoFile(rel))),
-      `${rel} appears to embed a hard-coded password literal`,
+      `${rel} appears to embed a hard-coded password literal`
     );
   }
 
@@ -627,7 +626,7 @@ test('no credential literals are embedded in shipped client code', () => {
     // This file names the one allowed negative-test payload in its allowlist
     // below, so it cannot scan itself.
     ...walkRepoFiles('scripts').filter(
-      (rel) => /\.(ts|mjs|js)$/.test(rel) && rel !== 'scripts/security-guardrails.test.ts',
+      (rel) => /\.(ts|mjs|js)$/.test(rel) && rel !== 'scripts/security-guardrails.test.ts'
     ),
   ];
   for (const rel of serverAndScripts) {
@@ -642,7 +641,7 @@ test('no credential literals are embedded in shipped client code', () => {
       assert.ok(
         serverAndScriptPasswordLiterals[rel] === literal,
         `${rel} embeds a hard-coded password literal (${literal}) - ` +
-          `use an environment variable with a fail-fast check instead`,
+          `use an environment variable with a fail-fast check instead`
       );
     }
   }
@@ -650,10 +649,19 @@ test('no credential literals are embedded in shipped client code', () => {
 
 test('Firestore system collection rules require authentication', () => {
   const rulesCode = stripComments(readRepoFile('firestore.rules'));
-  const systemRule = rulesCode.match(/match\s+\/system\/\{docId\}\s*\{[\s\S]*?allow read:[^;]+;/)?.[0];
+  const systemRule = rulesCode.match(
+    /match\s+\/system\/\{docId\}\s*\{[\s\S]*?allow read:[^;]+;/
+  )?.[0];
   assert.ok(systemRule, 'match /system/{docId} rule must exist');
-  assert.match(systemRule, /allow read:\s*if\s*isAuth\(\);/, '/system/{docId} read access must require authentication via isAuth()');
-  assert.ok(!/allow read:\s*if\s*true;/.test(systemRule), '/system/{docId} rule must not contain unauthenticated allow read: if true');
+  assert.match(
+    systemRule,
+    /allow read:\s*if\s*isAuth\(\);/,
+    '/system/{docId} read access must require authentication via isAuth()'
+  );
+  assert.ok(
+    !/allow read:\s*if\s*true;/.test(systemRule),
+    '/system/{docId} rule must not contain unauthenticated allow read: if true'
+  );
 });
 
 test('Firestore verified_locations rules require authentication for read access', () => {
@@ -664,11 +672,10 @@ test('Firestore verified_locations rules require authentication for read access'
   assert.match(
     vlRules,
     /allow\s+read:\s*if\s+isAuth\(\)\s*;/,
-    'verified_locations read access must require authentication (isAuth())',
+    'verified_locations read access must require authentication (isAuth())'
   );
   assert.ok(
     !/allow\s+read:\s*if\s+true\s*;/.test(vlRules),
-    'verified_locations read access must not allow public unauthenticated reads (allow read: if true)',
+    'verified_locations read access must not allow public unauthenticated reads (allow read: if true)'
   );
 });
-

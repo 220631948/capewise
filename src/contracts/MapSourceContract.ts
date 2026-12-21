@@ -39,12 +39,12 @@
  *   - Do not import this file at runtime; types only.
  * ============================================================
  */
-export type SourceCategory = 
-  | 'cadastre' 
-  | 'zoning' 
-  | 'open-contextual' 
-  | 'analytical-imagery' 
-  | 'authoritative-registry' 
+export type SourceCategory =
+  | 'cadastre'
+  | 'zoning'
+  | 'open-contextual'
+  | 'analytical-imagery'
+  | 'authoritative-registry'
   | 'commercial-market';
 
 export type SourceHealth = 'healthy' | 'degraded' | 'offline';
@@ -63,20 +63,20 @@ export interface MapSourceContract {
   category: SourceCategory;
   status: SourceStatus;
   health: SourceHealth;
-  
+
   // MapLibre Specifics
   mapLibreSource: any | null; // Null if no live map source
-  mapLibreLayers: any[];      // Array of layer definitions
-  
+  mapLibreLayers: any[]; // Array of layer definitions
+
   // Metadata
   license: string;
   attribution: string;
   coverage: string;
-  
+
   // Capabilities
   isRenderable: boolean;
   isQueryable: boolean;
-  
+
   // Dynamic Messaging
   userMessages: SourceUserMessage[];
 }

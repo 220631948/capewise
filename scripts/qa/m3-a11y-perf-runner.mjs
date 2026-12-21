@@ -216,12 +216,17 @@ async function main() {
       console.log(`[AUTH] Signing in as ${roleConfig.email}...`);
       const authPage = await context.newPage();
       try {
-        await authPage.goto(`${BASE_URL}/sign-in`, { waitUntil: 'domcontentloaded', timeout: 25000 });
+        await authPage.goto(`${BASE_URL}/sign-in`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 25000,
+        });
         await authPage.waitForSelector('#email', { timeout: 10000 });
         await authPage.fill('#email', roleConfig.email);
         await authPage.fill('#password', roleConfig.password);
         await authPage.click('button[type="submit"]');
-        await authPage.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), { timeout: 20000 });
+        await authPage.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), {
+          timeout: 20000,
+        });
         await authPage.waitForTimeout(2000);
         console.log(`[AUTH] Signed in successfully.`);
       } catch (err) {
@@ -356,7 +361,9 @@ async function main() {
                     if (undersizedSamples.length < 3) {
                       undersizedSamples.push({
                         tag: el.tagName.toLowerCase(),
-                        text: (el.textContent || el.getAttribute('aria-label') || '').slice(0, 30).trim(),
+                        text: (el.textContent || el.getAttribute('aria-label') || '')
+                          .slice(0, 30)
+                          .trim(),
                         dims: `${Math.round(rect.width)}x${Math.round(rect.height)}px`,
                       });
                     }
@@ -377,7 +384,9 @@ async function main() {
         });
 
         // Horizontal overflow check
-        const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        const hasOverflow = await page.evaluate(
+          () => document.documentElement.scrollWidth > window.innerWidth
+        );
 
         // Run axe-core automated audit
         console.log(`  🔍 Running axe-core (${vpKey})...`);
@@ -423,7 +432,10 @@ async function main() {
             hasOverflow,
             tapTargets: tapTargetFindings,
             violationCount: axeResults?.violations?.length || 0,
-            totalViolatingNodes: (axeResults?.violations || []).reduce((acc, v) => acc + v.nodes.length, 0),
+            totalViolatingNodes: (axeResults?.violations || []).reduce(
+              (acc, v) => acc + v.nodes.length,
+              0
+            ),
             passCount: axeResults?.passes?.length || 0,
             incompleteCount: axeResults?.incomplete?.length || 0,
             violations: violationSummary,
@@ -514,9 +526,10 @@ function generateAccessibilityReport(results) {
 
   for (const r of results) {
     const lm = r.a11y.landmarks;
-    const lmSummary = [lm.hasMain ? 'Main' : '', lm.hasHeader ? 'Header' : '', lm.hasNav ? 'Nav' : '']
-      .filter(Boolean)
-      .join(', ') || 'Partial';
+    const lmSummary =
+      [lm.hasMain ? 'Main' : '', lm.hasHeader ? 'Header' : '', lm.hasNav ? 'Nav' : '']
+        .filter(Boolean)
+        .join(', ') || 'Partial';
     const tt = r.a11y.tapTargets ? `${r.a11y.tapTargets.smallTargets} < 24px` : 'N/A (Desktop)';
     const status = r.a11y.violationCount === 0 ? '✅ CLEAN' : `⚠️ ${r.a11y.violationCount} rules`;
 
@@ -538,7 +551,9 @@ function generateAccessibilityReport(results) {
 - **Standard Reference**: [${v.helpUrl}](${v.helpUrl})
 - **Frequency**: Detected in ${v.occurrences} runs (${v.totalNodes} total violating DOM nodes)
 - **Affected Templates**:
-${Array.from(v.pages).map((p) => `  - ${p}`).join('\n')}
+${Array.from(v.pages)
+  .map((p) => `  - ${p}`)
+  .join('\n')}
 
 `;
     }

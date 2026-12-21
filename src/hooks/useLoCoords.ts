@@ -21,7 +21,11 @@
  */
 
 import { useMemo, useState, useCallback } from 'react';
-import { wgs84ToLo19, formatLoDisplay, type Lo19Coordinates } from '@/services/coordinateTransformService';
+import {
+  wgs84ToLo19,
+  formatLoDisplay,
+  type Lo19Coordinates,
+} from '@/services/coordinateTransformService';
 import { isValidLngLat, isNullIsland } from '@/types/domain';
 
 export interface UseLoCoordsResult {
@@ -40,10 +44,18 @@ export function useLoCoords(lng?: number | null, lat?: number | null): UseLoCoor
       return { loCoords: null, formatted: 'Lo19: N/A', error: null };
     }
     if (isNullIsland([lng, lat])) {
-      return { loCoords: null, formatted: 'Lo19: Invalid (Null Island)', error: 'Null Island rejected' };
+      return {
+        loCoords: null,
+        formatted: 'Lo19: Invalid (Null Island)',
+        error: 'Null Island rejected',
+      };
     }
     if (!isValidLngLat([lng, lat])) {
-      return { loCoords: null, formatted: 'Lo19: Out of bounds', error: 'Coordinate out of bounds' };
+      return {
+        loCoords: null,
+        formatted: 'Lo19: Out of bounds',
+        error: 'Coordinate out of bounds',
+      };
     }
 
     try {

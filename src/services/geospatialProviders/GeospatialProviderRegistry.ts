@@ -62,7 +62,7 @@
 import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 import { CityOfCapeTownProvider } from './CityOfCapeTownProvider';
 import { WesternCapeProvider } from './WesternCapeProvider';
@@ -136,7 +136,8 @@ export class GeospatialProviderRegistry {
   }
 
   public getWeatherProvider(): OpenMeteoWeatherProvider | undefined {
-    return this.providers.get('open-meteo-weather-provider') as OpenMeteoWeatherProvider | undefined;
+    return this.providers.get('open-meteo-weather-provider') as
+      OpenMeteoWeatherProvider | undefined;
   }
 
   public getFireProvider(): FirmsFireProvider | undefined {
@@ -156,7 +157,7 @@ export class GeospatialProviderRegistry {
    */
   public async checkAllHealth(): Promise<Record<string, ProviderHealthStatus>> {
     const results: Record<string, ProviderHealthStatus> = {};
-    const checks = Array.from(this.providers.values()).map(async provider => {
+    const checks = Array.from(this.providers.values()).map(async (provider) => {
       try {
         const health = await provider.checkHealth();
         results[provider.id] = health;
@@ -164,7 +165,7 @@ export class GeospatialProviderRegistry {
         results[provider.id] = {
           status: 'offline',
           message: err instanceof Error ? err.message : 'Health check threw exception',
-          lastChecked: new Date().toISOString()
+          lastChecked: new Date().toISOString(),
         };
       }
     });
@@ -188,7 +189,7 @@ export class GeospatialProviderRegistry {
       targetProviders = specific ? [specific] : [];
     }
 
-    const promises = targetProviders.map(async provider => {
+    const promises = targetProviders.map(async (provider) => {
       try {
         return await provider.discoverLayers(options?.query, options?.category);
       } catch (err) {
@@ -210,7 +211,7 @@ export class GeospatialProviderRegistry {
     for (const provider of this.providers.values()) {
       try {
         const layers = await provider.discoverLayers();
-        const found = layers.find(l => l.id === layerId);
+        const found = layers.find((l) => l.id === layerId);
         if (found) {
           return { layer: found, provider };
         }

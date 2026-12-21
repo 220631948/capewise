@@ -214,8 +214,10 @@ export class TwoBranchComparisonService {
 
       // Typical residential/small commercial load profile: morning & evening peaks
       let baseLoad = 0.8;
-      if (hourOfDay >= 6 && hourOfDay <= 9) baseLoad = 2.2; // Morning peak
-      else if (hourOfDay >= 17 && hourOfDay <= 21) baseLoad = 3.1; // Evening peak
+      if (hourOfDay >= 6 && hourOfDay <= 9)
+        baseLoad = 2.2; // Morning peak
+      else if (hourOfDay >= 17 && hourOfDay <= 21)
+        baseLoad = 3.1; // Evening peak
       else if (hourOfDay >= 23 || hourOfDay <= 5) baseLoad = 0.4; // Night base
 
       intervals.push({

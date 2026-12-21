@@ -84,10 +84,7 @@ import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
 
-export type {
-  CapeWiseTool,
-  AgentEngineDeps,
-} from '../types';
+export type { CapeWiseTool, AgentEngineDeps } from '../types';
 
 /**
  * Every tool name the registry can build.
@@ -128,15 +125,11 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'heritage_lookup',
 ]);
 
-function widen<TSchema>(
-  tool: CapeWiseTool<TSchema>
-): CapeWiseTool {
+function widen<TSchema>(tool: CapeWiseTool<TSchema>): CapeWiseTool {
   return tool as unknown as CapeWiseTool;
 }
 
-export function createDefaultRegistry(
-  deps: AgentEngineDeps
-): CapeWiseTool[] {
+export function createDefaultRegistry(deps: AgentEngineDeps): CapeWiseTool[] {
   const registry: CapeWiseTool[] = [
     widen(spatialBufferTool),
     widen(spatialIntersectionTool),
@@ -181,10 +174,7 @@ export function createDefaultRegistry(
   return registry;
 }
 
-export function findTool(
-  registry: CapeWiseTool[],
-  name: string
-): CapeWiseTool {
+export function findTool(registry: CapeWiseTool[], name: string): CapeWiseTool {
   const tool = registry.find((candidate) => candidate.name === name);
   if (!tool) {
     throw new Error(`tool not registered: ${name}`);

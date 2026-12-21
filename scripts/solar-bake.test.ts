@@ -1,34 +1,34 @@
-import { describe, it } from "node:test";
-import assert from "node:assert/strict";
-import { existsSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
-import { resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { probeRasterTooling, convertGeoTiffToPmTiles } from "./solar-bake.js";
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { probeRasterTooling, convertGeoTiffToPmTiles } from './solar-bake.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-describe("solar-bake PMTiles conversion tooling", () => {
-  const testDir = resolve(__dirname, "test-output-solar");
-  const sampleTif = resolve(testDir, "sample.tif");
-  const samplePmTiles = resolve(testDir, "sample.pmtiles");
-  const sampleMbTiles = resolve(testDir, "sample.mbtiles");
+describe('solar-bake PMTiles conversion tooling', () => {
+  const testDir = resolve(__dirname, 'test-output-solar');
+  const sampleTif = resolve(testDir, 'sample.tif');
+  const samplePmTiles = resolve(testDir, 'sample.pmtiles');
+  const sampleMbTiles = resolve(testDir, 'sample.mbtiles');
 
-  it("should probe system raster tooling without throwing", () => {
+  it('should probe system raster tooling without throwing', () => {
     const probe = probeRasterTooling();
-    assert.ok("gdalTranslate" in probe);
-    assert.ok("rio" in probe);
-    assert.ok("pmtiles" in probe);
-    assert.ok("gdalRasterConvert" in probe);
-    assert.equal(typeof probe.gdalTranslate, "boolean");
-    assert.equal(typeof probe.rio, "boolean");
-    assert.equal(typeof probe.pmtiles, "boolean");
-    assert.equal(typeof probe.gdalRasterConvert, "boolean");
+    assert.ok('gdalTranslate' in probe);
+    assert.ok('rio' in probe);
+    assert.ok('pmtiles' in probe);
+    assert.ok('gdalRasterConvert' in probe);
+    assert.equal(typeof probe.gdalTranslate, 'boolean');
+    assert.equal(typeof probe.rio, 'boolean');
+    assert.equal(typeof probe.pmtiles, 'boolean');
+    assert.equal(typeof probe.gdalRasterConvert, 'boolean');
   });
 
-  it("should gracefully return false and log warning when all conversion tools are absent", () => {
+  it('should gracefully return false and log warning when all conversion tools are absent', () => {
     mkdirSync(testDir, { recursive: true });
     try {
-      writeFileSync(sampleTif, "dummy tif binary content");
+      writeFileSync(sampleTif, 'dummy tif binary content');
 
       const mockTooling = {
         gdalTranslate: false,
@@ -50,11 +50,11 @@ describe("solar-bake PMTiles conversion tooling", () => {
     }
   });
 
-  it("should cleanup intermediate mbtiles file when option keepIntermediateMbTiles is false/omitted", () => {
+  it('should cleanup intermediate mbtiles file when option keepIntermediateMbTiles is false/omitted', () => {
     mkdirSync(testDir, { recursive: true });
     try {
-      writeFileSync(sampleTif, "dummy tif binary content");
-      writeFileSync(sampleMbTiles, "dummy mbtiles content");
+      writeFileSync(sampleTif, 'dummy tif binary content');
+      writeFileSync(sampleMbTiles, 'dummy mbtiles content');
 
       const mockTooling = {
         gdalTranslate: true,

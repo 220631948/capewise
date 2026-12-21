@@ -96,23 +96,26 @@ function makeFixture(opts: FixtureOpts = {}) {
   // NOTE: `!== undefined`, not `??` — an explicit `db: null` must stay null so
   // the fail-closed branch is genuinely exercised. With `??` the fake would
   // silently replace it and the 500 assertion would pass for the wrong reason.
-  const db: any = opts.db !== undefined ? opts.db : {
-    collection(name: string) {
-      return {
-        doc(id: string) {
-          return {
-            get: async () => {
-              calls.docGet.push([name, id]);
-              return {
-                exists: note.exists,
-                data: () => (note.exists ? note.data ?? null : undefined),
-              };
-            },
-          };
-        },
-      };
-    },
-  };
+  const db: any =
+    opts.db !== undefined
+      ? opts.db
+      : {
+          collection(name: string) {
+            return {
+              doc(id: string) {
+                return {
+                  get: async () => {
+                    calls.docGet.push([name, id]);
+                    return {
+                      exists: note.exists,
+                      data: () => (note.exists ? (note.data ?? null) : undefined),
+                    };
+                  },
+                };
+              },
+            };
+          },
+        };
 
   const deps: PropertyNotesRouteDependencies = {
     getDb: () => db,
@@ -144,13 +147,23 @@ let baseUrl = '';
  * headers. The production guard (requireAuth) is deliberately not involved;
  * server.ts keeps it inline at these same registration sites.
  */
-async function start(deps: PropertyNotesRouteDependencies, caller: { uid: string; isSuperAdmin: boolean }) {
+async function start(
+  deps: PropertyNotesRouteDependencies,
+  caller: { uid: string; isSuperAdmin: boolean }
+) {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => {
     req.auth = {
-      decodedToken: { uid: req.header('X-Test-Uid') || caller.uid, email: `${caller.uid}@example.test` },
-      identity: { uid: req.header('X-Test-Uid') || caller.uid, tenantId: 'tenant-a', isSuperAdmin: req.header('X-Test-Super') === '1' ? true : caller.isSuperAdmin },
+      decodedToken: {
+        uid: req.header('X-Test-Uid') || caller.uid,
+        email: `${caller.uid}@example.test`,
+      },
+      identity: {
+        uid: req.header('X-Test-Uid') || caller.uid,
+        tenantId: 'tenant-a',
+        isSuperAdmin: req.header('X-Test-Super') === '1' ? true : caller.isSuperAdmin,
+      },
     };
     next();
   });
@@ -338,7 +351,12 @@ test('save coerces isPinned to a boolean and preserves supplied fields', async (
   const { deps, calls } = makeFixture();
   await start(deps, { uid: 'uid-owner', isSuperAdmin: false });
 
-  await post('/api/db/property-notes/P1', { title: 'T', content: 'C', color: 'yellow', isPinned: 'truthy' });
+  await post('/api/db/property-notes/P1', {
+    title: 'T',
+    content: 'C',
+    color: 'yellow',
+    isPinned: 'truthy',
+  });
   const [, payload] = calls.savePropertyNote[0] as [string, Record<string, unknown>];
   assert.deepEqual(payload, {
     userUid: 'uid-owner',
@@ -388,7 +406,9 @@ test('delete 404s a missing note and never calls the delete service', async () =
 });
 
 test('delete 403s another user note and never calls the delete service', async () => {
-  const { deps, calls } = makeFixture({ note: { exists: true, data: { userUid: 'someone-else' } } });
+  const { deps, calls } = makeFixture({
+    note: { exists: true, data: { userUid: 'someone-else' } },
+  });
   await start(deps, { uid: 'uid-owner', isSuperAdmin: false });
 
   const res = await del('/api/db/property-notes/N1');
@@ -419,7 +439,9 @@ test('delete allows the owner and calls the service with the note id', async () 
 });
 
 test('delete allows super_admin on another user note', async () => {
-  const { deps, calls } = makeFixture({ note: { exists: true, data: { userUid: 'someone-else' } } });
+  const { deps, calls } = makeFixture({
+    note: { exists: true, data: { userUid: 'someone-else' } },
+  });
   await start(deps, { uid: 'root', isSuperAdmin: true });
 
   const res = await del('/api/db/property-notes/N1');

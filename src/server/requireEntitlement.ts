@@ -31,7 +31,11 @@ export function createRequireEntitlement(
   featureKey: string,
   options: EntitlementOptions = {}
 ) {
-  return async (req: Request & { auth?: any }, res: Response, next: NextFunction): Promise<void> => {
+  return async (
+    req: Request & { auth?: any },
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
     // 1. If unauthenticated, pass through to let requireAuth reject with 401
     if (!req.auth || !req.auth.identity) {
       return next();
@@ -53,7 +57,8 @@ export function createRequireEntitlement(
 
     // 3. Fast-path: Token custom claim check
     const tokenPlan = req.auth.token?.plan as PlanTier | undefined;
-    const isProTierToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
+    const isProTierToken =
+      tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
 
     // If quota check is requested, we must inspect usage state in store regardless of token tier
     if (isProTierToken && !options.enforceQuota) {

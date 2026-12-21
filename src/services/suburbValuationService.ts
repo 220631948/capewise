@@ -39,28 +39,32 @@
 import { SuburbListItem } from '../types/suburb';
 
 export function enrichSuburbStats(suburbs: any[]): SuburbListItem[] {
-  return suburbs.map((s) => {
-    const medianValueZar = s.GV2025_VAL ?? null;
-    // ZAR/m² = GV2025 median valuation divided by the median land extent.
-    // The roll also carries MED_TOT_BLD_AREA_m2 (median building floor area); building area
-    // over land extent is a COVERAGE RATIO, not a rate, and must not be labelled ZAR/m²
-    // (the SuburbTable renders this field as `R ${value}/m²`).
-    const zarPerSqm = (medianValueZar != null && s.MED_LAND_EXTENT_m2 != null && s.MED_LAND_EXTENT_m2 > 0)
-      ? Math.round(medianValueZar / s.MED_LAND_EXTENT_m2)
-      : null;
-    const propertyCount = s.NUM_RES_PROP ?? 0;
-    const valueChangePct = (s.GV2022_VAL != null && s.GV2022_VAL > 0 && s.GV2025_VAL != null)
-      ? ((s.GV2025_VAL - s.GV2022_VAL) / s.GV2022_VAL) * 100
-      : null;
-    const provenanceBadge = 'CCT Open Data Portal — municipal valuation roll GV2025';
+  return suburbs
+    .map((s) => {
+      const medianValueZar = s.GV2025_VAL ?? null;
+      // ZAR/m² = GV2025 median valuation divided by the median land extent.
+      // The roll also carries MED_TOT_BLD_AREA_m2 (median building floor area); building area
+      // over land extent is a COVERAGE RATIO, not a rate, and must not be labelled ZAR/m²
+      // (the SuburbTable renders this field as `R ${value}/m²`).
+      const zarPerSqm =
+        medianValueZar != null && s.MED_LAND_EXTENT_m2 != null && s.MED_LAND_EXTENT_m2 > 0
+          ? Math.round(medianValueZar / s.MED_LAND_EXTENT_m2)
+          : null;
+      const propertyCount = s.NUM_RES_PROP ?? 0;
+      const valueChangePct =
+        s.GV2022_VAL != null && s.GV2022_VAL > 0 && s.GV2025_VAL != null
+          ? ((s.GV2025_VAL - s.GV2022_VAL) / s.GV2022_VAL) * 100
+          : null;
+      const provenanceBadge = 'CCT Open Data Portal — municipal valuation roll GV2025';
 
-    return {
-      suburb: s.OFFICIAL_SUBURB ?? '',
-      medianValueZar,
-      zarPerSqm,
-      propertyCount,
-      valueChangePct: valueChangePct != null ? Math.round(valueChangePct * 10) / 10 : null,
-      provenanceBadge,
-    };
-  }).filter((s) => s.suburb && s.suburb.trim() !== '');
+      return {
+        suburb: s.OFFICIAL_SUBURB ?? '',
+        medianValueZar,
+        zarPerSqm,
+        propertyCount,
+        valueChangePct: valueChangePct != null ? Math.round(valueChangePct * 10) / 10 : null,
+        provenanceBadge,
+      };
+    })
+    .filter((s) => s.suburb && s.suburb.trim() !== '');
 }

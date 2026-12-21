@@ -32,7 +32,7 @@
  *   - mapRef is expected to have .current?.getMap?.() returning a maplibre Map instance.
  * ============================================================
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef } from 'react';
 
 export function useStableDrawOrder(
   mapRef: React.RefObject<any>,
@@ -51,11 +51,11 @@ export function useStableDrawOrder(
     const enforce = () => {
       try {
         if (enforcing) return;
-        if (typeof map.isStyleLoaded === "function" && !map.isStyleLoaded()) return;
+        if (typeof map.isStyleLoaded === 'function' && !map.isStyleLoaded()) return;
         const style = map.getStyle?.();
         if (!style?.layers) return;
         const drawLayers = style.layers.filter(
-          (l: any) => l.id.startsWith("gl-draw-") || l.id === "guide"
+          (l: any) => l.id.startsWith('gl-draw-') || l.id === 'guide'
         );
         if (drawLayers.length === 0) return;
         const lastIds = style.layers.slice(-drawLayers.length).map((l: any) => l.id);
@@ -78,13 +78,13 @@ export function useStableDrawOrder(
       timerRef.current = window.setTimeout(enforce, 320) as unknown as number;
     };
 
-    map.on?.("styledata", debounced);
+    map.on?.('styledata', debounced);
     const tid = window.setTimeout(enforce, 600) as unknown as number;
 
     return () => {
       window.clearTimeout(tid);
       if (timerRef.current) window.clearTimeout(timerRef.current);
-      map.off?.("styledata", debounced);
+      map.off?.('styledata', debounced);
     };
   }, [...deps, isBasemapSwitching]);
 }

@@ -156,7 +156,10 @@ console.log('Running src/utils/memoSpatial tests...');
   const items = [itemInside, itemOutside, itemUnparseable, itemNullGeom];
 
   // Null bbox returns all items untouched
-  assert.equal(filterVisibleByBBox(items, (x) => x.geom, null), items);
+  assert.equal(
+    filterVisibleByBBox(items, (x) => x.geom, null),
+    items
+  );
 
   const filtered = filterVisibleByBBox(items, (x) => x.geom, bbox);
   const ids = filtered.map((x) => x.id);
@@ -167,10 +170,7 @@ console.log('Running src/utils/memoSpatial tests...');
     ids.includes('unparseable'),
     'Unparseable geometry must stay visible (fail-open semantics)'
   );
-  assert.ok(
-    ids.includes('null-geom'),
-    'Null geometry must stay visible (fail-open semantics)'
-  );
+  assert.ok(ids.includes('null-geom'), 'Null geometry must stay visible (fail-open semantics)');
 }
 
 console.log('All memoSpatial tests passed successfully!');

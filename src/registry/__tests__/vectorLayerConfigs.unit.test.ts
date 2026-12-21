@@ -26,7 +26,7 @@ describe('getAllVectorLayerConfigs', () => {
 
     assert.ok(
       !ids.includes('suburb_boundaries'),
-      'suburb_boundaries is drawn by SuburbBoundaryLayer and must not be fetched again',
+      'suburb_boundaries is drawn by SuburbBoundaryLayer and must not be fetched again'
     );
     assert.ok(ids.includes('zoning_dms'), 'generic vector layers must stay renderable');
   });

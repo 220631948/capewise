@@ -107,7 +107,9 @@ function installCollectors(page: Page): Capture {
       const text = String(msg.text()).slice(0, 500);
       if (!isBenign(text)) {
         const loc = msg.location();
-        const where = loc?.url ? `${String(loc.url).split('/').pop()}:${loc.lineNumber}` : undefined;
+        const where = loc?.url
+          ? `${String(loc.url).split('/').pop()}:${loc.lineNumber}`
+          : undefined;
         cap.consoleErrors.push({ text, where });
       }
     }
@@ -117,14 +119,24 @@ function installCollectors(page: Page): Capture {
     if (/ERR_ABORTED/i.test(f)) return;
     const url = req.url();
     if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
-    if (/tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url)) return;
+    if (
+      /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(
+        url
+      )
+    )
+      return;
     cap.networkFailures.push({ url, status: 0, failure: f });
   });
   page.on('response', (res) => {
     if (res.status() >= 400) {
       const url = res.url();
       if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
-      if (/tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url)) return;
+      if (
+        /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(
+          url
+        )
+      )
+        return;
       if (url.includes('/api/search') && res.status() === 503) return;
       if (url.includes('/api/maps/autocomplete') && res.status() === 403) return;
       if (url.includes('/api/maps/places') && res.status() === 403) return;
@@ -138,7 +150,11 @@ function installCollectors(page: Page): Capture {
 async function shoot(page: Page, label: string): Promise<void> {
   const safe = label.replace(/[^a-z0-9]/gi, '-').toLowerCase();
   try {
-    await page.screenshot({ path: `e2e-verification/failure-${safe}.png`, timeout: 15_000, animations: 'disabled' });
+    await page.screenshot({
+      path: `e2e-verification/failure-${safe}.png`,
+      timeout: 15_000,
+      animations: 'disabled',
+    });
   } catch (e) {
     console.log(`  screenshot skipped for ${label}`);
   }
@@ -180,14 +196,16 @@ test.describe('standard_user authenticated pages', () => {
       // Header renders (AppLayout header) — unless restricted page shows denial
       let headerRenders = false;
       try {
-        headerRenders = await page.locator('header').count() > 0;
-      } catch { /* headerRenders stays false */ }
+        headerRenders = (await page.locator('header').count()) > 0;
+      } catch {
+        /* headerRenders stays false */
+      }
 
       // Restricted-page expectation
       let roleBehavior = 'n/a';
       if (p.restricted) {
         const restricted = page.getByRole('heading', { name: /Access restricted/i });
-        if (await restricted.count() > 0) {
+        if ((await restricted.count()) > 0) {
           roleBehavior = 'Access restricted (expected for standard_user)';
         } else {
           roleBehavior = 'Loaded (UNEXPECTED — role gate may not have applied)';
@@ -202,16 +220,20 @@ test.describe('standard_user authenticated pages', () => {
       const hasNetworkFailure = cap.networkFailures.length > 0;
 
       const failed =
-        hasPageError || hasConsoleError || hasNetworkFailure ||
-        (!p.restricted && !headerRenders);
+        hasPageError || hasConsoleError || hasNetworkFailure || (!p.restricted && !headerRenders);
 
       // Print per-page result line
       console.log(`\n[${failed ? 'FAIL' : 'PASS'}] ${p.label} -> ${p.path}`);
       console.log(`   finalUrl: ${cap.finalUrl}`);
-      console.log(`   docStatus: ${cap.docStatus ?? 'n/a'} | header: ${headerRenders} | role: ${roleBehavior}`);
-      if (cap.pageErrors.length) console.log(`   pageErrors: ${JSON.stringify(cap.pageErrors.slice(0, 3))}`);
-      if (cap.consoleErrors.length) console.log(`   consoleErrors: ${JSON.stringify(cap.consoleErrors.slice(0, 5))}`);
-      if (cap.networkFailures.length) console.log(`   networkFailures: ${JSON.stringify(cap.networkFailures.slice(0, 5))}`);
+      console.log(
+        `   docStatus: ${cap.docStatus ?? 'n/a'} | header: ${headerRenders} | role: ${roleBehavior}`
+      );
+      if (cap.pageErrors.length)
+        console.log(`   pageErrors: ${JSON.stringify(cap.pageErrors.slice(0, 3))}`);
+      if (cap.consoleErrors.length)
+        console.log(`   consoleErrors: ${JSON.stringify(cap.consoleErrors.slice(0, 5))}`);
+      if (cap.networkFailures.length)
+        console.log(`   networkFailures: ${JSON.stringify(cap.networkFailures.slice(0, 5))}`);
 
       if (failed) await shoot(page, p.label);
 

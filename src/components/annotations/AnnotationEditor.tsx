@@ -57,7 +57,15 @@ import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/com
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
-import { X, MessageSquare, Building2, ShieldAlert, Upload, Image as ImageIcon, Loader2 } from 'lucide-react';
+import {
+  X,
+  MessageSquare,
+  Building2,
+  ShieldAlert,
+  Upload,
+  Image as ImageIcon,
+  Loader2,
+} from 'lucide-react';
 import { useProjects } from '@/hooks/useProjects';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { useStorage } from '@/hooks/useStorage';
@@ -77,18 +85,18 @@ interface AnnotationEditorProps {
   initialGeometry?: any | null;
   projectId: string | null;
   sourceRefs?: string[];
-  onSave: (data: { 
-    title: string, 
-    body: string, 
-    imageUrl: string | null, 
-    projectId: string | null, 
-    sourceRefs: string[],
+  onSave: (data: {
+    title: string;
+    body: string;
+    imageUrl: string | null;
+    projectId: string | null;
+    sourceRefs: string[];
     style: {
       stroke?: string;
       strokeWidth?: number;
       fill?: string;
       fillOpacity?: number;
-    } | null
+    } | null;
   }) => void;
   onClose: () => void;
   isSaving?: boolean;
@@ -106,24 +114,26 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
   sourceRefs = [],
   onSave,
   onClose,
-  isSaving = false
+  isSaving = false,
 }) => {
   const { activeProject } = useWorkspace();
   const navigate = useNavigate();
   const { projects } = useProjects();
   const { uploadImage, isUploading } = useStorage();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  
+
   const [title, setTitle] = useState(initialTitle);
   const [body, setBody] = useState(initialBody);
   const [imageUrl, setImageUrl] = useState(initialImageUrl || '');
   const [projectId, setProjectId] = useState(initialProjectId || activeProject?.id || '');
-  const [style, setStyle] = useState(initialStyle || {
-    stroke: '#e11d48', // rose-600
-    strokeWidth: 2,
-    fill: '#fb7185', // rose-400
-    fillOpacity: 0.1
-  });
+  const [style, setStyle] = useState(
+    initialStyle || {
+      stroke: '#e11d48', // rose-600
+      strokeWidth: 2,
+      fill: '#fb7185', // rose-400
+      fillOpacity: 0.1,
+    }
+  );
 
   useEffect(() => {
     if (activeProject && !projectId) {
@@ -132,13 +142,13 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
   }, [activeProject, projectId]);
 
   const handleSave = () => {
-    onSave({ 
-      title, 
-      body, 
-      imageUrl: imageUrl || null, 
-      projectId: projectId || null, 
+    onSave({
+      title,
+      body,
+      imageUrl: imageUrl || null,
+      projectId: projectId || null,
       sourceRefs,
-      style 
+      style,
     });
   };
 
@@ -151,7 +161,11 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             {initialTitle ? 'Edit Annotation' : 'New Annotation'}
           </CardTitle>
         </div>
-        <button onClick={onClose} aria-label="Close annotation editor" className="text-surface-400 hover:text-surface-900 transition-colors">
+        <button
+          onClick={onClose}
+          aria-label="Close annotation editor"
+          className="text-surface-400 hover:text-surface-900 transition-colors"
+        >
           <X className="h-4 w-4" />
         </button>
       </CardHeader>
@@ -161,20 +175,25 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             Target: {targetType.replace('-', ' ')}
           </CardDescription>
           {sourceRefs.length === 0 && (
-             <div className="flex items-center gap-1.5 py-1 px-2 bg-amber-50 rounded border border-amber-100 text-[10px] text-amber-700 font-medium">
-                <ShieldAlert className="h-3 w-3" />
-                No verified source connected
-             </div>
+            <div className="flex items-center gap-1.5 py-1 px-2 bg-amber-50 rounded border border-amber-100 text-[10px] text-amber-700 font-medium">
+              <ShieldAlert className="h-3 w-3" />
+              No verified source connected
+            </div>
           )}
         </div>
 
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <label htmlFor="annotation-subject-input" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Subject</label>
-            <Input 
+            <label
+              htmlFor="annotation-subject-input"
+              className="text-[10px] font-bold uppercase tracking-wider text-surface-700"
+            >
+              Subject
+            </label>
+            <Input
               id="annotation-subject-input"
               name="annotationSubject"
-              value={title} 
+              value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="h-8 text-sm"
               placeholder="Observation, query, or note..."
@@ -184,11 +203,16 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="annotation-details-textarea" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Details</label>
-            <Textarea 
+            <label
+              htmlFor="annotation-details-textarea"
+              className="text-[10px] font-bold uppercase tracking-wider text-surface-700"
+            >
+              Details
+            </label>
+            <Textarea
               id="annotation-details-textarea"
               name="annotationDetails"
-              value={body} 
+              value={body}
               onChange={(e) => setBody(e.target.value)}
               className="min-h-[100px] text-sm resize-none"
               placeholder="Enter your private planning notes..."
@@ -197,26 +221,33 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           </div>
 
           <div className="space-y-1.5 border-t border-surface-100 pt-3">
-            <label htmlFor="annotation-image-url-input" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center justify-between">
-              <span className="flex items-center gap-1"><ImageIcon className="w-3 h-3" /> Image Attachment</span>
+            <label
+              htmlFor="annotation-image-url-input"
+              className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center justify-between"
+            >
+              <span className="flex items-center gap-1">
+                <ImageIcon className="w-3 h-3" /> Image Attachment
+              </span>
             </label>
             <div className="flex items-center gap-2">
-              <Input 
+              <Input
                 id="annotation-image-url-input"
                 name="annotationImageUrl"
-                value={imageUrl} 
+                value={imageUrl}
                 onChange={(e) => setImageUrl(e.target.value)}
                 className="h-8 text-xs flex-1"
                 placeholder="Image URL or upload..."
                 aria-label="Image URL"
               />
-              <label htmlFor="annotation-image-file-input" className="sr-only">Upload Image File</label>
-              <input 
+              <label htmlFor="annotation-image-file-input" className="sr-only">
+                Upload Image File
+              </label>
+              <input
                 id="annotation-image-file-input"
                 name="annotationImageFile"
-                type="file" 
-                ref={fileInputRef} 
-                className="hidden" 
+                type="file"
+                ref={fileInputRef}
+                className="hidden"
                 accept="image/*"
                 aria-label="Upload Image File"
                 onChange={async (e) => {
@@ -227,33 +258,45 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
                   }
                 }}
               />
-              <Button 
-                variant="outline" 
-                size="sm" 
-                className="h-8 px-2 text-surface-500 shrink-0" 
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 px-2 text-surface-500 shrink-0"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading}
                 aria-label="Upload photo"
               >
-                {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                {isUploading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
               </Button>
             </div>
             {imageUrl && (
-               <div className="w-full h-24 rounded-md border border-surface-200 overflow-hidden mt-2 relative group bg-surface-50">
-                 <img src={imageUrl} alt="preview" className="w-full h-full object-cover" onError={() => setImageUrl('')}/>
-                 <button 
-                   onClick={() => setImageUrl('')}
-                   className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity"
-                   aria-label="Remove image"
-                 >
-                   <X className="w-3 h-3" />
-                 </button>
-               </div>
+              <div className="w-full h-24 rounded-md border border-surface-200 overflow-hidden mt-2 relative group bg-surface-50">
+                <img
+                  src={imageUrl}
+                  alt="preview"
+                  className="w-full h-full object-cover"
+                  onError={() => setImageUrl('')}
+                />
+                <button
+                  onClick={() => setImageUrl('')}
+                  className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                  aria-label="Remove image"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
             )}
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="annotation-project-select" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center gap-1">
+            <label
+              htmlFor="annotation-project-select"
+              className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center gap-1"
+            >
               <Building2 className="h-2.5 w-2.5" /> Link Project (Optional)
             </label>
             <select
@@ -265,58 +308,76 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
               className="w-full h-8 px-2 bg-surface-50 border border-surface-200 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
             >
               <option value="">None</option>
-              {projects.map(p => (
-                <option key={p.id} value={p.id}>{p.title}</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
               ))}
             </select>
           </div>
 
           <div className="space-y-2 pt-2 border-t border-surface-100">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Display Style</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
+              Display Style
+            </label>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="annotation-stroke-color" className="text-[9px] text-surface-500 font-bold uppercase">Stroke</label>
+                <label
+                  htmlFor="annotation-stroke-color"
+                  className="text-[9px] text-surface-500 font-bold uppercase"
+                >
+                  Stroke
+                </label>
                 <div className="flex items-center gap-2">
-                  <input 
+                  <input
                     id="annotation-stroke-color"
                     name="strokeColor"
-                    type="color" 
-                    value={style.stroke} 
-                    onChange={(e) => setStyle({...style, stroke: e.target.value})}
+                    type="color"
+                    value={style.stroke}
+                    onChange={(e) => setStyle({ ...style, stroke: e.target.value })}
                     aria-label="Stroke Color"
                     className="w-6 h-6 rounded border-none p-0 bg-transparent cursor-pointer"
                   />
-                  <Input 
+                  <Input
                     id="annotation-stroke-width"
                     name="strokeWidth"
-                    type="number" 
-                    value={style.strokeWidth} 
-                    onChange={(e) => setStyle({...style, strokeWidth: parseInt(e.target.value)})}
+                    type="number"
+                    value={style.strokeWidth}
+                    onChange={(e) => setStyle({ ...style, strokeWidth: parseInt(e.target.value) })}
                     aria-label="Stroke Width"
                     className="h-6 w-10 text-[10px] px-1"
                   />
                 </div>
               </div>
               <div className="space-y-1">
-                <label htmlFor="annotation-fill-color" className="text-[9px] text-surface-500 font-bold uppercase">Fill</label>
+                <label
+                  htmlFor="annotation-fill-color"
+                  className="text-[9px] text-surface-500 font-bold uppercase"
+                >
+                  Fill
+                </label>
                 <div className="flex items-center gap-2">
-                  <input 
+                  <input
                     id="annotation-fill-color"
                     name="fillColor"
-                    type="color" 
-                    value={style.fill} 
-                    onChange={(e) => setStyle({...style, fill: e.target.value})}
+                    type="color"
+                    value={style.fill}
+                    onChange={(e) => setStyle({ ...style, fill: e.target.value })}
                     aria-label="Fill Color"
                     className="w-6 h-6 rounded border-none p-0 bg-transparent cursor-pointer"
                   />
                   <div className="flex flex-col gap-0.5">
-                    <Input 
+                    <Input
                       id="annotation-fill-opacity"
                       name="fillOpacity"
-                      type="number" 
-                      min="0" max="1" step="0.1"
-                      value={style.fillOpacity} 
-                      onChange={(e) => setStyle({...style, fillOpacity: parseFloat(e.target.value)})}
+                      type="number"
+                      min="0"
+                      max="1"
+                      step="0.1"
+                      value={style.fillOpacity}
+                      onChange={(e) =>
+                        setStyle({ ...style, fillOpacity: parseFloat(e.target.value) })
+                      }
                       aria-label="Fill Opacity"
                       className="h-6 w-12 text-[10px] px-1"
                     />
@@ -329,37 +390,39 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
 
         <div className="pt-2 flex flex-col gap-2">
           {initialGeometry && (
-            <Button 
-              variant="outline" 
-              size="sm" 
+            <Button
+              variant="outline"
+              size="sm"
               className="w-full h-8 text-[10px] font-bold uppercase border-rose-200 text-rose-700 hover:bg-rose-50"
               onClick={() => {
                 if (window.location.pathname !== '/app/map') {
-                  navigate('/app/map', { 
-                    state: { 
+                  navigate('/app/map', {
+                    state: {
                       focusGeometry: initialGeometry,
-                      focusParcelId: targetType === 'parcel' ? initialTitle : null
-                    } 
+                      focusParcelId: targetType === 'parcel' ? initialTitle : null,
+                    },
                   });
                 } else {
-                  window.dispatchEvent(new CustomEvent('map:center-on-feature', { 
-                    detail: { 
-                      geometry: initialGeometry,
-                      parcelId: targetType === 'parcel' ? initialTitle : null 
-                    } 
-                  }));
+                  window.dispatchEvent(
+                    new CustomEvent('map:center-on-feature', {
+                      detail: {
+                        geometry: initialGeometry,
+                        parcelId: targetType === 'parcel' ? initialTitle : null,
+                      },
+                    })
+                  );
                 }
               }}
             >
               View on Map
             </Button>
           )}
-          <Button 
-            onClick={handleSave} 
+          <Button
+            onClick={handleSave}
             disabled={isSaving || !title.trim()}
             className="w-full h-9 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
           >
-            {isSaving ? 'Saving...' : (initialTitle ? 'Update Annotation' : 'Save Annotation')}
+            {isSaving ? 'Saving...' : initialTitle ? 'Update Annotation' : 'Save Annotation'}
           </Button>
         </div>
       </CardContent>

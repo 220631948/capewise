@@ -59,7 +59,9 @@ test('1. subscribeMapsDiagnostics does not fire synchronously and ignores events
     assert.strictEqual(callCount, 0);
 
     // Must fire while subscribed
-    env.dom.window.dispatchEvent(new env.dom.window.CustomEvent('maps-diagnostic-update', { detail: { code: 'TEST' } }));
+    env.dom.window.dispatchEvent(
+      new env.dom.window.CustomEvent('maps-diagnostic-update', { detail: { code: 'TEST' } })
+    );
     assert.strictEqual(callCount, 1);
 
     // Unsubscribe and queue another diagnostic event; must never notify unmounted subscriber
@@ -140,7 +142,11 @@ test('3. useDebouncedValue schedules timers only in useEffect and cleans up on u
     });
 
     await new Promise((r) => setTimeout(r, 100));
-    assert.strictEqual(reactErrors.length, 0, `Unexpected React mount/unmount errors: ${reactErrors.join(' | ')}`);
+    assert.strictEqual(
+      reactErrors.length,
+      0,
+      `Unexpected React mount/unmount errors: ${reactErrors.join(' | ')}`
+    );
   } finally {
     console.error = prevConsoleError;
     env.restore();

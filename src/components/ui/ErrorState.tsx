@@ -52,21 +52,26 @@ interface ErrorStateProps extends React.HTMLAttributes<HTMLDivElement> {
 
 export function ErrorState({
   className,
-  title = "Something went wrong",
+  title = 'Something went wrong',
   description,
   error,
   onRetry,
   ...props
 }: ErrorStateProps) {
-  const displayDescription = description || 
-    (error ? (error instanceof Error ? error.message : String(error)) : "We encountered an issue loading this information. Please try again.");
+  const displayDescription =
+    description ||
+    (error
+      ? error instanceof Error
+        ? error.message
+        : String(error)
+      : 'We encountered an issue loading this information. Please try again.');
 
   return (
     <div
       role="alert"
       aria-live="assertive"
       className={cn(
-        "flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-state-error/10 border border-state-error/20",
+        'flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-state-error/10 border border-state-error/20',
         className
       )}
       {...props}

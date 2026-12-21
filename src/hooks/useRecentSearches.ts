@@ -48,7 +48,9 @@ export function useRecentSearches(maxItems = 8) {
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) {
-          setRecentSearches(parsed.filter(item => typeof item === 'string' && item.trim().length > 0));
+          setRecentSearches(
+            parsed.filter((item) => typeof item === 'string' && item.trim().length > 0)
+          );
         }
       }
     } catch (e) {
@@ -56,24 +58,27 @@ export function useRecentSearches(maxItems = 8) {
     }
   }, []);
 
-  const saveRecentSearch = useCallback((term: string) => {
-    if (!term || !term.trim()) return;
-    const trimmed = term.trim();
-    setRecentSearches(prev => {
-      const filtered = prev.filter(item => item.toLowerCase() !== trimmed.toLowerCase());
-      const updated = [trimmed, ...filtered].slice(0, maxItems);
-      try {
-        localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
-      } catch (e) {
-        console.warn('Failed to save recent search to localStorage:', e);
-      }
-      return updated;
-    });
-  }, [maxItems]);
+  const saveRecentSearch = useCallback(
+    (term: string) => {
+      if (!term || !term.trim()) return;
+      const trimmed = term.trim();
+      setRecentSearches((prev) => {
+        const filtered = prev.filter((item) => item.toLowerCase() !== trimmed.toLowerCase());
+        const updated = [trimmed, ...filtered].slice(0, maxItems);
+        try {
+          localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+        } catch (e) {
+          console.warn('Failed to save recent search to localStorage:', e);
+        }
+        return updated;
+      });
+    },
+    [maxItems]
+  );
 
   const removeRecentSearch = useCallback((termToRemove: string) => {
-    setRecentSearches(prev => {
-      const updated = prev.filter(item => item !== termToRemove);
+    setRecentSearches((prev) => {
+      const updated = prev.filter((item) => item !== termToRemove);
       try {
         localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
       } catch (e) {
@@ -96,6 +101,6 @@ export function useRecentSearches(maxItems = 8) {
     recentSearches,
     saveRecentSearch,
     removeRecentSearch,
-    clearAllRecentSearches
+    clearAllRecentSearches,
   };
 }

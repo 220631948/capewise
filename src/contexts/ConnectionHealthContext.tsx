@@ -56,7 +56,15 @@
  *     8 kB saving into a white screen on an indexable page (PERF-023's named prohibited fix).
  * ============================================================
  */
-import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useRef,
+  useCallback,
+  useMemo,
+} from 'react';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
@@ -110,7 +118,7 @@ const INITIAL_SERVICES: ServiceHealth[] = [
     endpoint: '/api/health',
     status: 'operational',
     lastChecked: null,
-  }
+  },
 ];
 
 export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -135,57 +143,58 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
   const checkService = async (service: ServiceHealth): Promise<ServiceHealth> => {
     try {
       if (service.id === 'firestore') {
-         const t0 = performance.now();
-          let isOk = false;
-          let errMsg = '';
-          
-          try {
-            // Fast check with short timeout
-            const timeoutPromise = new Promise((_, reject) => 
-              setTimeout(() => reject(new Error('timeout')), 3000)
-            );
-            await Promise.race([
-              getDocFromServer(doc(db, 'system', 'health_check')),
-              timeoutPromise
-            ]);
-            isOk = true;
-          } catch (e: any) {
-            errMsg = e.message || String(e);
-            if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e.code || e.message)) {
-              isOk = true;
-            }
-          }
+        const t0 = performance.now();
+        let isOk = false;
+        let errMsg = '';
 
-          const t1 = performance.now();
-          if (isOk) {
-             return {
-               ...service,
-               status: (t1 - t0 > 2500) ? 'degraded' : 'operational',
-               lastChecked: new Date(),
-               errorMessage: undefined // eslint-disable-line custom-rules/no-undefined-firestore-payload
-             };
-          } else {
-             return {
-               ...service,
-               status: 'offline',
-               lastChecked: new Date(),
-               errorMessage: errMsg || 'Firestore Unreachable'
-             };
+        try {
+          // Fast check with short timeout
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('timeout')), 3000)
+          );
+          await Promise.race([getDocFromServer(doc(db, 'system', 'health_check')), timeoutPromise]);
+          isOk = true;
+        } catch (e: any) {
+          errMsg = e.message || String(e);
+          if (
+            ['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(
+              e.code || e.message
+            )
+          ) {
+            isOk = true;
           }
-       }
+        }
+
+        const t1 = performance.now();
+        if (isOk) {
+          return {
+            ...service,
+            status: t1 - t0 > 2500 ? 'degraded' : 'operational',
+            lastChecked: new Date(),
+            errorMessage: undefined, // eslint-disable-line custom-rules/no-undefined-firestore-payload
+          };
+        } else {
+          return {
+            ...service,
+            status: 'offline',
+            lastChecked: new Date(),
+            errorMessage: errMsg || 'Firestore Unreachable',
+          };
+        }
+      }
 
       // Use GET with 3s timeout to prevent hanging connections
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3000);
-      
+
       try {
-        const response = await fetch(service.endpoint, { 
-          method: 'GET', 
+        const response = await fetch(service.endpoint, {
+          method: 'GET',
           cache: 'no-store',
-          signal: controller.signal
+          signal: controller.signal,
         });
         clearTimeout(timeoutId);
-        
+
         if (response.ok) {
           // CoCT proxies return HTTP 200 with {error:{code,message}} JSON when EGISViewer
           // is down (499 Token Required / 500 Service not started). Detect body errors
@@ -197,7 +206,12 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
               const body: any = await clone.json().catch(() => null);
               const errCode = body?.error?.code;
               const errMsg = typeof body?.error === 'string' ? body.error : body?.error?.message;
-              if (errCode === 499 || errCode === 500 || (typeof errMsg === 'string' && (errMsg.includes('Token Required') || errMsg.includes('not started')))) {
+              if (
+                errCode === 499 ||
+                errCode === 500 ||
+                (typeof errMsg === 'string' &&
+                  (errMsg.includes('Token Required') || errMsg.includes('not started')))
+              ) {
                 return {
                   ...service,
                   status: 'degraded',
@@ -232,7 +246,8 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
           ...service,
           status: 'degraded',
           lastChecked: new Date(),
-          errorMessage: e.name === 'AbortError' ? 'Probe timed out' : (e.message || 'Network probe failed')
+          errorMessage:
+            e.name === 'AbortError' ? 'Probe timed out' : e.message || 'Network probe failed',
         };
       }
     } catch (error) {
@@ -265,7 +280,7 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
           status: 'offline',
           lastChecked: new Date(),
           errorMessage: 'Browser offline',
-        })),
+        }))
       );
     };
     const handleOnline = () => {
@@ -289,9 +304,12 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     // Schedule health checks during idle time after map/route is fully painted
     const scheduleIdleCheck = () => {
       if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-        return (window as any).requestIdleCallback(() => {
-          checkAllServices();
-        }, { timeout: 8000 });
+        return (window as any).requestIdleCallback(
+          () => {
+            checkAllServices();
+          },
+          { timeout: 8000 }
+        );
       } else {
         return setTimeout(checkAllServices, 4000);
       }
@@ -300,16 +318,23 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     const timerId = scheduleIdleCheck();
 
     // Re-check periodically every 5 minutes
-    const interval = setInterval(() => {
-      scheduleIdleCheck();
-    }, 5 * 60 * 1000);
+    const interval = setInterval(
+      () => {
+        scheduleIdleCheck();
+      },
+      5 * 60 * 1000
+    );
 
     return () => {
-      if (typeof window !== 'undefined' && 'cancelIdleCallback' in window && typeof timerId === 'number') {
-        try { 
-          (window as any).cancelIdleCallback(timerId); 
-        } catch (e) { 
-          void e; 
+      if (
+        typeof window !== 'undefined' &&
+        'cancelIdleCallback' in window &&
+        typeof timerId === 'number'
+      ) {
+        try {
+          (window as any).cancelIdleCallback(timerId);
+        } catch (e) {
+          void e;
         }
       } else {
         clearTimeout(timerId);
@@ -318,21 +343,25 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     };
   }, [checkAllServices, hasConsumers]);
 
-  const getServiceStatus = useCallback((id: string) => {
-    return services.find(s => s.id === id)?.status || 'offline';
-  }, [services]);
+  const getServiceStatus = useCallback(
+    (id: string) => {
+      return services.find((s) => s.id === id)?.status || 'offline';
+    },
+    [services]
+  );
 
-  const value = useMemo(() => ({
-    services,
-    checkAllServices,
-    getServiceStatus,
-    registerConsumer
-  }), [services, checkAllServices, getServiceStatus, registerConsumer]);
+  const value = useMemo(
+    () => ({
+      services,
+      checkAllServices,
+      getServiceStatus,
+      registerConsumer,
+    }),
+    [services, checkAllServices, getServiceStatus, registerConsumer]
+  );
 
   return (
-    <ConnectionHealthContext.Provider value={value}>
-      {children}
-    </ConnectionHealthContext.Provider>
+    <ConnectionHealthContext.Provider value={value}>{children}</ConnectionHealthContext.Provider>
   );
 };
 

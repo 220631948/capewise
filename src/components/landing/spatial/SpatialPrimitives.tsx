@@ -55,19 +55,19 @@
  * ============================================================
  */
 
-import React from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { MapPin, Layers } from "lucide-react";
+import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { MapPin, Layers } from 'lucide-react';
 
 // ── GeoBadge ─────────────────────────────────────────────────────────────────
-export type GeoBadgeVariant = "authority" | "live" | "tier" | "crs" | "open";
+export type GeoBadgeVariant = 'authority' | 'live' | 'tier' | 'crs' | 'open';
 
 const GEO_BADGE_STYLES: Record<GeoBadgeVariant, string> = {
-  authority: "border-primary-500/35 bg-primary-500/10 text-primary-200",
-  live: "border-accent-cyan-500/30 bg-accent-cyan-500/10 text-accent-cyan-200",
-  tier: "border-accent-emerald-500/30 bg-accent-emerald-500/10 text-accent-emerald-200",
-  crs: "border-surface-50/15 bg-surface-800/60 text-surface-300 font-mono",
-  open: "border-fynbos-green/30 bg-fynbos-green/10 text-accent-emerald-300",
+  authority: 'border-primary-500/35 bg-primary-500/10 text-primary-200',
+  live: 'border-accent-cyan-500/30 bg-accent-cyan-500/10 text-accent-cyan-200',
+  tier: 'border-accent-emerald-500/30 bg-accent-emerald-500/10 text-accent-emerald-200',
+  crs: 'border-surface-50/15 bg-surface-800/60 text-surface-300 font-mono',
+  open: 'border-fynbos-green/30 bg-fynbos-green/10 text-accent-emerald-300',
 };
 
 export interface GeoBadgeProps {
@@ -80,10 +80,10 @@ export interface GeoBadgeProps {
 
 export const GeoBadge: React.FC<GeoBadgeProps> = ({
   label,
-  variant = "authority",
+  variant = 'authority',
   icon: Icon,
   pulse = false,
-  className = "",
+  className = '',
 }) => {
   const reduceMotion = useReducedMotion();
 
@@ -95,9 +95,7 @@ export const GeoBadge: React.FC<GeoBadgeProps> = ({
           h-1.5 w-1.5 box, so the badge never shifts (AGENTS.md §9.C zero-CLS rule). */}
       {pulse && (
         <span
-          className={`h-1.5 w-1.5 rounded-full bg-current ${
-            reduceMotion ? "" : "animate-pulse"
-          }`}
+          className={`h-1.5 w-1.5 rounded-full bg-current ${reduceMotion ? '' : 'animate-pulse'}`}
           aria-hidden="true"
         />
       )}
@@ -110,39 +108,39 @@ export const GeoBadge: React.FC<GeoBadgeProps> = ({
 // ── LayerChip ─────────────────────────────────────────────────────────────────
 export interface LayerChipProps {
   label: string;
-  color?: "primary" | "cyan" | "emerald" | "amber" | "rose";
+  color?: 'primary' | 'cyan' | 'emerald' | 'amber' | 'rose';
   active?: boolean;
   className?: string;
 }
 
 const LAYER_COLOR_CLASSES: Record<string, { active: string; inactive: string }> = {
   primary: {
-    active: "border-primary-500/60 bg-primary-500/15 text-primary-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    active: 'border-primary-500/60 bg-primary-500/15 text-primary-300',
+    inactive: 'border-surface-700/60 bg-surface-800/50 text-surface-400',
   },
   cyan: {
-    active: "border-accent-cyan-500/60 bg-accent-cyan-500/15 text-accent-cyan-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    active: 'border-accent-cyan-500/60 bg-accent-cyan-500/15 text-accent-cyan-300',
+    inactive: 'border-surface-700/60 bg-surface-800/50 text-surface-400',
   },
   emerald: {
-    active: "border-accent-emerald-500/60 bg-accent-emerald-500/15 text-accent-emerald-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    active: 'border-accent-emerald-500/60 bg-accent-emerald-500/15 text-accent-emerald-300',
+    inactive: 'border-surface-700/60 bg-surface-800/50 text-surface-400',
   },
   amber: {
-    active: "border-accent-amber-500/60 bg-accent-amber-500/15 text-accent-amber-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    active: 'border-accent-amber-500/60 bg-accent-amber-500/15 text-accent-amber-300',
+    inactive: 'border-surface-700/60 bg-surface-800/50 text-surface-400',
   },
   rose: {
-    active: "border-accent-rose-500/60 bg-accent-rose-500/15 text-accent-rose-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    active: 'border-accent-rose-500/60 bg-accent-rose-500/15 text-accent-rose-300',
+    inactive: 'border-surface-700/60 bg-surface-800/50 text-surface-400',
   },
 };
 
 export const LayerChip: React.FC<LayerChipProps> = ({
   label,
-  color = "primary",
+  color = 'primary',
   active = true,
-  className = "",
+  className = '',
 }) => {
   const styles = LAYER_COLOR_CLASSES[color] ?? LAYER_COLOR_CLASSES.primary;
   return (
@@ -162,24 +160,24 @@ export interface SpatialMetricProps {
   value: string;
   label: string;
   subLabel?: string;
-  accent?: "primary" | "cyan" | "emerald" | "amber";
+  accent?: 'primary' | 'cyan' | 'emerald' | 'amber';
   className?: string;
   delay?: number;
 }
 
 const METRIC_ACCENT_CLASSES: Record<string, string> = {
-  primary: "from-primary-400 via-primary-300 to-accent-cyan-400",
-  cyan: "from-accent-cyan-400 via-primary-300 to-primary-400",
-  emerald: "from-accent-emerald-400 via-accent-emerald-300 to-primary-400",
-  amber: "from-accent-amber-400 via-fynbos-gold to-primary-400",
+  primary: 'from-primary-400 via-primary-300 to-accent-cyan-400',
+  cyan: 'from-accent-cyan-400 via-primary-300 to-primary-400',
+  emerald: 'from-accent-emerald-400 via-accent-emerald-300 to-primary-400',
+  amber: 'from-accent-amber-400 via-fynbos-gold to-primary-400',
 };
 
 export const SpatialMetric: React.FC<SpatialMetricProps> = ({
   value,
   label,
   subLabel,
-  accent = "primary",
-  className = "",
+  accent = 'primary',
+  className = '',
   delay = 0,
 }) => {
   const reduceMotion = useReducedMotion();
@@ -202,9 +200,7 @@ export const SpatialMetric: React.FC<SpatialMetricProps> = ({
       <div className="mt-1 text-xs font-bold uppercase tracking-wider text-surface-300">
         {label}
       </div>
-      {subLabel && (
-        <div className="mt-0.5 text-[11px] text-surface-500">{subLabel}</div>
-      )}
+      {subLabel && <div className="mt-0.5 text-[11px] text-surface-500">{subLabel}</div>}
     </motion.div>
   );
 };
@@ -218,27 +214,27 @@ export interface GeoConnectionProps {
 
 export const GeoConnection: React.FC<GeoConnectionProps> = ({
   vertical = false,
-  className = "",
+  className = '',
 }) => {
   const reduceMotion = useReducedMotion();
 
   return (
     <div
       aria-hidden="true"
-      className={`relative overflow-hidden ${vertical ? "h-full w-px" : "h-px w-full"} ${className}`}
+      className={`relative overflow-hidden ${vertical ? 'h-full w-px' : 'h-px w-full'} ${className}`}
     >
       <div
-        className={`absolute inset-0 ${vertical ? "w-px" : "h-px"} bg-gradient-to-${
-          vertical ? "b" : "r"
+        className={`absolute inset-0 ${vertical ? 'w-px' : 'h-px'} bg-gradient-to-${
+          vertical ? 'b' : 'r'
         } from-transparent via-primary-500/40 to-transparent`}
       />
       {!reduceMotion && (
         <motion.div
           className={`absolute ${
-            vertical ? "top-0 h-8 w-px" : "left-0 h-px w-8"
-          } bg-gradient-to-${vertical ? "b" : "r"} from-transparent via-primary-400 to-transparent`}
-          animate={vertical ? { top: ["0%", "100%"] } : { left: ["0%", "100%"] }}
-          transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
+            vertical ? 'top-0 h-8 w-px' : 'left-0 h-px w-8'
+          } bg-gradient-to-${vertical ? 'b' : 'r'} from-transparent via-primary-400 to-transparent`}
+          animate={vertical ? { top: ['0%', '100%'] } : { left: ['0%', '100%'] }}
+          transition={{ duration: 3, repeat: Infinity, ease: 'linear' }}
         />
       )}
     </div>
@@ -254,12 +250,9 @@ export interface SectionDividerProps {
 
 export const SectionDivider: React.FC<SectionDividerProps> = ({
   label,
-  coord = "EPSG:4326 · Cape Town",
+  coord = 'EPSG:4326 · Cape Town',
 }) => (
-  <div
-    className="relative flex items-center gap-4 py-2"
-    aria-hidden="true"
-  >
+  <div className="relative flex items-center gap-4 py-2" aria-hidden="true">
     <div className="h-px flex-1 bg-gradient-to-r from-transparent via-surface-700/60 to-surface-700/60" />
     <div className="flex shrink-0 items-center gap-2 rounded-full border border-surface-700/50 bg-surface-900/70 px-3 py-1 backdrop-blur-sm">
       <MapPin className="h-3 w-3 text-primary-500" />
@@ -298,7 +291,7 @@ export const SpatialSectionHeader: React.FC<SpatialSectionHeaderProps> = ({
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
       transition={reduceMotion ? { duration: 0 } : { duration: 0.45 }}
-      className={`mb-14 max-w-3xl ${center ? "mx-auto text-center" : ""}`}
+      className={`mb-14 max-w-3xl ${center ? 'mx-auto text-center' : ''}`}
     >
       <span className="mb-3 inline-block rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 font-mono text-xs font-bold uppercase tracking-widest text-primary-400">
         {eyebrow}
@@ -326,19 +319,16 @@ export interface SpatialStepBadgeProps {
   active?: boolean;
 }
 
-export const SpatialStepBadge: React.FC<SpatialStepBadgeProps> = ({
-  step,
-  active = false,
-}) => (
+export const SpatialStepBadge: React.FC<SpatialStepBadgeProps> = ({ step, active = false }) => (
   <div
     aria-hidden="true"
     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-bold ${
       active
-        ? "border-primary-500/60 bg-primary-500/20 text-primary-300"
-        : "border-surface-700/60 bg-surface-800/50 text-surface-500"
+        ? 'border-primary-500/60 bg-primary-500/20 text-primary-300'
+        : 'border-surface-700/60 bg-surface-800/50 text-surface-500'
     }`}
   >
-    {String(step).padStart(2, "0")}
+    {String(step).padStart(2, '0')}
   </div>
 );
 
@@ -349,14 +339,14 @@ export interface InsightCardProps {
   title: string;
   value: string;
   unit?: string;
-  accent?: "primary" | "cyan" | "emerald" | "amber";
+  accent?: 'primary' | 'cyan' | 'emerald' | 'amber';
 }
 
 const INSIGHT_ACCENT: Record<string, { dot: string; value: string }> = {
-  primary: { dot: "bg-primary-500", value: "text-primary-300" },
-  cyan: { dot: "bg-accent-cyan-500", value: "text-accent-cyan-300" },
-  emerald: { dot: "bg-accent-emerald-500", value: "text-accent-emerald-300" },
-  amber: { dot: "bg-accent-amber-500", value: "text-accent-amber-300" },
+  primary: { dot: 'bg-primary-500', value: 'text-primary-300' },
+  cyan: { dot: 'bg-accent-cyan-500', value: 'text-accent-cyan-300' },
+  emerald: { dot: 'bg-accent-emerald-500', value: 'text-accent-emerald-300' },
+  amber: { dot: 'bg-accent-amber-500', value: 'text-accent-amber-300' },
 };
 
 export const InsightCard: React.FC<InsightCardProps> = ({
@@ -364,7 +354,7 @@ export const InsightCard: React.FC<InsightCardProps> = ({
   title,
   value,
   unit,
-  accent = "primary",
+  accent = 'primary',
 }) => {
   const styles = INSIGHT_ACCENT[accent] ?? INSIGHT_ACCENT.primary;
   return (
@@ -381,10 +371,7 @@ export const InsightCard: React.FC<InsightCardProps> = ({
           {unit && <span className="ml-1 text-[10px] font-normal text-surface-500">{unit}</span>}
         </div>
       </div>
-      <span
-        className={`ml-auto h-2 w-2 shrink-0 rounded-full ${styles.dot}`}
-        aria-hidden="true"
-      />
+      <span className={`ml-auto h-2 w-2 shrink-0 rounded-full ${styles.dot}`} aria-hidden="true" />
     </div>
   );
 };

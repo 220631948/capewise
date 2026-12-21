@@ -22,11 +22,7 @@ import {
   handleCreateSolarSiteRequest,
   handleGetSolarSiteRequest,
 } from '../src/services/solar/SolarSiteService.ts';
-import {
-  isWithinCapeTownBounds,
-  CAPE_TOWN_BOUNDS,
-  type Position2D,
-} from '../src/types/solar.ts';
+import { isWithinCapeTownBounds, CAPE_TOWN_BOUNDS, type Position2D } from '../src/types/solar.ts';
 import { createRequireAuth, type AuthGuardDeps } from '../src/server/authGuard.ts';
 import type { Request, Response } from 'express';
 
@@ -54,18 +50,36 @@ describe('PBI-046: Solar Site Shell, Roof Capture & CRS Architecture', () => {
     assert.equal(isWithinCapeTownBounds([CAPE_TOWN_BOUNDS.maxLon, CAPE_TOWN_BOUNDS.maxLat]), true);
 
     // Points outside Cape Town
-    assert.equal(isWithinCapeTownBounds([28.0473, -26.2041]), false, 'Johannesburg should be rejected');
+    assert.equal(
+      isWithinCapeTownBounds([28.0473, -26.2041]),
+      false,
+      'Johannesburg should be rejected'
+    );
     assert.equal(isWithinCapeTownBounds([0, 0]), false, 'Null Island should be rejected');
-    assert.equal(isWithinCapeTownBounds([18.199, -33.9249]), false, 'West of Cape Town bounds rejected');
-    assert.equal(isWithinCapeTownBounds([19.201, -33.9249]), false, 'East of Cape Town bounds rejected');
+    assert.equal(
+      isWithinCapeTownBounds([18.199, -33.9249]),
+      false,
+      'West of Cape Town bounds rejected'
+    );
+    assert.equal(
+      isWithinCapeTownBounds([19.201, -33.9249]),
+      false,
+      'East of Cape Town bounds rejected'
+    );
   });
 
   test('2. Metric Area Projection in UTM Zone 34S (EPSG:32734)', () => {
     const projected = projectWgs84ToUtm34S([18.4241, -33.9249]);
     assert.ok(Array.isArray(projected) && projected.length === 2);
     // UTM Zone 34S Easting and Northing ranges in Cape Town
-    assert.ok(projected[0] > 200000 && projected[0] < 400000, 'UTM Easting should be valid in Zone 34S');
-    assert.ok(projected[1] > 6000000 && projected[1] < 7000000, 'UTM Northing should be valid in Zone 34S');
+    assert.ok(
+      projected[0] > 200000 && projected[0] < 400000,
+      'UTM Easting should be valid in Zone 34S'
+    );
+    assert.ok(
+      projected[1] > 6000000 && projected[1] < 7000000,
+      'UTM Northing should be valid in Zone 34S'
+    );
 
     const planarArea = calculateUtm34SPlanarArea(validClosedCapeTownRing);
     assert.ok(planarArea > 100 && planarArea < 1000, `Expected ~400-500m2, got ${planarArea}`);
@@ -190,7 +204,10 @@ describe('PBI-046: Solar Site Shell, Roof Capture & CRS Architecture', () => {
 
     // Tenant B listSites must NOT contain Tenant A's site
     const listB = await service.listSites('tenant_b');
-    assert.equal(listB.some((s) => s.id === siteA.id), false);
+    assert.equal(
+      listB.some((s) => s.id === siteA.id),
+      false
+    );
   });
 
   test('8. Express Route Integration: POST /api/solar/sites & GET /api/solar/sites/:siteId', async () => {
@@ -265,7 +282,11 @@ describe('PBI-046: Solar Site Shell, Roof Capture & CRS Architecture', () => {
       verifyToken: async () => {
         throw new Error('Not called');
       },
-      resolveIdentity: async () => ({ role: 'standard_user', isSuperAdmin: false, tenantId: 'tenant_1' }),
+      resolveIdentity: async () => ({
+        role: 'standard_user',
+        isSuperAdmin: false,
+        tenantId: 'tenant_1',
+      }),
     };
 
     const guard = createRequireAuth(dummyDeps, { structuredErrors: true });

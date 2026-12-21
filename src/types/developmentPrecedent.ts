@@ -43,9 +43,7 @@
  *   unusable response. No inference is drawn from this state.
  */
 export type DevelopmentPrecedentEvidenceTier =
-  | 'TIER_1_OFFICIAL_REGISTER'
-  | 'NO_RECORD_ON_REGISTER'
-  | 'UPSTREAM_UNAVAILABLE';
+  'TIER_1_OFFICIAL_REGISTER' | 'NO_RECORD_ON_REGISTER' | 'UPSTREAM_UNAVAILABLE';
 
 /**
  * The lifecycle state of one approval case, taken from the register's own
@@ -53,11 +51,7 @@ export type DevelopmentPrecedentEvidenceTier =
  * completion dates, so the stage is derived rather than assumed.
  */
 export type DevelopmentPrecedentStage =
-  | 'SUBMITTED'
-  | 'APPROVED'
-  | 'COMMENCED'
-  | 'COMPLETED'
-  | 'UNKNOWN_STAGE';
+  'SUBMITTED' | 'APPROVED' | 'COMMENCED' | 'COMPLETED' | 'UNKNOWN_STAGE';
 
 export interface DevelopmentPrecedentRecord {
   /** The register's own case identifier. Never synthesised. */

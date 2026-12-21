@@ -39,15 +39,15 @@
  */
 
 import React from 'react';
-import { 
-  Bot, 
-  CheckCircle2, 
-  ShieldCheck, 
-  Layers, 
-  Activity, 
-  X, 
-  Compass, 
-  FileCheck 
+import {
+  Bot,
+  CheckCircle2,
+  ShieldCheck,
+  Layers,
+  Activity,
+  X,
+  Compass,
+  FileCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -66,7 +66,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
   currentPhase = 'VERIFY',
   evidenceCount = 2,
   findingsCount = 2,
-  onTriggerVerification
+  onTriggerVerification,
 }) => {
   if (!isOpen) return null;
 
@@ -80,7 +80,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
       status: 'VERIFIED',
       duration: '4ms',
       output: '250m buffer polygon in EPSG:4326',
-      icon: <Compass className="w-3.5 h-3.5 text-cyan-500" />
+      icon: <Compass className="w-3.5 h-3.5 text-cyan-500" />,
     },
     {
       id: 'tool-02',
@@ -88,7 +88,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
       status: 'VERIFIED',
       duration: '1ms',
       output: 'FY2025 Band B Rates (R2.2M taxable)',
-      icon: <Layers className="w-3.5 h-3.5 text-primary-500" />
+      icon: <Layers className="w-3.5 h-3.5 text-primary-500" />,
     },
     {
       id: 'tool-03',
@@ -96,8 +96,8 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
       status: 'VERIFIED',
       duration: '2ms',
       output: '4/4 checks passed; SHA-256 sealed',
-      icon: <FileCheck className="w-3.5 h-3.5 text-emerald-500" />
-    }
+      icon: <FileCheck className="w-3.5 h-3.5 text-emerald-500" />,
+    },
   ];
 
   return (
@@ -116,7 +116,11 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
               <p className="text-[10px] text-surface-500 font-mono">GeoVerity Autonomous Runtime</p>
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close agent inspector" className="text-surface-400 hover:text-surface-600 p-1">
+          <button
+            onClick={onClose}
+            aria-label="Close agent inspector"
+            className="text-surface-400 hover:text-surface-600 p-1"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -129,12 +133,10 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
           </div>
           <div className="grid grid-cols-5 gap-1">
             {phases.map((p, idx) => (
-              <div 
-                key={p} 
+              <div
+                key={p}
                 className={`h-1.5 rounded-full transition-all ${
-                  idx <= currentPhaseIndex 
-                    ? 'bg-primary-500' 
-                    : 'bg-surface-200 dark:bg-surface-700'
+                  idx <= currentPhaseIndex ? 'bg-primary-500' : 'bg-surface-200 dark:bg-surface-700'
                 }`}
               />
             ))}
@@ -151,11 +153,17 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
         {/* Real-time Metric Indicators */}
         <div className="grid grid-cols-2 gap-2 p-4 text-xs">
           <div className="p-2.5 bg-surface-100 dark:bg-surface-800/80 rounded-xl border border-surface-200 dark:border-surface-700/60">
-            <span className="text-[10px] text-surface-400 block font-medium">Evidence Registered</span>
-            <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">{evidenceCount} items</span>
+            <span className="text-[10px] text-surface-400 block font-medium">
+              Evidence Registered
+            </span>
+            <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+              {evidenceCount} items
+            </span>
           </div>
           <div className="p-2.5 bg-surface-100 dark:bg-surface-800/80 rounded-xl border border-surface-200 dark:border-surface-700/60">
-            <span className="text-[10px] text-surface-400 block font-medium">Findings Compiled</span>
+            <span className="text-[10px] text-surface-400 block font-medium">
+              Findings Compiled
+            </span>
             <span className="text-sm font-bold text-primary-500">{findingsCount} findings</span>
           </div>
         </div>
@@ -167,14 +175,16 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
           </h4>
           <div className="space-y-2">
             {toolExecutions.map((tool) => (
-              <div 
+              <div
                 key={tool.id}
                 className="p-2.5 bg-surface-100 dark:bg-surface-800/60 rounded-xl border border-surface-200 dark:border-surface-700/50 text-xs space-y-1"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     {tool.icon}
-                    <span className="font-semibold text-surface-800 dark:text-surface-200 text-[11px]">{tool.name}</span>
+                    <span className="font-semibold text-surface-800 dark:text-surface-200 text-[11px]">
+                      {tool.name}
+                    </span>
                   </div>
                   <span className="font-mono text-[9px] text-surface-400">{tool.duration}</span>
                 </div>
@@ -192,7 +202,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
 
       {/* Drawer Action Footer */}
       <div className="p-4 border-t border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-900">
-        <Button 
+        <Button
           onClick={onTriggerVerification}
           className="w-full bg-primary-500 hover:bg-primary-600 text-white text-xs flex items-center justify-center gap-2 py-2"
         >

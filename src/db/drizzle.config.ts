@@ -34,8 +34,8 @@
  *   - Fallback creds are for local dev only; never use in production.
  * ============================================================
  */
-import type { Config } from "drizzle-kit";
-import * as dotenv from "dotenv";
+import type { Config } from 'drizzle-kit';
+import * as dotenv from 'dotenv';
 
 // Load environment variables
 dotenv.config();
@@ -46,19 +46,19 @@ const user = process.env.SQL_ADMIN_USER;
 const password = process.env.SQL_ADMIN_PASSWORD;
 
 if (!sqlHost) {
-  console.warn("[SQL-CONFIG] SQL_HOST is not defined in environment variables.");
+  console.warn('[SQL-CONFIG] SQL_HOST is not defined in environment variables.');
 }
 if (!sqlDbName) {
-  console.warn("[SQL-CONFIG] SQL_DB_NAME is not defined in environment variables.");
+  console.warn('[SQL-CONFIG] SQL_DB_NAME is not defined in environment variables.');
 }
 if (!user) {
-  console.warn("[SQL-CONFIG] SQL_ADMIN_USER is not defined in environment variables.");
+  console.warn('[SQL-CONFIG] SQL_ADMIN_USER is not defined in environment variables.');
 }
 
 export default {
-  dialect: "postgresql",
-  schema: "./src/db/schema.ts",
-  out: "./drizzle",
+  dialect: 'postgresql',
+  schema: './src/db/schema.ts',
+  out: './drizzle',
   dbCredentials: {
     host: sqlHost || 'localhost',
     user: user || 'admin',

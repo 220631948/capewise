@@ -43,15 +43,15 @@
  */
 
 import { sha256Sync } from '../utils/cryptoUtils';
-import { 
-  PreflightResult, 
-  ReportPreflightCheck, 
+import {
+  PreflightResult,
+  ReportPreflightCheck,
   PreflightStatus,
-  SpatialFinding, 
-  VerifiedEvidenceItem, 
+  SpatialFinding,
+  VerifiedEvidenceItem,
   ImmutableReportSnapshot,
   SignOffApproval,
-  ResearchBrief
+  ResearchBrief,
 } from '../types/evidence';
 import { LngLatTuple } from '../types/spatial';
 
@@ -83,10 +83,11 @@ export class ReportPreflightService {
       category: 'identity',
       passed: hasValidErf && hasValidSuburb,
       severity: 'fatal',
-      message: (hasValidErf && hasValidSuburb)
-        ? `Site identity confirmed: ${params.erfNumber}, ${params.suburb}`
-        : 'Property identity incomplete. ERF Number and Suburb are mandatory.',
-      evaluatedAt: timestamp
+      message:
+        hasValidErf && hasValidSuburb
+          ? `Site identity confirmed: ${params.erfNumber}, ${params.suburb}`
+          : 'Property identity incomplete. ERF Number and Suburb are mandatory.',
+      evaluatedAt: timestamp,
     });
 
     // ── Check 2: Spatial Invariant Compliance ───────────────────────────────
@@ -116,7 +117,7 @@ export class ReportPreflightService {
       passed: spatialPassed,
       severity: 'fatal',
       message: spatialMessage,
-      evaluatedAt: timestamp
+      evaluatedAt: timestamp,
     });
 
     // ── Check 3: Finding Presence ───────────────────────────────────────────
@@ -127,14 +128,14 @@ export class ReportPreflightService {
       category: 'evidence',
       passed: hasFindings,
       severity: 'fatal',
-      message: hasFindings 
+      message: hasFindings
         ? `Report contains ${params.findings.length} analytical findings.`
         : 'Report contains zero analytical findings. Publication blocked.',
-      evaluatedAt: timestamp
+      evaluatedAt: timestamp,
     });
 
     // ── Check 4: Evidence-to-Finding Provenance Linkage ─────────────────────
-    const evidenceMap = new Map(params.evidence.map(e => [e.id, e]));
+    const evidenceMap = new Map(params.evidence.map((e) => [e.id, e]));
     let orphanFindingsCount = 0;
     let unverifiedEvidenceCount = 0;
 
@@ -161,12 +162,12 @@ export class ReportPreflightService {
       message: provenancePassed
         ? 'All findings have verified, traceable evidence links.'
         : `Provenance audit failed: ${orphanFindingsCount} orphan findings, ${unverifiedEvidenceCount} unverified evidence links.`,
-      evaluatedAt: timestamp
+      evaluatedAt: timestamp,
     });
 
     // ── Check 5: Research Brief Resolution (Warning if partial) ─────────────
     if (params.researchBrief) {
-      const unresolvedQuestions = params.researchBrief.questions.filter(q => !q.isResolved);
+      const unresolvedQuestions = params.researchBrief.questions.filter((q) => !q.isResolved);
       const briefPassed = unresolvedQuestions.length === 0;
       checks.push({
         id: 'CHK-BRIEF-01',
@@ -177,13 +178,13 @@ export class ReportPreflightService {
         message: briefPassed
           ? 'All defined research questions in project brief are resolved.'
           : `${unresolvedQuestions.length} research question(s) remain unresolved in the brief.`,
-        evaluatedAt: timestamp
+        evaluatedAt: timestamp,
       });
     }
 
     // ── Evaluate Overall Preflight Status ────────────────────────────────────
-    const fatalErrorsCount = checks.filter(c => !c.passed && c.severity === 'fatal').length;
-    const warningsCount = checks.filter(c => !c.passed && c.severity === 'warning').length;
+    const fatalErrorsCount = checks.filter((c) => !c.passed && c.severity === 'fatal').length;
+    const warningsCount = checks.filter((c) => !c.passed && c.severity === 'warning').length;
 
     let overallStatus: PreflightStatus = 'PASSED';
     if (fatalErrorsCount > 0) {
@@ -199,7 +200,7 @@ export class ReportPreflightService {
       fatalErrorsCount,
       warningsCount,
       preflightTimestamp: timestamp,
-      evaluatedBy: params.evaluatorUid || 'system-preflight-engine'
+      evaluatedBy: params.evaluatorUid || 'system-preflight-engine',
     };
   }
 
@@ -224,18 +225,20 @@ export class ReportPreflightService {
     approval?: SignOffApproval;
   }): ImmutableReportSnapshot {
     if (!params.preflight.canPublish) {
-      throw new Error(`Cannot generate report snapshot: Preflight status is ${params.preflight.overallStatus} with ${params.preflight.fatalErrorsCount} fatal errors.`);
+      throw new Error(
+        `Cannot generate report snapshot: Preflight status is ${params.preflight.overallStatus} with ${params.preflight.fatalErrorsCount} fatal errors.`
+      );
     }
 
     const generatedAt = new Date().toISOString();
     const snapshotId = `rep-snap-${params.propertyId}-${Date.now()}`;
     const reportVersion = '1.0.0';
 
-    const evidenceDigest = params.evidence.map(e => ({
+    const evidenceDigest = params.evidence.map((e) => ({
       id: e.id,
       type: e.type,
       title: e.title,
-      source: e.provenance.sourceName
+      source: e.provenance.sourceName,
     }));
 
     // Canonical payload for hash computation
@@ -248,9 +251,9 @@ export class ReportPreflightService {
       evidenceDigest,
       preflight: {
         status: params.preflight.overallStatus,
-        passedChecks: params.preflight.checks.filter(c => c.passed).map(c => c.id)
+        passedChecks: params.preflight.checks.filter((c) => c.passed).map((c) => c.id),
       },
-      generatedAt
+      generatedAt,
     };
 
     const contentHashSha256 = sha256Sync(JSON.stringify(payloadToHash));
@@ -267,7 +270,7 @@ export class ReportPreflightService {
       evidenceDigest,
       preflight: params.preflight,
       approval: params.approval,
-      contentHashSha256
+      contentHashSha256,
     };
   }
 
@@ -284,9 +287,9 @@ export class ReportPreflightService {
       evidenceDigest: snapshot.evidenceDigest,
       preflight: {
         status: snapshot.preflight.overallStatus,
-        passedChecks: snapshot.preflight.checks.filter(c => c.passed).map(c => c.id)
+        passedChecks: snapshot.preflight.checks.filter((c) => c.passed).map((c) => c.id),
       },
-      generatedAt: snapshot.generatedAt
+      generatedAt: snapshot.generatedAt,
     };
 
     const computedHash = sha256Sync(JSON.stringify(payloadToHash));

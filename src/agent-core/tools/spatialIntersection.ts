@@ -51,12 +51,7 @@ import bbox from '@turf/bbox';
 import booleanIntersects from '@turf/boolean-intersects';
 import { featureCollection as fc } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
-import type {
-  AgentToolContext,
-  CapeWiseTool,
-  EvidenceItem,
-  ToolResult,
-} from '../types';
+import type { AgentToolContext, CapeWiseTool, EvidenceItem, ToolResult } from '../types';
 
 export interface SpatialIntersectionInput {
   parcels: FeatureCollection;
@@ -91,10 +86,7 @@ export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
       throw new Error('parcels must be a GeoJSON FeatureCollection');
     }
     const matched = input.parcels.features.filter((feature) =>
-      booleanIntersects(
-        feature as Feature,
-        input.buffer as Feature
-      )
+      booleanIntersects(feature as Feature, input.buffer as Feature)
     );
 
     const summary: SpatialIntersectionSummary = {
@@ -102,12 +94,7 @@ export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
       matched: matched.length,
       matchedIds: matched
         .map((feat) =>
-          String(
-            feat.id ??
-              feat.properties?.PRTY_NMBR ??
-              feat.properties?.SL_LAND_PRCL_KEY ??
-              ''
-          )
+          String(feat.id ?? feat.properties?.PRTY_NMBR ?? feat.properties?.SL_LAND_PRCL_KEY ?? '')
         )
         .filter(Boolean)
         .slice(0, 100),
@@ -123,9 +110,7 @@ export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
       geometryType: 'polygon',
       confidence: 'high',
       tier: 0,
-      assertions: [
-        `${summary.matched} of ${summary.totalParcels} parcels intersect the buffer`,
-      ],
+      assertions: [`${summary.matched} of ${summary.totalParcels} parcels intersect the buffer`],
     };
 
     return {

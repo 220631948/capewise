@@ -47,7 +47,12 @@ export const PMTILES_COCT_BOUNDS: BoundingBox2D = Object.freeze({
 });
 
 export function isWithinCadastreBounds(lon: number, lat: number): boolean {
-  if (typeof lon !== 'number' || typeof lat !== 'number' || Number.isNaN(lon) || Number.isNaN(lat)) {
+  if (
+    typeof lon !== 'number' ||
+    typeof lat !== 'number' ||
+    Number.isNaN(lon) ||
+    Number.isNaN(lat)
+  ) {
     return false;
   }
   // Null Island rejection
@@ -162,7 +167,11 @@ export class PmtilesValidationError extends Error {
   public readonly code: PmtilesErrorCode;
   public readonly details?: unknown;
 
-  constructor(message: string, code: PmtilesErrorCode = 'PMTILES_CORRUPT_HEADER', details?: unknown) {
+  constructor(
+    message: string,
+    code: PmtilesErrorCode = 'PMTILES_CORRUPT_HEADER',
+    details?: unknown
+  ) {
     super(message);
     this.name = 'PmtilesValidationError';
     this.code = code;

@@ -51,13 +51,13 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   GeospatialLayerMetadata,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 import {
   CURATED_OPEN_DATASETS,
   getOpenDatasetById,
   queryOpenDatasetGeoJson,
-  searchLiveArcGisHub
+  searchLiveArcGisHub,
 } from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
@@ -79,10 +79,10 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
 
   private initializeCuratedCatalog(): void {
     const cctItems = CURATED_OPEN_DATASETS.filter(
-      item => item.sourcePortal === 'City of Cape Town ODP'
+      (item) => item.sourcePortal === 'City of Cape Town ODP'
     );
 
-    this.curatedLayers = cctItems.map(item => this.mapOpenDatasetToDiscoveredLayer(item));
+    this.curatedLayers = cctItems.map((item) => this.mapOpenDatasetToDiscoveredLayer(item));
   }
 
   private mapOpenDatasetToDiscoveredLayer(item: OpenDatasetItem): DiscoveredGeospatialLayer {
@@ -102,7 +102,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       defaultColor: item.color,
       defaultOpacity: 0.85,
       tags: item.tags,
-      fieldDefinitions: item.keyFields.map(f => ({ name: f, type: 'string', alias: f }))
+      fieldDefinitions: item.keyFields.map((f) => ({ name: f, type: 'string', alias: f })),
     };
 
     return {
@@ -119,7 +119,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       serviceUrl: `${item.serviceUrl}/${item.layerId}`,
       isConfigured: true,
       featureCountEstimate: item.recordCountEstimate,
-      featured: item.featured
+      featured: item.featured,
     };
   }
 
@@ -127,8 +127,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     const startTime = Date.now();
     try {
       // Test proxy reachability via a lightweight ArcGIS server ping
-      const testUrl =
-        'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json';
+      const testUrl = 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json';
       const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
       const res = await fetch(proxyUrl);
       const latencyMs = Date.now() - startTime;
@@ -138,7 +137,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
           status: 'degraded',
           message: `CoCT ArcGIS proxy returned HTTP ${res.status}`,
           lastChecked: new Date().toISOString(),
-          latencyMs
+          latencyMs,
         };
       }
 
@@ -146,14 +145,14 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
         status: 'ready',
         message: 'City of Cape Town ArcGIS FeatureServer online and responsive',
         lastChecked: new Date().toISOString(),
-        latencyMs
+        latencyMs,
       };
     } catch (err: unknown) {
       return {
         status: 'offline',
         message: err instanceof Error ? err.message : 'Failed to reach CoCT ArcGIS services',
         lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - startTime
+        latencyMs: Date.now() - startTime,
       };
     }
   }
@@ -162,13 +161,13 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     const cleanQuery = (query || '').toLowerCase().trim();
 
     // 1. Filter local curated layers
-    const matchedCurated = this.curatedLayers.filter(layer => {
+    const matchedCurated = this.curatedLayers.filter((layer) => {
       const matchesCat = !category || category === 'all' || layer.category === category;
       const matchesQ =
         !cleanQuery ||
         layer.title.toLowerCase().includes(cleanQuery) ||
         layer.description.toLowerCase().includes(cleanQuery) ||
-        layer.metadata.tags.some(t => t.toLowerCase().includes(cleanQuery));
+        layer.metadata.tags.some((t) => t.toLowerCase().includes(cleanQuery));
       return matchesCat && matchesQ;
     });
 
@@ -177,8 +176,8 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       try {
         const liveHits = await searchLiveArcGisHub(cleanQuery);
         const discoveredLive = liveHits
-          .filter(hit => !this.curatedLayers.some(c => c.id === hit.id))
-          .map(hit => this.mapOpenDatasetToDiscoveredLayer(hit));
+          .filter((hit) => !this.curatedLayers.some((c) => c.id === hit.id))
+          .map((hit) => this.mapOpenDatasetToDiscoveredLayer(hit));
 
         return [...matchedCurated, ...discoveredLive];
       } catch (err) {
@@ -191,7 +190,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
   }
 
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layer = this.curatedLayers.find(l => l.id === layerId);
+    const layer = this.curatedLayers.find((l) => l.id === layerId);
     return layer ? layer.metadata : null;
   }
 
@@ -212,7 +211,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     const payload = await queryOpenDatasetGeoJson(item, {
       bbox: options?.bbox,
       limit: options?.limit || 100,
-      where: options?.whereClause || '1=1'
+      where: options?.whereClause || '1=1',
     });
 
     return payload.featureCollection;

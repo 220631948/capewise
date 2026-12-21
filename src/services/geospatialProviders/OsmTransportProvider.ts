@@ -51,7 +51,7 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   GeospatialLayerMetadata,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
 
@@ -79,12 +79,13 @@ export class OsmTransportProvider implements GeospatialDataProvider {
   public readonly id = 'osm-transport-provider';
   public readonly name = 'OpenStreetMap Transit & Walkability';
   public readonly sourceType = 'osm_overpass' as const;
-  public readonly description = 'Multi-mirror Overpass transit stop, road infrastructure, and pedestrian accessibility analysis.';
+  public readonly description =
+    'Multi-mirror Overpass transit stop, road infrastructure, and pedestrian accessibility analysis.';
   public readonly defaultAttribution = '© OpenStreetMap contributors (ODbL 1.0)';
 
   private readonly OVERPASS_MIRRORS = [
     'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter'
+    'https://overpass.kumi.systems/api/interpreter',
   ];
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
@@ -92,7 +93,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
       status: 'ready',
       message: 'Overpass transit query service operational with rotated mirrors',
       lastChecked: new Date().toISOString(),
-      latencyMs: 15
+      latencyMs: 15,
     };
   }
 
@@ -100,7 +101,8 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     const meta: GeospatialLayerMetadata = {
       id: 'osm-transit-stops',
       title: 'Public Transit & Walkability Infrastructure',
-      description: 'MyCiTi bus stops, Metrorail train stations, amenities (schools, clinics, shops, parks) mapped across Cape Town.',
+      description:
+        'MyCiTi bus stops, Metrorail train stations, amenities (schools, clinics, shops, parks) mapped across Cape Town.',
       source: 'osm_overpass',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
@@ -111,7 +113,18 @@ export class OsmTransportProvider implements GeospatialDataProvider {
       spatialCoverage: 'City of Cape Town Metro',
       updateFrequency: 'Continuous',
       documentationUrl: 'https://wiki.openstreetmap.org/wiki/Tag:public_transport',
-      tags: ['transport', 'transit', 'myciti', 'metrorail', 'walkability', 'accessibility', 'amenities', 'schools', 'healthcare', 'services']
+      tags: [
+        'transport',
+        'transit',
+        'myciti',
+        'metrorail',
+        'walkability',
+        'accessibility',
+        'amenities',
+        'schools',
+        'healthcare',
+        'services',
+      ],
     };
 
     return [
@@ -127,14 +140,14 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         renderType: 'vector_geojson',
         metadata: meta,
         isConfigured: true,
-        featured: true
-      }
+        featured: true,
+      },
     ];
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
     const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
+    const match = layers.find((l) => l.id === layerId);
     return match ? match.metadata : null;
   }
 
@@ -143,7 +156,9 @@ export class OsmTransportProvider implements GeospatialDataProvider {
    */
   public async getPropertyTransitSummary(lon: number, lat: number, radiusMeters: number = 800) {
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
+      throw new Error(
+        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`
+      );
     }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
@@ -211,18 +226,22 @@ export class OsmTransportProvider implements GeospatialDataProvider {
           walkabilityAssessment: walkability,
           amenities: amenities.slice(0, 10), // return top 10 closest
           retrievedAt: new Date().toISOString(),
-          attribution: this.defaultAttribution
+          attribution: this.defaultAttribution,
         };
       },
       {
         ttlMs: 15 * 60 * 1000, // 15 minutes TTL
         staleWhileRevalidateMs: 2 * 60 * 60 * 1000,
-        sourceAttribution: this.defaultAttribution
+        sourceAttribution: this.defaultAttribution,
       }
     );
   }
 
-  private async queryNearbyTransitNodes(lon: number, lat: number, radiusMeters: number): Promise<TransitAmenityRecord[]> {
+  private async queryNearbyTransitNodes(
+    lon: number,
+    lat: number,
+    radiusMeters: number
+  ): Promise<TransitAmenityRecord[]> {
     const qlQuery = `
       [out:json][timeout:20];
       (
@@ -258,10 +277,10 @@ export class OsmTransportProvider implements GeospatialDataProvider {
           method: 'POST',
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'CapeWise-GIS/2.0'
+            'User-Agent': 'CapeWise-GIS/2.0',
           },
           body: `data=${encodeURIComponent(qlQuery)}`,
-          signal: controller.signal
+          signal: controller.signal,
         });
 
         if (!res.ok) continue;
@@ -286,7 +305,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
             name,
             type: kind,
             coordinates: [elLon, elLat] as [number, number],
-            distanceMeters: dist
+            distanceMeters: dist,
           };
         });
       } catch {
@@ -305,8 +324,10 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     const dLon = (lon2 - lon1) * (Math.PI / 180);
     const a =
       Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      Math.cos(lat1 * (Math.PI / 180)) *
+        Math.cos(lat2 * (Math.PI / 180)) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return R * c;
   }

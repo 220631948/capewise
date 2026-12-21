@@ -27,7 +27,10 @@
 
 import React, { useState, useMemo } from 'react';
 import { Sun, Building, RotateCcw, AlertTriangle } from 'lucide-react';
-import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import {
+  calculateStatutoryBulk,
+  getDmsZoningParams,
+} from '@/services/ZoningEnvelopeMassingService';
 import { cn } from '@/lib/utils';
 
 export interface MassingSimulatorProps {
@@ -54,7 +57,9 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   const [simHeight, setSimHeight] = useState<number>(baseBulk.maxPermissibleHeightMeters);
   const [simCoverage, setSimCoverage] = useState<number>(baseBulk.maxCoveragePercent);
   const [streetSetback, setStreetSetback] = useState<number>(baseParams.setbacks.streetMeters);
-  const [commonSetback, setCommonSetback] = useState<number>(baseParams.setbacks.commonBoundaryMeters);
+  const [commonSetback, setCommonSetback] = useState<number>(
+    baseParams.setbacks.commonBoundaryMeters
+  );
   const [solarHour, setSolarHour] = useState<number>(12); // Solar hour (12 = solar noon)
   const [solarMonth, setSolarMonth] = useState<number>(6); // 6 = June (Winter solstice, longest shadow)
 
@@ -84,7 +89,8 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
     const haRad = (hourAngleDeg * Math.PI) / 180;
 
     // Solar altitude angle
-    const sinAlt = Math.sin(latRad) * Math.sin(decRad) + Math.cos(latRad) * Math.cos(decRad) * Math.cos(haRad);
+    const sinAlt =
+      Math.sin(latRad) * Math.sin(decRad) + Math.cos(latRad) * Math.cos(decRad) * Math.cos(haRad);
     const altRad = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
     const altDeg = Math.round((altRad * 180) / Math.PI);
 
@@ -156,7 +162,9 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
       {/* Bulk Metrics Comparison Matrix */}
       <div className="grid grid-cols-2 gap-3 text-xs">
         <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700">
-          <span className="text-surface-500 font-medium block mb-1">DMS 2015 As-of-Right Envelope</span>
+          <span className="text-surface-500 font-medium block mb-1">
+            DMS 2015 As-of-Right Envelope
+          </span>
           <div className="space-y-1">
             <div className="flex justify-between">
               <span>Max Height:</span>
@@ -164,7 +172,9 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
             </div>
             <div className="flex justify-between">
               <span>Coverage:</span>
-              <span className="font-bold">{baseBulk.maxCoveragePercent}% ({baseBulk.maxCoverageFootprintM2}m²)</span>
+              <span className="font-bold">
+                {baseBulk.maxCoveragePercent}% ({baseBulk.maxCoverageFootprintM2}m²)
+              </span>
             </div>
             <div className="flex justify-between">
               <span>Permissible GFA:</span>
@@ -174,7 +184,9 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
         </div>
 
         <div className="p-3 rounded-lg bg-primary-50 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800/60 text-primary-950 dark:text-primary-100">
-          <span className="text-primary-700 dark:text-primary-300 font-medium block mb-1">Simulated Envelope</span>
+          <span className="text-primary-700 dark:text-primary-300 font-medium block mb-1">
+            Simulated Envelope
+          </span>
           <div className="space-y-1">
             <div className="flex justify-between">
               <span>Height:</span>
@@ -182,11 +194,15 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
             </div>
             <div className="flex justify-between">
               <span>Coverage:</span>
-              <span className="font-bold">{simCoverage}% ({Math.round((parcelAreaM2 * simCoverage) / 100)}m²)</span>
+              <span className="font-bold">
+                {simCoverage}% ({Math.round((parcelAreaM2 * simCoverage) / 100)}m²)
+              </span>
             </div>
             <div className="flex justify-between">
               <span>Simulated GFA / FAR:</span>
-              <span className="font-bold">{simGfa} m² ({simFar} FAR)</span>
+              <span className="font-bold">
+                {simGfa} m² ({simFar} FAR)
+              </span>
             </div>
           </div>
         </div>
@@ -197,7 +213,9 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
         <div>
           <div className="flex justify-between mb-1">
             <label className="font-medium">Building Height (m)</label>
-            <span className="font-mono text-primary-600 font-semibold">{simHeight}m ({Math.floor(simHeight / 3)} storeys)</span>
+            <span className="font-mono text-primary-600 font-semibold">
+              {simHeight}m ({Math.floor(simHeight / 3)} storeys)
+            </span>
           </div>
           <input
             type="range"
@@ -235,12 +253,16 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
               <Sun className="w-4 h-4" />
               <span>Southern Hemisphere Solar Shadow Angle (Cape Town)</span>
             </div>
-            <span className="font-mono text-xs">{solarAltitudeDeg}° alt · {shadowDirection}</span>
+            <span className="font-mono text-xs">
+              {solarAltitudeDeg}° alt · {shadowDirection}
+            </span>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-surface-500 block mb-1">Time of Day (Hour: {solarHour}:00)</label>
+              <label className="text-surface-500 block mb-1">
+                Time of Day (Hour: {solarHour}:00)
+              </label>
               <input
                 type="range"
                 min={8}
@@ -253,7 +275,15 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
               />
             </div>
             <div>
-              <label className="text-surface-500 block mb-1">Season Month ({solarMonth === 6 ? 'Winter Solstice' : solarMonth === 12 ? 'Summer Solstice' : `Month ${solarMonth}`})</label>
+              <label className="text-surface-500 block mb-1">
+                Season Month (
+                {solarMonth === 6
+                  ? 'Winter Solstice'
+                  : solarMonth === 12
+                    ? 'Summer Solstice'
+                    : `Month ${solarMonth}`}
+                )
+              </label>
               <input
                 type="range"
                 min={1}
@@ -268,7 +298,11 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
           </div>
 
           <div className="text-surface-600 dark:text-surface-400 text-xs">
-            Estimated shadow length: <span className="font-semibold text-surface-900 dark:text-surface-100 font-mono">{(simHeight * shadowLengthMultiplier).toFixed(1)}m</span> ({shadowLengthMultiplier}× height) casting toward {shadowDirection}.
+            Estimated shadow length:{' '}
+            <span className="font-semibold text-surface-900 dark:text-surface-100 font-mono">
+              {(simHeight * shadowLengthMultiplier).toFixed(1)}m
+            </span>{' '}
+            ({shadowLengthMultiplier}× height) casting toward {shadowDirection}.
           </div>
         </div>
       </div>

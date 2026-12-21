@@ -73,7 +73,7 @@ export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn('space-y-4 animate-in fade-in', className)}>
       {/* DMS 2015 Statutory Development Rights Envelope */}
       <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
         <div className="flex items-center justify-between">
@@ -90,25 +90,43 @@ export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
 
         <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center pt-1">
           <div className="col-span-2 sm:col-span-6 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">Floor Factor</span>
-            <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.floorFactor.toFixed(1)}</span>
-            <span className="tabular-nums font-mono text-[10px] text-surface-500 block truncate">{zoningEnvelope.maxPermissibleBulkM2} m² bulk</span>
+            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">
+              Floor Factor
+            </span>
+            <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
+              {zoningEnvelope.floorFactor.toFixed(1)}
+            </span>
+            <span className="tabular-nums font-mono text-[10px] text-surface-500 block truncate">
+              {zoningEnvelope.maxPermissibleBulkM2} m² bulk
+            </span>
           </div>
 
           <div className="sm:col-span-2 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">Max Height</span>
-            <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.maxHeightM.toFixed(1)}m</span>
+            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">
+              Max Height
+            </span>
+            <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
+              {zoningEnvelope.maxHeightM.toFixed(1)}m
+            </span>
             <span className="text-[10px] text-surface-500 block">wall plate</span>
           </div>
 
           <div className="sm:col-span-2 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">Coverage</span>
-            <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.coveragePct}%</span>
-            <span className="tabular-nums font-mono text-[10px] text-surface-500 block truncate">{zoningEnvelope.maxFootprintM2} m² base</span>
+            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">
+              Coverage
+            </span>
+            <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
+              {zoningEnvelope.coveragePct}%
+            </span>
+            <span className="tabular-nums font-mono text-[10px] text-surface-500 block truncate">
+              {zoningEnvelope.maxFootprintM2} m² base
+            </span>
           </div>
 
           <div className="sm:col-span-2 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">2nd Dwelling</span>
+            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">
+              2nd Dwelling
+            </span>
             <span className="text-xs font-bold text-state-success block pt-0.5">
               {zoningEnvelope.secondDwellingAllowed ? 'Permitted' : 'Consent'}
             </span>
@@ -118,14 +136,22 @@ export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
 
         <div className="pt-2 flex flex-col gap-1.5 text-xs text-surface-600 dark:text-surface-400 border-t border-surface-200/60 dark:border-surface-800/60">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">Statutory Setbacks:</span>
+            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">
+              Statutory Setbacks:
+            </span>
             <span className="tabular-nums font-mono font-medium text-surface-800 dark:text-surface-200">
-              Street: {zoningEnvelope.streetSetbackM}m · Boundary: {zoningEnvelope.boundarySetbackM}m
+              Street: {zoningEnvelope.streetSetbackM}m · Boundary: {zoningEnvelope.boundarySetbackM}
+              m
             </span>
           </div>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">Primary Permitted Uses:</span>
-            <span className="font-medium text-surface-800 dark:text-surface-200 break-words min-w-0" title={zoningEnvelope.primaryUses}>
+            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">
+              Primary Permitted Uses:
+            </span>
+            <span
+              className="font-medium text-surface-800 dark:text-surface-200 break-words min-w-0"
+              title={zoningEnvelope.primaryUses}
+            >
               {zoningEnvelope.primaryUses}
             </span>
           </div>
@@ -143,7 +169,11 @@ export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
           </div>
           {heritageStatus && (
             <ConfidenceBadge
-              tier={heritageStatus.status === 'inside' ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED}
+              tier={
+                heritageStatus.status === 'inside'
+                  ? DataConfidenceTier.VERIFIED
+                  : DataConfidenceTier.COMPUTED
+              }
               source="CoCT HPOZ Register"
             />
           )}
@@ -153,8 +183,8 @@ export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
           {heritageStatus?.status === 'inside'
             ? `Within promulgated ${heritageStatus.zoneName} (${heritageStatus.grade}). Statutory NHRA Section 34 permit required for structures older than 60 years.`
             : heritageStatus?.status === 'buffer_50m'
-            ? `Within 50m advisory buffer of ${heritageStatus.zoneName}. Visual and heritage impact assessment recommended.`
-            : 'Outside formal Heritage Protection Overlay Zone demarcations.'}
+              ? `Within 50m advisory buffer of ${heritageStatus.zoneName}. Visual and heritage impact assessment recommended.`
+              : 'Outside formal Heritage Protection Overlay Zone demarcations.'}
         </p>
       </div>
 

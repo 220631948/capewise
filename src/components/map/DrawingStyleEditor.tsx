@@ -77,7 +77,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
   onProjectChange,
   onImageUrlChange,
   onClose,
-  onSave
+  onSave,
 }) => {
   const { projects, createProject } = useProjects();
   const { uploadImage, isUploading: isUploadingImage } = useStorage();
@@ -160,15 +160,21 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
           <Palette className="h-4 w-4 text-primary-500" />
           Drawing Properties
         </CardTitle>
-        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-colors">
+        <button
+          onClick={onClose}
+          aria-label="Close drawing style editor"
+          className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-colors"
+        >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
         <div className="space-y-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1">Title</label>
-          <Input 
-            value={title} 
+          <label className="text-[10px] font-bold uppercase tracking-[0.1em] text-surface-400 ml-1">
+            Title
+          </label>
+          <Input
+            value={title}
             onChange={(e) => onTitleChange(e.target.value)}
             className="h-10 text-sm bg-surface-50 border-surface-100 rounded-lg"
             placeholder="Drawing name"
@@ -187,8 +193,10 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             >
               <option value="">No Project</option>
               <option value="new">+ Create New Project...</option>
-              {projects.map(p => (
-                <option key={p.id} value={p.id}>{p.title}</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
               ))}
             </select>
 
@@ -200,7 +208,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                   placeholder="New Title"
                   className="h-9 text-xs bg-surface-50 border-primary-100 flex-1"
                 />
-                <Button 
+                <Button
                   onClick={handleCreateProject}
                   disabled={isCreatingProject || !newProjectTitle.trim()}
                   aria-label="Create new project"
@@ -218,8 +226,8 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             <ImageIcon className="h-3 w-3" /> Image Annotation
           </label>
           <div className="flex gap-2">
-            <Input 
-              value={imageUrl || ''} 
+            <Input
+              value={imageUrl || ''}
               onChange={(e) => onImageUrlChange(e.target.value || null)}
               className="h-10 text-[10px] bg-surface-50 border-surface-100 rounded-lg flex-1"
               placeholder="URL or upload"
@@ -249,29 +257,33 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
 
         <div className="grid grid-cols-2 gap-4 pt-2">
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+              Stroke
+            </label>
             <div className="flex gap-2">
-               <input 
-                 type="color" 
-                 value={style.strokeColor} 
-                 onChange={(e) => handleChange('strokeColor', e.target.value)}
-                 className="h-9 w-9 shrink-0 rounded-lg cursor-pointer border-0 p-0 overflow-hidden shadow-sm"
-               />
-               <Input 
-                 value={localStroke}
-                 onChange={(e) => handleStrokeInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-surface-50"
-                 maxLength={7}
-               />
+              <input
+                type="color"
+                value={style.strokeColor}
+                onChange={(e) => handleChange('strokeColor', e.target.value)}
+                className="h-9 w-9 shrink-0 rounded-lg cursor-pointer border-0 p-0 overflow-hidden shadow-sm"
+              />
+              <Input
+                value={localStroke}
+                onChange={(e) => handleStrokeInput(e.target.value)}
+                className="h-9 text-[10px] font-mono px-2 bg-surface-50"
+                maxLength={7}
+              />
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Width</label>
-            <Input 
+            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+              Width
+            </label>
+            <Input
               type="number"
-              min="1" 
+              min="1"
               max="15"
-              value={style.strokeWidth} 
+              value={style.strokeWidth}
               onChange={(e) => handleChange('strokeWidth', parseInt(e.target.value))}
               className="h-9 text-xs bg-surface-50"
             />
@@ -280,30 +292,34 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
 
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Fill</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+              Fill
+            </label>
             <div className="flex gap-2">
-              <input 
-                type="color" 
-                value={style.fillColor} 
+              <input
+                type="color"
+                value={style.fillColor}
                 onChange={(e) => handleChange('fillColor', e.target.value)}
                 className="h-9 w-9 shrink-0 rounded-lg cursor-pointer border-0 p-0 overflow-hidden shadow-sm"
               />
-               <Input 
-                 value={localFill}
-                 onChange={(e) => handleFillInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-surface-50"
-                 maxLength={7}
-               />
+              <Input
+                value={localFill}
+                onChange={(e) => handleFillInput(e.target.value)}
+                className="h-9 text-[10px] font-mono px-2 bg-surface-50"
+                maxLength={7}
+              />
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Opacity</label>
-            <Input 
-              type="number" 
+            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+              Opacity
+            </label>
+            <Input
+              type="number"
               step="0.1"
               min="0"
               max="1"
-              value={style.fillOpacity} 
+              value={style.fillOpacity}
               onChange={(e) => handleChange('fillOpacity', parseFloat(e.target.value))}
               className="h-9 text-xs bg-surface-50"
             />
@@ -311,19 +327,24 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
         </div>
 
         <div className="flex gap-3 pt-3 border-t border-surface-50">
-          <Button 
-            variant="ghost" 
-            onClick={() => onStyleChange({
-              strokeColor: '#3b82f6',
-              fillColor: '#3b82f6',
-              fillOpacity: 0.2,
-              strokeWidth: 2
-            })} 
+          <Button
+            variant="ghost"
+            onClick={() =>
+              onStyleChange({
+                strokeColor: '#3b82f6',
+                fillColor: '#3b82f6',
+                fillOpacity: 0.2,
+                strokeWidth: 2,
+              })
+            }
             className="flex-1 h-11 text-xs font-bold text-surface-500 hover:bg-surface-50 rounded-xl"
           >
             Reset
           </Button>
-          <Button onClick={onSave} className="flex-1 h-11 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-xl shadow-lg shadow-primary-600/10">
+          <Button
+            onClick={onSave}
+            className="flex-1 h-11 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-xl shadow-lg shadow-primary-600/10"
+          >
             Save Changes
           </Button>
         </div>

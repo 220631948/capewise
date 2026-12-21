@@ -138,7 +138,7 @@ describe('enrichSuburbStats', () => {
         ['Suburb X', 1000000],
         ['Suburb Y', 3000000],
         ['Suburb Z', 2000000],
-      ],
+      ]
     );
   });
 

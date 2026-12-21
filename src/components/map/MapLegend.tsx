@@ -98,7 +98,21 @@
  * ============================================================
  */
 import React, { useState, useMemo } from 'react';
-import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car, Building2, Landmark, FlaskConical, X } from 'lucide-react';
+import {
+  Layers,
+  ChevronDown,
+  ChevronUp,
+  Map,
+  Eye,
+  Zap,
+  ShieldAlert,
+  FileText,
+  Car,
+  Building2,
+  Landmark,
+  FlaskConical,
+  X,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getZoningLegendItems, getLandUseLegendItems } from './ThematicStyles';
 import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
@@ -152,7 +166,9 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       }
     }
     if (next) {
-      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-legend' } }));
+      window.dispatchEvent(
+        new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-legend' } })
+      );
     }
   };
 
@@ -236,7 +252,8 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
         // Registry style has fillOpacity 0: first swatch renders outline-only.
         outline: erfOutlineOnly && i === 0,
       })),
-      detail: `${erfEntry?.legend && typeof erfEntry.legend !== 'string' ? erfEntry.legend.description ?? '' : ''} Cadastral boundaries render as outlines only (fill-opacity 0.06) so underlying zoning/land-use remains readable.`.trim()
+      detail:
+        `${erfEntry?.legend && typeof erfEntry.legend !== 'string' ? (erfEntry.legend.description ?? '') : ''} Cadastral boundaries render as outlines only (fill-opacity 0.06) so underlying zoning/land-use remains readable.`.trim(),
     },
     {
       id: 'zoning_dms',
@@ -244,13 +261,14 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       name: 'Property Zoning (DMS)',
       icon: Landmark,
       // Derived from ThematicStyles palette — one swatch per family for readability
-      colors: zoningFamilyItems.map(f => ({
+      colors: zoningFamilyItems.map((f) => ({
         label: f.label,
         // Use inline style color so legend tracks palette exactly; class fallback approximates for Tailwind
         color: f.color,
         bg: f.color,
       })) as unknown as { label: string; color: string }[],
-      detail: 'Thematic fills via INT_ZONE_C / CODE_DESC match. Overlap opacity capped at 0.52 so stacked fills stay legible on light and dark basemaps.'
+      detail:
+        'Thematic fills via INT_ZONE_C / CODE_DESC match. Overlap opacity capped at 0.52 so stacked fills stay legible on light and dark basemaps.',
     },
     {
       id: 'zoning_overlay',
@@ -282,11 +300,24 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     },
     {
       id: 'land_use_overlay',
-      aliases: ['single_residential', 'general_business', 'mixed_land_use', 'public_open_space', 'municipal_utility_reserves', 'private_business_property', 'heritage_protection', 'infrastructure_overlay'],
+      aliases: [
+        'single_residential',
+        'general_business',
+        'mixed_land_use',
+        'public_open_space',
+        'municipal_utility_reserves',
+        'private_business_property',
+        'heritage_protection',
+        'infrastructure_overlay',
+      ],
       name: 'Land-Use Tiers',
       icon: Layers,
-      colors: landUseTierItems.map(f => ({ label: f.label, color: f.color })) as unknown as { label: string; color: string }[],
-      detail: 'Tiers: SR (amber), GB (ocean blue #0e98d9), MU (violet), POS (green), UT (slate). Each tier is a filterable vector overlay.'
+      colors: landUseTierItems.map((f) => ({ label: f.label, color: f.color })) as unknown as {
+        label: string;
+        color: string;
+      }[],
+      detail:
+        'Tiers: SR (amber), GB (ocean blue #0e98d9), MU (violet), POS (green), UT (slate). Each tier is a filterable vector overlay.',
     },
     {
       id: 'public_facilities',
@@ -304,14 +335,24 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     },
     {
       id: 'flood-risk',
-      aliases: [...registryAliases('flood-risk'), 'flood_zones', 'flood-risk-zones', 'flood_hazard', 'ee_flood_indicator'],
+      aliases: [
+        ...registryAliases('flood-risk'),
+        'flood_zones',
+        'flood-risk-zones',
+        'flood_hazard',
+        'ee_flood_indicator',
+      ],
       name: 'Flood Hazard (Indicative)',
       icon: ShieldAlert,
       colors: registrySwatches(['flood-risk']),
     },
     {
       id: 'heritage_protection',
-      aliases: [...registryAliases('heritage_protection'), 'heritage_protection_overlay', 'heritage_conservation'],
+      aliases: [
+        ...registryAliases('heritage_protection'),
+        'heritage_protection_overlay',
+        'heritage_conservation',
+      ],
       name: 'Heritage Protection (HPOZ)',
       icon: Eye,
       colors: registrySwatches(['heritage_protection']),
@@ -341,11 +382,31 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     },
     {
       id: 'ee_indicators',
-      aliases: ['ee_ndvi', 'ee_landcover', 'ee_flood_indicator', 'ee_lst', 'ee_elevation', 'ee_slope', 'ee_water', 'vegetation_index', 'ndvi', 'ee_flood'],
+      aliases: [
+        'ee_ndvi',
+        'ee_landcover',
+        'ee_flood_indicator',
+        'ee_lst',
+        'ee_elevation',
+        'ee_slope',
+        'ee_water',
+        'vegetation_index',
+        'ndvi',
+        'ee_flood',
+      ],
       name: 'Earth Engine Indicators',
       icon: FlaskConical,
-      colors: registrySwatches(['ee_ndvi', 'ee_landcover', 'ee_flood_indicator', 'ee_lst', 'ee_elevation', 'ee_slope', 'ee_water']),
-      detail: 'NDVI, land cover, flood flag, surface temperature, elevation, slope and surface water rasters.',
+      colors: registrySwatches([
+        'ee_ndvi',
+        'ee_landcover',
+        'ee_flood_indicator',
+        'ee_lst',
+        'ee_elevation',
+        'ee_slope',
+        'ee_water',
+      ]),
+      detail:
+        'NDVI, land cover, flood flag, surface temperature, elevation, slope and surface water rasters.',
       demo: DEMO_NO_LIVE_FEED,
     },
   ];
@@ -355,7 +416,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
   // (No substring fallbacks: they inflated the Active tab badge by matching
   // unrelated groups, e.g. app-map QA F1.)
   const isLayerActive = (item: LegendGroup) => {
-    return activeLayers.some(l => {
+    return activeLayers.some((l) => {
       if (resolveCanonicalId(l) === item.id) return true;
       if (l === item.id) return true;
       if (item.aliases && item.aliases.includes(l)) return true;
@@ -378,26 +439,27 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
   }, [activeLayers]);
   // No-legend note: active canvas layers with no legend group at all.
   const unmatchedActiveLayers = activeLayers.filter(
-    (l) => !legendItems.some((item) => {
-      if (resolveCanonicalId(l) === item.id) return true;
-      if (l === item.id) return true;
-      if (item.aliases.includes(l)) return true;
-      return false;
-    })
+    (l) =>
+      !legendItems.some((item) => {
+        if (resolveCanonicalId(l) === item.id) return true;
+        if (l === item.id) return true;
+        if (item.aliases.includes(l)) return true;
+        return false;
+      })
   );
 
   return (
     <div
       data-overlay-id="map-legend"
       className={cn(
-        "bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl shadow-xl transition-[width,max-height] duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
-        isOpen ? "w-[270px] max-h-[420px]" : "w-[130px] max-h-[44px]",
+        'bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl shadow-xl transition-[width,max-height] duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]',
+        isOpen ? 'w-[270px] max-h-[420px]' : 'w-[130px] max-h-[44px]',
         className
       )}
     >
       {/* Legend Title Bar */}
       {!isOpen ? (
-        <button 
+        <button
           onClick={() => setPersistedOpen(true)}
           aria-label="Expand map legend panel"
           className="px-4 py-3 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-800/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
@@ -442,10 +504,10 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('active')}
               className={cn(
-                "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
+                'flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]',
                 legendTab === 'active'
-                  ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 font-bold shadow-xs"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+                  ? 'bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 font-bold shadow-xs'
+                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
               )}
             >
               Active ({activeLegendItems.length})
@@ -453,10 +515,10 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('reference')}
               className={cn(
-                "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
+                'flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]',
                 legendTab === 'reference'
-                  ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-xs"
-                  : "text-surface-500 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+                  ? 'bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-xs'
+                  : 'text-surface-500 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
               )}
             >
               Reference Guide
@@ -483,10 +545,13 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                 const isItemActive = isLayerActive(item);
 
                 return (
-                  <div key={item.id} className={cn(
-                    "space-y-2 transition-opacity",
-                    legendTab === 'reference' && !isItemActive && "opacity-60"
-                  )}>
+                  <div
+                    key={item.id}
+                    className={cn(
+                      'space-y-2 transition-opacity',
+                      legendTab === 'reference' && !isItemActive && 'opacity-60'
+                    )}
+                  >
                     <h3 className="text-[11px] font-bold tracking-normal text-surface-700 dark:text-surface-200 flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Icon className="h-3 w-3 text-surface-500 shrink-0" />
@@ -515,18 +580,27 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                         const isHexBg = typeof bg === 'string' && bg.startsWith('#');
                         const outlineOnly = (c as LegendSwatch).outline === true && isHex;
                         return (
-                          <div key={i} className="flex items-center gap-2 text-[11px] text-surface-600 dark:text-surface-400">
+                          <div
+                            key={i}
+                            className="flex items-center gap-2 text-[11px] text-surface-600 dark:text-surface-400"
+                          >
                             <div
                               className={cn(
-                                "w-3 h-3 shrink-0 border border-surface-900/10 dark:border-surface-100/15 rounded-sm",
+                                'w-3 h-3 shrink-0 border border-surface-900/10 dark:border-surface-100/15 rounded-sm',
                                 !isHex && c.color
                               )}
                               style={
                                 outlineOnly
-                                  ? { backgroundColor: 'transparent', borderColor: c.color, borderWidth: 2 }
+                                  ? {
+                                      backgroundColor: 'transparent',
+                                      borderColor: c.color,
+                                      borderWidth: 2,
+                                    }
                                   : isHex
                                     ? { backgroundColor: c.color, borderColor: c.color }
-                                    : isHexBg ? { backgroundColor: bg, borderColor: bg } : undefined
+                                    : isHexBg
+                                      ? { backgroundColor: bg, borderColor: bg }
+                                      : undefined
                               }
                             />
                             <span className="truncate">{c.label}</span>
@@ -551,7 +625,8 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             {legendTab === 'active' && unmatchedActiveLayers.length > 0 && (
               <div className="rounded-lg border border-surface-200/60 dark:border-surface-700/50 bg-surface-100/50 dark:bg-surface-800/40 p-2">
                 <p className="text-[11px] leading-relaxed text-surface-500 dark:text-surface-400">
-                  Active on canvas · no legend symbology: {unmatchedActiveLayers.map((l) => layerLabels[l] ?? l).join(', ')}
+                  Active on canvas · no legend symbology:{' '}
+                  {unmatchedActiveLayers.map((l) => layerLabels[l] ?? l).join(', ')}
                 </p>
               </div>
             )}

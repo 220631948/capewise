@@ -100,22 +100,18 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
   if (state.kind === 'error') {
     return (
       <div className="mt-3 flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-surface-200">
-        <AlertTriangle
-          className="mt-0.5 h-4 w-4 shrink-0 text-state-warning"
-          aria-hidden="true"
-        />
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-state-warning" aria-hidden="true" />
         <span>
-          Live figures temporarily unavailable (CoCT ODP proxy). Illustrative
-          figures remain shown above.
+          Live figures temporarily unavailable (CoCT ODP proxy). Illustrative figures remain shown
+          above.
         </span>
       </div>
     );
   }
   return (
     <div className="mt-3 rounded-xl border border-state-success/40 bg-state-success/10 px-4 py-3 text-sm text-surface-200">
-      <span className="font-semibold text-state-success">Live check OK.</span>{' '}
-      CoCT ArcGIS catalog reachable: {state.layerCount} FeatureServers discoverable (
-      {state.ms} ms via /api/proxy).
+      <span className="font-semibold text-state-success">Live check OK.</span> CoCT ArcGIS catalog
+      reachable: {state.layerCount} FeatureServers discoverable ({state.ms} ms via /api/proxy).
     </div>
   );
 };
@@ -158,7 +154,9 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   }, []);
 
   return (
-    <div className={`relative z-10 flex min-h-screen w-full flex-col justify-center px-6 sm:px-10 md:px-14 lg:px-20 ${activePoint ? 'pt-6 pb-28 sm:py-8' : 'pt-12 pb-28 sm:py-16'}`}>
+    <div
+      className={`relative z-10 flex min-h-screen w-full flex-col justify-center px-6 sm:px-10 md:px-14 lg:px-20 ${activePoint ? 'pt-6 pb-28 sm:py-8' : 'pt-12 pb-28 sm:py-16'}`}
+    >
       <AnimatePresence mode="wait">
         {/* ── ACT I: DISCOVER CAPE TOWN (0.00 – 0.20) ────────────────── */}
         {isAct1 && (
@@ -250,9 +248,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
-                <p className="mt-2 text-sm leading-relaxed text-surface-200">
-                  {activePoint.body}
-                </p>
+                <p className="mt-2 text-sm leading-relaxed text-surface-200">{activePoint.body}</p>
                 <div className="mt-3 rounded-xl border border-surface-50/10 bg-surface-900/70 px-4 py-3">
                   <div className="text-xs font-semibold uppercase tracking-wider text-primary-300">
                     {activePoint.stat}

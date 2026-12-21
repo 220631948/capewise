@@ -87,7 +87,7 @@ export const CctErfBoundariesSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };
 
 export const CctZoningSource: MapSourceContract = {
@@ -107,5 +107,5 @@ export const CctZoningSource: MapSourceContract = {
   isRenderable: false,
   isQueryable: true,
 
-  userMessages: []
+  userMessages: [],
 };

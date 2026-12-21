@@ -49,7 +49,17 @@ import Map, { NavigationControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
-import { Globe, Compass, Navigation, ZoomIn, ZoomOut, AlertTriangle, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
+import {
+  Globe,
+  Compass,
+  Navigation,
+  ZoomIn,
+  ZoomOut,
+  AlertTriangle,
+  Maximize2,
+  Minimize2,
+  ShieldAlert,
+} from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
@@ -67,50 +77,50 @@ interface Viewpoint {
 
 const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
   {
-    name: "Table Mountain",
-    description: "Iconic flat-topped mountain overlooking the city Bowl",
+    name: 'Table Mountain',
+    description: 'Iconic flat-topped mountain overlooking the city Bowl',
     lat: -33.9573,
     lng: 18.4241,
     heading: 320,
     tilt: 65,
-    range: 3000
+    range: 3000,
   },
   {
-    name: "Cape Town CBD",
-    description: "Financial hub and high-rise property core",
+    name: 'Cape Town CBD',
+    description: 'Financial hub and high-rise property core',
     lat: -33.9188,
     lng: 18.4233,
     heading: 130,
     tilt: 55,
-    range: 1200
+    range: 1200,
   },
   {
-    name: "V&A Waterfront",
-    description: "Historic harbor mixed-use development",
+    name: 'V&A Waterfront',
+    description: 'Historic harbor mixed-use development',
     lat: -33.9015,
-    lng: 18.4190,
+    lng: 18.419,
     heading: 220,
     tilt: 50,
-    range: 1200
+    range: 1200,
   },
   {
-    name: "Cape Town Stadium",
-    description: "World Cup stadium in Green Point precinct",
+    name: 'Cape Town Stadium',
+    description: 'World Cup stadium in Green Point precinct',
     lat: -33.9036,
     lng: 18.4111,
     heading: 180,
     tilt: 60,
-    range: 1200
+    range: 1200,
   },
   {
-    name: "Lions Head Summit",
-    description: "Scenic peak surrounding the City Bowl",
+    name: 'Lions Head Summit',
+    description: 'Scenic peak surrounding the City Bowl',
     lat: -33.9177,
     lng: 18.4027,
     heading: 90,
     tilt: 55,
-    range: 2000
-  }
+    range: 2000,
+  },
 ];
 
 export const Map3DPage: React.FC = () => {
@@ -121,12 +131,15 @@ export const Map3DPage: React.FC = () => {
 
   if (isSuperAdmin && browseMode !== 'general') {
     return (
-      <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full">
+      <div
+        id="superadmin-map3d-restriction"
+        className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full"
+      >
         <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
           <div className="mx-auto w-16 h-16 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center justify-center">
             <ShieldAlert className="w-8 h-8 text-amber-500 animate-pulse" />
           </div>
-          
+
           <div className="space-y-2">
             <h2 className="text-xl font-bold tracking-tight text-surface-900 font-display">
               SuperAdmin 3D Map Barrier Mode
@@ -135,15 +148,20 @@ export const Map3DPage: React.FC = () => {
               System Invariant Enforced
             </p>
           </div>
-          
+
           <p className="text-sm text-surface-600 leading-relaxed">
-            The Interactive GIS Photorealistic 3D Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
+            The Interactive GIS Photorealistic 3D Map Canvas is restricted for global platform
+            administrators to safeguard spatial buffer calculations, protect multi-tenant
+            organizational isolation, and enforce EPSG geographic boundaries.
           </p>
 
           <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-100 p-3.5 rounded-lg border border-surface-200 dark:border-surface-300 text-left font-mono leading-relaxed space-y-2">
             <div>
-              <span className="font-bold text-surface-900 block mb-1">💡 Administrative Guidelines:</span>
-              To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, switch to general browse mode or trigger an impersonation session.
+              <span className="font-bold text-surface-900 block mb-1">
+                💡 Administrative Guidelines:
+              </span>
+              To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff
+              matrices, switch to general browse mode or trigger an impersonation session.
             </div>
             <div className="pt-2 flex justify-center">
               <button
@@ -164,7 +182,7 @@ export const Map3DPage: React.FC = () => {
     center: { lat: -33.9249, lng: 18.4241 }, // Cape Town City Bowl
     tilt: 55,
     heading: 0,
-    range: 1500
+    range: 1500,
   });
 
   const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
@@ -174,21 +192,21 @@ export const Map3DPage: React.FC = () => {
       center: { lat: vp.lat, lng: vp.lng },
       tilt: vp.tilt,
       heading: vp.heading,
-      range: vp.range
+      range: vp.range,
     });
   };
 
   const handleZoom = (factor: number) => {
-    setCamera(prev => ({
+    setCamera((prev) => ({
       ...prev,
-      tilt: Math.max(0, Math.min(85, prev.tilt * factor))
+      tilt: Math.max(0, Math.min(85, prev.tilt * factor)),
     }));
   };
 
   const handleRotate = (angle: number) => {
-    setCamera(prev => ({
+    setCamera((prev) => ({
       ...prev,
-      heading: (prev.heading + angle) % 360
+      heading: (prev.heading + angle) % 360,
     }));
   };
 
@@ -198,24 +216,26 @@ export const Map3DPage: React.FC = () => {
       <div className="flex-1 relative">
         {!webglAvailable ? (
           <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-0">
-             <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <AlertTriangle className="h-5 w-5 animate-pulse" />
-                </div>
-                <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL2 Not Supported</h3>
-                <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
-                  Photorealistic 3D rendering of Cape Town and the Western Cape requires WebGL2. 
-                  Your current browser or sandbox platform does not support WebGL2 graphics acceleration.
-                </p>
-                <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                  <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
-                  <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
-                    <li>Use major modern desktop browsers (Chrome, Safari, Firefox, Edge)</li>
-                    <li>Ensure hardware acceleration is enabled in browser settings</li>
-                    <li>Open this application outside sandboxed environments or iframe viewports</li>
-                  </ul>
-                </div>
-             </div>
+            <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
+              <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                <AlertTriangle className="h-5 w-5 animate-pulse" />
+              </div>
+              <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL2 Not Supported</h3>
+              <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
+                Photorealistic 3D rendering of Cape Town and the Western Cape requires WebGL2. Your
+                current browser or sandbox platform does not support WebGL2 graphics acceleration.
+              </p>
+              <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
+                <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">
+                  Recommended Steps
+                </h4>
+                <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
+                  <li>Use major modern desktop browsers (Chrome, Safari, Firefox, Edge)</li>
+                  <li>Ensure hardware acceleration is enabled in browser settings</li>
+                  <li>Open this application outside sandboxed environments or iframe viewports</li>
+                </ul>
+              </div>
+            </div>
           </div>
         ) : (
           <Map
@@ -233,18 +253,18 @@ export const Map3DPage: React.FC = () => {
                 'esri-satellite': {
                   type: 'raster',
                   tiles: [
-                    'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+                    'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
                   ],
                   tileSize: 256,
-                  attribution: '© Esri, Maxar, Earthstar Geographics'
+                  attribution: '© Esri, Maxar, Earthstar Geographics',
                 },
                 'carto-labels': {
                   type: 'raster',
                   tiles: [
-                    'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
+                    'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
                   ],
-                  tileSize: 256
-                }
+                  tileSize: 256,
+                },
               },
               layers: [
                 {
@@ -252,22 +272,26 @@ export const Map3DPage: React.FC = () => {
                   type: 'raster',
                   source: 'esri-satellite',
                   minzoom: 0,
-                  maxzoom: 22
+                  maxzoom: 22,
                 },
-                ...(mapMode === 'HYBRID' ? [{
-                  id: 'carto-labels-layer',
-                  type: 'raster' as const,
-                  source: 'carto-labels',
-                  minzoom: 0,
-                  maxzoom: 22
-                }] : [])
-              ]
+                ...(mapMode === 'HYBRID'
+                  ? [
+                      {
+                        id: 'carto-labels-layer',
+                        type: 'raster' as const,
+                        source: 'carto-labels',
+                        minzoom: 0,
+                        maxzoom: 22,
+                      },
+                    ]
+                  : []),
+              ],
             }}
             maxPitch={85}
             pitch={camera.tilt}
             bearing={camera.heading}
             onMove={(e) => {
-              setCamera(prev => ({
+              setCamera((prev) => ({
                 ...prev,
                 center: { lat: e.viewState.latitude, lng: e.viewState.longitude },
                 tilt: e.viewState.pitch,
@@ -288,14 +312,15 @@ export const Map3DPage: React.FC = () => {
               <h2 className="font-bold text-md tracking-tight">Cape Town 3D Explorer</h2>
             </div>
             <p className="text-xs text-surface-500 leading-relaxed mb-3">
-              Photorealistic 3D representation of terrain, topography, and property structures in the Western Cape.
+              Photorealistic 3D representation of terrain, topography, and property structures in
+              the Western Cape.
             </p>
 
             {/* Mode Selector */}
             <div className="flex items-center justify-between gap-2 border-t border-surface-200 dark:border-surface-300 pt-3 mt-1">
               <span className="text-xs font-semibold text-surface-600">Basemap Mode</span>
               <div className="flex bg-surface-50 dark:bg-surface-100 rounded-lg p-0.5 border border-surface-200 dark:border-surface-300 gap-1">
-                {(['HYBRID', 'SATELLITE'] as const).map(mode => (
+                {(['HYBRID', 'SATELLITE'] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
@@ -332,7 +357,9 @@ export const Map3DPage: React.FC = () => {
                     </span>
                     <Navigation className="h-3 w-3 text-surface-500 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                   </div>
-                  <span className="text-[10px] text-surface-500 line-clamp-1">{vp.description}</span>
+                  <span className="text-[10px] text-surface-500 line-clamp-1">
+                    {vp.description}
+                  </span>
                 </button>
               ))}
             </div>
@@ -344,8 +371,12 @@ export const Map3DPage: React.FC = () => {
           {/* Active Project/Context Banner */}
           {activeProject && (
             <div className="hidden sm:block bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
-              <div className="text-[10px] text-primary-600 dark:text-primary-400 font-bold uppercase tracking-wider">PROJECT INTEL</div>
-              <h3 className="font-bold text-xs text-surface-900 truncate mt-0.5">{activeProject.title}</h3>
+              <div className="text-[10px] text-primary-600 dark:text-primary-400 font-bold uppercase tracking-wider">
+                PROJECT INTEL
+              </div>
+              <h3 className="font-bold text-xs text-surface-900 truncate mt-0.5">
+                {activeProject.title}
+              </h3>
             </div>
           )}
 
@@ -392,10 +423,20 @@ export const Map3DPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsMapFullscreen(!isMapFullscreen)}
-              title={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
-              aria-label={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
+              title={
+                isMapFullscreen
+                  ? 'Exit Fullscreen Immersive Viewport'
+                  : 'Enter Fullscreen Immersive Viewport'
+              }
+              aria-label={
+                isMapFullscreen
+                  ? 'Exit Fullscreen Immersive Viewport'
+                  : 'Enter Fullscreen Immersive Viewport'
+              }
               className={`min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                isMapFullscreen ? 'text-state-warning bg-surface-200' : 'text-surface-700 hover:text-surface-900'
+                isMapFullscreen
+                  ? 'text-state-warning bg-surface-200'
+                  : 'text-surface-700 hover:text-surface-900'
               }`}
             >
               {isMapFullscreen ? (
@@ -407,7 +448,8 @@ export const Map3DPage: React.FC = () => {
           </div>
 
           {/* HUD Telemetry Stats - Gated for developers */}
-          {(isSuperAdmin || (typeof window !== 'undefined' && (window as any).__capewise_dev_mode)) && (
+          {(isSuperAdmin ||
+            (typeof window !== 'undefined' && (window as any).__capewise_dev_mode)) && (
             <div className="bg-surface-900/90 text-[10px] font-mono p-2.5 rounded-xl border border-surface-800 text-surface-400 flex flex-col gap-1 w-44 backdrop-blur-sm shadow-md">
               <div className="flex justify-between">
                 <span>LAT:</span>
@@ -434,7 +476,6 @@ export const Map3DPage: React.FC = () => {
         </div>
 
         <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
-
       </div>
     </div>
   );

@@ -47,7 +47,9 @@ function detailOf(err: unknown): string {
 export function isBodyParserError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
   const type = (err as { type?: unknown }).type;
-  return type === 'entity.parse.failed' || type === 'entity.verify.failed' || type === 'entity.too.large';
+  return (
+    type === 'entity.parse.failed' || type === 'entity.verify.failed' || type === 'entity.too.large'
+  );
 }
 
 /** Redact 5xx detail in production; 4xx messages are client-facing by definition. */

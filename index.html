@@ -15,15 +15,39 @@
     <link rel="stylesheet" href="/boot-shell.css" />
     <script src="/theme-init.js"></script>
     <!-- Preload self-hosted web fonts so text (incl. LCP element) renders without waiting for CSS-discovered font loads -->
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/inter-latin-wght.woff2" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/space-grotesk-latin-wght.woff2" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/jetbrains-mono-latin-wght.woff2" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/assets/fonts/inter-latin-wght.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/assets/fonts/space-grotesk-latin-wght.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/assets/fonts/jetbrains-mono-latin-wght.woff2"
+    />
     <title>CapeWise GIS — Urban Property Intelligence</title>
-    <meta name="description" content="CapeWise maps Cape Town cadastral, zoning and infrastructure layers, computes geodesic buffers and models municipal rates — advisory spatial intelligence for property due diligence." />
+    <meta
+      name="description"
+      content="CapeWise maps Cape Town cadastral, zoning and infrastructure layers, computes geodesic buffers and models municipal rates — advisory spatial intelligence for property due diligence."
+    />
     <meta name="author" content="CapeWise Geospatial Technologies" />
-    <meta name="keywords" content="Cape Town GIS, Western Cape property valuation, cadastral parcels, DMS 2015, municipal rates, spatial analytics" />
+    <meta
+      name="keywords"
+      content="Cape Town GIS, Western Cape property valuation, cadastral parcels, DMS 2015, municipal rates, spatial analytics"
+    />
     <meta name="theme-color" content="#0e98d9" />
-    
+
     <!-- Canonical URL -->
     <link rel="canonical" href="https://capewise.co.za/" />
 
@@ -31,14 +55,20 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://capewise.co.za/" />
     <meta property="og:title" content="CapeWise GIS — Urban Property Intelligence" />
-    <meta property="og:description" content="Advisory WebGIS for Cape Town property due diligence: cadastral and zoning layers, geodesic buffers and a municipal rates model." />
+    <meta
+      property="og:description"
+      content="Advisory WebGIS for Cape Town property due diligence: cadastral and zoning layers, geodesic buffers and a municipal rates model."
+    />
     <meta property="og:image" content="https://capewise.co.za/capewise-banner.png" />
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://capewise.co.za/" />
     <meta name="twitter:title" content="CapeWise GIS — Urban Property Intelligence" />
-    <meta name="twitter:description" content="Advisory WebGIS for Cape Town property due diligence: cadastral and zoning layers, geodesic buffers and a municipal rates model." />
+    <meta
+      name="twitter:description"
+      content="Advisory WebGIS for Cape Town property due diligence: cadastral and zoning layers, geodesic buffers and a municipal rates model."
+    />
     <meta name="twitter:image" content="https://capewise.co.za/capewise-banner.png" />
 
     <!-- JSON-LD structured data for entity discovery (fixes SEO-008: no structured data).
@@ -46,35 +76,35 @@
          remaining work (custom-domain provisioning so that origin serves CapeWise) is
          infrastructure, not an app-code change. -->
     <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  "name": "CapeWise",
-  "url": "https://capewise.co.za/",
-  "logo": "https://capewise.co.za/icon.svg",
-  "description": "Urban property intelligence platform for Cape Town: 3D cadastral mapping, DMS 2015 zoning screening and FY2025 municipal rates modelling for developers and planners.",
-  "address": {
-    "@type": "PostalAddress",
-    "addressLocality": "Cape Town",
-    "addressRegion": "Western Cape",
-    "addressCountry": "ZA"
-  },
-  "sameAs": []
-}
-</script>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  "name": "CapeWise",
-  "url": "https://capewise.co.za/",
-  "potentialAction": {
-    "@type": "SearchAction",
-    "target": "https://capewise.co.za/app/map",
-    "query-input": "required"
-  }
-}
-</script>
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "CapeWise",
+        "url": "https://capewise.co.za/",
+        "logo": "https://capewise.co.za/icon.svg",
+        "description": "Urban property intelligence platform for Cape Town: 3D cadastral mapping, DMS 2015 zoning screening and FY2025 municipal rates modelling for developers and planners.",
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Cape Town",
+          "addressRegion": "Western Cape",
+          "addressCountry": "ZA"
+        },
+        "sameAs": []
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "CapeWise",
+        "url": "https://capewise.co.za/",
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": "https://capewise.co.za/app/map",
+          "query-input": "required"
+        }
+      }
+    </script>
 
     <!-- Fonts: self-hosted woff2 (LPD-011, 2026-10-13) — @font-face lives in src/index.css.
          No third-party font requests at rest. Google Fonts preconnect/links removed. -->
@@ -88,7 +118,6 @@
          there), and was missing from this list until 2026-10-09. -->
     <link rel="preconnect" href="https://services6.arcgis.com" crossorigin />
 
-    
     <!-- Icons & Manifest -->
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -174,7 +203,7 @@
         - theme-color must stay #0e98d9 (primary-500 canonical).
       ============================================================
     -->
-    </head>
+  </head>
   <body class="bg-surface-50 text-surface-900 selection:bg-primary-500/30">
     <!-- Boot shell: styled entirely by the external public/boot-shell.css
          linked in <head>. It must carry NO inline style="" attribute and no
@@ -184,7 +213,10 @@
     <div id="debug-initial-load">
       <svg class="animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        <path
+          fill="currentColor"
+          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+        ></path>
       </svg>
       <div id="loader-title">CapeWise Spatial Environment</div>
       <div id="loader-status">Loading spatial intelligence and cadastre indices...</div>
@@ -197,13 +229,20 @@
       <!-- LPD-005: surface-950 is sanctioned only inside .public-editorial pages; the shell
            header sits outside #root/PublicLayout, so wrap it so bg-surface-950 resolves to #020617
            instead of transparent (white-on-near-white WCAG 1.4.3 failure on every public route). -->
-      <div id="seo-identity" class="bg-surface-950 text-white px-6 py-5 sm:px-8 sm:py-8 border-b border-surface-800">
+      <div
+        id="seo-identity"
+        class="bg-surface-950 text-white px-6 py-5 sm:px-8 sm:py-8 border-b border-surface-800"
+      >
         <div class="max-w-7xl mx-auto">
-          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-sm">Cape Town property intelligence &mdash; 3D cadastral mapping, zoning screening &amp; municipal rates modelling</h1>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-sm">
+            Cape Town property intelligence &mdash; 3D cadastral mapping, zoning screening &amp;
+            municipal rates modelling
+          </h1>
           <p class="mt-2 text-sm sm:text-base leading-relaxed text-surface-300 max-w-2xl">
-            CapeWise is an urban property intelligence platform for Cape Town developers and planners. Bring parcel
-            cadastre, DMS 2015 zoning and FY2025 municipal rates modelling into one workspace, buffer what came back,
-            and export it with the sources and the gaps named. Advisory analysis &mdash; not a statutory determination.
+            CapeWise is an urban property intelligence platform for Cape Town developers and
+            planners. Bring parcel cadastre, DMS 2015 zoning and FY2025 municipal rates modelling
+            into one workspace, buffer what came back, and export it with the sources and the gaps
+            named. Advisory analysis &mdash; not a statutory determination.
           </p>
         </div>
       </div>

@@ -74,10 +74,7 @@ export class BudgetGovernor {
   private stepCount: number = 0;
   private readonly maxSteps: number;
 
-  constructor(
-    initialBudgetCents: number = DEFAULT_BUDGET_CENTS,
-    maxSteps: number = MAX_STEPS
-  ) {
+  constructor(initialBudgetCents: number = DEFAULT_BUDGET_CENTS, maxSteps: number = MAX_STEPS) {
     this.initialBudgetCents = sanitizeCent(initialBudgetCents);
     this.remainingBudgetCents = this.initialBudgetCents;
     this.maxSteps = maxSteps > 0 ? Math.floor(maxSteps) : MAX_STEPS;

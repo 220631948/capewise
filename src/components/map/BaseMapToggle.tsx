@@ -62,32 +62,87 @@ interface BaseMapToggleProps {
   className?: string;
 }
 
-const BASEMAP_META: Record<UnifiedBaseStyle, { label: string; icon: React.ComponentType<any>; style: string }> = {
-  satellite: { label: 'Satellite', icon: Globe, style: 'bg-surface-900 text-surface-100 border-surface-700' },
-  hybrid: { label: 'Hybrid', icon: Layers, style: 'bg-primary-900 text-surface-100 border-primary-700' },
-  roadmap: { label: 'Street', icon: Map, style: 'bg-surface-100 text-surface-900 border-surface-200' },
-  terrain: { label: 'Terrain', icon: Layers, style: 'bg-surface-100 text-surface-700 border-surface-300' },
-  dark: { label: 'Dark', icon: Layers, style: 'bg-surface-800 text-surface-100 border-surface-700' },
-  streets: { label: 'Streets', icon: Map, style: 'bg-surface-100 text-surface-900 border-surface-200' },
+const BASEMAP_META: Record<
+  UnifiedBaseStyle,
+  { label: string; icon: React.ComponentType<any>; style: string }
+> = {
+  satellite: {
+    label: 'Satellite',
+    icon: Globe,
+    style: 'bg-surface-900 text-surface-100 border-surface-700',
+  },
+  hybrid: {
+    label: 'Hybrid',
+    icon: Layers,
+    style: 'bg-primary-900 text-surface-100 border-primary-700',
+  },
+  roadmap: {
+    label: 'Street',
+    icon: Map,
+    style: 'bg-surface-100 text-surface-900 border-surface-200',
+  },
+  terrain: {
+    label: 'Terrain',
+    icon: Layers,
+    style: 'bg-surface-100 text-surface-700 border-surface-300',
+  },
+  dark: {
+    label: 'Dark',
+    icon: Layers,
+    style: 'bg-surface-800 text-surface-100 border-surface-700',
+  },
+  streets: {
+    label: 'Streets',
+    icon: Map,
+    style: 'bg-surface-100 text-surface-900 border-surface-200',
+  },
   light: { label: 'Light', icon: Map, style: 'bg-surface-50 text-surface-900 border-surface-200' },
-  topo: { label: 'Topo', icon: Layers, style: 'bg-surface-100 text-surface-800 border-surface-300' },
-  'esri-dark': { label: 'Esri Dark', icon: Layers, style: 'bg-surface-800 text-primary-300 border-primary-700/60' },
-  'esri-topo': { label: 'Esri Topo', icon: Layers, style: 'bg-surface-100 text-surface-800 border-surface-300' },
-  'esri-imagery': { label: 'Esri Imagery', icon: Globe, style: 'bg-surface-900 text-surface-100 border-surface-700' },
+  topo: {
+    label: 'Topo',
+    icon: Layers,
+    style: 'bg-surface-100 text-surface-800 border-surface-300',
+  },
+  'esri-dark': {
+    label: 'Esri Dark',
+    icon: Layers,
+    style: 'bg-surface-800 text-primary-300 border-primary-700/60',
+  },
+  'esri-topo': {
+    label: 'Esri Topo',
+    icon: Layers,
+    style: 'bg-surface-100 text-surface-800 border-surface-300',
+  },
+  'esri-imagery': {
+    label: 'Esri Imagery',
+    icon: Globe,
+    style: 'bg-surface-900 text-surface-100 border-surface-700',
+  },
 };
 
 export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
   currentBaseMap,
   onBaseMapChange,
-  className
+  className,
 }) => {
-  const canonicalOrder: UnifiedBaseStyle[] = ['roadmap', 'satellite', 'hybrid', 'terrain', 'dark', 'streets'];
+  const canonicalOrder: UnifiedBaseStyle[] = [
+    'roadmap',
+    'satellite',
+    'hybrid',
+    'terrain',
+    'dark',
+    'streets',
+  ];
   const options = canonicalOrder
-    .filter(id => (BASE_STYLES as string[]).includes(id))
-    .map(id => ({ id, ...BASEMAP_META[id] }));
+    .filter((id) => (BASE_STYLES as string[]).includes(id))
+    .map((id) => ({ id, ...BASEMAP_META[id] }));
 
   return (
-    <div className={cn("bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl p-1.5 shadow-xl pointer-events-auto flex items-center gap-1.5", className)}>
+    <div
+      className={cn(
+        'bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl p-1.5 shadow-xl pointer-events-auto flex items-center gap-1.5',
+        className
+      )}
+    >
       <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 px-2 select-none hidden md:inline font-mono">
         Basemap:
       </span>
@@ -101,10 +156,10 @@ export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
               type="button"
               onClick={() => onBaseMapChange(option.id)}
               className={cn(
-                "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1",
+                'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1',
                 isActive
-                  ? cn("shadow-sm", option.style)
-                  : "bg-transparent text-surface-600 dark:text-surface-400 border-transparent hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
+                  ? cn('shadow-sm', option.style)
+                  : 'bg-transparent text-surface-600 dark:text-surface-400 border-transparent hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100'
               )}
               title={`Switch to ${option.label} View`}
               aria-label={`Switch basemap to ${option.label}`}

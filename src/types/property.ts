@@ -57,7 +57,7 @@ export interface PropertyData {
   address?: string;
   location?: { lat: number; lng: number };
   tenantId?: string; // For multi-tenancy
-  
+
   // Model Outputs
   valuation?: ValuationResult;
   risk?: PropertyRiskResult;

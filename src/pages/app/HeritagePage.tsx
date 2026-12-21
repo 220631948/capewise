@@ -40,7 +40,13 @@ export interface HeritageScreeningResult {
   suburb: string;
   isInsideHpoz: boolean;
   hpozName?: string;
-  suggestedGrading: 'Grade I (National)' | 'Grade II (Provincial)' | 'Grade IIIA' | 'Grade IIIB' | 'Grade IIIC' | 'Not Graded';
+  suggestedGrading:
+    | 'Grade I (National)'
+    | 'Grade II (Provincial)'
+    | 'Grade IIIA'
+    | 'Grade IIIB'
+    | 'Grade IIIC'
+    | 'Not Graded';
   section34Trigger: boolean; // Structure > 60 years old
   section38Trigger: boolean; // Site > 5000m² or rezoning
   sourceDataset: string;
@@ -134,8 +140,8 @@ export const HeritagePage: React.FC = () => {
               'HPOZ Departure / Development Consent from CoCT',
             ]
           : section38
-          ? ['Notice of Intent to Develop (NID) under NHRA Section 38 (>5000m² extent)']
-          : ['Standard National Building Regulations (NBR) submission'],
+            ? ['Notice of Intent to Develop (NID) under NHRA Section 38 (>5000m² extent)']
+            : ['Standard National Building Regulations (NBR) submission'],
       };
 
       setResult(screened);
@@ -160,7 +166,8 @@ export const HeritagePage: React.FC = () => {
             </h1>
           </div>
           <p className="text-sm text-surface-600 dark:text-surface-400">
-            Screen cadastral parcels against Heritage Protection Overlay Zones (HPOZ), NHRA Section 34/38 triggers, and provincial heritage grading.
+            Screen cadastral parcels against Heritage Protection Overlay Zones (HPOZ), NHRA Section
+            34/38 triggers, and provincial heritage grading.
           </p>
         </div>
       </div>
@@ -219,7 +226,9 @@ export const HeritagePage: React.FC = () => {
           {/* Screening Breakdown Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
-              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Suggested Grading</span>
+              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+                Suggested Grading
+              </span>
               <span className="text-xl font-bold text-surface-900 dark:text-surface-100 block">
                 {result.suggestedGrading}
               </span>
@@ -229,7 +238,9 @@ export const HeritagePage: React.FC = () => {
             </div>
 
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
-              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">NHRA Section 34 Trigger</span>
+              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+                NHRA Section 34 Trigger
+              </span>
               <div className="flex items-center gap-1.5">
                 {result.section34Trigger ? (
                   <span className="inline-flex items-center gap-1 text-amber-600 font-bold text-sm">
@@ -247,7 +258,9 @@ export const HeritagePage: React.FC = () => {
             </div>
 
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
-              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">NHRA Section 38 (NID)</span>
+              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+                NHRA Section 38 (NID)
+              </span>
               <div className="flex items-center gap-1.5">
                 {result.section38Trigger ? (
                   <span className="inline-flex items-center gap-1 text-amber-600 font-bold text-sm">
@@ -292,12 +305,23 @@ export const HeritagePage: React.FC = () => {
                 </h3>
               </div>
               <div className="space-y-1.5 text-xs text-surface-600 dark:text-surface-400">
-                <p><strong>Primary Source:</strong> {result.sourceDataset}</p>
-                <p><strong>Publisher:</strong> {result.lineage.publisher}</p>
-                <p><strong>Dataset ID:</strong> <span className="font-mono">{result.lineage.datasetId}</span></p>
-                <p><strong>Verified Date:</strong> {result.lineage.verifiedAt}</p>
+                <p>
+                  <strong>Primary Source:</strong> {result.sourceDataset}
+                </p>
+                <p>
+                  <strong>Publisher:</strong> {result.lineage.publisher}
+                </p>
+                <p>
+                  <strong>Dataset ID:</strong>{' '}
+                  <span className="font-mono">{result.lineage.datasetId}</span>
+                </p>
+                <p>
+                  <strong>Verified Date:</strong> {result.lineage.verifiedAt}
+                </p>
                 {result.lineage.gazetteReference && (
-                  <p><strong>Gazette Ref:</strong> {result.lineage.gazetteReference}</p>
+                  <p>
+                    <strong>Gazette Ref:</strong> {result.lineage.gazetteReference}
+                  </p>
                 )}
               </div>
             </div>

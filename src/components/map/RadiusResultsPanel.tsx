@@ -77,7 +77,7 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
   center,
   onClose,
   onRadiusChange,
-  isLoading
+  isLoading,
 }) => {
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
@@ -88,20 +88,20 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
       setIsSummarizing(true);
       const circle = turfCircle(center, radius, { units: 'meters' });
       const bbox = turfBbox(circle);
-      
+
       const response = await fetch('/api/analytics/area-summary', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bbox })
+        body: JSON.stringify({ bbox }),
       });
       const data = await response.json();
       if (data.success) {
         setAiSummary(data.summary);
       } else {
-        setAiSummary("Analysis failed: " + data.error);
+        setAiSummary('Analysis failed: ' + data.error);
       }
     } catch (e: any) {
-      setAiSummary("Analysis error: " + e.message);
+      setAiSummary('Analysis error: ' + e.message);
     } finally {
       setIsSummarizing(false);
     }
@@ -118,24 +118,28 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
             Nearby Analysis
           </h3>
           <div className="flex gap-1.5 mt-1">
-             {[100, 250, 500, 1000].map(r => (
-               <button 
-                 key={r}
-                 onClick={() => onRadiusChange?.(r)}
-                 aria-pressed={radius === r}
-                 className={cn(
-                   "text-[9px] font-bold px-1.5 py-0.5 rounded border transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                   radius === r 
-                    ? "bg-primary-500 border-primary-500 text-white shadow-sm" 
-                    : "bg-surface-50 border-surface-200 text-surface-500 hover:border-primary-400"
-                 )}
-               >
-                 {r}m
-               </button>
-             ))}
+            {[100, 250, 500, 1000].map((r) => (
+              <button
+                key={r}
+                onClick={() => onRadiusChange?.(r)}
+                aria-pressed={radius === r}
+                className={cn(
+                  'text-[9px] font-bold px-1.5 py-0.5 rounded border transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  radius === r
+                    ? 'bg-primary-500 border-primary-500 text-white shadow-sm'
+                    : 'bg-surface-50 border-surface-200 text-surface-500 hover:border-primary-400'
+                )}
+              >
+                {r}m
+              </button>
+            ))}
           </div>
         </div>
-        <button onClick={onClose} aria-label="Close radius results" className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-surface-100 rounded-lg text-surface-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+        <button
+          onClick={onClose}
+          aria-label="Close radius results"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-surface-100 rounded-lg text-surface-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
@@ -152,18 +156,26 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
             <div className="h-12 w-12 bg-surface-50 dark:bg-surface-800 rounded-full flex items-center justify-center mx-auto mb-3">
               <Info className="h-6 w-6 text-surface-300" />
             </div>
-            <p className="text-sm font-medium text-surface-900 dark:text-surface-100">No features found</p>
-            <p className="text-xs text-surface-500 mt-1">Try expanding the search radius or selecting a different center point.</p>
+            <p className="text-sm font-medium text-surface-900 dark:text-surface-100">
+              No features found
+            </p>
+            <p className="text-xs text-surface-500 mt-1">
+              Try expanding the search radius or selecting a different center point.
+            </p>
           </div>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-2 pb-2">
               <div className="bg-primary-500/10 p-3 rounded-xl border border-primary-500/20">
-                <span className="block text-[10px] font-bold text-primary-400 uppercase tracking-wider mb-1">Total Found</span>
+                <span className="block text-[10px] font-bold text-primary-400 uppercase tracking-wider mb-1">
+                  Total Found
+                </span>
                 <span className="text-2xl font-bold text-primary-500">{totalFeatures}</span>
               </div>
               <div className="bg-emerald-500/10 p-3 rounded-xl border border-emerald-500/20">
-                <span className="block text-[10px] font-bold text-emerald-400 uppercase tracking-wider mb-1">Categories</span>
+                <span className="block text-[10px] font-bold text-emerald-400 uppercase tracking-wider mb-1">
+                  Categories
+                </span>
                 <span className="text-2xl font-bold text-emerald-500">{results.length}</span>
               </div>
             </div>
@@ -171,37 +183,44 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
             {/* AI Summary Section */}
             <div className="border border-primary-500/20 bg-primary-500/5 rounded-xl p-3">
               {aiSummary ? (
-                 <div className="text-[11px] text-surface-700 dark:text-surface-300 leading-relaxed max-h-32 overflow-y-auto pr-1 custom-scrollbar">
-                   {aiSummary}
-                 </div>
+                <div className="text-[11px] text-surface-700 dark:text-surface-300 leading-relaxed max-h-32 overflow-y-auto pr-1 custom-scrollbar">
+                  {aiSummary}
+                </div>
               ) : (
-                <Button 
-                   variant="default" 
-                   className="w-full bg-primary-500 hover:bg-primary-600 text-white text-[10px] uppercase font-bold tracking-widest py-1.5 h-auto flex items-center justify-center gap-2"
-                   onClick={handleGenerateSummary}
-                   disabled={isSummarizing || totalFeatures === 0}
+                <Button
+                  variant="default"
+                  className="w-full bg-primary-500 hover:bg-primary-600 text-white text-[10px] uppercase font-bold tracking-widest py-1.5 h-auto flex items-center justify-center gap-2"
+                  onClick={handleGenerateSummary}
+                  disabled={isSummarizing || totalFeatures === 0}
                 >
-                   {isSummarizing ? (
-                     <Activity className="h-3.5 w-3.5 animate-spin" />
-                   ) : (
-                     <Bot className="h-3.5 w-3.5" />
-                   )}
-                   {isSummarizing ? "Analyzing Area..." : "Generate AI Summary"}
+                  {isSummarizing ? (
+                    <Activity className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Bot className="h-3.5 w-3.5" />
+                  )}
+                  {isSummarizing ? 'Analyzing Area...' : 'Generate AI Summary'}
                 </Button>
               )}
             </div>
 
             <div className="space-y-2">
-              <p className="text-[10px] font-bold text-surface-500 uppercase tracking-widest px-1">Detailed Breakdown</p>
+              <p className="text-[10px] font-bold text-surface-500 uppercase tracking-widest px-1">
+                Detailed Breakdown
+              </p>
               {results.map((group, idx) => (
-                <div key={`${group.category}-${idx}`} className="group p-3 bg-surface-50 border border-surface-100 rounded-xl transition-[color,background-color,border-color,opacity,transform]">
+                <div
+                  key={`${group.category}-${idx}`}
+                  className="group p-3 bg-surface-50 border border-surface-100 rounded-xl transition-[color,background-color,border-color,opacity,transform]"
+                >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="h-8 w-8 bg-surface-50 rounded-lg flex items-center justify-center text-surface-400 group-hover:text-primary-500 transition-colors">
                         <MapPin className="h-4 w-4" />
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-surface-900 capitalize">{group.category.replace(/-/g, ' ')}</h4>
+                        <h4 className="text-xs font-bold text-surface-900 capitalize">
+                          {group.category.replace(/-/g, ' ')}
+                        </h4>
                         <p className="text-[10px] text-surface-500">{group.count} occurrences</p>
                       </div>
                     </div>
@@ -215,9 +234,14 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
       </div>
 
       <div className="p-4 border-t border-surface-100 bg-surface-50/50 rounded-b-2xl">
-         <Button variant="outline" size="sm" className="w-full text-[10px] font-bold uppercase tracking-wider py-5" onClick={onClose}>
-           Clear Analysis
-         </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full text-[10px] font-bold uppercase tracking-wider py-5"
+          onClick={onClose}
+        >
+          Clear Analysis
+        </Button>
       </div>
     </div>
   );

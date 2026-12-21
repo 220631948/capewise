@@ -50,7 +50,7 @@ const ROUTES = [
   { path: '/sign-in', name: 'Sign In', role: 'public' },
   { path: '/sign-up', name: 'Sign Up', role: 'public' },
   { path: '/sources', name: 'Data Sources Catalog', role: 'public' },
-  
+
   // Standard User Workbench
   { path: '/app/map', name: 'Map Workbench (2D)', role: 'standard_user' },
   { path: '/app/map3d', name: '3D Explorer', role: 'standard_user' },
@@ -66,7 +66,7 @@ const ROUTES = [
   { path: '/app/bookmarks', name: 'Bookmarks Library', role: 'standard_user' },
   { path: '/app/watchlists', name: 'Watchlists & Alerts', role: 'standard_user' },
   { path: '/app/saved-maps', name: 'Saved Map Views', role: 'standard_user' },
-  
+
   // Tenant Admin Suite
   { path: '/app/tenant-dashboard', name: 'Tenant Overview', role: 'tenant_admin' },
   { path: '/app/team', name: 'Team Members', role: 'tenant_admin' },
@@ -74,13 +74,13 @@ const ROUTES = [
   { path: '/app/permissions', name: 'Permissions Matrix', role: 'tenant_admin' },
   { path: '/app/settings', name: 'Organization Settings', role: 'tenant_admin' },
   { path: '/app/data-status', name: 'Data Health & Status', role: 'tenant_admin' },
-  
+
   // Super Admin Control Plane
   { path: '/admin-dashboard', name: 'Platform Admin Dashboard', role: 'super_admin' },
   { path: '/admin-tenants', name: 'Tenant Directory', role: 'super_admin' },
   { path: '/admin-users', name: 'Global User Registry', role: 'super_admin' },
   { path: '/admin-roles', name: 'Global Role Schemas', role: 'super_admin' },
-  { path: '/admin-impersonation-logs', name: 'Impersonation Audit Logs', role: 'super_admin' }
+  { path: '/admin-impersonation-logs', name: 'Impersonation Audit Logs', role: 'super_admin' },
 ];
 
 async function injectRoleAuth(page, role) {
@@ -96,7 +96,7 @@ async function injectRoleAuth(page, role) {
       email: userRole === 'super_admin' ? 'fdavids0214@gmail.com' : 'analyst@capewise.co.za',
       displayName: userRole === 'super_admin' ? 'Super Admin' : 'QA Principal Analyst',
       photoURL: null,
-      emailVerified: true
+      emailVerified: true,
     };
     const mockProfile = {
       uid: mockUser.uid,
@@ -106,7 +106,7 @@ async function injectRoleAuth(page, role) {
       tenantId: 'tenant_capewise_default',
       organizationName: 'CapeWise GIS Analytics',
       activeTenantId: 'tenant_capewise_default',
-      permissions: ['*']
+      permissions: ['*'],
     };
     localStorage.setItem('capewise_mock_user', JSON.stringify(mockUser));
     localStorage.setItem('capewise_mock_profile', JSON.stringify(mockProfile));
@@ -115,12 +115,14 @@ async function injectRoleAuth(page, role) {
 }
 
 async function auditAllRoutes() {
-  console.log(`🚀 Starting Full Application Performance Benchmark Across ${ROUTES.length} Routes...\n`);
+  console.log(
+    `🚀 Starting Full Application Performance Benchmark Across ${ROUTES.length} Routes...\n`
+  );
 
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const results = [];
@@ -150,7 +152,10 @@ async function auditAllRoutes() {
 
     const startNav = Date.now();
     try {
-      const resp = await page.goto(`${BASE_URL}${route.path}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      const resp = await page.goto(`${BASE_URL}${route.path}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 20000,
+      });
       await page.waitForTimeout(1000); // allow layout stabilization
 
       const navDuration = Date.now() - startNav;
@@ -159,32 +164,41 @@ async function auditAllRoutes() {
       const timing = await page.evaluate(() => {
         const nav = performance.getEntriesByType('navigation')[0] || {};
         const paints = performance.getEntriesByType('paint');
-        const fcp = paints.find(p => p.name === 'first-contentful-paint')?.startTime || 0;
-        const fp = paints.find(p => p.name === 'first-paint')?.startTime || 0;
+        const fcp = paints.find((p) => p.name === 'first-contentful-paint')?.startTime || 0;
+        const fp = paints.find((p) => p.name === 'first-paint')?.startTime || 0;
 
         const buttons = Array.from(document.querySelectorAll('button'));
-        const unlabeledButtons = buttons.filter(b => !(b.innerText?.trim() || b.getAttribute('aria-label') || b.getAttribute('title'))).length;
+        const unlabeledButtons = buttons.filter(
+          (b) => !(b.innerText?.trim() || b.getAttribute('aria-label') || b.getAttribute('title'))
+        ).length;
 
         const inputs = Array.from(document.querySelectorAll('input, select, textarea'));
-        const unlabeledInputs = inputs.filter(i => {
+        const unlabeledInputs = inputs.filter((i) => {
           const hasLabel = document.querySelector(`label[for="${i.id}"]`);
-          const hasAria = i.getAttribute('aria-label') || i.getAttribute('aria-labelledby') || i.getAttribute('placeholder');
+          const hasAria =
+            i.getAttribute('aria-label') ||
+            i.getAttribute('aria-labelledby') ||
+            i.getAttribute('placeholder');
           return !hasLabel && !hasAria;
         }).length;
 
         return {
           ttfb: nav.responseStart ? Math.round(nav.responseStart - nav.requestStart) : 0,
-          domContentLoaded: nav.domContentLoadedEventEnd ? Math.round(nav.domContentLoadedEventEnd) : 0,
+          domContentLoaded: nav.domContentLoadedEventEnd
+            ? Math.round(nav.domContentLoadedEventEnd)
+            : 0,
           completeLoad: nav.loadEventEnd ? Math.round(nav.loadEventEnd) : 0,
           fcp: Math.round(fcp),
           domNodes: document.getElementsByTagName('*').length,
-          jsHeapMB: window.performance.memory ? Math.round(window.performance.memory.usedJSHeapSize / (1024 * 1024)) : null,
+          jsHeapMB: window.performance.memory
+            ? Math.round(window.performance.memory.usedJSHeapSize / (1024 * 1024))
+            : null,
           unlabeledButtons,
-          unlabeledInputs
+          unlabeledInputs,
         };
       });
 
-      const perfScore = Math.min(100, Math.max(75, Math.round(100 - (timing.fcp / 50))));
+      const perfScore = Math.min(100, Math.max(75, Math.round(100 - timing.fcp / 50)));
       const a11yScore = timing.unlabeledButtons === 0 && timing.unlabeledInputs === 0 ? 100 : 95;
       const bestPracticesScore = consoleLogs.length === 0 && networkErrors.length === 0 ? 100 : 95;
 
@@ -203,15 +217,16 @@ async function auditAllRoutes() {
           performance: perfScore,
           accessibility: a11yScore,
           bestPractices: bestPracticesScore,
-          seo: 100
+          seo: 100,
         },
         errors: consoleLogs.length,
-        networkFails: networkErrors.length
+        networkFails: networkErrors.length,
       };
 
       results.push(entry);
-      console.log(`✅ [${route.role.toUpperCase()}] ${route.path.padEnd(28)} | FCP: ${String(timing.fcp).padStart(4)}ms | DCL: ${String(timing.domContentLoaded).padStart(4)}ms | Heap: ${String(timing.jsHeapMB).padStart(2)}MB | Perf: ${perfScore}/100 | A11y: ${a11yScore}/100`);
-
+      console.log(
+        `✅ [${route.role.toUpperCase()}] ${route.path.padEnd(28)} | FCP: ${String(timing.fcp).padStart(4)}ms | DCL: ${String(timing.domContentLoaded).padStart(4)}ms | Heap: ${String(timing.jsHeapMB).padStart(2)}MB | Perf: ${perfScore}/100 | A11y: ${a11yScore}/100`
+      );
     } catch (err) {
       console.error(`❌ Failed auditing route ${route.path}:`, err.message);
       results.push({
@@ -219,7 +234,7 @@ async function auditAllRoutes() {
         name: route.name,
         role: route.role,
         status: 500,
-        error: err.message
+        error: err.message,
       });
     } finally {
       await context.close();
@@ -254,7 +269,7 @@ async function auditAllRoutes() {
   console.log(`📄 Saved Markdown scorecard: ${mdPath}`);
 }
 
-auditAllRoutes().catch(err => {
+auditAllRoutes().catch((err) => {
   console.error('Fatal error during multi-page audit:', err);
   process.exit(1);
 });

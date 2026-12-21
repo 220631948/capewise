@@ -177,10 +177,14 @@ test('TenantInviteService - atomic concurrency guarantees exact seat quota under
     service.redeemInvite(singleUseInvite.code, { uid: 'user-3' }),
   ]);
 
-  const fulfilled = results.filter(r => r.status === 'fulfilled');
-  const rejected = results.filter(r => r.status === 'rejected');
+  const fulfilled = results.filter((r) => r.status === 'fulfilled');
+  const rejected = results.filter((r) => r.status === 'rejected');
 
-  assert.strictEqual(fulfilled.length, 1, 'Exactly one concurrent redemption must succeed for maxUses: 1');
+  assert.strictEqual(
+    fulfilled.length,
+    1,
+    'Exactly one concurrent redemption must succeed for maxUses: 1'
+  );
   assert.strictEqual(rejected.length, 2, 'Two redemptions must be rejected due to exhaustion');
 
   for (const rej of rejected) {
@@ -291,7 +295,11 @@ test('TenantInviteService - list and revoke invites with strict tenant isolation
   );
 
   // Verify 48-bit (12-char hex) CSPRNG code format INV-XXXXXXXXXXXX
-  assert.strictEqual(/^INV-[0-9A-F]{12}$/.test(invA.code), true, `Expected INV-<12 hex chars>, got ${invA.code}`);
+  assert.strictEqual(
+    /^INV-[0-9A-F]{12}$/.test(invA.code),
+    true,
+    `Expected INV-<12 hex chars>, got ${invA.code}`
+  );
 });
 
 test('server.ts - no hardcoded COCT-MEM-998 or PRO-CAPE-101 fallback invite creation', () => {
@@ -328,7 +336,9 @@ test('server.ts & functions/src/invite.ts - registers POST/GET/DELETE /api/admin
   );
 
   // Check /api/add-member canonical roles (no 'owner' or 'superadmin' aliases)
-  const addMemberMatch = serverContent.match(/app\.post\(\s*['"]\/api\/add-member['"][\s\S]*?(?=app\.(?:get|post|put|delete|use)|$)/);
+  const addMemberMatch = serverContent.match(
+    /app\.post\(\s*['"]\/api\/add-member['"][\s\S]*?(?=app\.(?:get|post|put|delete|use)|$)/
+  );
   assert.ok(addMemberMatch, '/api/add-member handler must exist in server.ts');
   const addMemberBlock = addMemberMatch[0];
   assert.ok(
@@ -341,8 +351,8 @@ test('server.ts & functions/src/invite.ts - registers POST/GET/DELETE /api/admin
   const fnInviteContent = fs.readFileSync(fnInvitePath, 'utf8');
   assert.ok(
     fnInviteContent.includes("db.collection('users').doc(callerUid)") &&
-    fnInviteContent.includes("db.collection('user_profiles').doc(callerUid)") &&
-    fnInviteContent.includes("db.collection('layer_preferences').doc(callerUid)"),
+      fnInviteContent.includes("db.collection('user_profiles').doc(callerUid)") &&
+      fnInviteContent.includes("db.collection('layer_preferences').doc(callerUid)"),
     'functions/src/invite.ts must synchronize users, user_profiles, and layer_preferences atomically'
   );
   assert.ok(
@@ -356,8 +366,14 @@ test('TenantInviteManager.tsx - UI panel exists and renders accessible invite wo
   assert.ok(fs.existsSync(compPath), 'TenantInviteManager.tsx must exist');
   const content = fs.readFileSync(compPath, 'utf8');
 
-  assert.ok(content.includes('data-testid="create-invite-form"'), 'Must have create-invite-form testid');
-  assert.ok(content.includes('data-testid="invite-list-table"'), 'Must have invite-list-table testid');
+  assert.ok(
+    content.includes('data-testid="create-invite-form"'),
+    'Must have create-invite-form testid'
+  );
+  assert.ok(
+    content.includes('data-testid="invite-list-table"'),
+    'Must have invite-list-table testid'
+  );
   assert.ok(content.includes('/api/admin/invites'), 'Must call /api/admin/invites endpoint');
 });
 
@@ -377,12 +393,13 @@ test('TenantInviteManager.tsx - attaches the Firebase ID token as a Bearer heade
   const compPath = path.resolve(process.cwd(), 'src/components/admin/TenantInviteManager.tsx');
   const content = fs.readFileSync(compPath, 'utf8');
 
-  assert.ok(/await auth\.currentUser\?\.getIdToken\(\)/.test(content),
-    'Must obtain the Firebase ID token before calling the admin invites API');
+  assert.ok(
+    /await auth\.currentUser\?\.getIdToken\(\)/.test(content),
+    'Must obtain the Firebase ID token before calling the admin invites API'
+  );
   assert.ok(
     /Authorization:\s*[`'"\]]?\s*Bearer\s*\$\{token\}/.test(content),
     'Each /api/admin/invites call must forward Authorization: Bearer <idToken>'
   );
   assert.ok(content.includes("'/api/admin/invites'"), 'Must call /api/admin/invites endpoint');
 });
-

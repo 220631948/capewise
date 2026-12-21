@@ -125,7 +125,7 @@ test('AppLayout: no line carries code after a column-0 closing brace', () => {
   assert.deepStrictEqual(
     offenders,
     [],
-    'a component body was stranded at module scope - this is the "Invalid hook call" crash class',
+    'a component body was stranded at module scope - this is the "Invalid hook call" crash class'
   );
 });
 
@@ -134,7 +134,7 @@ test('AppLayout: no hook call sits at module indentation', () => {
   assert.deepStrictEqual(
     offenders,
     [],
-    'a React hook is called at module scope; it will throw "Invalid hook call" on import',
+    'a React hook is called at module scope; it will throw "Invalid hook call" on import'
   );
 });
 
@@ -143,11 +143,14 @@ test('AppLayout: only whitespace follows the last top-level closing brace', () =
   const lastTopLevelClose = lines.reduce((acc, line, i) => (/^\};/.test(line) ? i : acc), -1);
   assert.ok(lastTopLevelClose !== -1, 'no top-level `};` found - AppLayout shape changed');
 
-  const tail = lines.slice(lastTopLevelClose + 1).join('').replace(/\s+/g, '');
+  const tail = lines
+    .slice(lastTopLevelClose + 1)
+    .join('')
+    .replace(/\s+/g, '');
   assert.strictEqual(
     tail,
     '',
-    'code follows the last top-level `};` - a merge left component body stranded at module scope',
+    'code follows the last top-level `};` - a merge left component body stranded at module scope'
   );
 });
 
@@ -155,11 +158,22 @@ test('self-check: the detector fires on the known-bad fixture', () => {
   // The fixture's second hook is indented, so only the `};  const ...` line is
   // at module indentation. It is still caught, by the stranded-tail rule and
   // by the trailing-tail rule below.
-  assert.strictEqual(strandedTailLines(PRE_FIX_FIXTURE).length, 1, 'stranded-tail detector missed the fixture');
-  assert.strictEqual(moduleScopeHookLines(PRE_FIX_FIXTURE).length, 1, 'module-hook detector missed the fixture');
+  assert.strictEqual(
+    strandedTailLines(PRE_FIX_FIXTURE).length,
+    1,
+    'stranded-tail detector missed the fixture'
+  );
+  assert.strictEqual(
+    moduleScopeHookLines(PRE_FIX_FIXTURE).length,
+    1,
+    'module-hook detector missed the fixture'
+  );
 
   const lines = PRE_FIX_FIXTURE.split('\n');
   const lastTopLevelClose = lines.reduce((acc, line, i) => (/^\};/.test(line) ? i : acc), -1);
-  const tail = lines.slice(lastTopLevelClose + 1).join('').replace(/\s+/g, '');
+  const tail = lines
+    .slice(lastTopLevelClose + 1)
+    .join('')
+    .replace(/\s+/g, '');
   assert.notStrictEqual(tail, '', 'trailing-tail rule must reject the fixture too');
 });

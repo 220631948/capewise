@@ -72,20 +72,30 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   getMapStyle,
   onMiniMapClick,
   className,
-  style
+  style,
 }) => {
   const [isOpen, setIsOpen] = useState(true);
   const [isMiniMapReady, setIsMiniMapReady] = useState(false);
   const miniMapStyle = useMemo(() => getMapStyle(mapTheme), [getMapStyle, mapTheme]);
-  
+
   // Resizing state
   const [size, setSize] = useState({ width: 220, height: 180 });
   const [isResizing, setIsResizing] = useState(false);
-  const resizeRef = useRef<{ startX: number; startY: number; startW: number; startH: number } | null>(null);
+  const resizeRef = useRef<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+  } | null>(null);
 
   useEffect(() => {
     const handleExclusive = (e: any) => {
-      if (e.detail?.source && (e.detail.source === 'map-controller' || e.detail.source === 'fab-menu' || e.detail.source === 'time-series')) {
+      if (
+        e.detail?.source &&
+        (e.detail.source === 'map-controller' ||
+          e.detail.source === 'fab-menu' ||
+          e.detail.source === 'time-series')
+      ) {
         setIsOpen(false);
       }
     };
@@ -108,14 +118,16 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       // Fallback: Point feature at current center
       return {
         type: 'FeatureCollection' as const,
-        features: [{
-          type: 'Feature' as const,
-          properties: { isFallback: true },
-          geometry: {
-            type: 'Point' as const,
-            coordinates: [mainViewState.longitude, mainViewState.latitude]
-          }
-        }]
+        features: [
+          {
+            type: 'Feature' as const,
+            properties: { isFallback: true },
+            geometry: {
+              type: 'Point' as const,
+              coordinates: [mainViewState.longitude, mainViewState.latitude],
+            },
+          },
+        ],
       };
     }
 
@@ -135,14 +147,16 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           properties: { type: 'viewport' },
           geometry: {
             type: 'Polygon' as const,
-            coordinates: [[
-              [minLng, minLat],
-              [maxLng, minLat],
-              [maxLng, maxLat],
-              [minLng, maxLat],
-              [minLng, minLat]
-            ]]
-          }
+            coordinates: [
+              [
+                [minLng, minLat],
+                [maxLng, minLat],
+                [maxLng, maxLat],
+                [minLng, maxLat],
+                [minLng, minLat],
+              ],
+            ],
+          },
         },
         // Central marker point
         {
@@ -150,10 +164,10 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           properties: { type: 'center' },
           geometry: {
             type: 'Point' as const,
-            coordinates: [mainViewState.longitude, mainViewState.latitude]
-          }
-        }
-      ]
+            coordinates: [mainViewState.longitude, mainViewState.latitude],
+          },
+        },
+      ],
     };
   }, [viewportBBox, mainViewState.latitude, mainViewState.longitude]);
 
@@ -166,20 +180,20 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       startX: e.clientX,
       startY: e.clientY,
       startW: size.width,
-      startH: size.height
+      startH: size.height,
     };
   };
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizing || !resizeRef.current) return;
-      
+
       const deltaX = resizeRef.current.startX - e.clientX; // Dragging left/up increases size when anchored to bottom-right
       const deltaY = resizeRef.current.startY - e.clientY;
-      
+
       const newWidth = Math.max(160, Math.min(400, resizeRef.current.startW + deltaX));
       const newHeight = Math.max(120, Math.min(300, resizeRef.current.startH + deltaY));
-      
+
       setSize({ width: newWidth, height: newHeight });
     };
 
@@ -207,21 +221,21 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   };
 
   return (
-    <div 
+    <div
       className={cn(
-        "bg-surface-50/85 dark:bg-surface-900/85 border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-[color,background-color,border-color,opacity,transform] duration-300 pointer-events-auto",
-        "relative",
+        'bg-surface-50/85 dark:bg-surface-900/85 border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-[color,background-color,border-color,opacity,transform] duration-300 pointer-events-auto',
+        'relative',
         className
       )}
       style={{
         width: isOpen ? `${size.width}px` : '150px',
         height: isOpen ? `${size.height}px` : '44px',
-        ...style
+        ...style,
       }}
     >
       {/* Resizing Handle - Top-Left Corner (relative to a absolute bottom-right placement on parent page) */}
       {isOpen && (
-        <div 
+        <div
           className="absolute -top-1 -left-1 w-4 h-4 bg-surface-100 dark:bg-surface-800 hover:bg-primary-500/20 border-r border-b border-surface-200/70 dark:border-surface-700/60 hover:border-primary-400 cursor-nwse-resize z-[var(--z-drawer,50)] flex items-center justify-center rounded-br-lg rounded-tl-xl transition"
           onMouseDown={handleResizeStart}
           title="Drag to Resize"
@@ -234,12 +248,14 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       <div className="flex items-center justify-between px-3 py-1 bg-surface-50/80 dark:bg-surface-900/80 border-b border-surface-200/70 dark:border-surface-700/60 shrink-0 select-none min-h-[44px]">
         <div className="flex items-center gap-1.5">
           <Compass className="h-3.5 w-3.5 text-primary-500" />
-          <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono">Overview Map</span>
+          <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono">
+            Overview Map
+          </span>
         </div>
         <div className="flex items-center gap-1">
-          <button 
+          <button
             onClick={() => setIsOpen(!isOpen)}
-            aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
+            aria-label={isOpen ? 'Minimize mini-map' : 'Maximize mini-map'}
             className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
             {isOpen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -280,7 +296,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                   filter={['==', ['get', 'type'], 'viewport']}
                   paint={{
                     'fill-color': '#ec4899',
-                    'fill-opacity': 0.12
+                    'fill-opacity': 0.12,
                   }}
                 />
                 <Layer
@@ -290,10 +306,10 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                   paint={{
                     'line-color': '#db2777',
                     'line-width': 2,
-                    'line-dasharray': [2, 2]
+                    'line-dasharray': [2, 2],
                   }}
                 />
-                
+
                 {/* fallback center or real center point marker */}
                 <Layer
                   id="overview-center-circle"
@@ -303,10 +319,10 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                     'circle-radius': 5,
                     'circle-color': '#ec4899',
                     'circle-stroke-color': '#ffffff',
-                    'circle-stroke-width': 1.5
+                    'circle-stroke-width': 1.5,
                   }}
                 />
-                
+
                 {/* Fallback point for when BBox is not active */}
                 <Layer
                   id="overview-fallback-circle"
@@ -316,7 +332,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                     'circle-radius': 6,
                     'circle-color': '#4f46e5',
                     'circle-stroke-color': '#ffffff',
-                    'circle-stroke-width': 2
+                    'circle-stroke-width': 2,
                   }}
                 />
               </Source>

@@ -50,14 +50,9 @@ interface SortableDrawingCardProps {
 }
 
 export const SortableDrawingCard: React.FC<SortableDrawingCardProps> = (props) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: props.drawing.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: props.drawing.id,
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),

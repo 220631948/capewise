@@ -84,7 +84,6 @@ export interface PlacesRouteDependencies {
 }
 
 export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies): void {
-
   // ---------------------------------------------------------------------------
   // GET /api/places/nearby — Google Places API (New) Search Nearby proxy
   // ---------------------------------------------------------------------------
@@ -99,11 +98,20 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     const parsedLng = parseFloat(lng as string);
 
     if (isNaN(parsedLat) || isNaN(parsedLng)) {
-      return res.status(400).json({ error: "Valid coordinate lat and lng query parameters are required" });
+      return res
+        .status(400)
+        .json({ error: 'Valid coordinate lat and lng query parameters are required' });
     }
 
-    if ((Math.abs(parsedLat) < 0.0001 && Math.abs(parsedLng) < 0.0001) || Math.abs(parsedLat) > 90 || Math.abs(parsedLng) > 180) {
-      return res.status(400).json({ error: "EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected" });
+    if (
+      (Math.abs(parsedLat) < 0.0001 && Math.abs(parsedLng) < 0.0001) ||
+      Math.abs(parsedLat) > 90 ||
+      Math.abs(parsedLng) > 180
+    ) {
+      return res.status(400).json({
+        error:
+          'EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected',
+      });
     }
 
     try {
@@ -120,7 +128,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
             }
           }
         } catch (cacheErr) {
-          console.warn("[CACHE] Firestore read failed for placeCache:", cacheErr);
+          console.warn('[CACHE] Firestore read failed for placeCache:', cacheErr);
         }
       }
 
@@ -141,9 +149,10 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         headers: {
           'Content-Type': 'application/json',
           'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
+          'X-Goog-FieldMask':
+            'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating',
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
       });
 
       const data = await response.json();
@@ -152,19 +161,22 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       try {
         const db = deps.getDb();
         if (db) {
-          await db.collection('placeCache').doc(cacheKey).set({
-            results,
-            expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-            createdAt: FieldValue.serverTimestamp()
-          });
+          await db
+            .collection('placeCache')
+            .doc(cacheKey)
+            .set({
+              results,
+              expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+              createdAt: FieldValue.serverTimestamp(),
+            });
         }
       } catch (cacheErr) {
-        console.warn("[CACHE] Firestore write failed for placeCache:", cacheErr);
+        console.warn('[CACHE] Firestore write failed for placeCache:', cacheErr);
       }
 
       res.json(results);
     } catch (err: any) {
-      console.error("NEARBY_SEARCH_ERROR", err);
+      console.error('NEARBY_SEARCH_ERROR', err);
       sendSafeError(res, err);
     }
   });
@@ -175,15 +187,11 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
   // POST /api/places/nearbySearch — Google Places API (New) with strict radius allowlist, budget limiter, and fixture mode
   app.post('/api/places/nearbySearch', deps.mapsLimiter, async (req: Request, res: Response) => {
-    const traceId = (req.headers['x-trace-id'] as string) || `trace_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    const traceId =
+      (req.headers['x-trace-id'] as string) ||
+      `trace_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
     try {
-      const {
-        center,
-        parcelId,
-        radiusMeters = 1500,
-        categories,
-        maxResultCount = 20,
-      } = req.body;
+      const { center, parcelId, radiusMeters = 1500, categories, maxResultCount = 20 } = req.body;
 
       let lon: number | null = null;
       let lat: number | null = null;
@@ -196,7 +204,8 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
       if (lon === null || lat === null || !Number.isFinite(lon) || !Number.isFinite(lat)) {
         const errPayload: NeighborhoodErrorResponse = {
-          error: "Missing or invalid center coordinates. Expected EPSG:4326 center [longitude, latitude].",
+          error:
+            'Missing or invalid center coordinates. Expected EPSG:4326 center [longitude, latitude].',
           code: 'spatial_boundary_failure',
           statusCode: 400,
           traceId,
@@ -216,7 +225,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
       if (Math.abs(lon) < 0.0001 && Math.abs(lat) < 0.0001) {
         const errPayload: NeighborhoodErrorResponse = {
-          error: "SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.",
+          error: 'SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.',
           code: 'spatial_threshold_failure',
           statusCode: 400,
           traceId,
@@ -236,9 +245,13 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(400).json(errPayload);
       }
 
-      const requestedCategories: AmenityCategory[] = Array.isArray(categories) && categories.length > 0
-        ? (categories.filter((c: unknown): c is AmenityCategory => typeof c === 'string' && c in CATEGORY_PLACE_TYPES))
-        : (Object.keys(CATEGORY_PLACE_TYPES) as AmenityCategory[]);
+      const requestedCategories: AmenityCategory[] =
+        Array.isArray(categories) && categories.length > 0
+          ? categories.filter(
+              (c: unknown): c is AmenityCategory =>
+                typeof c === 'string' && c in CATEGORY_PLACE_TYPES
+            )
+          : (Object.keys(CATEGORY_PLACE_TYPES) as AmenityCategory[]);
 
       if (requestedCategories.length > MAX_CATEGORY_REQUEST_BUDGET) {
         const errPayload: NeighborhoodErrorResponse = {
@@ -268,10 +281,12 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       }
 
       const isFixtureMode =
-        req.headers['x-places-fixture'] === 'true' ||
-        process.env.PLACES_FIXTURE_MODE === 'true';
+        req.headers['x-places-fixture'] === 'true' || process.env.PLACES_FIXTURE_MODE === 'true';
 
-      const effectiveMaxResults = Math.min(MAX_RESULTS_PER_CATEGORY, Math.max(1, Number(maxResultCount) || 20));
+      const effectiveMaxResults = Math.min(
+        MAX_RESULTS_PER_CATEGORY,
+        Math.max(1, Number(maxResultCount) || 20)
+      );
 
       if (isFixtureMode) {
         const fixturePlaces: PlaceRecord[] = [];
@@ -282,8 +297,10 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
             const dLon = (raw.location.longitude - lon) * (Math.PI / 180);
             const a =
               Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(lat * (Math.PI / 180)) * Math.cos(raw.location.latitude * (Math.PI / 180)) *
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
+              Math.cos(lat * (Math.PI / 180)) *
+                Math.cos(raw.location.latitude * (Math.PI / 180)) *
+                Math.sin(dLon / 2) *
+                Math.sin(dLon / 2);
             const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
             const straightLineDist = Math.round(6371008.8 * c);
 
@@ -323,7 +340,9 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       }
 
       const catHash = requestedCategories.slice().sort().join(',');
-      const safeParcelId = parcelId ? String(parcelId).replace(/[^a-zA-Z0-9_-]/g, '_') : `${lon.toFixed(4)}_${lat.toFixed(4)}`;
+      const safeParcelId = parcelId
+        ? String(parcelId).replace(/[^a-zA-Z0-9_-]/g, '_')
+        : `${lon.toFixed(4)}_${lat.toFixed(4)}`;
       const cacheDocKey = `tenant_${tenantId}_parcel_${safeParcelId}_r${numRadius}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
 
       const db = deps.getDb();
@@ -359,7 +378,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
       if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
         const errPayload: NeighborhoodErrorResponse = {
-          error: "Google Maps Platform key not configured on server. Provider unavailable.",
+          error: 'Google Maps Platform key not configured on server. Provider unavailable.',
           code: 'provider_unavailable',
           details: 'GOOGLE_MAPS_PLATFORM_KEY environment variable is not set or placeholder.',
           statusCode: 503,
@@ -394,7 +413,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
           if (gRes.status === 429) {
             const errPayload: NeighborhoodErrorResponse = {
-              error: "Google Maps Platform quota exceeded.",
+              error: 'Google Maps Platform quota exceeded.',
               code: 'provider_quota_exceeded',
               statusCode: 429,
               traceId,
@@ -413,8 +432,10 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
               const dLon = (pLon - lon) * (Math.PI / 180);
               const a =
                 Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(lat * (Math.PI / 180)) * Math.cos(pLat * (Math.PI / 180)) *
-                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                Math.cos(lat * (Math.PI / 180)) *
+                  Math.cos(pLat * (Math.PI / 180)) *
+                  Math.sin(dLon / 2) *
+                  Math.sin(dLon / 2);
               const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
               const straightLineDist = Math.round(6371008.8 * c);
 
@@ -442,7 +463,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       } catch (upstreamErr: any) {
         console.error('[PLACES-NEW] Upstream network error:', upstreamErr);
         const errPayload: NeighborhoodErrorResponse = {
-          error: "Failed to connect to Google Places API (New).",
+          error: 'Failed to connect to Google Places API (New).',
           code: 'provider_error',
           details: upstreamErr.message,
           statusCode: 502,
@@ -453,19 +474,22 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
       if (db && places.length > 0) {
         try {
-          await db.collection('placeCache').doc(cacheDocKey).set({
-            tenantId,
-            parcelId: safeParcelId,
-            radiusMeters: numRadius,
-            categories: requestedCategories,
-            places,
-            provider,
-            fetchedAt: new Date().toISOString(),
-            expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-            createdAt: FieldValue.serverTimestamp(),
-          });
+          await db
+            .collection('placeCache')
+            .doc(cacheDocKey)
+            .set({
+              tenantId,
+              parcelId: safeParcelId,
+              radiusMeters: numRadius,
+              categories: requestedCategories,
+              places,
+              provider,
+              fetchedAt: new Date().toISOString(),
+              expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+              createdAt: FieldValue.serverTimestamp(),
+            });
         } catch (cacheWriteErr) {
-          console.warn("[CACHE] placeCache write skipped:", cacheWriteErr);
+          console.warn('[CACHE] placeCache write skipped:', cacheWriteErr);
         }
       }
 
@@ -483,7 +507,10 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     } catch (err: any) {
       console.error('[PLACES-NEW] Unhandled error:', err);
       const errPayload: NeighborhoodErrorResponse = {
-        error: safeErrorMessage(err, { status: 500, message: "Internal server error during nearby search." }),
+        error: safeErrorMessage(err, {
+          status: 500,
+          message: 'Internal server error during nearby search.',
+        }),
         code: 'provider_error',
         statusCode: 500,
         traceId,
@@ -494,12 +521,14 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
   // GET /api/places/details/:placeId — Google Places API (New) Place Details with single-place field mask
   app.get('/api/places/details/:placeId', deps.mapsLimiter, async (req: Request, res: Response) => {
-    const traceId = (req.headers['x-trace-id'] as string) || `trace_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    const traceId =
+      (req.headers['x-trace-id'] as string) ||
+      `trace_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
     try {
       const rawPlaceId = String(req.params.placeId || '').trim();
       if (!rawPlaceId) {
         const errPayload: NeighborhoodErrorResponse = {
-          error: "placeId parameter is required.",
+          error: 'placeId parameter is required.',
           code: 'malformed_response',
           statusCode: 400,
           traceId,
@@ -508,11 +537,12 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       }
 
       const isFixtureMode =
-        req.headers['x-places-fixture'] === 'true' ||
-        process.env.PLACES_FIXTURE_MODE === 'true';
+        req.headers['x-places-fixture'] === 'true' || process.env.PLACES_FIXTURE_MODE === 'true';
 
       if (isFixtureMode) {
-        const matched = CAPE_TOWN_RECORDED_PLACES.find(p => p.id === rawPlaceId || p.id === `places/${rawPlaceId}`);
+        const matched = CAPE_TOWN_RECORDED_PLACES.find(
+          (p) => p.id === rawPlaceId || p.id === `places/${rawPlaceId}`
+        );
         if (matched) {
           return res.json({
             id: matched.id,
@@ -543,7 +573,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
         const errPayload: NeighborhoodErrorResponse = {
-          error: "Google Maps Platform key not configured on server.",
+          error: 'Google Maps Platform key not configured on server.',
           code: 'provider_unavailable',
           details: 'GOOGLE_MAPS_PLATFORM_KEY environment variable is not set.',
           statusCode: 503,
@@ -561,7 +591,9 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
             const decoded = await deps.adminApp.auth().verifyIdToken(token);
             tenantId = decoded.tenantId || decoded.uid || 'default';
           }
-        } catch { /* token verify non-fatal */ }
+        } catch {
+          /* token verify non-fatal */
+        }
       }
       if (req.headers['x-tenant-id']) {
         tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
@@ -578,23 +610,33 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
             res.setHeader('x-places-cache', 'HIT');
             return res.json(snap.data()?.payload);
           }
-        } catch { /* cache read non-blocking */ }
+        } catch {
+          /* cache read non-blocking */
+        }
       }
 
       const encodedId = rawPlaceId.startsWith('places/') ? rawPlaceId.substring(7) : rawPlaceId;
-      const gRes = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(encodedId)}`, {
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': DETAILS_FIELD_MASK,
-        },
-      });
+      const gRes = await fetch(
+        `https://places.googleapis.com/v1/places/${encodeURIComponent(encodedId)}`,
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': DETAILS_FIELD_MASK,
+          },
+        }
+      );
 
       if (!gRes.ok) {
         const status = gRes.status;
         const errPayload: NeighborhoodErrorResponse = {
           error: `Google Places API returned HTTP ${status}`,
-          code: status === 404 ? 'empty_result' : (status === 429 ? 'provider_quota_exceeded' : 'provider_error'),
+          code:
+            status === 404
+              ? 'empty_result'
+              : status === 429
+                ? 'provider_quota_exceeded'
+                : 'provider_error',
           statusCode: status,
           traceId,
         };
@@ -604,14 +646,19 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       const gData = await gRes.json();
       if (db) {
         try {
-          await db.collection('placeCache').doc(cacheKey).set({
-            tenantId,
-            placeId: rawPlaceId,
-            payload: gData,
-            expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        } catch { /* cache write non-blocking */ }
+          await db
+            .collection('placeCache')
+            .doc(cacheKey)
+            .set({
+              tenantId,
+              placeId: rawPlaceId,
+              payload: gData,
+              expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+              createdAt: FieldValue.serverTimestamp(),
+            });
+        } catch {
+          /* cache write non-blocking */
+        }
       }
 
       res.setHeader('content-type', 'application/json');
@@ -620,7 +667,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     } catch (err: any) {
       console.error('[PLACES-DETAILS] Error:', err);
       const errPayload: NeighborhoodErrorResponse = {
-        error: safeErrorMessage(err, { status: 500, message: "Failed to fetch place details." }),
+        error: safeErrorMessage(err, { status: 500, message: 'Failed to fetch place details.' }),
         code: 'provider_error',
         statusCode: 500,
         traceId,

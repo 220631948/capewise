@@ -41,12 +41,7 @@ export function getViewportBBox(map: MapRef | null): [number, number, number, nu
     const maplibreMap = map.getMap();
     if (!maplibreMap) return null;
     const bounds = maplibreMap.getBounds();
-    return [
-      bounds.getWest(),
-      bounds.getSouth(),
-      bounds.getEast(),
-      bounds.getNorth()
-    ];
+    return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
   } catch (e) {
     return null;
   }

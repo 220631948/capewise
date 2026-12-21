@@ -58,7 +58,7 @@ import {
   SpatialThresholdFailure,
   SpatialBoundaryFailure,
   ZoningEnvelopeGeometryError,
-  DMS_STATUTORY_DISCLAIMER
+  DMS_STATUTORY_DISCLAIMER,
 } from '../src/services/ZoningEnvelopeMassingService.ts';
 
 let passed = 0;
@@ -151,10 +151,16 @@ async function runTests() {
 
   // Additional base zones coverage
   const gr1 = getDmsZoningParams('GR1');
-  assert(gr1.floorFactor === 0.7 && gr1.maxPermissibleHeightMeters === 10.0, 'GR1 floor factor 0.7 and 10.0m height');
+  assert(
+    gr1.floorFactor === 0.7 && gr1.maxPermissibleHeightMeters === 10.0,
+    'GR1 floor factor 0.7 and 10.0m height'
+  );
 
   const gi2 = getDmsZoningParams('GI2');
-  assert(gi2.floorFactor === 2.0 && gi2.maxPermissibleHeightMeters === 25.0, 'GI2 floor factor 2.0 and 25.0m height');
+  assert(
+    gi2.floorFactor === 2.0 && gi2.maxPermissibleHeightMeters === 25.0,
+    'GI2 floor factor 2.0 and 25.0m height'
+  );
 
   // Fallback resilience
   const unknownZone = getDmsZoningParams('XYZ_UNKNOWN_CODE');
@@ -201,11 +207,18 @@ async function runTests() {
   assert(sr1ExceedCap.isFloorSpaceCapped === true, 'SR1 2400m² isFloorSpaceCapped is true');
 
   const sr1LargeErf = calculateStatutoryBulk({ parcelAreaM2: 5000, zoningCode: 'SR1' });
-  assert(sr1LargeErf.gfaM2 === 1500, 'SR1 5000m² mega-parcel GFA is clamped to statutory 1500m² cap');
+  assert(
+    sr1LargeErf.gfaM2 === 1500,
+    'SR1 5000m² mega-parcel GFA is clamped to statutory 1500m² cap'
+  );
   assert(sr1LargeErf.isFloorSpaceCapped === true, 'SR1 5000m² isFloorSpaceCapped is true');
 
   // Roof vs wall plate height options
-  const sr1Roof = calculateStatutoryBulk({ parcelAreaM2: 500, zoningCode: 'SR1', heightOption: 'roof' });
+  const sr1Roof = calculateStatutoryBulk({
+    parcelAreaM2: 500,
+    zoningCode: 'SR1',
+    heightOption: 'roof',
+  });
   assert(sr1Roof.maxPermissibleHeightRoofMeters === 11.0, 'SR1 roof option resolves 11.0m limit');
 
   // Invalid area rejection
@@ -233,7 +246,10 @@ async function runTests() {
       nullIslandTupleBlocked = true;
     }
   }
-  assert(nullIslandTupleBlocked, 'Null-Island [0,0] coordinate tuple strictly rejected with SpatialThresholdFailure');
+  assert(
+    nullIslandTupleBlocked,
+    'Null-Island [0,0] coordinate tuple strictly rejected with SpatialThresholdFailure'
+  );
 
   // Near Null-Island rejection
   let epsilonNullBlocked = false;
@@ -244,7 +260,10 @@ async function runTests() {
       epsilonNullBlocked = true;
     }
   }
-  assert(epsilonNullBlocked, 'Epsilon Null-Island coordinates strictly rejected with SpatialThresholdFailure');
+  assert(
+    epsilonNullBlocked,
+    'Epsilon Null-Island coordinates strictly rejected with SpatialThresholdFailure'
+  );
 
   // Test 3.2: NaN, Infinite, and Out-of-bounds coordinate rejection
   let nanLngBlocked = false;
@@ -322,7 +341,10 @@ async function runTests() {
       degenerateRingBlocked = true;
     }
   }
-  assert(degenerateRingBlocked, 'Degenerate ring (< 4 points) strictly rejected with ZoningEnvelopeGeometryError');
+  assert(
+    degenerateRingBlocked,
+    'Degenerate ring (< 4 points) strictly rejected with ZoningEnvelopeGeometryError'
+  );
 
   // Unclosed ring (first != last)
   let unclosedRingBlocked = false;
@@ -343,7 +365,10 @@ async function runTests() {
       unclosedRingBlocked = true;
     }
   }
-  assert(unclosedRingBlocked, 'Unclosed ring (first != last) strictly rejected with ZoningEnvelopeGeometryError');
+  assert(
+    unclosedRingBlocked,
+    'Unclosed ring (first != last) strictly rejected with ZoningEnvelopeGeometryError'
+  );
 
   // Null Island inside geometry
   let nullIslandGeomBlocked = false;
@@ -365,7 +390,10 @@ async function runTests() {
       nullIslandGeomBlocked = true;
     }
   }
-  assert(nullIslandGeomBlocked, 'Null-Island [0,0] within geometry coordinates throws SpatialThresholdFailure');
+  assert(
+    nullIslandGeomBlocked,
+    'Null-Island [0,0] within geometry coordinates throws SpatialThresholdFailure'
+  );
 
   // -------------------------------------------------------------------------
   // 4. Deterministic Bulk Calculations for 5 Retreat Rd (Erf 1029, Cafda Village)
@@ -394,30 +422,74 @@ async function runTests() {
 
   const retreatEnvelopeFeature = createZoningEnvelopeFeature(retreatRdParcel);
 
-  assert(retreatEnvelopeFeature.type === 'Feature', '5 Retreat Rd 3D envelope is a GeoJSON Feature');
+  assert(
+    retreatEnvelopeFeature.type === 'Feature',
+    '5 Retreat Rd 3D envelope is a GeoJSON Feature'
+  );
   assert(retreatEnvelopeFeature.properties.erfNumber === '1029', '5 Retreat Rd erfNumber is 1029');
   assert(retreatEnvelopeFeature.properties.zoningCode === 'SR1', '5 Retreat Rd zoning is SR1');
-  assert(retreatEnvelopeFeature.properties.height === 10.0, '5 Retreat Rd statutory massing height is 10.0m');
-  assert(retreatEnvelopeFeature.properties.baseHeight === 0, '5 Retreat Rd massing baseHeight is 0');
+  assert(
+    retreatEnvelopeFeature.properties.height === 10.0,
+    '5 Retreat Rd statutory massing height is 10.0m'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.baseHeight === 0,
+    '5 Retreat Rd massing baseHeight is 0'
+  );
   assert(retreatEnvelopeFeature.properties.floorFactor === 1.0, '5 Retreat Rd floor factor is 1.0');
-  assert(retreatEnvelopeFeature.properties.gfaM2 === 540, '5 Retreat Rd statutory GFA is exactly 540m²');
-  assert(retreatEnvelopeFeature.properties.isFloorSpaceCapped === false, '5 Retreat Rd is under 1500m² floor space cap');
-  assert(retreatEnvelopeFeature.properties.maxCoveragePercent === 50, '5 Retreat Rd max site coverage is 50%');
-  assert(retreatEnvelopeFeature.properties.maxCoverageFootprintM2 === 270, '5 Retreat Rd max site coverage footprint is 270m²');
-  assert(retreatEnvelopeFeature.properties.estimatedStoreys === 3, '5 Retreat Rd estimated storeys is 3');
-  assert(retreatEnvelopeFeature.properties.setbacks.streetMeters === 3.5, '5 Retreat Rd street building line is 3.5m');
-  assert(retreatEnvelopeFeature.properties.setbacks.commonBoundaryMeters === 1.5, '5 Retreat Rd common setback is 1.5m');
-  assert(retreatEnvelopeFeature.properties.setbacks.rearMeters === 3.0, '5 Retreat Rd rear setback is 3.0m');
+  assert(
+    retreatEnvelopeFeature.properties.gfaM2 === 540,
+    '5 Retreat Rd statutory GFA is exactly 540m²'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.isFloorSpaceCapped === false,
+    '5 Retreat Rd is under 1500m² floor space cap'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.maxCoveragePercent === 50,
+    '5 Retreat Rd max site coverage is 50%'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.maxCoverageFootprintM2 === 270,
+    '5 Retreat Rd max site coverage footprint is 270m²'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.estimatedStoreys === 3,
+    '5 Retreat Rd estimated storeys is 3'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.setbacks.streetMeters === 3.5,
+    '5 Retreat Rd street building line is 3.5m'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.setbacks.commonBoundaryMeters === 1.5,
+    '5 Retreat Rd common setback is 1.5m'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.setbacks.rearMeters === 3.0,
+    '5 Retreat Rd rear setback is 3.0m'
+  );
 
   // Brand styling verification
-  assert(retreatEnvelopeFeature.properties.color === '#0e98d9', '3D envelope color uses brand cyan (#0e98d9)');
-  assert(retreatEnvelopeFeature.properties.opacity === 0.45, '3D envelope opacity is calibrated to 0.45');
-  assert(retreatEnvelopeFeature.properties.edgeColor === '#0284c7', '3D envelope edge highlight uses #0284c7');
+  assert(
+    retreatEnvelopeFeature.properties.color === '#0e98d9',
+    '3D envelope color uses brand cyan (#0e98d9)'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.opacity === 0.45,
+    '3D envelope opacity is calibrated to 0.45'
+  );
+  assert(
+    retreatEnvelopeFeature.properties.edgeColor === '#0284c7',
+    '3D envelope edge highlight uses #0284c7'
+  );
   assert(retreatEnvelopeFeature.properties.edgeWidth === 2.5, '3D envelope edge width is 2.5px');
 
   // Statutory disclaimer verification
   assert(
-    retreatEnvelopeFeature.properties.statutoryDisclaimer.includes('City of Cape Town Development Management Scheme (DMS)'),
+    retreatEnvelopeFeature.properties.statutoryDisclaimer.includes(
+      'City of Cape Town Development Management Scheme (DMS)'
+    ),
     'Statutory disclaimer cites City of Cape Town Development Management Scheme'
   );
 
@@ -448,7 +520,10 @@ async function runTests() {
       nullIslandCameraBlocked = true;
     }
   }
-  assert(nullIslandCameraBlocked, 'Camera coordination rejects Null-Island coordinates with SpatialThresholdFailure');
+  assert(
+    nullIslandCameraBlocked,
+    'Camera coordination rejects Null-Island coordinates with SpatialThresholdFailure'
+  );
 
   // -------------------------------------------------------------------------
   // 6. Statutory Setback Offsets & Buildable Footprint Massing
@@ -462,13 +537,34 @@ async function runTests() {
 
   assert(setbackEnvelope.type === 'Feature', 'Setback envelope is a GeoJSON Feature');
   assert(setbackEnvelope.properties.appliedSetbacks === true, 'appliedSetbacks flag is true');
-  assert(typeof setbackEnvelope.properties.buildableAreaSqm === 'number', 'buildableAreaSqm is calculated');
-  assert((setbackEnvelope.properties.buildableAreaSqm as number) > 0, 'buildableAreaSqm is positive');
-  assert((setbackEnvelope.properties.buildableAreaSqm as number) < 1640, 'buildableAreaSqm is less than total polygon geometry extent');
-  assert(typeof setbackEnvelope.properties.coveragePermittedSqm === 'number', 'coveragePermittedSqm is calculated');
-  assert(typeof setbackEnvelope.properties.sterilizedAreaSqm === 'number', 'sterilizedAreaSqm is calculated');
-  assert(typeof setbackEnvelope.properties.sterilizedPct === 'number', 'sterilizedPct is calculated');
-  assert(setbackEnvelope.geometry.type === 'Polygon' || setbackEnvelope.geometry.type === 'MultiPolygon', 'Setback geometry is valid Polygon or MultiPolygon');
+  assert(
+    typeof setbackEnvelope.properties.buildableAreaSqm === 'number',
+    'buildableAreaSqm is calculated'
+  );
+  assert(
+    (setbackEnvelope.properties.buildableAreaSqm as number) > 0,
+    'buildableAreaSqm is positive'
+  );
+  assert(
+    (setbackEnvelope.properties.buildableAreaSqm as number) < 1640,
+    'buildableAreaSqm is less than total polygon geometry extent'
+  );
+  assert(
+    typeof setbackEnvelope.properties.coveragePermittedSqm === 'number',
+    'coveragePermittedSqm is calculated'
+  );
+  assert(
+    typeof setbackEnvelope.properties.sterilizedAreaSqm === 'number',
+    'sterilizedAreaSqm is calculated'
+  );
+  assert(
+    typeof setbackEnvelope.properties.sterilizedPct === 'number',
+    'sterilizedPct is calculated'
+  );
+  assert(
+    setbackEnvelope.geometry.type === 'Polygon' || setbackEnvelope.geometry.type === 'MultiPolygon',
+    'Setback geometry is valid Polygon or MultiPolygon'
+  );
 
   console.log('\n======================================================');
   console.log(`  TEST RESULTS: ${passed} PASSED, ${failed} FAILED`);
@@ -479,7 +575,7 @@ async function runTests() {
   }
 }
 
-runTests().catch(err => {
+runTests().catch((err) => {
   console.error('Fatal test runner exception:', err);
   process.exit(1);
 });

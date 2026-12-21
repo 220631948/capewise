@@ -73,7 +73,12 @@ type Collector = {
 };
 
 function setupCollectors(page: Page): Collector {
-  const c: Collector = { consoleErrors: [], pageErrors: [], unhandledRejections: [], networkFails: [] };
+  const c: Collector = {
+    consoleErrors: [],
+    pageErrors: [],
+    unhandledRejections: [],
+    networkFails: [],
+  };
   const isBenign = (text: string) =>
     text.includes('Firestore backend. Connection failed') ||
     text.includes('Could not reach Cloud Firestore backend') ||
@@ -107,7 +112,10 @@ function setupCollectors(page: Page): Collector {
     const status = res.status();
     if (status >= 400) {
       if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
-      const isTile = /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url);
+      const isTile =
+        /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(
+          url
+        );
       if (isTile) return;
       if (url.includes('/api/search') && status === 503) return;
       if (url.includes('/api/maps/autocomplete') && status === 403) return;
@@ -127,16 +135,21 @@ async function seedKeys(page: Page, values: Record<string, string>) {
 async function ensureOnSignIn(page: Page) {
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   const email = page.locator('#email');
-  const ready = await email.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false);
+  const ready = await email
+    .waitFor({ state: 'visible', timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
   if (ready) return;
   // If redirected away because a session is active, clear storage and navigate back
-  await page.evaluate(() => {
-    try {
-      localStorage.clear();
-      sessionStorage.clear();
-      indexedDB.deleteDatabase('firebaseLocalStorageDb');
-    } catch {}
-  }).catch(() => {});
+  await page
+    .evaluate(() => {
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+        indexedDB.deleteDatabase('firebaseLocalStorageDb');
+      } catch {}
+    })
+    .catch(() => {});
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   await email.waitFor({ state: 'visible', timeout: 10000 });
 }
@@ -148,7 +161,8 @@ async function signInViaUi(page: Page, role: Role) {
     capewise_onboarding_completed: 'true',
     capewise_tour_completed: 'true',
     [`capewise_onboarded_${acct.uid}`]: 'true',
-    capewise_browse_mode: role === 'super_admin' ? 'general' : role === 'tenant_admin' ? 'admin' : 'user',
+    capewise_browse_mode:
+      role === 'super_admin' ? 'general' : role === 'tenant_admin' ? 'admin' : 'user',
   });
   await ensureOnSignIn(page);
   await page.fill('#email', acct.email);
@@ -162,7 +176,11 @@ async function signInViaUi(page: Page, role: Role) {
 }
 
 async function expectMapCanvas(page: Page) {
-  const canvas = page.locator('canvas.maplibregl-canvas, .maplibregl-map, [aria-label*="Map"], [role="region"][aria-label*="Map"]').first();
+  const canvas = page
+    .locator(
+      'canvas.maplibregl-canvas, .maplibregl-map, [aria-label*="Map"], [role="region"][aria-label*="Map"]'
+    )
+    .first();
   await expect(canvas).toBeVisible({ timeout: 30000 });
 }
 
@@ -192,13 +210,23 @@ test.describe('Live deploy verification — all seeder roles', () => {
       test.afterEach(async ({ page }, testInfo) => {
         const title = `${role}_${testInfo.title.replace(/[^a-z0-9]+/gi, '_')}`;
         if (testInfo.status !== 'passed') {
-          await page.screenshot({ path: path.join(REPORT_DIR, `fail_${title}.png`), fullPage: true }).catch(() => {});
+          await page
+            .screenshot({ path: path.join(REPORT_DIR, `fail_${title}.png`), fullPage: true })
+            .catch(() => {});
         }
         if (collector) {
-          try { fs.writeFileSync(path.join(REPORT_DIR, `collector_${title}.json`), JSON.stringify(collector, null, 2)); } catch {}
-          if (collector.consoleErrors.length) console.log(`[${role}] consoleErrors:`, collector.consoleErrors.slice(0, 5));
-          if (collector.pageErrors.length) console.log(`[${role}] pageErrors:`, collector.pageErrors.slice(0, 5));
-          if (collector.networkFails.length) console.log(`[${role}] networkFails:`, collector.networkFails.slice(0, 8));
+          try {
+            fs.writeFileSync(
+              path.join(REPORT_DIR, `collector_${title}.json`),
+              JSON.stringify(collector, null, 2)
+            );
+          } catch {}
+          if (collector.consoleErrors.length)
+            console.log(`[${role}] consoleErrors:`, collector.consoleErrors.slice(0, 5));
+          if (collector.pageErrors.length)
+            console.log(`[${role}] pageErrors:`, collector.pageErrors.slice(0, 5));
+          if (collector.networkFails.length)
+            console.log(`[${role}] networkFails:`, collector.networkFails.slice(0, 8));
         }
       });
 
@@ -236,7 +264,9 @@ test.describe('Live deploy verification — all seeder roles', () => {
         if (await trigger.isVisible().catch(() => false)) {
           await trigger.click();
           await page.waitForTimeout(400);
-          const layersChip = page.locator('button:has-text("Layer & Styler Filter"), button:has-text("Layer & Styler")').first();
+          const layersChip = page
+            .locator('button:has-text("Layer & Styler Filter"), button:has-text("Layer & Styler")')
+            .first();
           if (await layersChip.isVisible().catch(() => false)) {
             await layersChip.click();
             await page.waitForTimeout(400);
@@ -252,13 +282,32 @@ test.describe('Live deploy verification — all seeder roles', () => {
         await expectMapCanvas(page);
         await page.evaluate(() => {
           const parcel = {
-            id: 'cct-1029', erfNumber: '1029', allotmentArea: 'Cafda Village',
-            address: '5 Retreat Road, Cafda Village, Cape Town', suburb: 'Cafda Village',
-            municipality: 'City of Cape Town', zoning: 'SR1', lastValuation: 1850000,
-            landValue: 1850000, areaSqm: 540, extentSqm: 540,
+            id: 'cct-1029',
+            erfNumber: '1029',
+            allotmentArea: 'Cafda Village',
+            address: '5 Retreat Road, Cafda Village, Cape Town',
+            suburb: 'Cafda Village',
+            municipality: 'City of Cape Town',
+            zoning: 'SR1',
+            lastValuation: 1850000,
+            landValue: 1850000,
+            areaSqm: 540,
+            extentSqm: 540,
             center: { lat: -34.0547, lng: 18.4877 },
-            geometry: { type: 'Polygon', coordinates: [[[18.4875,-34.0545],[18.4879,-34.0545],[18.4879,-34.0549],[18.4875,-34.0549],[18.4875,-34.0545]]] },
-            properties: { ERF_NO: '1029', ZONING: 'SR1' }, status: 'live',
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [18.4875, -34.0545],
+                  [18.4879, -34.0545],
+                  [18.4879, -34.0549],
+                  [18.4875, -34.0549],
+                  [18.4875, -34.0545],
+                ],
+              ],
+            },
+            properties: { ERF_NO: '1029', ZONING: 'SR1' },
+            status: 'live',
           };
           window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: parcel }));
         });
@@ -271,7 +320,13 @@ test.describe('Live deploy verification — all seeder roles', () => {
         logJourney(role, '06', 'parcel detail page loads');
         await page.goto(`${BASE}/app/parcel/wcgp-1029`, { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(1500);
-        const hasVal = await page.locator('text=Valuation, text=GV2025, text=municipal, text=ZAR, text=CoCT, text=Property Intelligence').first().isVisible().catch(() => false);
+        const hasVal = await page
+          .locator(
+            'text=Valuation, text=GV2025, text=municipal, text=ZAR, text=CoCT, text=Property Intelligence'
+          )
+          .first()
+          .isVisible()
+          .catch(() => false);
         console.log(`[${role}] parcel detail valuation visible=${hasVal}`);
         expect(collector.pageErrors.length).toBe(0);
       });
@@ -280,7 +335,11 @@ test.describe('Live deploy verification — all seeder roles', () => {
         logJourney(role, '07', 'deals page loads');
         await page.goto(`${BASE}/app/deals`, { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(1000);
-        const hasPipeline = await page.getByRole('heading', { name: /Property Deal Pipeline/ }).first().isVisible().catch(() => false);
+        const hasPipeline = await page
+          .getByRole('heading', { name: /Property Deal Pipeline/ })
+          .first()
+          .isVisible()
+          .catch(() => false);
         console.log(`[${role}] deals pipeline visible=${hasPipeline}`);
         expect(collector.pageErrors.length).toBe(0);
       });

@@ -72,7 +72,10 @@ export function createDevelopmentPrecedentTool(
       properties: {
         erfNo: { type: 'string', description: 'Parcel erf number (e.g. "20488-RE" or "1737")' },
         erfNumber: { type: 'string', description: 'Alias for erfNo' },
-        suburb: { type: 'string', description: 'Official suburb name (e.g. "HUNTERS CREEK", "WOODSTOCK")' },
+        suburb: {
+          type: 'string',
+          description: 'Official suburb name (e.g. "HUNTERS CREEK", "WOODSTOCK")',
+        },
         parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
       },
     },
@@ -80,10 +83,7 @@ export function createDevelopmentPrecedentTool(
     costEstimateCent: 0,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
-    handler: async (
-      input,
-      ctx: AgentToolContext
-    ): Promise<ToolResult> => {
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
       const erfNumber = input.erfNumber ?? input.erfNo;
       const suburb = input.suburb;
 
@@ -99,7 +99,8 @@ export function createDevelopmentPrecedentTool(
               data: {
                 evidenceTier: 'UPSTREAM_UNAVAILABLE',
                 reason: 'INVALID_PARCEL_IDENTITY',
-                message: 'Both erfNumber and suburb are required to query the building-plan register.',
+                message:
+                  'Both erfNumber and suburb are required to query the building-plan register.',
               },
             },
           ],
@@ -143,7 +144,8 @@ export function createDevelopmentPrecedentTool(
                   toolName: 'development_precedent',
                   capturedAt: result.provenance.retrievedAt,
                   geometryType: 'none',
-                  confidence: result.evidenceTier === 'TIER_1_OFFICIAL_REGISTER' ? 'high' : 'medium',
+                  confidence:
+                    result.evidenceTier === 'TIER_1_OFFICIAL_REGISTER' ? 'high' : 'medium',
                   tier: 1,
                   assertions: [summary],
                 },
@@ -161,13 +163,22 @@ export function createDevelopmentPrecedentTool(
           return {
             content: [
               { type: 'text', text: `Development precedent skipped: ${err.message}` },
-              { type: 'json', data: { evidenceTier: 'UPSTREAM_UNAVAILABLE', reason: err.code, message: err.message } },
+              {
+                type: 'json',
+                data: {
+                  evidenceTier: 'UPSTREAM_UNAVAILABLE',
+                  reason: err.code,
+                  message: err.message,
+                },
+              },
             ],
             evidence: [],
           };
         }
         if (err instanceof DevelopmentPrecedentUpstreamError) {
-          throw new Error(`Development precedent register unavailable (${err.reason}): ${err.message}`);
+          throw new Error(
+            `Development precedent register unavailable (${err.reason}): ${err.message}`
+          );
         }
         throw err;
       }

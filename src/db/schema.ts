@@ -209,4 +209,3 @@ export const inspectionPhotosRelations = relations(inspectionPhotos, ({ one }) =
     references: [fieldInspections.id],
   }),
 }));
-

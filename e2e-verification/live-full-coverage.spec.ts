@@ -174,7 +174,12 @@ function isAzureBenign(status: number, url: string): boolean {
 }
 
 function setupCollectors(page: Page): Collector {
-  const c: Collector = { consoleErrors: [], pageErrors: [], unhandledRejections: [], networkFails: [] };
+  const c: Collector = {
+    consoleErrors: [],
+    pageErrors: [],
+    unhandledRejections: [],
+    networkFails: [],
+  };
   const isBenign = (text: string) =>
     text.includes('Firestore backend. Connection failed') ||
     text.includes('Could not reach Cloud Firestore backend') ||
@@ -189,7 +194,7 @@ function setupCollectors(page: Page): Collector {
     text.includes('API_KEY_HTTP_REFERRER_BLOCKED') ||
     (text.includes('403') && text.includes('/api/maps/')) ||
     (text.includes('503') && text.includes('/api/search')) ||
-    text.includes('can\'t deserialize unregistered class') || // MapLibre vendor worker (benign, map still renders)
+    text.includes("can't deserialize unregistered class") || // MapLibre vendor worker (benign, map still renders)
     text.includes('StructArrayLayout2i4ub8');
   page.on('console', (msg) => {
     const type = msg.type();
@@ -210,7 +215,10 @@ function setupCollectors(page: Page): Collector {
     const status = res.status();
     if (status >= 400) {
       if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
-      const isTile = /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url);
+      const isTile =
+        /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(
+          url
+        );
       if (isTile) return;
       if (isAzureBenign(status, url)) return;
       if (url.includes('/api/search') && status === 503) return;
@@ -231,7 +239,10 @@ async function seedKeys(page: Page, values: Record<string, string>) {
 async function ensureOnSignIn(page: Page) {
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   const email = page.locator('#email');
-  const ready = await email.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false);
+  const ready = await email
+    .waitFor({ state: 'visible', timeout: 8000 })
+    .then(() => true)
+    .catch(() => false);
   if (ready) return;
   const signOut = page.getByRole('button', { name: /Sign Out Session/i });
   if (await signOut.isVisible().catch(() => false)) {
@@ -249,12 +260,15 @@ async function signInViaUi(page: Page, role: Role) {
     capewise_onboarding_completed: 'true',
     capewise_tour_completed: 'true',
     [`capewise_onboarded_${acct.uid}`]: 'true',
-    capewise_browse_mode: role === 'super_admin' ? 'general' : role === 'tenant_admin' ? 'admin' : 'user',
+    capewise_browse_mode:
+      role === 'super_admin' ? 'general' : role === 'tenant_admin' ? 'admin' : 'user',
   });
   await ensureOnSignIn(page);
   await page.fill('#email', acct.email);
   await page.fill('#password', acct.password);
-  const btn = page.getByRole('button', { name: /Initialize Session|Decrypting|Sign In|Log In/i }).first();
+  const btn = page
+    .getByRole('button', { name: /Initialize Session|Decrypting|Sign In|Log In/i })
+    .first();
   await btn.click();
   await page.waitForURL(/\/app/, { timeout: 30000 });
   await page.waitForTimeout(400);
@@ -286,12 +300,22 @@ test.describe('Live full-coverage QA — all routes x all seeder roles', () => {
       test.afterEach(async ({ page }, testInfo) => {
         const title = `${role}_${testInfo.title.replace(/[^a-z0-9]+/gi, '_')}`;
         if (testInfo.status !== 'passed') {
-          await page.screenshot({ path: path.join(REPORT_DIR, `fail_${title}.png`), fullPage: true }).catch(() => {});
+          await page
+            .screenshot({ path: path.join(REPORT_DIR, `fail_${title}.png`), fullPage: true })
+            .catch(() => {});
         }
-        try { fs.writeFileSync(path.join(REPORT_DIR, `collector_${title}.json`), JSON.stringify(collector, null, 2)); } catch {}
-        if (collector.consoleErrors.length) console.log(`[${role}] consoleErrors:`, collector.consoleErrors.slice(0, 4));
-        if (collector.pageErrors.length) console.log(`[${role}] pageErrors:`, collector.pageErrors.slice(0, 4));
-        if (collector.networkFails.length) console.log(`[${role}] networkFails:`, collector.networkFails.slice(0, 6));
+        try {
+          fs.writeFileSync(
+            path.join(REPORT_DIR, `collector_${title}.json`),
+            JSON.stringify(collector, null, 2)
+          );
+        } catch {}
+        if (collector.consoleErrors.length)
+          console.log(`[${role}] consoleErrors:`, collector.consoleErrors.slice(0, 4));
+        if (collector.pageErrors.length)
+          console.log(`[${role}] pageErrors:`, collector.pageErrors.slice(0, 4));
+        if (collector.networkFails.length)
+          console.log(`[${role}] networkFails:`, collector.networkFails.slice(0, 6));
       });
 
       // Public routes are accessible without being on /app/*; still navigate after sign-in to confirm shell.
@@ -308,7 +332,9 @@ test.describe('Live full-coverage QA — all routes x all seeder roles', () => {
 
       for (const r of APP_ROUTES) {
         const allowed = ROLE_ALLOWED[role].has(r.path);
-        test(`${role} — app ${r.label} (${r.path}) ${allowed ? 'loads' : 'is forbidden/redirects'}`, async ({ page }) => {
+        test(`${role} — app ${r.label} (${r.path}) ${allowed ? 'loads' : 'is forbidden/redirects'}`, async ({
+          page,
+        }) => {
           logJourney(role, r.label, `navigate ${r.path} (allowed=${allowed})`);
           await page.goto(`${BASE}${r.path}`, { waitUntil: 'domcontentloaded' });
           await page.waitForTimeout(1000);
@@ -317,15 +343,24 @@ test.describe('Live full-coverage QA — all routes x all seeder roles', () => {
 
           if (!allowed) {
             // Expect redirect to sign-in or a 403/forbidden shell — not a crash.
-            const isRedirected = /\/sign-in/.test(url) || url.includes('forbidden') || url.includes('403');
-            console.log(`[${role}/${r.label}] url=${url} redirected/forbidden=${isRedirected} pageErrors=${collector.pageErrors.length}`);
+            const isRedirected =
+              /\/sign-in/.test(url) || url.includes('forbidden') || url.includes('403');
+            console.log(
+              `[${role}/${r.label}] url=${url} redirected/forbidden=${isRedirected} pageErrors=${collector.pageErrors.length}`
+            );
             expect(hasCrash).toBe(false);
             return;
           }
 
           // Allowed route: shell should render (header present) without crashing.
-          const headerVisible = await page.locator('header').first().isVisible().catch(() => false);
-          console.log(`[${role}/${r.label}] url=${url} headerVisible=${headerVisible} pageErrors=${collector.pageErrors.length}`);
+          const headerVisible = await page
+            .locator('header')
+            .first()
+            .isVisible()
+            .catch(() => false);
+          console.log(
+            `[${role}/${r.label}] url=${url} headerVisible=${headerVisible} pageErrors=${collector.pageErrors.length}`
+          );
           expect(hasCrash).toBe(false);
           // Soft: header should be present for app shell; log if not but don't hard-fail (lazy shells may differ).
           if (!headerVisible) {

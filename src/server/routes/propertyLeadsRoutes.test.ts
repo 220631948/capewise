@@ -63,12 +63,14 @@ type Calls = {
   savePropertyLead: unknown[][];
 };
 
-function makeDeps(opts: {
-  admin?: unknown;
-  db?: unknown;
-  getPropertyLeads?: (...a: any[]) => any;
-  savePropertyLead?: (...a: any[]) => any;
-} = {}) {
+function makeDeps(
+  opts: {
+    admin?: unknown;
+    db?: unknown;
+    getPropertyLeads?: (...a: any[]) => any;
+    savePropertyLead?: (...a: any[]) => any;
+  } = {}
+) {
   const calls: Calls = { getPropertyLeads: [], savePropertyLead: [] };
   const db = opts.db !== undefined ? opts.db : { fake: 'firestore' };
 
@@ -96,7 +98,10 @@ let baseUrl = '';
  * production guard is not involved here; server.ts keeps requireAuth() inline at
  * these same registration sites.
  */
-async function start(deps: PropertyLeadsRouteDependencies, caller: { uid: string; isSuperAdmin: boolean }) {
+async function start(
+  deps: PropertyLeadsRouteDependencies,
+  caller: { uid: string; isSuperAdmin: boolean }
+) {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => {
@@ -106,7 +111,11 @@ async function start(deps: PropertyLeadsRouteDependencies, caller: { uid: string
     const uid = req.header('X-Test-Uid') || caller.uid;
     req.auth = {
       decodedToken: { uid, email: `${uid}@example.test` },
-      identity: { uid, tenantId: 'tenant-a', isSuperAdmin: req.header('X-Test-Super') === '1' ? true : caller.isSuperAdmin },
+      identity: {
+        uid,
+        tenantId: 'tenant-a',
+        isSuperAdmin: req.header('X-Test-Super') === '1' ? true : caller.isSuperAdmin,
+      },
     };
     next();
   });
@@ -148,7 +157,9 @@ test('GET scopes reads to the caller uid and denies elevation by default', async
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), [{ id: 'l1' }]);
     assert.deepEqual(calls.getPropertyLeads, [['PROP-1', { uid: 'u-100', isSuperAdmin: false }]]);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('GET grants super_admin scope only from the resolved identity', async () => {
@@ -158,7 +169,9 @@ test('GET grants super_admin scope only from the resolved identity', async () =>
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 200);
     assert.equal((calls.getPropertyLeads[0] as any[])[1].isSuperAdmin, true);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('GET ignores a caller-supplied identity in the query string', async () => {
@@ -167,8 +180,13 @@ test('GET ignores a caller-supplied identity in the query string', async () => {
   try {
     const res = await get('/api/db/property-leads/PROP-1?uid=u-999&isSuperAdmin=true');
     assert.equal(res.status, 200);
-    assert.deepEqual((calls.getPropertyLeads[0] as any[])[1], { uid: 'u-100', isSuperAdmin: false });
-  } finally { stop(); }
+    assert.deepEqual((calls.getPropertyLeads[0] as any[])[1], {
+      uid: 'u-100',
+      isSuperAdmin: false,
+    });
+  } finally {
+    stop();
+  }
 });
 
 test('GET honors a different token uid taken from the header stub', async () => {
@@ -178,7 +196,9 @@ test('GET honors a different token uid taken from the header stub', async () => 
     const res = await get('/api/db/property-leads/PROP-2', { 'X-Test-Uid': 'u-200' });
     assert.equal(res.status, 200);
     assert.equal((calls.getPropertyLeads[0] as any[])[1].uid, 'u-200');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('GET passes the propertyId through as a string', async () => {
@@ -187,7 +207,9 @@ test('GET passes the propertyId through as a string', async () => {
   try {
     await get('/api/db/property-leads/PROP-WITH-DASHES');
     assert.equal((calls.getPropertyLeads[0] as any[])[0], 'PROP-WITH-DASHES');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('GET returns the service payload verbatim, including an empty array', async () => {
@@ -197,27 +219,41 @@ test('GET returns the service payload verbatim, including an empty array', async
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), []);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('GET surfaces a service failure as 500 with the service message', async () => {
-  const { deps } = makeDeps({ getPropertyLeads: async () => { throw new Error('boom from db'); } });
+  const { deps } = makeDeps({
+    getPropertyLeads: async () => {
+      throw new Error('boom from db');
+    },
+  });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'boom from db' });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('GET falls back to the documented safe message when the error has none', async () => {
-  const { deps } = makeDeps({ getPropertyLeads: async () => { throw {}; } });
+  const { deps } = makeDeps({
+    getPropertyLeads: async () => {
+      throw {};
+    },
+  });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'Failed to fetch property leads.' });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -246,7 +282,9 @@ for (const [name, fixture] of [
 
       assert.deepEqual(calls.getPropertyLeads, [], 'no read may run when the guard fails');
       assert.deepEqual(calls.savePropertyLead, [], 'no write may run when the guard fails');
-    } finally { stop(); }
+    } finally {
+      stop();
+    }
   });
 }
 
@@ -268,7 +306,9 @@ test('POST attributes the lead to the verified token, not the body', async () =>
     assert.equal(item.userUid, 'u-100');
     assert.equal(item.userEmail, 'u-100@example.test');
     assert.ok(!('attacker-uid' in item), 'body-supplied identity must not reach the service');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST uses the header-stubbed token uid when present', async () => {
@@ -279,7 +319,9 @@ test('POST uses the header-stubbed token uid when present', async () => {
     const item = (calls.savePropertyLead[0] as any[])[1];
     assert.equal(item.userUid, 'u-777');
     assert.equal(item.userEmail, 'u-777@example.test');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST applies the original defaults for absent fields', async () => {
@@ -297,7 +339,9 @@ test('POST applies the original defaults for absent fields', async () => {
       notes: '',
       budgetZar: undefined,
     });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST keeps a supplied interestLevel instead of forcing cold', async () => {
@@ -308,7 +352,9 @@ test('POST keeps a supplied interestLevel instead of forcing cold', async () => 
     const item = (calls.savePropertyLead[0] as any[])[1];
     assert.equal(item.interestLevel, 'hot');
     assert.equal(item.notes, 'visit Monday');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST coerces a numeric-string budgetZar with Number()', async () => {
@@ -319,7 +365,9 @@ test('POST coerces a numeric-string budgetZar with Number()', async () => {
     const item = (calls.savePropertyLead[0] as any[])[1];
     assert.equal(item.budgetZar, 1500000);
     assert.equal(typeof item.budgetZar, 'number');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST drops a falsy budgetZar to undefined rather than storing 0', async () => {
@@ -329,12 +377,18 @@ test('POST drops a falsy budgetZar to undefined rather than storing 0', async ()
     await post('/api/db/property-leads/PROP-1', { budgetZar: 0 });
     const zero = (calls.savePropertyLead[0] as any[])[1];
     assert.equal('budgetZar' in zero, true);
-    assert.equal(zero.budgetZar, undefined, 'the original uses a truthiness test, so 0 becomes undefined');
+    assert.equal(
+      zero.budgetZar,
+      undefined,
+      'the original uses a truthiness test, so 0 becomes undefined'
+    );
 
     await post('/api/db/property-leads/PROP-1', { budgetZar: '' });
     const empty = (calls.savePropertyLead[1] as any[])[1];
     assert.equal(empty.budgetZar, undefined);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST forwards a non-numeric budgetZar as NaN (pre-existing, not validated)', async () => {
@@ -342,13 +396,21 @@ test('POST forwards a non-numeric budgetZar as NaN (pre-existing, not validated)
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
     const res = await post('/api/db/property-leads/PROP-1', { budgetZar: 'not-a-number' });
-    assert.equal(res.status, 200, 'the route performs no budgetZar validation, so the request succeeds');
+    assert.equal(
+      res.status,
+      200,
+      'the route performs no budgetZar validation, so the request succeeds'
+    );
     assert.ok(Number.isNaN((calls.savePropertyLead[0] as any[])[1].budgetZar));
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST returns the success envelope with the saved lead', async () => {
-  const { deps } = makeDeps({ savePropertyLead: async (_id: any, item: any) => ({ id: 'lead-9', ...item }) });
+  const { deps } = makeDeps({
+    savePropertyLead: async (_id: any, item: any) => ({ id: 'lead-9', ...item }),
+  });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
@@ -357,27 +419,41 @@ test('POST returns the success envelope with the saved lead', async () => {
     assert.equal(body.success, true);
     assert.equal(body.lead.id, 'lead-9');
     assert.equal(body.lead.clientName, 'Acme');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST surfaces a service failure as 500 with the service message', async () => {
-  const { deps } = makeDeps({ savePropertyLead: async () => { throw new Error('write rejected'); } });
+  const { deps } = makeDeps({
+    savePropertyLead: async () => {
+      throw new Error('write rejected');
+    },
+  });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'write rejected' });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST falls back to the documented safe message when the error has none', async () => {
-  const { deps } = makeDeps({ savePropertyLead: async () => { throw {}; } });
+  const { deps } = makeDeps({
+    savePropertyLead: async () => {
+      throw {};
+    },
+  });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
     const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'Failed to record lead.' });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST with no body at all throws before the try, preserving the original shape', async () => {
@@ -389,10 +465,12 @@ test('POST with no body at all throws before the try, preserving the original sh
     const text = await res.text();
     assert.ok(
       !text.includes('Failed to record lead.'),
-      'the throw happens before the try, so the JSON error contract must NOT be produced',
+      'the throw happens before the try, so the JSON error contract must NOT be produced'
     );
     assert.deepEqual(calls.savePropertyLead, [], 'the write must not have been attempted');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST with an explicit empty JSON body succeeds and applies defaults', async () => {
@@ -402,7 +480,9 @@ test('POST with an explicit empty JSON body succeeds and applies defaults', asyn
     const res = await post('/api/db/property-leads/PROP-1', {});
     assert.equal(res.status, 200);
     assert.equal((calls.savePropertyLead[0] as any[])[1].interestLevel, 'cold');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -440,9 +520,11 @@ test('POSITIVE CONTROL: the scope predicate flags a handler that omits the scope
     assert.equal(
       scopeRegression((calls.getPropertyLeads[0] as any[])[1], 'u-100', false),
       true,
-      'the mutant must actually break the scope contract, or the real scoping test proves nothing',
+      'the mutant must actually break the scope contract, or the real scoping test proves nothing'
     );
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POSITIVE CONTROL: the scope predicate flags a handler that fabricates super_admin', async () => {
@@ -461,9 +543,11 @@ test('POSITIVE CONTROL: the scope predicate flags a handler that fabricates supe
     assert.equal(
       scopeRegression((calls.getPropertyLeads[0] as any[])[1], 'u-100', false),
       true,
-      'the mutant must actually elevate, or the elevation test proves nothing',
+      'the mutant must actually elevate, or the elevation test proves nothing'
     );
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POSITIVE CONTROL: the scope predicate still passes a correct handler (no false alarm)', async () => {
@@ -474,9 +558,11 @@ test('POSITIVE CONTROL: the scope predicate still passes a correct handler (no f
     assert.equal(
       scopeRegression((calls.getPropertyLeads[0] as any[])[1], 'u-100', false),
       false,
-      'the predicate must not flag the real handler, or the controls above would pass for the wrong reason',
+      'the predicate must not flag the real handler, or the controls above would pass for the wrong reason'
     );
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POSITIVE CONTROL: a handler that skips the admin/db guard is detected', async () => {
@@ -498,7 +584,9 @@ test('POSITIVE CONTROL: a handler that skips the admin/db guard is detected', as
     assert.notEqual(
       res.status,
       500,
-      'reaching the query instead of failing closed is exactly what the guard tests forbid',
+      'reaching the query instead of failing closed is exactly what the guard tests forbid'
     );
-  } finally { srv.close(); }
+  } finally {
+    srv.close();
+  }
 });

@@ -24,7 +24,11 @@
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 
 export interface FloodScenarioEvaluation {
-  scenario: '1:50 Year Floodline' | '1:100 Year Floodline' | 'Storm Surge & Sea Level Rise' | 'Stormwater Ponding';
+  scenario:
+    | '1:50 Year Floodline'
+    | '1:100 Year Floodline'
+    | 'Storm Surge & Sea Level Rise'
+    | 'Stormwater Ponding';
   riskTier: 'HIGH' | 'MODERATE' | 'LOW' | 'NEGLIGIBLE';
   inundationProbabilityAnnual: number; // e.g. 0.02 for 1:50, 0.01 for 1:100
   estimatedWaterDepthMeters?: number;
@@ -81,7 +85,12 @@ export class FloodRiskService {
     let risk50: FloodScenarioEvaluation['riskTier'] = 'LOW';
     if (hasAuthoritativeIntersection50yr) {
       risk50 = 'HIGH';
-    } else if (elevationMetersAmsl !== null && elevationMetersAmsl < 3.0 && distanceToWatercourseMeters !== null && distanceToWatercourseMeters < 100) {
+    } else if (
+      elevationMetersAmsl !== null &&
+      elevationMetersAmsl < 3.0 &&
+      distanceToWatercourseMeters !== null &&
+      distanceToWatercourseMeters < 100
+    ) {
       risk50 = 'MODERATE';
     }
 
@@ -141,7 +150,8 @@ export class FloodRiskService {
         riskTier: riskSurge,
         inundationProbabilityAnnual: 0.05,
         isAuthoritativeCadastralIntersection: false,
-        sourceDataset: 'Western Cape Coastal Setback Line Atlas & CoCT Coastal Management Programme',
+        sourceDataset:
+          'Western Cape Coastal Setback Line Atlas & CoCT Coastal Management Programme',
         notes:
           distanceToCoastMeters !== null && distanceToCoastMeters < 500
             ? `Within 500m coastal buffer (${distanceToCoastMeters.toFixed(0)}m). Wave runup risk modeled at elevation ${elevationMetersAmsl ?? 'unknown'}m.`
@@ -160,9 +170,16 @@ export class FloodRiskService {
     ];
 
     let overallRisk: ParcelFloodRiskReport['overallFloodRiskTier'] = 'LOW';
-    if (hasAuthoritativeIntersection50yr || (hasAuthoritativeIntersection100yr && riskSurge === 'HIGH')) {
+    if (
+      hasAuthoritativeIntersection50yr ||
+      (hasAuthoritativeIntersection100yr && riskSurge === 'HIGH')
+    ) {
       overallRisk = 'CRITICAL';
-    } else if (hasAuthoritativeIntersection100yr || riskSurge === 'HIGH' || (risk100 === 'MODERATE' && riskPonding === 'HIGH')) {
+    } else if (
+      hasAuthoritativeIntersection100yr ||
+      riskSurge === 'HIGH' ||
+      (risk100 === 'MODERATE' && riskPonding === 'HIGH')
+    ) {
       overallRisk = 'HIGH';
     } else if (risk100 === 'MODERATE' || riskSurge === 'MODERATE' || riskPonding === 'HIGH') {
       overallRisk = 'MODERATE';

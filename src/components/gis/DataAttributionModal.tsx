@@ -70,7 +70,7 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
     attribution: 'Contains data from City of Cape Town Open Data Portal.',
     termsUrl: 'https://odp-cctegis.opendata.arcgis.com/',
     commercialStatus: 'Open Gov',
-    note: 'Municipal property rates calculations are estimates based on the 2026/2027 CoCT budget tariff framework and do not replace official municipal valuation certificates. Commercial clearance with the City of Cape Town is verified separately.'
+    note: 'Municipal property rates calculations are estimates based on the 2026/2027 CoCT budget tariff framework and do not replace official municipal valuation certificates. Commercial clearance with the City of Cape Town is verified separately.',
   },
   {
     provider: 'Western Cape Government',
@@ -79,16 +79,17 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
     attribution: 'Western Cape Government Spatial Data Directory.',
     termsUrl: 'https://gis.westerncape.gov.za/',
     commercialStatus: 'Open Gov',
-    note: 'Dataset redistribution terms vary by custodian; verify commercial licensing before external syndication.'
+    note: 'Dataset redistribution terms vary by custodian; verify commercial licensing before external syndication.',
   },
   {
     provider: 'OpenStreetMap Contributors',
     dataset: 'Transport Network, Bus Stops, Stations & Amenities',
     license: 'ODbL 1.0 (Open Database License)',
-    attribution: '© OpenStreetMap contributors. OSM data is available under the Open Database License.',
+    attribution:
+      '© OpenStreetMap contributors. OSM data is available under the Open Database License.',
     termsUrl: 'https://www.openstreetmap.org/copyright',
     commercialStatus: 'Permitted',
-    note: 'Derived road geometries and transit stops require attribution and share-alike under the Open Database License.'
+    note: 'Derived road geometries and transit stops require attribution and share-alike under the Open Database License.',
   },
   {
     provider: 'Open-Meteo',
@@ -97,16 +98,17 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
     attribution: 'Weather data by Open-Meteo.com (CC BY 4.0).',
     termsUrl: 'https://open-meteo.com/en/licence',
     commercialStatus: 'Permitted',
-    note: 'Open-Meteo free API tier permits non-commercial use only; commercial deployment requires an Open-Meteo Commercial Plan.'
+    note: 'Open-Meteo free API tier permits non-commercial use only; commercial deployment requires an Open-Meteo Commercial Plan.',
   },
   {
     provider: 'European Space Agency (ESA) / Copernicus',
     dataset: 'Sentinel-2 MSI Level-2A 10m Surface Reflectance & NDVI',
     license: 'Copernicus Open Access / CC BY 4.0',
-    attribution: 'Contains modified Copernicus Sentinel data (ESA) via Element84 Earth Search STAC.',
+    attribution:
+      'Contains modified Copernicus Sentinel data (ESA) via Element84 Earth Search STAC.',
     termsUrl: 'https://sentinels.copernicus.eu/web/sentinel/terms-conditions',
     commercialStatus: 'Open Gov',
-    note: 'Copernicus Sentinel satellite data is provided free, full, and open to the public under the European Union Copernicus programme.'
+    note: 'Copernicus Sentinel satellite data is provided free, full, and open to the public under the European Union Copernicus programme.',
   },
   {
     provider: 'NASA EOSDIS FIRMS',
@@ -115,7 +117,7 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
     attribution: 'NASA FIRMS (EOSDIS) / CSIR Advanced Fire Information System (AFIS).',
     termsUrl: 'https://earthdata.nasa.gov/firms',
     commercialStatus: 'Public Domain',
-    note: 'We acknowledge the use of data from NASA Fire Information for Resource Management System (FIRMS).'
+    note: 'We acknowledge the use of data from NASA Fire Information for Resource Management System (FIRMS).',
   },
   {
     provider: 'U.S. Geological Survey (USGS)',
@@ -123,16 +125,17 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
     license: 'US Government Public Domain',
     attribution: 'Data courtesy of U.S. Geological Survey & Council for Geoscience.',
     termsUrl: 'https://earthquake.usgs.gov/earthquakes/feed/',
-    commercialStatus: 'Public Domain'
+    commercialStatus: 'Public Domain',
   },
   {
     provider: 'Esri / ArcGIS Online',
     dataset: 'World Imagery Satellite Basemap',
     license: 'Esri Master Agreement (Public Basemap)',
-    attribution: 'Powered by Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community.',
+    attribution:
+      'Powered by Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community.',
     termsUrl: 'https://www.esri.com/en-us/legal/terms/full-master-agreement',
-    commercialStatus: 'Permitted'
-  }
+    commercialStatus: 'Permitted',
+  },
 ];
 
 export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOpen, onClose }) => {
@@ -160,7 +163,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
       className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/75 p-4 backdrop-blur-xs"
     >
       <div
-        onClick={e => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
         className="relative flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900"
       >
         {/* Header */}
@@ -170,7 +173,10 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h2 id="attribution-title" className="text-base font-semibold text-surface-900 dark:text-surface-50">
+              <h2
+                id="attribution-title"
+                className="text-base font-semibold text-surface-900 dark:text-surface-50"
+              >
                 Data Provenance & Statutory Attribution
               </h2>
               <p className="text-xs text-surface-500">
@@ -195,7 +201,11 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
             <div className="space-y-1">
               <p className="font-semibold">Statutory Advisory Notice</p>
               <p className="leading-relaxed opacity-90">
-                CapeWise GIS aggregates data from official municipal, provincial, and global open sources for intelligence and analysis purposes. While rigorous geometric and topological validations are applied, spatial outputs do not constitute official statutory planning permissions, land survey certificates, or binding legal rates determinations.
+                CapeWise GIS aggregates data from official municipal, provincial, and global open
+                sources for intelligence and analysis purposes. While rigorous geometric and
+                topological validations are applied, spatial outputs do not constitute official
+                statutory planning permissions, land survey certificates, or binding legal rates
+                determinations.
               </p>
             </div>
           </div>

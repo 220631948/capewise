@@ -41,10 +41,7 @@
 
 export type SolarCrs = 'EPSG:4326' | 'EPSG:32734';
 
-export type GeometryProvenance =
-  | 'USER_AUTHORED'
-  | 'DEMO_FIXTURE_SPATIAL'
-  | 'CADASTRE_DERIVED';
+export type GeometryProvenance = 'USER_AUTHORED' | 'DEMO_FIXTURE_SPATIAL' | 'CADASTRE_DERIVED';
 
 export type Position2D = [longitude: number, latitude: number];
 

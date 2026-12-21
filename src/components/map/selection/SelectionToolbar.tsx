@@ -71,7 +71,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
   onModeChange,
   onClear,
   className,
-  disabled
+  disabled,
 }) => {
   return (
     <div
@@ -166,7 +166,14 @@ interface ModeButtonProps {
   onActivate: () => void;
 }
 
-const ModeButton: React.FC<ModeButtonProps> = ({ active, disabled, icon: Icon, label, kbd, onActivate }) => {
+const ModeButton: React.FC<ModeButtonProps> = ({
+  active,
+  disabled,
+  icon: Icon,
+  label,
+  kbd,
+  onActivate,
+}) => {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();

@@ -31,15 +31,37 @@ import type { ReportSealRecord, PublicVerificationResult } from '@/services/repo
 // ---------------------------------------------------------------------------
 
 const PDF_BYTES_V1 = new Uint8Array([
-  0x25, 0x50, 0x44, 0x46, // %PDF
-  0x31, 0x2e, 0x34, 0x0d, 0x0a, // 1.4\r\n
-  0x25, 0xe2, 0xe3, 0xcf, 0xd3, // binary comment
+  0x25,
+  0x50,
+  0x44,
+  0x46, // %PDF
+  0x31,
+  0x2e,
+  0x34,
+  0x0d,
+  0x0a, // 1.4\r\n
+  0x25,
+  0xe2,
+  0xe3,
+  0xcf,
+  0xd3, // binary comment
 ]);
 
 const PDF_BYTES_V2 = new Uint8Array([
-  0x25, 0x50, 0x44, 0x46, // %PDF (same header)
-  0x31, 0x2e, 0x35, 0x0d, 0x0a, // 1.5\r\n (different version = different bytes)
-  0x25, 0xe2, 0xe3, 0xcf, 0xd3,
+  0x25,
+  0x50,
+  0x44,
+  0x46, // %PDF (same header)
+  0x31,
+  0x2e,
+  0x35,
+  0x0d,
+  0x0a, // 1.5\r\n (different version = different bytes)
+  0x25,
+  0xe2,
+  0xe3,
+  0xcf,
+  0xd3,
 ]);
 
 const CANONICAL_PAYLOAD = {
@@ -192,14 +214,8 @@ describe('PBI-042 AC-042-03: Canonical JSON mismatch', () => {
       PDF_BYTES_V1
     );
     assert.ok(record.canonicalJson, 'canonicalJson must be present');
-    assert.ok(
-      record.canonicalJson.includes('1029'),
-      'canonicalJson must contain the erf number'
-    );
-    assert.ok(
-      record.canonicalJson.includes('SR1'),
-      'canonicalJson must contain the zoning code'
-    );
+    assert.ok(record.canonicalJson.includes('1029'), 'canonicalJson must contain the erf number');
+    assert.ok(record.canonicalJson.includes('SR1'), 'canonicalJson must contain the zoning code');
   });
 
   it('altering canonical JSON changes the record id (digest mismatch detectable)', () => {
@@ -280,7 +296,10 @@ describe('PBI-042 AC-042-05: No PII leaked to unauthorized recipient', () => {
     // PII fields that must NOT be present
     assert.ok(!('tenantId' in result), 'tenantId must not be in public result');
     assert.ok(!('registeredOwner' in result), 'registeredOwner must not be in public result');
-    assert.ok(!('coordinates' in result) || result.coordinates === undefined, 'coordinates must not leak precise location');
+    assert.ok(
+      !('coordinates' in result) || result.coordinates === undefined,
+      'coordinates must not leak precise location'
+    );
     assert.ok(result.status === 'verified', 'status must be verified for valid seal');
   });
 });
@@ -306,10 +325,7 @@ describe('PBI-042 AC-042-06: Separate claim fields on verification result', () =
     assert.ok(result.integrityClaim, 'integrityClaim must be present');
     assert.ok(result.issuerAuthenticityClaim, 'issuerAuthenticityClaim must be present');
     assert.ok(result.sourceTruthClaim, 'sourceTruthClaim must be present');
-    assert.ok(
-      result.professionalApprovalClaim,
-      'professionalApprovalClaim must be present'
-    );
+    assert.ok(result.professionalApprovalClaim, 'professionalApprovalClaim must be present');
 
     // Each claim must be a non-empty string
     assert.ok(typeof result.integrityClaim === 'string' && result.integrityClaim.length > 0);
@@ -317,9 +333,7 @@ describe('PBI-042 AC-042-06: Separate claim fields on verification result', () =
       typeof result.issuerAuthenticityClaim === 'string' &&
         result.issuerAuthenticityClaim.length > 0
     );
-    assert.ok(
-      typeof result.sourceTruthClaim === 'string' && result.sourceTruthClaim.length > 0
-    );
+    assert.ok(typeof result.sourceTruthClaim === 'string' && result.sourceTruthClaim.length > 0);
     assert.ok(
       typeof result.professionalApprovalClaim === 'string' &&
         result.professionalApprovalClaim.length > 0

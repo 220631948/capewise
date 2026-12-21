@@ -134,7 +134,7 @@ describe('PBI-047: Cape Town Bounding Box & URL Construction (Decision D-19)', (
     assert.doesNotThrow(() => validateCapeTownCoordinates(-33.9249, 18.4241)); // City Bowl
     assert.doesNotThrow(() => validateCapeTownCoordinates(-33.8943, 18.6294)); // Bellville
     assert.doesNotThrow(() => validateCapeTownCoordinates(-34.0757, 18.8433)); // Somerset West
-    assert.doesNotThrow(() => validateCapeTownCoordinates(-34.1350, 18.3550)); // Simon's Town
+    assert.doesNotThrow(() => validateCapeTownCoordinates(-34.135, 18.355)); // Simon's Town
   });
 
   it('rejects coordinates outside the Cape Town bounding box (-34.5 to -33.5 lat, 18.2 to 19.2 lon)', () => {
@@ -192,7 +192,10 @@ describe('PBI-047: Golden Benchmark Fixtures & Solar Profile Accuracy', () => {
     assert.equal(dataset.monthlyAggregates.length, 12);
 
     // Cape Town expected annual total is ~1800-2000 kWh/m2/year
-    assert.ok(dataset.annualGhKwhM2 >= 1800 && dataset.annualGhKwhM2 <= 2000, `Annual G(h) ${dataset.annualGhKwhM2} out of expected range`);
+    assert.ok(
+      dataset.annualGhKwhM2 >= 1800 && dataset.annualGhKwhM2 <= 2000,
+      `Annual G(h) ${dataset.annualGhKwhM2} out of expected range`
+    );
     assert.equal(dataset.annualGhKwhM2, 1885.0);
   });
 
@@ -245,17 +248,14 @@ describe('PBI-047: Golden Benchmark Fixtures & Solar Profile Accuracy', () => {
 describe('PBI-047: Zero Synthetic Fallback & Error Handling', () => {
   it('fails closed with explicit NO_METEOROLOGICAL_DATA when offline and no fixture exists', async () => {
     // Unseen coordinate inside Cape Town with no fixture
-    await assert.rejects(
-      async () => {
-        await fetchPvgisTmy({
-          lat: -34.1500,
-          lon: 18.4500,
-          offlineOnly: true,
-          fixturesDir: FIXTURES_DIR,
-        });
-      },
-      /NO_METEOROLOGICAL_DATA/
-    );
+    await assert.rejects(async () => {
+      await fetchPvgisTmy({
+        lat: -34.15,
+        lon: 18.45,
+        offlineOnly: true,
+        fixturesDir: FIXTURES_DIR,
+      });
+    }, /NO_METEOROLOGICAL_DATA/);
   });
 
   it('recovers using last-known-good cache upon network failure (Decision D-21)', async () => {
@@ -291,16 +291,13 @@ describe('PBI-047: Zero Synthetic Fallback & Error Handling', () => {
       throw new Error('ETIMEDOUT: Connection timed out');
     };
 
-    await assert.rejects(
-      async () => {
-        await fetchPvgisTmy({
-          lat: -34.1800,
-          lon: 18.5200,
-          fetchFn: failingFetch as any,
-          fixturesDir: '/dev/null',
-        });
-      },
-      /NO_METEOROLOGICAL_DATA/
-    );
+    await assert.rejects(async () => {
+      await fetchPvgisTmy({
+        lat: -34.18,
+        lon: 18.52,
+        fetchFn: failingFetch as any,
+        fixturesDir: '/dev/null',
+      });
+    }, /NO_METEOROLOGICAL_DATA/);
   });
 });

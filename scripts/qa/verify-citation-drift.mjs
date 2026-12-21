@@ -81,14 +81,20 @@ const ADAPTERS = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'];
  * Accepts a decimal suffix, because `AGENTS.md §18.10` exists and is equally dead.
  */
 const NUMBERED_CITE = new RegExp(
-  '(' + ADAPTERS.map((f) => f.replace('.', '\\.')).join('|') + ')' +
-    '`?' + String.raw`\s*(§|&sect;)\s*\d+(\.\d+)*`,
+  '(' +
+    ADAPTERS.map((f) => f.replace('.', '\\.')).join('|') +
+    ')' +
+    '`?' +
+    String.raw`\s*(§|&sect;)\s*\d+(\.\d+)*`
 );
 
 /** Heading-name cite: `AGENTS.md, "Git workflow"` or `AGENTS.md` "Git workflow". */
 const HEADING_CITE = new RegExp(
-  '(' + ADAPTERS.map((f) => f.replace('.', '\\.')).join('|') + ')' +
-    '`?' + String.raw`\s*,?\s*"([^"\n]{3,80})"`,
+  '(' +
+    ADAPTERS.map((f) => f.replace('.', '\\.')).join('|') +
+    ')' +
+    '`?' +
+    String.raw`\s*,?\s*"([^"\n]{3,80})"`
 );
 
 /** Paths exempt by design, each with the reason written beside it. */
@@ -122,7 +128,11 @@ function trackedHits(pattern) {
     .map((line) => {
       const first = line.indexOf(':');
       const second = line.indexOf(':', first + 1);
-      return { file: line.slice(0, first), line: Number(line.slice(first + 1, second)), text: line.slice(second + 1) };
+      return {
+        file: line.slice(0, first),
+        line: Number(line.slice(first + 1, second)),
+        text: line.slice(second + 1),
+      };
     })
     .filter((hit) => !hit.file.includes('\0'));
 }
@@ -158,8 +168,14 @@ console.log(`Check 1/3 - dead numbered cites across tracked files`);
 console.log(`  ${numbered.length} violating, ${allowlisted.length} allowlisted by design\n`);
 if (numbered.length > 0) {
   failed = true;
-  report('dead numbered-section cite(s)', numbered, (h) => `${h.file}:${h.line}  ${h.text.trim().slice(0, 100)}`);
-  console.log('\n  Resolve by naming the heading, e.g. `AGENTS.md, "Quality gates"`. Never reintroduce a number.\n');
+  report(
+    'dead numbered-section cite(s)',
+    numbered,
+    (h) => `${h.file}:${h.line}  ${h.text.trim().slice(0, 100)}`
+  );
+  console.log(
+    '\n  Resolve by naming the heading, e.g. `AGENTS.md, "Quality gates"`. Never reintroduce a number.\n'
+  );
 }
 
 // ---------------------------------------------------------------- check 2
@@ -180,11 +196,19 @@ for (const hit of headingHits) {
   }
 }
 console.log(`Check 2/3 - dead heading-name cites`);
-console.log(`  ${headingHits.length} heading cite(s) found, ${deadHeadings.length} resolve to no heading\n`);
+console.log(
+  `  ${headingHits.length} heading cite(s) found, ${deadHeadings.length} resolve to no heading\n`
+);
 if (deadHeadings.length > 0) {
   failed = true;
-  report('dead heading-name cite(s)', deadHeadings, (h) => `${h.file}:${h.line}  "${h.cited}" absent from ${h.adapter}`);
-  console.log('\n  Either restore the heading or cite one that exists. A renamed heading is a dead cite.\n');
+  report(
+    'dead heading-name cite(s)',
+    deadHeadings,
+    (h) => `${h.file}:${h.line}  "${h.cited}" absent from ${h.adapter}`
+  );
+  console.log(
+    '\n  Either restore the heading or cite one that exists. A renamed heading is a dead cite.\n'
+  );
 }
 
 // ---------------------------------------------------------------- check 3

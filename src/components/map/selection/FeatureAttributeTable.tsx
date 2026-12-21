@@ -100,7 +100,10 @@ const HeaderCell: React.FC<{
       if (!dragState.current) return;
       const next = Math.min(
         MAX_COLUMN_WIDTH,
-        Math.max(MIN_COLUMN_WIDTH, dragState.current.startWidth + (moveEvent.clientX - dragState.current.startX))
+        Math.max(
+          MIN_COLUMN_WIDTH,
+          dragState.current.startWidth + (moveEvent.clientX - dragState.current.startX)
+        )
       );
       onResize(column.name, next);
     };
@@ -129,7 +132,12 @@ const HeaderCell: React.FC<{
         title={`Sort by ${column.name}`}
       >
         <span className="truncate">{column.name}</span>
-        {isSorted && (sortDirection === 'asc' ? <ArrowUp className="h-3 w-3 shrink-0" /> : <ArrowDown className="h-3 w-3 shrink-0" />)}
+        {isSorted &&
+          (sortDirection === 'asc' ? (
+            <ArrowUp className="h-3 w-3 shrink-0" />
+          ) : (
+            <ArrowDown className="h-3 w-3 shrink-0" />
+          ))}
       </button>
       <span
         role="separator"
@@ -188,7 +196,8 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
   }, [filtered, sortField, sortDirection, columns]);
 
   const totalWidth = useMemo(
-    () => columns.reduce((sum, column) => sum + (columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH), 0),
+    () =>
+      columns.reduce((sum, column) => sum + (columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH), 0),
     [columns, columnWidths]
   );
 
@@ -213,11 +222,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
     setColumnWidths((prev) => ({ ...prev, [field]: width }));
   };
 
-  const handleRowClick = (
-    event: React.MouseEvent,
-    feature: GeoJSON.Feature,
-    index: number
-  ) => {
+  const handleRowClick = (event: React.MouseEvent, feature: GeoJSON.Feature, index: number) => {
     if (event.shiftKey && lastClickedIndex !== null) {
       const start = Math.min(lastClickedIndex, index);
       const end = Math.max(lastClickedIndex, index);
@@ -254,7 +259,9 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-700">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Attribute table</h2>
+          <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+            Attribute table
+          </h2>
           <span className="rounded-full bg-surface-200 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-surface-700 dark:bg-surface-700 dark:text-surface-200">
             {sorted.length} of {features?.length ?? 0}
           </span>
@@ -266,7 +273,9 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <label htmlFor="attribute-table-search" className="sr-only">Search features</label>
+          <label htmlFor="attribute-table-search" className="sr-only">
+            Search features
+          </label>
           <div className="relative">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-surface-400" />
             <input
@@ -315,14 +324,21 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
       {features === null ? (
         <p className="p-4 text-xs text-surface-500">Loading features…</p>
       ) : features.length === 0 ? (
-        <p className="p-4 text-xs text-surface-500">No selectable vector features are loaded. Enable a vector layer.</p>
+        <p className="p-4 text-xs text-surface-500">
+          No selectable vector features are loaded. Enable a vector layer.
+        </p>
       ) : sorted.length === 0 ? (
         <p className="p-4 text-xs text-surface-500">
           No features match the current search{isCitywide ? '' : ' and geographic scope'}.
         </p>
       ) : (
         <div ref={scrollRef} className="flex-1 overflow-auto">
-          <div style={{ width: totalWidth, minWidth: '100%' }} role="grid" aria-rowcount={sorted.length} aria-colcount={columns.length}>
+          <div
+            style={{ width: totalWidth, minWidth: '100%' }}
+            role="grid"
+            aria-rowcount={sorted.length}
+            aria-colcount={columns.length}
+          >
             <div role="row" className="sticky top-0 z-10 flex">
               {columns.map((column) => (
                 <HeaderCell
@@ -370,9 +386,15 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
                         role="gridcell"
                         className="shrink-0 truncate border-r border-surface-100 px-2 py-1.5 dark:border-surface-800"
                         style={{ width: columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH }}
-                        title={props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
+                        title={
+                          props[column.name] === null || props[column.name] === undefined
+                            ? ''
+                            : String(props[column.name])
+                        }
                       >
-                        {props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
+                        {props[column.name] === null || props[column.name] === undefined
+                          ? ''
+                          : String(props[column.name])}
                       </div>
                     ))}
                   </div>

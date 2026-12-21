@@ -47,14 +47,17 @@
  * ============================================================
  */
 
-import type { 
-  DossierEvaluationPayload, 
-  DossierGenerationResponse, 
+import type {
+  DossierEvaluationPayload,
+  DossierGenerationResponse,
   CryptographicVerificationCertificate,
-  DossierMetadata 
+  DossierMetadata,
 } from '@/types/dossier';
 import type { HousingSuitabilityScore, HousingSuitabilityWeights } from '@/types/planning';
-import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
+import {
+  HousingSuitabilityService,
+  DEFAULT_HOUSING_WEIGHTS,
+} from '@/services/planning/HousingSuitabilityService';
 import { ErfRecord } from '@/types/spatial';
 
 export class SuitabilityDossierService {
@@ -82,7 +85,10 @@ export class SuitabilityDossierService {
         }
       }
     } catch (err) {
-      console.warn('[SuitabilityDossierService] Server evaluation failed, using deterministic local engine:', err);
+      console.warn(
+        '[SuitabilityDossierService] Server evaluation failed, using deterministic local engine:',
+        err
+      );
     }
 
     const valuationZar = payload.valuationZar || 3500000;

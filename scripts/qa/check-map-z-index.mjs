@@ -104,7 +104,9 @@ if (update) {
     counts: Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b))),
   };
   fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(payload, null, 2)}\n`);
-  console.log(`map-z-index: baseline written with ${Object.keys(counts).length} file(s), ${Object.values(counts).reduce((a, b) => a + b, 0)} offender(s)`);
+  console.log(
+    `map-z-index: baseline written with ${Object.keys(counts).length} file(s), ${Object.values(counts).reduce((a, b) => a + b, 0)} offender(s)`
+  );
   process.exit(0);
 }
 
@@ -137,13 +139,19 @@ const total = Object.values(counts).reduce((a, b) => a + b, 0);
 console.log(`map-z-index: ${total} raw z-index use(s) in ${Object.keys(counts).length} file(s)`);
 
 if (added.length > 0) {
-  console.error(`\nFAIL: ${added.length} file(s) added raw z-index above baseline. Use z-[var(--z-*)] instead:`);
-  for (const entry of added) console.error(`  ${entry.file}: ${entry.count} now, baseline ${entry.allowed}`);
+  console.error(
+    `\nFAIL: ${added.length} file(s) added raw z-index above baseline. Use z-[var(--z-*)] instead:`
+  );
+  for (const entry of added)
+    console.error(`  ${entry.file}: ${entry.count} now, baseline ${entry.allowed}`);
   process.exit(1);
 }
 if (removed.length > 0) {
-  console.error(`\nFAIL: baseline is stale (file improved). Run: node scripts/qa/check-map-z-index.mjs --update-baseline`);
-  for (const entry of removed) console.error(`  ${entry.file}: ${entry.count} now, baseline ${entry.allowed}`);
+  console.error(
+    `\nFAIL: baseline is stale (file improved). Run: node scripts/qa/check-map-z-index.mjs --update-baseline`
+  );
+  for (const entry of removed)
+    console.error(`  ${entry.file}: ${entry.count} now, baseline ${entry.allowed}`);
   process.exit(1);
 }
 console.log('map-z-index: PASS (no new raw z-index; baseline is current)');

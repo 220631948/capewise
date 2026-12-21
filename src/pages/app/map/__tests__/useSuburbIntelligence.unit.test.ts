@@ -40,7 +40,11 @@ const EXPECTED_INITIAL = {
   crimeCategory: 'burglary',
 };
 
-function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useSuburbIntelligence>) => void }) {
+function Probe({
+  onRender,
+}: {
+  onRender?: (hook: ReturnType<typeof useSuburbIntelligence>) => void;
+}) {
   const hook = useSuburbIntelligence();
   onRender?.(hook);
   return React.createElement('pre', null, JSON.stringify(hook));
@@ -48,7 +52,10 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useSuburbInte
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement) => Promise<void>;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',
@@ -147,7 +154,11 @@ describe('useSuburbIntelligence (Slice 1, Stage 1 commit 4)', () => {
         'setter identity must stay stable across renders'
       );
       assert.strictEqual(last.showProjectPulse, true, 'untouched slots keep defaults');
-      assert.strictEqual(last.suburbChoroplethMetric, 'medianValueZar', 'untouched slots keep defaults');
+      assert.strictEqual(
+        last.suburbChoroplethMetric,
+        'medianValueZar',
+        'untouched slots keep defaults'
+      );
     });
   });
 });

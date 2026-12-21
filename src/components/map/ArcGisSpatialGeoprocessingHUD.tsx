@@ -75,23 +75,23 @@
  */
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { 
-  Compass, 
-  Layers, 
-  Building2, 
-  FileSpreadsheet, 
+import {
+  Compass,
+  Layers,
+  Building2,
+  FileSpreadsheet,
   Download,
   X,
-  GraduationCap, 
-  HeartPulse, 
-  ShieldAlert, 
-  Train, 
-  Trees, 
+  GraduationCap,
+  HeartPulse,
+  ShieldAlert,
+  Train,
+  Trees,
   Briefcase,
   Maximize2,
   Minimize2,
   Sliders,
-  Check
+  Check,
 } from 'lucide-react';
 import booleanIntersects from '@turf/boolean-intersects';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
@@ -101,7 +101,10 @@ import { point, polygon } from '@turf/helpers';
 import turfBuffer from '@turf/buffer';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
+import {
+  CADASTRE_PARCELS_STORE,
+  CadastreParcelRecord,
+} from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 
@@ -127,41 +130,49 @@ export interface AmenityMatrixSummary {
 // Statutory Reference POIs for Cape Town Metro
 const METRO_AMENITY_BENCHMARKS = [
   // Schools & Education
-  { name: 'South Peninsula High School', category: 'school', coordinates: [18.4740, -34.0565] },
-  { name: 'Cafda Primary School', category: 'school', coordinates: [18.4710, -34.0592] },
-  { name: 'Gardens Commercial High School', category: 'school', coordinates: [18.4130, -33.9310] },
-  { name: 'Bishops Diocesan College', category: 'school', coordinates: [18.4820, -33.9640] },
-  { name: 'Camps Bay High School', category: 'school', coordinates: [18.3840, -33.9550] },
-  { name: 'Woodstock Primary School', category: 'school', coordinates: [18.4490, -33.9280] },
-  { name: 'Claremont High School', category: 'school', coordinates: [18.4680, -33.9820] },
+  { name: 'South Peninsula High School', category: 'school', coordinates: [18.474, -34.0565] },
+  { name: 'Cafda Primary School', category: 'school', coordinates: [18.471, -34.0592] },
+  { name: 'Gardens Commercial High School', category: 'school', coordinates: [18.413, -33.931] },
+  { name: 'Bishops Diocesan College', category: 'school', coordinates: [18.482, -33.964] },
+  { name: 'Camps Bay High School', category: 'school', coordinates: [18.384, -33.955] },
+  { name: 'Woodstock Primary School', category: 'school', coordinates: [18.449, -33.928] },
+  { name: 'Claremont High School', category: 'school', coordinates: [18.468, -33.982] },
 
   // Healthcare & Clinics
-  { name: 'Retreat Community Health Centre', category: 'hospital', coordinates: [18.4760, -34.0540] },
-  { name: 'Groote Schuur Academic Hospital', category: 'hospital', coordinates: [18.4625, -33.9415] },
-  { name: 'Christiaan Barnard Memorial Hospital', category: 'hospital', coordinates: [18.4210, -33.9180] },
-  { name: 'Claremont Medical Clinic', category: 'hospital', coordinates: [18.4660, -33.9850] },
-  { name: 'Camps Bay Clinic', category: 'hospital', coordinates: [18.3790, -33.9520] },
+  { name: 'Retreat Community Health Centre', category: 'hospital', coordinates: [18.476, -34.054] },
+  {
+    name: 'Groote Schuur Academic Hospital',
+    category: 'hospital',
+    coordinates: [18.4625, -33.9415],
+  },
+  {
+    name: 'Christiaan Barnard Memorial Hospital',
+    category: 'hospital',
+    coordinates: [18.421, -33.918],
+  },
+  { name: 'Claremont Medical Clinic', category: 'hospital', coordinates: [18.466, -33.985] },
+  { name: 'Camps Bay Clinic', category: 'hospital', coordinates: [18.379, -33.952] },
 
   // Police & Public Safety
-  { name: 'Steenberg Police Station', category: 'police', coordinates: [18.4790, -34.0620] },
-  { name: 'Cape Town Central SAPS', category: 'police', coordinates: [18.4230, -33.9260] },
-  { name: 'Woodstock Police Station', category: 'police', coordinates: [18.4520, -33.9310] },
-  { name: 'Claremont SAPS', category: 'police', coordinates: [18.4640, -33.9810] },
-  { name: 'Camps Bay SAPS Station', category: 'police', coordinates: [18.3780, -33.9500] },
+  { name: 'Steenberg Police Station', category: 'police', coordinates: [18.479, -34.062] },
+  { name: 'Cape Town Central SAPS', category: 'police', coordinates: [18.423, -33.926] },
+  { name: 'Woodstock Police Station', category: 'police', coordinates: [18.452, -33.931] },
+  { name: 'Claremont SAPS', category: 'police', coordinates: [18.464, -33.981] },
+  { name: 'Camps Bay SAPS Station', category: 'police', coordinates: [18.378, -33.95] },
 
   // Transit & Commuter Rail
   { name: 'Retreat Railway Station', category: 'transit', coordinates: [18.4735, -34.0555] },
-  { name: 'Cape Town Central Station', category: 'transit', coordinates: [18.4255, -33.9220] },
-  { name: 'Woodstock Railway Station', category: 'transit', coordinates: [18.4460, -33.9260] },
-  { name: 'Claremont Transit Interchange', category: 'transit', coordinates: [18.4655, -33.9830] },
-  { name: 'MyCiTi Camps Bay Station', category: 'transit', coordinates: [18.3770, -33.9515] },
+  { name: 'Cape Town Central Station', category: 'transit', coordinates: [18.4255, -33.922] },
+  { name: 'Woodstock Railway Station', category: 'transit', coordinates: [18.446, -33.926] },
+  { name: 'Claremont Transit Interchange', category: 'transit', coordinates: [18.4655, -33.983] },
+  { name: 'MyCiTi Camps Bay Station', category: 'transit', coordinates: [18.377, -33.9515] },
 
   // Parks & Public Open Space
-  { name: 'Princess Vlei Nature Reserve', category: 'park', coordinates: [18.4820, -34.0480] },
-  { name: 'Company Gardens Historic Park', category: 'park', coordinates: [18.4180, -33.9270] },
-  { name: 'Arderne Gardens Sanctuary', category: 'park', coordinates: [18.4610, -33.9880] },
-  { name: 'Camps Bay Tidal Reserve & Beach', category: 'park', coordinates: [18.3760, -33.9530] },
-  { name: 'Trafalgar Park Woodstock', category: 'park', coordinates: [18.4430, -33.9300] }
+  { name: 'Princess Vlei Nature Reserve', category: 'park', coordinates: [18.482, -34.048] },
+  { name: 'Company Gardens Historic Park', category: 'park', coordinates: [18.418, -33.927] },
+  { name: 'Arderne Gardens Sanctuary', category: 'park', coordinates: [18.461, -33.988] },
+  { name: 'Camps Bay Tidal Reserve & Beach', category: 'park', coordinates: [18.376, -33.953] },
+  { name: 'Trafalgar Park Woodstock', category: 'park', coordinates: [18.443, -33.93] },
 ];
 
 interface ArcGisSpatialGeoprocessingHUDProps {
@@ -172,7 +183,13 @@ interface ArcGisSpatialGeoprocessingHUDProps {
   onBufferGenerated?: (bufferGeoJson: any) => void;
   onSelectParcels?: (parcels: CadastreParcelRecord[]) => void;
   onOpenSpreadsheet?: (parcels: CadastreParcelRecord[]) => void;
-  onCreateDeal?: (dealData: { parcelId: string; projectName: string; address: string; value: number; notes: string }) => void;
+  onCreateDeal?: (dealData: {
+    parcelId: string;
+    projectName: string;
+    address: string;
+    value: number;
+    notes: string;
+  }) => void;
 }
 
 const BUFFER_PRESETS = [50, 100, 250, 500, 1000, 2000];
@@ -185,7 +202,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   onBufferGenerated,
   onSelectParcels,
   onOpenSpreadsheet,
-  onCreateDeal
+  onCreateDeal,
 }) => {
   const { toast } = useToast();
   const [bufferRadiusMeters, setBufferRadiusMeters] = useState<number>(500);
@@ -203,12 +220,21 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
   // Compute live geodesic buffer with Turf.js
   const bufferGeoJson = useMemo(() => {
-    if (!isOpen || !center || !center[0] || !center[1] || (Math.abs(center[0]) < 0.001 && Math.abs(center[1]) < 0.001)) {
+    if (
+      !isOpen ||
+      !center ||
+      !center[0] ||
+      !center[1] ||
+      (Math.abs(center[0]) < 0.001 && Math.abs(center[1]) < 0.001)
+    ) {
       return null;
     }
     try {
       const originPt = point([center[0], center[1]]);
-      const buffer = turfBuffer(originPt, bufferRadiusMeters / 1000, { units: 'kilometers', steps: 64 });
+      const buffer = turfBuffer(originPt, bufferRadiusMeters / 1000, {
+        units: 'kilometers',
+        steps: 64,
+      });
       return buffer;
     } catch (err) {
       console.warn('Geodesic buffer computation error:', err);
@@ -238,7 +264,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   const intersectedParcels: CadastreParcelRecord[] = useMemo(() => {
     if (!isOpen || !effectiveQueryPolygon) return [];
 
-    return CADASTRE_PARCELS_STORE.filter(parcel => {
+    return CADASTRE_PARCELS_STORE.filter((parcel) => {
       try {
         const parcelPt = point([parcel.center.lng, parcel.center.lat]);
         const isInside = booleanPointInPolygon(parcelPt, effectiveQueryPolygon);
@@ -260,7 +286,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   const lastSelectedIdsRef = useRef<string>('');
   useEffect(() => {
     if (!isOpen || !isMountedRef.current) return;
-    const ids = intersectedParcels.map(p => p.id);
+    const ids = intersectedParcels.map((p) => p.id);
     const key = ids.join(',');
     if (lastSelectedIdsRef.current === key) return;
     lastSelectedIdsRef.current = key;
@@ -280,30 +306,50 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         walkabilityIndex: 0,
         transitIndex: 0,
         socialIndex: 0,
-        categories: []
+        categories: [],
       };
     }
     const originPoint = point([center[0], center[1]]);
 
-    const categoriesConfig: { category: string; name: string; iconName: AmenityScoreResult['iconName']; maxOptimalDist: number }[] = [
+    const categoriesConfig: {
+      category: string;
+      name: string;
+      iconName: AmenityScoreResult['iconName'];
+      maxOptimalDist: number;
+    }[] = [
       { category: 'school', name: 'Schools & Education', iconName: 'school', maxOptimalDist: 800 },
-      { category: 'hospital', name: 'Hospitals & Healthcare', iconName: 'hospital', maxOptimalDist: 1500 },
-      { category: 'police', name: 'Police & Public Safety', iconName: 'police', maxOptimalDist: 2000 },
-      { category: 'transit', name: 'Train Stations & Transit', iconName: 'transit', maxOptimalDist: 1000 },
-      { category: 'park', name: 'Parks & Open Spaces', iconName: 'park', maxOptimalDist: 600 }
+      {
+        category: 'hospital',
+        name: 'Hospitals & Healthcare',
+        iconName: 'hospital',
+        maxOptimalDist: 1500,
+      },
+      {
+        category: 'police',
+        name: 'Police & Public Safety',
+        iconName: 'police',
+        maxOptimalDist: 2000,
+      },
+      {
+        category: 'transit',
+        name: 'Train Stations & Transit',
+        iconName: 'transit',
+        maxOptimalDist: 1000,
+      },
+      { category: 'park', name: 'Parks & Open Spaces', iconName: 'park', maxOptimalDist: 600 },
     ];
 
-    const results: AmenityScoreResult[] = categoriesConfig.map(cfg => {
-      const matchingPois = METRO_AMENITY_BENCHMARKS.filter(p => p.category === cfg.category);
-      
+    const results: AmenityScoreResult[] = categoriesConfig.map((cfg) => {
+      const matchingPois = METRO_AMENITY_BENCHMARKS.filter((p) => p.category === cfg.category);
+
       let nearestDistM = 999999;
       let countWithinBuffer = 0;
 
-      matchingPois.forEach(poi => {
+      matchingPois.forEach((poi) => {
         const poiPt = point(poi.coordinates);
         const distKm = distance(originPoint, poiPt, { units: 'kilometers' });
         const distM = Math.round(distKm * 1000);
-        
+
         if (distM < nearestDistM) {
           nearestDistM = distM;
         }
@@ -320,7 +366,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       let score = 100;
       if (nearestDistM > cfg.maxOptimalDist) {
         const excess = nearestDistM - cfg.maxOptimalDist;
-        score = Math.max(10, Math.round(100 - (excess / 30)));
+        score = Math.max(10, Math.round(100 - excess / 30));
       }
 
       let status: AmenityScoreResult['status'] = 'optimal';
@@ -335,31 +381,33 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         nearestDistanceMeters: nearestDistM,
         walkingMinutes: walkingMins,
         score,
-        status
+        status,
       };
     });
 
     // Sub-indices
     const walkabilityIndex = Math.round(
-      ((results.find(r => r.category === 'park')?.score || 70) * 0.5) +
-      ((results.find(r => r.category === 'school')?.score || 70) * 0.5)
+      (results.find((r) => r.category === 'park')?.score || 70) * 0.5 +
+        (results.find((r) => r.category === 'school')?.score || 70) * 0.5
     );
 
-    const transitIndex = results.find(r => r.category === 'transit')?.score || 65;
+    const transitIndex = results.find((r) => r.category === 'transit')?.score || 65;
 
     const socialIndex = Math.round(
-      ((results.find(r => r.category === 'hospital')?.score || 65) * 0.5) +
-      ((results.find(r => r.category === 'police')?.score || 65) * 0.5)
+      (results.find((r) => r.category === 'hospital')?.score || 65) * 0.5 +
+        (results.find((r) => r.category === 'police')?.score || 65) * 0.5
     );
 
-    const overallScore = Math.round((walkabilityIndex * 0.35) + (transitIndex * 0.35) + (socialIndex * 0.30));
+    const overallScore = Math.round(
+      walkabilityIndex * 0.35 + transitIndex * 0.35 + socialIndex * 0.3
+    );
 
     return {
       overallScore,
       walkabilityIndex,
       transitIndex,
       socialIndex,
-      categories: results
+      categories: results,
     };
   }, [isOpen, center?.[0], center?.[1], bufferRadiusMeters]);
 
@@ -371,23 +419,29 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         totalExtentM2: 0,
         totalMonthlyRates: 0,
         zoningCounts: {},
-        count: 0
+        count: 0,
       };
     }
 
-    const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
+    const active = intersectedParcels.filter((p) => selectedParcelIds.includes(p.id));
     const totalValuation = active.reduce((sum, p) => sum + (p.valuationZar || 0), 0);
-    const totalExtentM2 = active.reduce((sum, p) => sum + (p.extentM2 || Math.round(p.valuationZar / 2800) || 500), 0);
-    
+    const totalExtentM2 = active.reduce(
+      (sum, p) => sum + (p.extentM2 || Math.round(p.valuationZar / 2800) || 500),
+      0
+    );
+
     // CoCT Statutory Rates calculation via canonical coctFY2025()
     const totalMonthlyRates = active.reduce((sum, p) => {
-      const valRes = SpatialComputationService.coctFY2025(p.valuationZar || 0, p.zoningCode || 'Single Residential 1');
+      const valRes = SpatialComputationService.coctFY2025(
+        p.valuationZar || 0,
+        p.zoningCode || 'Single Residential 1'
+      );
       return sum + Math.round(valRes.monthlyPropertyRatesZar);
     }, 0);
 
     // Zoning Scheme Distribution
     const zoningCounts: Record<string, number> = {};
-    active.forEach(p => {
+    active.forEach((p) => {
       const code = p.zoningCode || 'SR1';
       zoningCounts[code] = (zoningCounts[code] || 0) + 1;
     });
@@ -397,19 +451,23 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       totalExtentM2,
       totalMonthlyRates,
       zoningCounts,
-      count: active.length
+      count: active.length,
     };
   }, [isOpen, intersectedParcels, selectedParcelIds]);
 
   // Format currency
   const formatZar = (val: number) => {
-    return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
+    return new Intl.NumberFormat('en-ZA', {
+      style: 'currency',
+      currency: 'ZAR',
+      maximumFractionDigits: 0,
+    }).format(val);
   };
 
   // Toggle selection for a single parcel
   const toggleParcelSelection = (id: string) => {
-    setSelectedParcelIds(prev => 
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    setSelectedParcelIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
   };
 
@@ -418,35 +476,41 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     if (selectedParcelIds.length === intersectedParcels.length) {
       setSelectedParcelIds([]);
     } else {
-      setSelectedParcelIds(intersectedParcels.map(p => p.id));
+      setSelectedParcelIds(intersectedParcels.map((p) => p.id));
     }
   };
 
   // Handle Export GeoJSON
   const handleExportGeoJson = () => {
-    const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
+    const active = intersectedParcels.filter((p) => selectedParcelIds.includes(p.id));
     const featureCollection = {
       type: 'FeatureCollection',
       features: [
-        ...(effectiveQueryPolygon ? [{
+        ...(effectiveQueryPolygon
+          ? [
+              {
+                type: 'Feature',
+                geometry: effectiveQueryPolygon.geometry,
+                properties: {
+                  layerType: 'analysis_buffer',
+                  radiusMeters: bufferRadiusMeters,
+                  amenityScore: amenityMatrix.overallScore,
+                  datum: 'EPSG:4326 WGS84',
+                },
+              },
+            ]
+          : []),
+        ...active.map((p) => ({
           type: 'Feature',
-          geometry: effectiveQueryPolygon.geometry,
-          properties: {
-            layerType: 'analysis_buffer',
-            radiusMeters: bufferRadiusMeters,
-            amenityScore: amenityMatrix.overallScore,
-            datum: 'EPSG:4326 WGS84'
-          }
-        }] : []),
-        ...active.map(p => ({
-          type: 'Feature',
-          geometry: p.coordinates ? {
-            type: 'Polygon',
-            coordinates: p.coordinates
-          } : {
-            type: 'Point',
-            coordinates: [p.center.lng, p.center.lat]
-          },
+          geometry: p.coordinates
+            ? {
+                type: 'Polygon',
+                coordinates: p.coordinates,
+              }
+            : {
+                type: 'Point',
+                coordinates: [p.center.lng, p.center.lat],
+              },
           properties: {
             erfNumber: p.erfNumber,
             address: p.address,
@@ -454,13 +518,15 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             zoningCode: p.zoningCode,
             valuationZar: p.valuationZar,
             extentM2: p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
-            datum: 'EPSG:4326 WGS84'
-          }
-        }))
-      ]
+            datum: 'EPSG:4326 WGS84',
+          },
+        })),
+      ],
     };
 
-    const blob = new Blob([JSON.stringify(featureCollection, null, 2)], { type: 'application/geo+json' });
+    const blob = new Blob([JSON.stringify(featureCollection, null, 2)], {
+      type: 'application/geo+json',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -470,16 +536,25 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     toast({
-      title: "GeoJSON Exported",
-      description: `Exported ${active.length} parcels + buffer geometry.`
+      title: 'GeoJSON Exported',
+      description: `Exported ${active.length} parcels + buffer geometry.`,
     });
   };
 
   // Handle Export CSV
   const handleExportCsv = () => {
-    const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
-    const headers = ['Erf Number', 'Address', 'Suburb', 'Zoning Code', 'Extent (m²)', 'Valuation (ZAR)', 'Longitude', 'Latitude'];
-    const rows = active.map(p => [
+    const active = intersectedParcels.filter((p) => selectedParcelIds.includes(p.id));
+    const headers = [
+      'Erf Number',
+      'Address',
+      'Suburb',
+      'Zoning Code',
+      'Extent (m²)',
+      'Valuation (ZAR)',
+      'Longitude',
+      'Latitude',
+    ];
+    const rows = active.map((p) => [
       `"${p.erfNumber}"`,
       `"${p.address}"`,
       `"${p.suburb}"`,
@@ -487,10 +562,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
       p.valuationZar,
       p.center.lng,
-      p.center.lat
+      p.center.lat,
     ]);
 
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -501,19 +576,19 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     toast({
-      title: "CSV Exported",
-      description: `Exported ${active.length} records in RFC 4180 format.`
+      title: 'CSV Exported',
+      description: `Exported ${active.length} records in RFC 4180 format.`,
     });
   };
 
   // Create Deal from selected parcels
   const handleCreateDealFromSelection = () => {
-    const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
+    const active = intersectedParcels.filter((p) => selectedParcelIds.includes(p.id));
     if (active.length === 0) {
       toast({
-        title: "No Parcels Selected",
-        description: "Select at least 1 parcel to create an acquisition deal.",
-        variant: "destructive"
+        title: 'No Parcels Selected',
+        description: 'Select at least 1 parcel to create an acquisition deal.',
+        variant: 'destructive',
       });
       return;
     }
@@ -521,12 +596,16 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     const first = active[0];
     const dealPayload = {
       parcelId: first.id,
-      projectName: active.length === 1 
-        ? `${first.address || `Erf ${first.erfNumber}`} Acquisition`
-        : `${first.suburb} Multi-Parcel Assembly (${active.length} Erven)`,
-      address: active.length === 1 ? first.address : `${first.suburb} Cadastre Assembly (${active.map(p => `Erf ${p.erfNumber}`).join(', ')})`,
+      projectName:
+        active.length === 1
+          ? `${first.address || `Erf ${first.erfNumber}`} Acquisition`
+          : `${first.suburb} Multi-Parcel Assembly (${active.length} Erven)`,
+      address:
+        active.length === 1
+          ? first.address
+          : `${first.suburb} Cadastre Assembly (${active.map((p) => `Erf ${p.erfNumber}`).join(', ')})`,
       value: aggregateMetrics.totalValuation,
-      notes: `Zoning: ${Object.keys(aggregateMetrics.zoningCounts).join(', ')} • Total Area: ${aggregateMetrics.totalExtentM2.toLocaleString()} m² • Est. Rates: ${formatZar(aggregateMetrics.totalMonthlyRates)}/mo • Amenity Score: ${amenityMatrix.overallScore}/100.`
+      notes: `Zoning: ${Object.keys(aggregateMetrics.zoningCounts).join(', ')} • Total Area: ${aggregateMetrics.totalExtentM2.toLocaleString()} m² • Est. Rates: ${formatZar(aggregateMetrics.totalMonthlyRates)}/mo • Amenity Score: ${amenityMatrix.overallScore}/100.`,
     };
 
     if (onCreateDeal) {
@@ -534,8 +613,8 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     } else {
       window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealPayload }));
       toast({
-        title: "Acquisition Deal Dispatched",
-        description: `Created deal listing "${dealPayload.projectName}" in CRM pipeline.`
+        title: 'Acquisition Deal Dispatched',
+        description: `Created deal listing "${dealPayload.projectName}" in CRM pipeline.`,
       });
     }
   };
@@ -543,13 +622,13 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   if (!isOpen) return null;
 
   return (
-    <div 
+    <div
       data-overlay-id="geoprocessing-hud"
       className={cn(
-        "fixed z-tool-strip transition-[width] duration-300 shadow-2xl backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 text-surface-900 dark:text-surface-100 flex flex-col font-sans",
-        isMinimized 
-          ? "bottom-6 left-6 w-80 rounded-2xl p-4" 
-          : "bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-2xl overflow-hidden"
+        'fixed z-tool-strip transition-[width] duration-300 shadow-2xl backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 text-surface-900 dark:text-surface-100 flex flex-col font-sans',
+        isMinimized
+          ? 'bottom-6 left-6 w-80 rounded-2xl p-4'
+          : 'bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-2xl overflow-hidden'
       )}
       role="region"
       aria-label="ArcGIS Pro Spatial Selection and Geoprocessing Engine"
@@ -578,7 +657,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setIsMinimized(!isMinimized)}
-            aria-label={isMinimized ? "Expand Geoprocessing Engine" : "Minimize Geoprocessing Engine"}
+            aria-label={
+              isMinimized ? 'Expand Geoprocessing Engine' : 'Minimize Geoprocessing Engine'
+            }
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             {isMinimized ? <Maximize2 className="w-4 h-4" /> : <Minimize2 className="w-4 h-4" />}
@@ -600,10 +681,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             <button
               onClick={() => setActiveTab('geoprocess')}
               className={cn(
-                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                'min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 activeTab === 'geoprocess'
-                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
+                  ? 'bg-primary-600 text-surface-50 font-bold shadow-sm'
+                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
               )}
             >
               <Sliders className="w-3.5 h-3.5" />
@@ -612,10 +693,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             <button
               onClick={() => setActiveTab('amenity')}
               className={cn(
-                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                'min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 activeTab === 'amenity'
-                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
+                  ? 'bg-primary-600 text-surface-50 font-bold shadow-sm'
+                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
               )}
             >
               <Trees className="w-3.5 h-3.5" />
@@ -624,10 +705,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             <button
               onClick={() => setActiveTab('parcels')}
               className={cn(
-                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                'min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 activeTab === 'parcels'
-                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
+                  ? 'bg-primary-600 text-surface-50 font-bold shadow-sm'
+                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
               )}
             >
               <Building2 className="w-3.5 h-3.5" />
@@ -647,20 +728,22 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       Geodesic Catchment Radius
                     </label>
                     <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-2 py-0.5 rounded border border-primary-500/30">
-                      {bufferRadiusMeters >= 1000 ? `${(bufferRadiusMeters / 1000).toFixed(1)} km` : `${bufferRadiusMeters} m`}
+                      {bufferRadiusMeters >= 1000
+                        ? `${(bufferRadiusMeters / 1000).toFixed(1)} km`
+                        : `${bufferRadiusMeters} m`}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-6 gap-1.5">
-                    {BUFFER_PRESETS.map(preset => (
+                    {BUFFER_PRESETS.map((preset) => (
                       <button
                         key={preset}
                         onClick={() => setBufferRadiusMeters(preset)}
                         className={cn(
-                          "min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center",
+                          'min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center',
                           bufferRadiusMeters === preset
-                            ? "bg-primary-600 text-surface-50 border-primary-400 shadow-md shadow-primary-600/30"
-                            : "bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200 dark:hover:bg-surface-700"
+                            ? 'bg-primary-600 text-surface-50 border-primary-400 shadow-md shadow-primary-600/30'
+                            : 'bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200 dark:hover:bg-surface-700'
                         )}
                       >
                         {preset >= 1000 ? `${preset / 1000}k` : `${preset}m`}
@@ -692,7 +775,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 {/* Real-time Feature Intersection Summary */}
                 <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-2xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Intersected Parcels</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                      Intersected Parcels
+                    </span>
                     <span className="tabular-nums font-mono text-xs font-semibold text-state-success dark:text-state-success bg-state-success/10 px-2 py-0.5 rounded border border-state-success/30">
                       {intersectedParcels.length} Cadastral Erven
                     </span>
@@ -700,18 +785,28 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">Total Roll Valuation</span>
-                      <span className="tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100">{formatZar(aggregateMetrics.totalValuation)}</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">
+                        Total Roll Valuation
+                      </span>
+                      <span className="tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100">
+                        {formatZar(aggregateMetrics.totalValuation)}
+                      </span>
                     </div>
                     <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">Total Cadastral Extent</span>
-                      <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">{(aggregateMetrics.totalExtentM2 / 10000).toFixed(2)} Ha</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">
+                        Total Cadastral Extent
+                      </span>
+                      <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">
+                        {(aggregateMetrics.totalExtentM2 / 10000).toFixed(2)} Ha
+                      </span>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between text-xs pt-1">
                     <span className="text-surface-500">Est. Monthly Rates Overhead:</span>
-                    <span className="tabular-nums font-mono text-xs font-semibold text-state-warning dark:text-state-warning">{formatZar(aggregateMetrics.totalMonthlyRates)} / mo</span>
+                    <span className="tabular-nums font-mono text-xs font-semibold text-state-warning dark:text-state-warning">
+                      {formatZar(aggregateMetrics.totalMonthlyRates)} / mo
+                    </span>
                   </div>
                 </div>
 
@@ -749,38 +844,60 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                         {amenityMatrix.overallScore}
                       </span>
                       <span className="text-xs font-mono text-surface-500">/ 100</span>
-                      <span className={cn(
-                        "tabular-nums font-mono text-xs font-semibold px-2 py-0.5 rounded-full ml-2",
-                        amenityMatrix.overallScore >= 80 ? "bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30" :
-                        amenityMatrix.overallScore >= 60 ? "bg-state-warning/15 text-state-warning dark:text-state-warning border border-state-warning/30" :
-                        "bg-state-error/15 text-state-error dark:text-state-error border border-state-error/30"
-                      )}>
-                        {amenityMatrix.overallScore >= 80 ? 'Highly Accessible' : amenityMatrix.overallScore >= 60 ? 'Moderate Proximity' : 'Transit Deficient'}
+                      <span
+                        className={cn(
+                          'tabular-nums font-mono text-xs font-semibold px-2 py-0.5 rounded-full ml-2',
+                          amenityMatrix.overallScore >= 80
+                            ? 'bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30'
+                            : amenityMatrix.overallScore >= 60
+                              ? 'bg-state-warning/15 text-state-warning dark:text-state-warning border border-state-warning/30'
+                              : 'bg-state-error/15 text-state-error dark:text-state-error border border-state-error/30'
+                        )}
+                      >
+                        {amenityMatrix.overallScore >= 80
+                          ? 'Highly Accessible'
+                          : amenityMatrix.overallScore >= 60
+                            ? 'Moderate Proximity'
+                            : 'Transit Deficient'}
                       </span>
                     </div>
                   </div>
 
                   <div className="text-right space-y-1 text-xs tabular-nums font-mono font-semibold">
                     <div className="text-surface-600 dark:text-surface-300">
-                      Walk: <span className="font-bold text-state-success dark:text-state-success">{amenityMatrix.walkabilityIndex}/100</span>
+                      Walk:{' '}
+                      <span className="font-bold text-state-success dark:text-state-success">
+                        {amenityMatrix.walkabilityIndex}/100
+                      </span>
                     </div>
                     <div className="text-surface-600 dark:text-surface-300">
-                      Transit: <span className="font-bold text-sky-600 dark:text-sky-400">{amenityMatrix.transitIndex}/100</span>
+                      Transit:{' '}
+                      <span className="font-bold text-sky-600 dark:text-sky-400">
+                        {amenityMatrix.transitIndex}/100
+                      </span>
                     </div>
                     <div className="text-surface-600 dark:text-surface-300">
-                      Civic: <span className="font-bold text-primary-600 dark:text-primary-400">{amenityMatrix.socialIndex}/100</span>
+                      Civic:{' '}
+                      <span className="font-bold text-primary-600 dark:text-primary-400">
+                        {amenityMatrix.socialIndex}/100
+                      </span>
                     </div>
                   </div>
                 </div>
 
                 {/* Amenity Breakdown Rows */}
                 <div className="space-y-2">
-                  {amenityMatrix.categories.map(cat => {
-                    const IconComponent = 
-                      cat.iconName === 'school' ? GraduationCap :
-                      cat.iconName === 'hospital' ? HeartPulse :
-                      cat.iconName === 'police' ? ShieldAlert :
-                      cat.iconName === 'transit' ? Train : Trees;
+                  {amenityMatrix.categories.map((cat) => {
+                    const IconComponent =
+                      cat.iconName === 'school'
+                        ? GraduationCap
+                        : cat.iconName === 'hospital'
+                          ? HeartPulse
+                          : cat.iconName === 'police'
+                            ? ShieldAlert
+                            : cat.iconName === 'transit'
+                              ? Train
+                              : Trees;
 
                     return (
                       <div
@@ -788,20 +905,32 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                         className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-3 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="flex items-center gap-2.5">
-                          <div className={cn(
-                            "p-2 rounded-xl border",
-                            cat.category === 'school' ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30" :
-                            cat.category === 'hospital' ? "bg-state-error/10 text-state-error dark:text-state-error border-state-error/30" :
-                            cat.category === 'police' ? "bg-state-warning/10 text-state-warning dark:text-state-warning border-state-warning/30" :
-                            cat.category === 'transit' ? "bg-state-info/10 text-state-info dark:text-state-info border-state-info/30" :
-                            "bg-state-success/10 text-state-success dark:text-state-success border-state-success/30"
-                          )}>
+                          <div
+                            className={cn(
+                              'p-2 rounded-xl border',
+                              cat.category === 'school'
+                                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30'
+                                : cat.category === 'hospital'
+                                  ? 'bg-state-error/10 text-state-error dark:text-state-error border-state-error/30'
+                                  : cat.category === 'police'
+                                    ? 'bg-state-warning/10 text-state-warning dark:text-state-warning border-state-warning/30'
+                                    : cat.category === 'transit'
+                                      ? 'bg-state-info/10 text-state-info dark:text-state-info border-state-info/30'
+                                      : 'bg-state-success/10 text-state-success dark:text-state-success border-state-success/30'
+                            )}
+                          >
                             <IconComponent className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="font-semibold text-surface-900 dark:text-surface-100">{cat.name}</div>
+                            <div className="font-semibold text-surface-900 dark:text-surface-100">
+                              {cat.name}
+                            </div>
                             <div className="text-xs text-surface-500 tabular-nums font-mono font-semibold">
-                              Nearest: <span className="text-surface-700 dark:text-surface-200 font-bold">{cat.nearestDistanceMeters}m</span> (~{cat.walkingMinutes} min walk)
+                              Nearest:{' '}
+                              <span className="text-surface-700 dark:text-surface-200 font-bold">
+                                {cat.nearestDistanceMeters}m
+                              </span>{' '}
+                              (~{cat.walkingMinutes} min walk)
                             </div>
                           </div>
                         </div>
@@ -810,11 +939,16 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                           <div className="tabular-nums font-mono font-bold text-xs text-surface-900 dark:text-surface-100">
                             {cat.score} <span className="text-[10px] text-surface-500">/ 100</span>
                           </div>
-                          <span className={cn(
-                            "text-[10px] tabular-nums font-mono uppercase font-bold",
-                            cat.status === 'optimal' ? "text-state-success dark:text-state-success" :
-                            cat.status === 'adequate' ? "text-state-warning dark:text-state-warning" : "text-state-error dark:text-state-error"
-                          )}>
+                          <span
+                            className={cn(
+                              'text-[10px] tabular-nums font-mono uppercase font-bold',
+                              cat.status === 'optimal'
+                                ? 'text-state-success dark:text-state-success'
+                                : cat.status === 'adequate'
+                                  ? 'text-state-warning dark:text-state-warning'
+                                  : 'text-state-error dark:text-state-error'
+                            )}
+                          >
                             {cat.count} in Catchment
                           </span>
                         </div>
@@ -834,7 +968,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       onClick={toggleSelectAll}
                       className="min-h-[44px] px-3 flex items-center text-xs font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
-                      {selectedParcelIds.length === intersectedParcels.length ? 'Deselect All' : 'Select All'}
+                      {selectedParcelIds.length === intersectedParcels.length
+                        ? 'Deselect All'
+                        : 'Select All'}
                     </button>
                   </div>
                   <span className="tabular-nums font-mono text-xs font-semibold text-surface-500">
@@ -848,24 +984,28 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       No parcels intersect current buffer. Expand radius or adjust map location.
                     </div>
                   ) : (
-                    intersectedParcels.map(p => {
+                    intersectedParcels.map((p) => {
                       const isChecked = selectedParcelIds.includes(p.id);
                       return (
                         <div
                           key={p.id}
                           onClick={() => toggleParcelSelection(p.id)}
                           className={cn(
-                            "min-h-[44px] p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            isChecked 
-                              ? "bg-surface-100 dark:bg-surface-800 border-primary-500/50 text-surface-900 dark:text-surface-100" 
-                              : "bg-surface-50/60 dark:bg-surface-900/60 border-surface-200/60 dark:border-surface-700/60 text-surface-500 opacity-70"
+                            'min-h-[44px] p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                            isChecked
+                              ? 'bg-surface-100 dark:bg-surface-800 border-primary-500/50 text-surface-900 dark:text-surface-100'
+                              : 'bg-surface-50/60 dark:bg-surface-900/60 border-surface-200/60 dark:border-surface-700/60 text-surface-500 opacity-70'
                           )}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className={cn(
-                              "w-4 h-4 rounded border flex items-center justify-center shrink-0",
-                              isChecked ? "bg-primary-600 border-primary-500 text-surface-50" : "border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800"
-                            )}>
+                            <div
+                              className={cn(
+                                'w-4 h-4 rounded border flex items-center justify-center shrink-0',
+                                isChecked
+                                  ? 'bg-primary-600 border-primary-500 text-surface-50'
+                                  : 'border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800'
+                              )}
+                            >
                               {isChecked && <Check className="w-3 h-3" />}
                             </div>
                             <div className="truncate">
@@ -873,7 +1013,8 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                                 Erf {p.erfNumber} • {p.address}
                               </div>
                               <div className="text-xs text-surface-500 tabular-nums font-mono">
-                                {p.suburb} • {p.zoningCode} • {p.extentM2 || Math.round(p.valuationZar / 2800) || 500} m²
+                                {p.suburb} • {p.zoningCode} •{' '}
+                                {p.extentM2 || Math.round(p.valuationZar / 2800) || 500} m²
                               </div>
                             </div>
                           </div>
@@ -917,7 +1058,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 <Button
                   variant="outline"
                   onClick={() => {
-                    const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
+                    const active = intersectedParcels.filter((p) =>
+                      selectedParcelIds.includes(p.id)
+                    );
                     onOpenSpreadsheet(active.length > 0 ? active : intersectedParcels);
                   }}
                   className="min-h-[44px] border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-700 text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
@@ -933,8 +1076,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
               disabled={aggregateMetrics.count === 0}
               className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Briefcase className="w-3.5 h-3.5 mr-1.5" />
-              + Create Deal ({aggregateMetrics.count})
+              <Briefcase className="w-3.5 h-3.5 mr-1.5" />+ Create Deal ({aggregateMetrics.count})
             </Button>
           </div>
         </>

@@ -20,12 +20,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ValuationAppealService,
-  SAPOA_LITIGATION_DISCLAIMER
+  SAPOA_LITIGATION_DISCLAIMER,
 } from '../src/services/valuationAppealService.ts';
-import type {
-  ObjectorDetails,
-  ComparableAppealEvidence
-} from '../src/types/valuationAppeal.ts';
+import type { ObjectorDetails, ComparableAppealEvidence } from '../src/types/valuationAppeal.ts';
 
 describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   // AC-010-01: Canonical coctFY2025() delegation
@@ -65,7 +62,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
         zoning: 'SR1',
         areaSqm: 750,
         currentValuationZar: 4850000,
-        historicValuations: { 'GV2022': 3400000 },
+        historicValuations: { GV2022: 3400000 },
       },
       3400000,
       3950000
@@ -80,7 +77,10 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
       postalAddress: 'PO Box 100, Cape Town',
     };
 
-    const resPayload = ValuationAppealService.assembleMpraObjectionPayload(resAnalysis, validObjector);
+    const resPayload = ValuationAppealService.assembleMpraObjectionPayload(
+      resAnalysis,
+      validObjector
+    );
     assert.equal(resPayload.formType, 'FORM_A_RESIDENTIAL');
     assert.equal(resPayload.erfNumber, '1042');
     assert.equal(resPayload.rollValuationZar, 4850000);
@@ -95,13 +95,16 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
         zoning: 'GB5',
         areaSqm: 2000,
         currentValuationZar: 25000000,
-        historicValuations: { 'GV2022': 18000000 },
+        historicValuations: { GV2022: 18000000 },
       },
       18000000,
       20000000
     );
 
-    const commPayload = ValuationAppealService.assembleMpraObjectionPayload(commAnalysis, validObjector);
+    const commPayload = ValuationAppealService.assembleMpraObjectionPayload(
+      commAnalysis,
+      validObjector
+    );
     assert.equal(commPayload.formType, 'FORM_B_COMMERCIAL');
   });
 
@@ -114,7 +117,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
         zoning: 'SR1',
         areaSqm: 750,
         currentValuationZar: 4850000,
-        historicValuations: { 'GV2022': 3400000 },
+        historicValuations: { GV2022: 3400000 },
       },
       3400000,
       3950000
@@ -189,59 +192,70 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     });
 
     // Incomplete objector missing full name
-    assert.throws(
-      () => {
-        ValuationAppealService.assembleMpraObjectionPayload(analysis, {
-          fullName: '',
-          idOrRegistrationNumber: '8001015009087',
-          role: 'OWNER',
-          contactPhone: '0214001111',
-          emailAddress: 'test@example.com',
-          postalAddress: 'PO Box 1',
-        });
-      },
-      /Objector full name is required/
-    );
+    assert.throws(() => {
+      ValuationAppealService.assembleMpraObjectionPayload(analysis, {
+        fullName: '',
+        idOrRegistrationNumber: '8001015009087',
+        role: 'OWNER',
+        contactPhone: '0214001111',
+        emailAddress: 'test@example.com',
+        postalAddress: 'PO Box 1',
+      });
+    }, /Objector full name is required/);
 
     // Incomplete objector missing ID
-    assert.throws(
-      () => {
-        ValuationAppealService.assembleMpraObjectionPayload(analysis, {
-          fullName: 'Test User',
-          idOrRegistrationNumber: '',
-          role: 'OWNER',
-          contactPhone: '0214001111',
-          emailAddress: 'test@example.com',
-          postalAddress: 'PO Box 1',
-        });
-      },
-      /Objector ID or registration number is required/
-    );
+    assert.throws(() => {
+      ValuationAppealService.assembleMpraObjectionPayload(analysis, {
+        fullName: 'Test User',
+        idOrRegistrationNumber: '',
+        role: 'OWNER',
+        contactPhone: '0214001111',
+        emailAddress: 'test@example.com',
+        postalAddress: 'PO Box 1',
+      });
+    }, /Objector ID or registration number is required/);
   });
 
   // AC-010-07: Dual-Model Rates and SAPOA High Court Judicial Notice
   it('AC-010-07: attaches Dual-Model Rates calculation and SAPOA v City of Cape Town litigation notice', () => {
-    const resRoll = ValuationAppealService.computeValuationRollRecord('GV2025', 4850000, 750, 'SR1');
+    const resRoll = ValuationAppealService.computeValuationRollRecord(
+      'GV2025',
+      4850000,
+      750,
+      'SR1'
+    );
 
     assert.ok(resRoll.uniformRateFactor === 0.0063, 'Uniform rate factor is 0.0063');
-    assert.ok(resRoll.uniformMonthlyRatesZar !== undefined, 'Uniform monthly rates must be defined');
-    assert.ok(resRoll.sapoaLitigationNotice?.includes('SAPOA v City of Cape Town'), 'SAPOA notice on roll record');
+    assert.ok(
+      resRoll.uniformMonthlyRatesZar !== undefined,
+      'Uniform monthly rates must be defined'
+    );
+    assert.ok(
+      resRoll.sapoaLitigationNotice?.includes('SAPOA v City of Cape Town'),
+      'SAPOA notice on roll record'
+    );
 
     const analysis = ValuationAppealService.analyzeParcelValuationAnomaly({
       erfNumber: '1042',
       suburb: 'Claremont',
       zoning: 'SR1',
       currentValuationZar: 4850000,
-      historicValuations: { 'GV2022': 3400000 },
+      historicValuations: { GV2022: 3400000 },
     });
 
-    assert.ok(analysis.dualModelComparison, 'Dual-Model comparison must be present in anomaly analysis');
-    assert.ok(analysis.dualModelComparison.statutoryDisclaimer.includes('SAPOA v City of Cape Town'));
+    assert.ok(
+      analysis.dualModelComparison,
+      'Dual-Model comparison must be present in anomaly analysis'
+    );
+    assert.ok(
+      analysis.dualModelComparison.statutoryDisclaimer.includes('SAPOA v City of Cape Town')
+    );
     assert.ok(analysis.dualModelComparison.bandedModelMonthlyZar > 0);
     assert.ok(analysis.dualModelComparison.uniformModelMonthlyZar > 0);
     assert.equal(
       analysis.dualModelComparison.monthlyDifferentialZar,
-      analysis.dualModelComparison.bandedModelMonthlyZar - analysis.dualModelComparison.uniformModelMonthlyZar
+      analysis.dualModelComparison.bandedModelMonthlyZar -
+        analysis.dualModelComparison.uniformModelMonthlyZar
     );
 
     // Check payload inclusion

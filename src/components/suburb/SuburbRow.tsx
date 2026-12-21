@@ -49,11 +49,15 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
         {suburb.suburb}
       </td>
       <td className="py-3 px-4 tabular-nums font-mono text-surface-700 dark:text-surface-300 flex items-center gap-2">
-        {suburb.medianValueZar != null ? `R ${suburb.medianValueZar.toLocaleString()}` : <span className="text-surface-400 italic">—</span>}
+        {suburb.medianValueZar != null ? (
+          `R ${suburb.medianValueZar.toLocaleString()}`
+        ) : (
+          <span className="text-surface-400 italic">—</span>
+        )}
         <span
           className={cn(
-            "rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
-            "bg-primary-100 text-primary-700"
+            'rounded px-1.5 py-0.5 text-[9px] font-bold uppercase',
+            'bg-primary-100 text-primary-700'
           )}
           title="Median value from CCT Open Data Portal — municipal valuation roll GV2025"
         >
@@ -62,11 +66,15 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
         </span>
       </td>
       <td className="py-3 px-4 tabular-nums font-mono text-surface-700 dark:text-surface-300 flex items-center gap-2">
-        {suburb.zarPerSqm != null ? `R ${Math.round(suburb.zarPerSqm).toLocaleString()}` : <span className="text-surface-400 italic">—</span>}
+        {suburb.zarPerSqm != null ? (
+          `R ${Math.round(suburb.zarPerSqm).toLocaleString()}`
+        ) : (
+          <span className="text-surface-400 italic">—</span>
+        )}
         <span
           className={cn(
-            "rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
-            "bg-primary-100 text-primary-700"
+            'rounded px-1.5 py-0.5 text-[9px] font-bold uppercase',
+            'bg-primary-100 text-primary-700'
           )}
           title="ZAR/m² from CCT Open Data Portal — municipal valuation roll GV2025"
         >
@@ -78,8 +86,8 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
         {suburb.propertyCount.toLocaleString()}
         <span
           className={cn(
-            "rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
-            "bg-state-success/10 text-state-success"
+            'rounded px-1.5 py-0.5 text-[9px] font-bold uppercase',
+            'bg-state-success/10 text-state-success'
           )}
           title="Factual parcel count from CCT Open Data Portal — municipal valuation roll GV2025"
         >

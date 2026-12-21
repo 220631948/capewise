@@ -144,7 +144,7 @@ check('area reports square metres for the erf ring, not metres or km^2', () => {
   const a = turfArea(erfFeature);
   assert.ok(
     a > EXPECTED_AREA_SQM * 0.98 && a < EXPECTED_AREA_SQM * 1.02,
-    `expected ~${EXPECTED_AREA_SQM} m^2, got ${a}`,
+    `expected ~${EXPECTED_AREA_SQM} m^2, got ${a}`
   );
 });
 
@@ -164,11 +164,7 @@ check('centroid lands on the erf centre point', () => {
 //    6371008.8 m -> 0.001 deg = 111.1949 m. Asserted to 0.2 m.
 // ---------------------------------------------------------------------------
 check('distance over 0.001 deg of latitude is 111.195 m', () => {
-  const d = turfDistance(
-    [LNG_MIN, LAT_MIN],
-    [LNG_MIN, LAT_MIN + 0.001],
-    { units: 'meters' },
-  );
+  const d = turfDistance([LNG_MIN, LAT_MIN], [LNG_MIN, LAT_MIN + 0.001], { units: 'meters' });
   assert.ok(Math.abs(d - 111.19492664455873) < 0.2, `expected 111.195 m, got ${d}`);
 });
 
@@ -206,21 +202,21 @@ check('booleanIntersects is true for the half overlap and false for the far ring
 // ---------------------------------------------------------------------------
 check('intersect returns the half-width overlap of two rings', () => {
   const clipped = turfIntersect(
-    turfHelpersFeatureCollection([erfFeature, overlapFeature]),
+    turfHelpersFeatureCollection([erfFeature, overlapFeature])
   ) as GeoJSON.Feature | null;
   assert.ok(clipped !== null, 'intersect returned null for two overlapping polygons');
   const overlapArea = turfArea(clipped as never);
   const erfArea = turfArea(erfFeature);
   assert.ok(
     Math.abs(overlapArea - erfArea / 2) / erfArea < 0.01,
-    `expected half of ${erfArea}, got ${overlapArea}`,
+    `expected half of ${erfArea}, got ${overlapArea}`
   );
 });
 
 check('intersect returns null for disjoint rings', () => {
   assert.equal(
     turfIntersect(turfHelpersFeatureCollection([erfFeature, farFeature]) as never),
-    null,
+    null
   );
 });
 
@@ -234,13 +230,15 @@ check('kinks finds no self-intersection in a clean ring', () => {
 check('kinks finds the self-intersection in a bowtie ring', () => {
   const bowtie: GeoJSON.Polygon = {
     type: 'Polygon',
-    coordinates: [[
-      [LNG_MIN, LAT_MIN],
-      [LNG_MAX, LAT_MAX],
-      [LNG_MAX, LAT_MIN],
-      [LNG_MIN, LAT_MAX],
-      [LNG_MIN, LAT_MIN],
-    ]],
+    coordinates: [
+      [
+        [LNG_MIN, LAT_MIN],
+        [LNG_MAX, LAT_MAX],
+        [LNG_MAX, LAT_MIN],
+        [LNG_MIN, LAT_MAX],
+        [LNG_MIN, LAT_MIN],
+      ],
+    ],
   };
   assert.ok(turfKinks(bowtie).features.length >= 1, 'bowtie ring reported zero kinks');
 });
@@ -251,11 +249,15 @@ check('kinks finds the self-intersection in a bowtie ring', () => {
 // ---------------------------------------------------------------------------
 check('polygonToLine yields a line whose length is the erf perimeter', () => {
   const asLine = turfPolygonToLine(erfFeature);
-  const lineLen = turfLength(asLine as unknown as GeoJSON.Feature<GeoJSON.LineString>, { units: 'meters' });
-  const directLen = turfLength(turfHelpersFeature({ type: 'LineString', coordinates: erfRing }), { units: 'meters' });
+  const lineLen = turfLength(asLine as unknown as GeoJSON.Feature<GeoJSON.LineString>, {
+    units: 'meters',
+  });
+  const directLen = turfLength(turfHelpersFeature({ type: 'LineString', coordinates: erfRing }), {
+    units: 'meters',
+  });
   assert.ok(
     Math.abs(lineLen - directLen) < 0.5,
-    `polygonToLine length ${lineLen} != ring length ${directLen}`,
+    `polygonToLine length ${lineLen} != ring length ${directLen}`
   );
 });
 
@@ -289,7 +291,7 @@ check('buffer grows the erf by roughly perimeter*r + pi*r^2', () => {
   const expected = baseArea + 72100;
   assert.ok(
     Math.abs(grownArea - expected) / expected < 0.15,
-    `buffered area ${grownArea} far from expected ${expected}`,
+    `buffered area ${grownArea} far from expected ${expected}`
   );
 });
 
@@ -318,7 +320,10 @@ check('helpers build Point, Feature and FeatureCollection shells', () => {
 //     direct proof that the conversion did not change which function runs.
 // ---------------------------------------------------------------------------
 check('every converted subpackage deep-equals the @turf/turf barrel result', () => {
-  const lineInput = turfHelpersFeature({ type: 'LineString', coordinates: erfRing } as GeoJSON.LineString);
+  const lineInput = turfHelpersFeature({
+    type: 'LineString',
+    coordinates: erfRing,
+  } as GeoJSON.LineString);
   const insidePoint = turfHelpersPoint([18.4245, -33.9245]);
   const cornerPoint = turfHelpersPoint([LNG_MIN, LAT_MIN]);
   const overlapFc = turfHelpersFeatureCollection([erfFeature, overlapFeature]);
@@ -327,26 +332,48 @@ check('every converted subpackage deep-equals the @turf/turf barrel result', () 
     ['area', turfArea(erfFeature), barrel.area(erfFeature)],
     ['bbox', turfBbox(erfFeature), barrel.bbox(erfFeature)],
     ['centroid', turfCentroid(erfFeature), barrel.centroid(erfFeature)],
-    ['distance', turfDistance(insidePoint, cornerPoint, { units: 'meters' }),
-      barrel.distance(insidePoint, cornerPoint, { units: 'meters' })],
-    ['length', turfLength(lineInput, { units: 'meters' }),
-      barrel.length(lineInput, { units: 'meters' })],
-    ['circle', turfCircle([18.4245, -33.9245], 100, { units: 'meters', steps: 64 }),
-      barrel.circle([18.4245, -33.9245], 100, { units: 'meters', steps: 64 })],
-    ['buffer', turfBuffer(erfFeature, 100, { units: 'meters' }),
-      barrel.buffer(erfFeature, 100, { units: 'meters' })],
+    [
+      'distance',
+      turfDistance(insidePoint, cornerPoint, { units: 'meters' }),
+      barrel.distance(insidePoint, cornerPoint, { units: 'meters' }),
+    ],
+    [
+      'length',
+      turfLength(lineInput, { units: 'meters' }),
+      barrel.length(lineInput, { units: 'meters' }),
+    ],
+    [
+      'circle',
+      turfCircle([18.4245, -33.9245], 100, { units: 'meters', steps: 64 }),
+      barrel.circle([18.4245, -33.9245], 100, { units: 'meters', steps: 64 }),
+    ],
+    [
+      'buffer',
+      turfBuffer(erfFeature, 100, { units: 'meters' }),
+      barrel.buffer(erfFeature, 100, { units: 'meters' }),
+    ],
     ['intersect', turfIntersect(overlapFc), barrel.intersect(overlapFc)],
     ['kinks', turfKinks(erfPolygon), barrel.kinks(erfPolygon)],
     ['polygonToLine', turfPolygonToLine(erfFeature), barrel.polygonToLine(erfFeature)],
     ['pointOnFeature', turfPointOnFeature(erfFeature), barrel.pointOnFeature(erfFeature)],
-    ['booleanPointInPolygon', turfBooleanPointInPolygon(insidePoint, erfFeature),
-      barrel.booleanPointInPolygon(insidePoint, erfFeature)],
-    ['booleanIntersects', turfBooleanIntersects(erfFeature, overlapFeature),
-      barrel.booleanIntersects(erfFeature, overlapFeature)],
+    [
+      'booleanPointInPolygon',
+      turfBooleanPointInPolygon(insidePoint, erfFeature),
+      barrel.booleanPointInPolygon(insidePoint, erfFeature),
+    ],
+    [
+      'booleanIntersects',
+      turfBooleanIntersects(erfFeature, overlapFeature),
+      barrel.booleanIntersects(erfFeature, overlapFeature),
+    ],
     ['helpers.point', turfHelpersPoint([18.4245, -33.9245]), barrel.point([18.4245, -33.9245])],
     ['helpers.feature', turfHelpersFeature(erfPolygon), barrel.feature(erfPolygon)],
     ['helpers.polygon', turfHelpersPolygon([erfRing]), barrel.polygon([erfRing])],
-    ['helpers.featureCollection', overlapFc, barrel.featureCollection([erfFeature, overlapFeature])],
+    [
+      'helpers.featureCollection',
+      overlapFc,
+      barrel.featureCollection([erfFeature, overlapFeature]),
+    ],
   ];
 
   for (const [name, modular, fromBarrel] of pairs) {
@@ -361,13 +388,17 @@ check('every converted subpackage deep-equals the @turf/turf barrel result', () 
 // other file re-introducing it fails the guard above.
 const BARREL_ALLOWED: ReadonlyMap<string, string> = new Map([
   [
-    path.join('src', 'services', 'planning', 'capewise-quality.regression.test.ts')
-      .split(path.sep).join('/'),
+    path
+      .join('src', 'services', 'planning', 'capewise-quality.regression.test.ts')
+      .split(path.sep)
+      .join('/'),
     'owned by another work package and still asserts against the barrel',
   ],
   [
-    path.join('src', 'utils', '__tests__', 'turfImportDiscipline.test.ts')
-      .split(path.sep).join('/'),
+    path
+      .join('src', 'utils', '__tests__', 'turfImportDiscipline.test.ts')
+      .split(path.sep)
+      .join('/'),
     'this file: imports the barrel deliberately as the equivalence oracle',
   ],
 ]);
@@ -384,7 +415,10 @@ check('no shipped source file imports the @turf/turf barrel', () => {
         continue;
       }
       if (!/\.(ts|tsx)$/.test(entry.name)) continue;
-      const rel = full.slice(path.resolve(process.cwd()).length + 1).split(path.sep).join('/');
+      const rel = full
+        .slice(path.resolve(process.cwd()).length + 1)
+        .split(path.sep)
+        .join('/');
       if (BARREL_ALLOWED.has(rel)) continue;
       const text = fs.readFileSync(full, 'utf8');
       // Import statements only: prose in a FILE: header may legitimately name
@@ -398,7 +432,7 @@ check('no shipped source file imports the @turf/turf barrel', () => {
   assert.deepStrictEqual(
     offenders,
     [],
-    `files still importing the @turf/turf barrel: ${offenders.join(', ')}`,
+    `files still importing the @turf/turf barrel: ${offenders.join(', ')}`
   );
 });
 
@@ -409,7 +443,7 @@ check('the barrel allowlist is exactly the two documented exceptions', () => {
     assert.match(
       text,
       /from ['"]@turf\/turf['"]/,
-      `${file} is allowlisted but no longer imports the barrel (${reason})`,
+      `${file} is allowlisted but no longer imports the barrel (${reason})`
     );
     assert.ok(reason.length > 0, `${file} needs a recorded reason`);
   }

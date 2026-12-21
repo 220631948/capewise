@@ -57,7 +57,10 @@ export const CCT_METRO_BENCHMARK: DemographicsWardRecord = {
   role: 'summary-fuel',
 };
 
-export const CCT_WARD_DEMOGRAPHICS: Record<string, Omit<DemographicsWardRecord, 'attribution' | 'role' | 'censusYear'>> = {
+export const CCT_WARD_DEMOGRAPHICS: Record<
+  string,
+  Omit<DemographicsWardRecord, 'attribution' | 'role' | 'censusYear'>
+> = {
   // Ward 115: Cape Town CBD, Waterfront, Green Point, Mouille Point, Sea Point
   'Ward 115': {
     wardCode: '19100115',
@@ -198,7 +201,7 @@ export function resolveWardDemographics(
   if (coords && Array.isArray(coords) && coords.length === 2) {
     const [lon, lat] = coords;
     // CBD / City Bowl area (lon ~ 18.40 - 18.44, lat ~ -33.95 to -33.90)
-    if (lon >= 18.40 && lon <= 18.44 && lat >= -33.95 && lat <= -33.90) {
+    if (lon >= 18.4 && lon <= 18.44 && lat >= -33.95 && lat <= -33.9) {
       return {
         ...CCT_WARD_DEMOGRAPHICS['Ward 115'],
         censusYear: 2022,
@@ -216,7 +219,7 @@ export function resolveWardDemographics(
       };
     }
     // Bellville / Northern suburbs (lon ~ 18.60 - 18.67, lat ~ -33.92 to -33.87)
-    if (lon >= 18.60 && lon <= 18.67 && lat >= -33.92 && lat <= -33.87) {
+    if (lon >= 18.6 && lon <= 18.67 && lat >= -33.92 && lat <= -33.87) {
       return {
         ...CCT_WARD_DEMOGRAPHICS['Ward 9'],
         censusYear: 2022,

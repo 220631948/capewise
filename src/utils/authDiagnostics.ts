@@ -65,14 +65,14 @@ export async function runAuthDiagnostics() {
     }
     const result = await response.json();
     const diagnosticsList = result.diagnostics || [];
-    
+
     // Evaluate if user state matches expected seed profile mappings
     const mismatches = diagnosticsList.filter((d: any) => !d.authExists || !d.match);
-    
+
     if (mismatches.length > 0) {
       const debugLog = {
         timestamp: new Date().toISOString(),
-        status: "ALERT: Auth User Mismatch Detected",
+        status: 'ALERT: Auth User Mismatch Detected',
         mismatchedCount: mismatches.length,
         mismatchedRecords: mismatches,
         userPersistenceState: {
@@ -80,21 +80,28 @@ export async function runAuthDiagnostics() {
           currentUserUid: auth.currentUser?.uid || 'N/A (No active session token)',
           emailVerified: auth.currentUser?.emailVerified || false,
           isAnonymous: auth.currentUser?.isAnonymous || false,
-          providerData: auth.currentUser?.providerData || []
+          providerData: auth.currentUser?.providerData || [],
         },
         connectionTopology: {
           online: navigator.onLine,
           userAgent: navigator.userAgent,
-          currentTimeUTC: new Date().toUTCString()
+          currentTimeUTC: new Date().toUTCString(),
         },
-        remediationAction: "Reconcile these Firebase Auth profiles through an authenticated admin surface or the server-side operator bootstrap (ALLOW_DEV_SEED=true + BOOTSTRAP_SEED_USERS). No browser-reachable endpoint can create privileged accounts."
+        remediationAction:
+          'Reconcile these Firebase Auth profiles through an authenticated admin surface or the server-side operator bootstrap (ALLOW_DEV_SEED=true + BOOTSTRAP_SEED_USERS). No browser-reachable endpoint can create privileged accounts.',
       };
-      
-      console.warn("⚠️ [CAPEWISE DEEP INTEGRITY CHECK] AUTH STATE INCONSISTENCY IN WORKSPACE:");
-      console.info("%c%s", "color: #fb7185; font-weight: bold; background-color: #4c0519; padding: 4px 8px; border-radius: 4px;", "DIAGNOSTIC WARN DETAILS:");
+
+      console.warn('⚠️ [CAPEWISE DEEP INTEGRITY CHECK] AUTH STATE INCONSISTENCY IN WORKSPACE:');
+      console.info(
+        '%c%s',
+        'color: #fb7185; font-weight: bold; background-color: #4c0519; padding: 4px 8px; border-radius: 4px;',
+        'DIAGNOSTIC WARN DETAILS:'
+      );
       console.dir(debugLog);
     } else {
-      console.log("✅ [CAPEWISE DEEP INTEGRITY CHECK] Firebase Authentication profiles verified successfully against expected seed records.");
+      console.log(
+        '✅ [CAPEWISE DEEP INTEGRITY CHECK] Firebase Authentication profiles verified successfully against expected seed records.'
+      );
     }
     return result;
   } catch (err: any) {
@@ -106,18 +113,18 @@ export async function runAuthDiagnostics() {
     // DEF-001). Downgrade to info; keep genuine connectivity failures loud.
     if (statusText.includes('status 401') || statusText.includes('status 403')) {
       console.info(
-        "ℹ️ [CAPEWISE AUTH DIAGNOSTICS] Skipped: admin diagnostics are unavailable to unauthenticated sessions (expected after a failed sign-in attempt)."
+        'ℹ️ [CAPEWISE AUTH DIAGNOSTICS] Skipped: admin diagnostics are unavailable to unauthenticated sessions (expected after a failed sign-in attempt).'
       );
       return;
     }
     const errorDetails = {
       timestamp: new Date().toISOString(),
-      status: "CRITICAL: Diagnostics Connectivity Failure",
+      status: 'CRITICAL: Diagnostics Connectivity Failure',
       unreachableError: err instanceof Error ? { message: err.message, stack: err.stack } : err,
       topologyStatus: {
-        online: navigator.onLine
-      }
+        online: navigator.onLine,
+      },
     };
-    console.error("❌ [CAPEWISE DIAGNOSTICS FAILURE]", errorDetails);
+    console.error('❌ [CAPEWISE DIAGNOSTICS FAILURE]', errorDetails);
   }
 }

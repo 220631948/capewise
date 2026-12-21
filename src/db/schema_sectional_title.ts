@@ -76,7 +76,9 @@ export const sections = sectionalTitleSchema.table('sections', {
   floorAreaM2: numeric('floor_area_m2', { precision: 10, scale: 2 }).notNull(),
   participationQuota: numeric('participation_quota', { precision: 6, scale: 4 }).notNull(),
   floorLevel: text('floor_level'),
-  useType: text('use_type', { enum: ['residential', 'commercial', 'retail', 'industrial', 'mixed'] })
+  useType: text('use_type', {
+    enum: ['residential', 'commercial', 'retail', 'industrial', 'mixed'],
+  })
     .default('residential')
     .notNull(),
   valuationZar: numeric('valuation_zar', { precision: 14, scale: 2 }),
@@ -92,8 +94,9 @@ export const exclusiveUseAreas = sectionalTitleSchema.table('exclusive_use_areas
   sectionId: uuid('section_id')
     .notNull()
     .references(() => sections.id, { onDelete: 'cascade' }),
-  euaType: text('eua_type', { enum: ['parking', 'storeroom', 'garden', 'balcony', 'terrace', 'yard'] })
-    .notNull(),
+  euaType: text('eua_type', {
+    enum: ['parking', 'storeroom', 'garden', 'balcony', 'terrace', 'yard'],
+  }).notNull(),
   euaIdentifier: text('eua_identifier').notNull(),
   floorAreaM2: numeric('floor_area_m2', { precision: 8, scale: 2 }),
   metadata: jsonb('metadata').default({}).notNull(),

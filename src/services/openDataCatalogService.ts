@@ -45,7 +45,11 @@
  * ============================================================
  */
 
-import type { OpenDatasetItem, OpenDatasetFeaturePayload, OpenDatasetCategory } from '@/types/openData';
+import type {
+  OpenDatasetItem,
+  OpenDatasetFeaturePayload,
+  OpenDatasetCategory,
+} from '@/types/openData';
 import type { Feature } from 'geojson';
 
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
@@ -53,8 +57,10 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     id: 'cct-land-parcels',
     title: 'Cadastral Land Parcels (Erf Boundaries)',
     category: 'cadastre',
-    description: 'Statutory municipal land parcels and Erf boundaries across the City of Cape Town metropolitan region.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer',
+    description:
+      'Statutory municipal land parcels and Erf boundaries across the City of Cape Town metropolitan region.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer',
     layerId: 0,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Corporate GIS Cadastre',
@@ -65,14 +71,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: true,
     tags: ['cadastre', 'erf', 'parcels', 'property', 'boundary'],
     keyFields: ['STR_NAME', 'ERF_NUMBER', 'SUB_COUNC_NAME', 'ALLOTMENT_AREA'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-zoning-dms',
     title: 'Zoning Scheme (DMS Base)',
     category: 'zoning',
-    description: 'Statutory Development Management Scheme (DMS) zoning regulations, primary rights, and allowable floor space categories.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer',
+    description:
+      'Statutory Development Management Scheme (DMS) zoning regulations, primary rights, and allowable floor space categories.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer',
     layerId: 0,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Spatial Planning & Environment',
@@ -83,14 +91,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: true,
     tags: ['zoning', 'dms', 'planning', 'land-use', 'density'],
     keyFields: ['ZONING', 'INT_ZONING', 'SUB_COUNCIL', 'USE_DESC'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-valuations-2022-2025',
     title: 'Municipal Valuations Roll (GV2022 vs GV2025)',
     category: 'valuation',
-    description: 'Official general valuation comparisons by suburb, showing median residential land and building extent and statutory tax valuations.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer',
+    description:
+      'Official general valuation comparisons by suburb, showing median residential land and building extent and statutory tax valuations.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer',
     layerId: 0,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Municipal Valuations Directorate',
@@ -100,15 +110,24 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '780 suburbs',
     featured: true,
     tags: ['valuation', 'gv2025', 'gv2022', 'rates', 'suburb', 'taxes'],
-    keyFields: ['OFFICIAL_SUBURB', 'NUM_RES_PROP', 'MED_LAND_EXTENT_m2', 'MED_TOT_BLD_AREA_m2', 'GV2022_VAL', 'GV2025_VAL'],
-    sourcePortal: 'City of Cape Town ODP'
+    keyFields: [
+      'OFFICIAL_SUBURB',
+      'NUM_RES_PROP',
+      'MED_LAND_EXTENT_m2',
+      'MED_TOT_BLD_AREA_m2',
+      'GV2022_VAL',
+      'GV2025_VAL',
+    ],
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-tree-canopies',
     title: 'Urban Tree Canopies (LiDAR Derived)',
     category: 'environmental',
-    description: 'Urban forestry coverage derived from Colour Infra-Red (CIR) and Light Detection and Ranging (LiDAR) data.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Tree_Canopies/FeatureServer',
+    description:
+      'Urban forestry coverage derived from Colour Infra-Red (CIR) and Light Detection and Ranging (LiDAR) data.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Tree_Canopies/FeatureServer',
     layerId: 1,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Environmental Management',
@@ -119,14 +138,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: true,
     tags: ['trees', 'environmental', 'canopy', 'climate', 'greenery'],
     keyFields: ['OBJECTID', 'SHAPE_Area', 'SHAPE_Length'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-wetlands',
     title: 'Wetlands and Aquatic Biodiversity',
     category: 'environmental',
-    description: 'Delineated freshwater ecosystems, wetland buffers, and critical aquatic ecological support areas.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer',
+    description:
+      'Delineated freshwater ecosystems, wetland buffers, and critical aquatic ecological support areas.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer',
     layerId: 0,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Biodiversity Management Branch',
@@ -137,14 +158,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: true,
     tags: ['wetlands', 'biodiversity', 'water', 'conservation', 'buffer'],
     keyFields: ['WETLAND_TYPE', 'ECOLOGICAL_CONDITION', 'CATCHMENT'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-building-plans',
     title: 'Building Plan Approvals (2014-2025)',
     category: 'infrastructure',
-    description: 'Historical and current residential, commercial, and industrial building plan submissions and approvals by subcouncil.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer',
+    description:
+      'Historical and current residential, commercial, and industrial building plan submissions and approvals by subcouncil.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer',
     layerId: 0,
     geometryType: 'table',
     attribution: 'City of Cape Town — Development Management',
@@ -155,14 +178,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: false,
     tags: ['building-plans', 'approvals', 'development', 'construction'],
     keyFields: ['PLAN_TYPE', 'SUB_COUNCIL', 'VALUATION_ESTIMATE', 'APPROVAL_DATE'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-service-requests',
     title: 'C3 Municipal Service Requests & Maintenance',
     category: 'services',
-    description: 'Public notifications and service dispatch logs for roads, stormwater, water leaks, electricity outages, and solid waste.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Service_Requests_2023_until_20_May_2026/FeatureServer',
+    description:
+      'Public notifications and service dispatch logs for roads, stormwater, water leaks, electricity outages, and solid waste.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Service_Requests_2023_until_20_May_2026/FeatureServer',
     layerId: 0,
     geometryType: 'point',
     attribution: 'City of Cape Town — C3 Notification System',
@@ -173,14 +198,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: true,
     tags: ['c3', 'maintenance', 'service-requests', 'civic', 'infrastructure'],
     keyFields: ['NOTIFICATION_TYPE', 'SUBURB', 'CREATION_DATE', 'STATUS'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-suburb-water-billing',
     title: 'Suburb-Level Water Billing (2021-2026)',
     category: 'services',
-    description: 'Monthly potable water consumption and billing aggregates mapped across administrative suburban boundaries.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Water_Billing_2021_to_March_2026/FeatureServer',
+    description:
+      'Monthly potable water consumption and billing aggregates mapped across administrative suburban boundaries.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Water_Billing_2021_to_March_2026/FeatureServer',
     layerId: 0,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Water & Sanitation Directorate',
@@ -191,14 +218,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: false,
     tags: ['water', 'billing', 'utilities', 'consumption', 'suburb'],
     keyFields: ['SUBURB', 'CONSUMPTION_KL', 'BILLING_ZAR', 'BILLING_MONTH'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-air-quality-pm10',
     title: 'Air Quality Monitoring Stations (PM10)',
     category: 'environmental',
-    description: 'Continuous ambient air quality particulate matter measurements from City of Cape Town atmospheric monitoring stations.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Air_Quality___Particulate_Matter(PM10)_2022_to_2024/FeatureServer',
+    description:
+      'Continuous ambient air quality particulate matter measurements from City of Cape Town atmospheric monitoring stations.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Air_Quality___Particulate_Matter(PM10)_2022_to_2024/FeatureServer',
     layerId: 0,
     geometryType: 'point',
     attribution: 'City of Cape Town — Air Quality Management',
@@ -209,14 +238,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: false,
     tags: ['air-quality', 'pollution', 'pm10', 'health', 'environment'],
     keyFields: ['STATION_NAME', 'PM10_UG_M3', 'EXCEEDANCE_COUNT'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-myciti-stations',
     title: 'MyCiTi Bus Stations and Stops',
     category: 'infrastructure',
-    description: 'Spatial locations of all active MyCiTi Integrated Rapid Transit (IRT) trunk stations, feeder stops, and transport interchanges.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_6/FeatureServer',
+    description:
+      'Spatial locations of all active MyCiTi Integrated Rapid Transit (IRT) trunk stations, feeder stops, and transport interchanges.',
+    serviceUrl:
+      'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_6/FeatureServer',
     layerId: 10,
     geometryType: 'point',
     attribution: 'City of Cape Town — Urban Mobility Directorate (MyCiTi)',
@@ -227,14 +258,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: true,
     tags: ['myciti', 'transit', 'bus', 'transport', 'stations', 'mobility'],
     keyFields: ['STOP_NAME', 'ROUTE_CODE', 'ACCESSIBLE'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-parking-zones',
     title: 'Public Parking Management Zones',
     category: 'infrastructure',
-    description: 'Demarcated on-street and off-street municipal managed parking bays, tariff zones, and enforcement perimeters.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_4/FeatureServer',
+    description:
+      'Demarcated on-street and off-street municipal managed parking bays, tariff zones, and enforcement perimeters.',
+    serviceUrl:
+      'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_4/FeatureServer',
     layerId: 0,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Transport Directorate',
@@ -245,14 +278,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: false,
     tags: ['parking', 'transport', 'tariffs', 'cbd'],
     keyFields: ['ZONE_NAME', 'BAY_COUNT', 'TARIFF_TIER'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-health-facilities',
     title: 'City Health Clinics and Care Centers',
     category: 'civic',
-    description: 'Municipal community health care clinics, primary healthcare centers, and environmental health offices.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_2/FeatureServer',
+    description:
+      'Municipal community health care clinics, primary healthcare centers, and environmental health offices.',
+    serviceUrl:
+      'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_2/FeatureServer',
     layerId: 13,
     geometryType: 'point',
     attribution: 'City of Cape Town — City Health Directorate',
@@ -263,14 +298,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: false,
     tags: ['health', 'clinics', 'medical', 'civic', 'social-infrastructure'],
     keyFields: ['FACILITY_NAME', 'SUBURB', 'SERVICES_OFFERED'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-public-libraries',
     title: 'Public Libraries and Knowledge Centers',
     category: 'civic',
-    description: 'City of Cape Town municipal public library network, children reading zones, and SmartCape digital access nodes.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_1/FeatureServer',
+    description:
+      'City of Cape Town municipal public library network, children reading zones, and SmartCape digital access nodes.',
+    serviceUrl:
+      'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_1/FeatureServer',
     layerId: 15,
     geometryType: 'point',
     attribution: 'City of Cape Town — Library and Information Services',
@@ -281,14 +318,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: false,
     tags: ['libraries', 'education', 'civic', 'smartcape', 'knowledge'],
     keyFields: ['LIBRARY_NAME', 'SUBURB', 'WIFI_AVAILABLE'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'cct-public-parks',
     title: 'Public Parks, Greenbelts and Nature Reserves',
     category: 'civic',
-    description: 'Municipal district parks, neighbourhood play parks, conservation greenbelts, and public open recreational spaces.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_2/FeatureServer',
+    description:
+      'Municipal district parks, neighbourhood play parks, conservation greenbelts, and public open recreational spaces.',
+    serviceUrl:
+      'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_2/FeatureServer',
     layerId: 3,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Community Services and Parks',
@@ -299,13 +338,14 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: true,
     tags: ['parks', 'recreation', 'greenbelt', 'gardens', 'community'],
     keyFields: ['PARK_NAME', 'SUBURB', 'CATEGORY'],
-    sourcePortal: 'City of Cape Town ODP'
+    sourcePortal: 'City of Cape Town ODP',
   },
   {
     id: 'wcg-provincial-cadastre',
     title: 'Western Cape Provincial Cadastre & Farms',
     category: 'cadastre',
-    description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape.',
+    description:
+      'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape.',
     serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services',
     layerId: 0,
     geometryType: 'polygon',
@@ -317,14 +357,16 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: false,
     tags: ['western-cape', 'farms', 'cadastre', 'agriculture'],
     keyFields: ['FARM_NAME', 'PORTION_NO', 'DISTRICT'],
-    sourcePortal: 'Western Cape Government'
+    sourcePortal: 'Western Cape Government',
   },
   {
     id: 'cct-property-disposals',
     title: 'Municipal Property Disposals (2025-2026)',
     category: 'valuation',
-    description: 'Public municipal land and asset disposal transactions, auctioned land parcels, and leasehold releases.',
-    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property_Disposals_Jan_2025_to_June_2026/FeatureServer',
+    description:
+      'Public municipal land and asset disposal transactions, auctioned land parcels, and leasehold releases.',
+    serviceUrl:
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property_Disposals_Jan_2025_to_June_2026/FeatureServer',
     layerId: 0,
     geometryType: 'table',
     attribution: 'City of Cape Town — Property Management Directorate',
@@ -335,8 +377,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     featured: false,
     tags: ['disposals', 'auctions', 'land-release', 'transactions', 'deals'],
     keyFields: ['ERF_NO', 'SUBURB', 'DISPOSAL_METHOD', 'RESERVE_PRICE_ZAR'],
-    sourcePortal: 'City of Cape Town ODP'
-  }
+    sourcePortal: 'City of Cape Town ODP',
+  },
 ];
 
 /**
@@ -344,7 +386,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
  * Map index for O(1) dataset lookups by ID, avoiding linear O(N) searches across CURATED_OPEN_DATASETS.
  */
 const OPEN_DATASETS_BY_ID = new Map<string, OpenDatasetItem>(
-  CURATED_OPEN_DATASETS.map(item => [item.id, item])
+  CURATED_OPEN_DATASETS.map((item) => [item.id, item])
 );
 
 /**
@@ -370,14 +412,14 @@ export async function queryOpenDatasetGeoJson(
 ): Promise<OpenDatasetFeaturePayload> {
   const limit = options.limit || 50;
   const whereClause = options.where || '1=1';
-  
+
   // Construct the ArcGIS query URL
   const queryParams = new URLSearchParams({
     where: whereClause,
     outFields: '*',
     outSR: '4326',
     f: 'geojson',
-    resultRecordCount: String(limit)
+    resultRecordCount: String(limit),
   });
 
   if (options.bbox) {
@@ -398,7 +440,7 @@ export async function queryOpenDatasetGeoJson(
     }
 
     const data = await res.json();
-    
+
     // Validate FeatureCollection structure
     if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
       // If table or non-standard format, wrap gracefully
@@ -407,12 +449,12 @@ export async function queryOpenDatasetGeoJson(
         datasetTitle: dataset.title,
         featureCollection: {
           type: 'FeatureCollection',
-          features: []
+          features: [],
         },
         fetchedAt: new Date().toISOString(),
         recordCount: 0,
         geometryType: dataset.geometryType,
-        color: dataset.color
+        color: dataset.color,
       };
     }
 
@@ -433,12 +475,12 @@ export async function queryOpenDatasetGeoJson(
       datasetTitle: dataset.title,
       featureCollection: {
         type: 'FeatureCollection',
-        features: validFeatures
+        features: validFeatures,
       },
       fetchedAt: new Date().toISOString(),
       recordCount: validFeatures.length,
       geometryType: dataset.geometryType,
-      color: dataset.color
+      color: dataset.color,
     };
   } catch (err) {
     console.error(`[OpenDataCatalogService] Failed to query dataset ${dataset.id}:`, err);
@@ -447,12 +489,12 @@ export async function queryOpenDatasetGeoJson(
       datasetTitle: dataset.title,
       featureCollection: {
         type: 'FeatureCollection',
-        features: []
+        features: [],
       },
       fetchedAt: new Date().toISOString(),
       recordCount: 0,
       geometryType: dataset.geometryType,
-      color: dataset.color
+      color: dataset.color,
     };
   }
 }
@@ -462,7 +504,8 @@ export async function queryOpenDatasetGeoJson(
  */
 export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetItem[]> {
   try {
-    const catalogEndpoint = 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services?f=json';
+    const catalogEndpoint =
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services?f=json';
     const proxyUrl = `/api/proxy?url=${encodeURIComponent(catalogEndpoint)}`;
 
     const res = await fetch(proxyUrl);
@@ -472,31 +515,53 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
     if (!data.services || !Array.isArray(data.services)) return [];
 
     const lowerQuery = query.toLowerCase().trim();
-    
+
     // Filter matching service names
     const matches = data.services
-      .filter((s: { name: string; type: string }) => 
-        s.type === 'FeatureServer' && (!lowerQuery || s.name.toLowerCase().includes(lowerQuery))
+      .filter(
+        (s: { name: string; type: string }) =>
+          s.type === 'FeatureServer' && (!lowerQuery || s.name.toLowerCase().includes(lowerQuery))
       )
       .slice(0, 15);
 
     return matches.map((s: { name: string; url?: string }, idx: number) => {
       const cleanTitle = s.name.replace(/_/g, ' ');
       let category: OpenDatasetCategory = 'civic';
-      if (s.name.toLowerCase().includes('valuation') || s.name.toLowerCase().includes('rates')) category = 'valuation';
-      else if (s.name.toLowerCase().includes('zoning') || s.name.toLowerCase().includes('plan')) category = 'zoning';
-      else if (s.name.toLowerCase().includes('water') || s.name.toLowerCase().includes('electric') || s.name.toLowerCase().includes('service')) category = 'services';
-      else if (s.name.toLowerCase().includes('tree') || s.name.toLowerCase().includes('wetland') || s.name.toLowerCase().includes('air')) category = 'environmental';
-      else if (s.name.toLowerCase().includes('property') || s.name.toLowerCase().includes('parcels')) category = 'cadastre';
+      if (s.name.toLowerCase().includes('valuation') || s.name.toLowerCase().includes('rates'))
+        category = 'valuation';
+      else if (s.name.toLowerCase().includes('zoning') || s.name.toLowerCase().includes('plan'))
+        category = 'zoning';
+      else if (
+        s.name.toLowerCase().includes('water') ||
+        s.name.toLowerCase().includes('electric') ||
+        s.name.toLowerCase().includes('service')
+      )
+        category = 'services';
+      else if (
+        s.name.toLowerCase().includes('tree') ||
+        s.name.toLowerCase().includes('wetland') ||
+        s.name.toLowerCase().includes('air')
+      )
+        category = 'environmental';
+      else if (
+        s.name.toLowerCase().includes('property') ||
+        s.name.toLowerCase().includes('parcels')
+      )
+        category = 'cadastre';
 
       return {
         id: `cct-live-${s.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
         title: cleanTitle,
         category,
         description: `Live official City of Cape Town ArcGIS FeatureServer for ${cleanTitle}. Available for spatial querying and vector overlay.`,
-        serviceUrl: s.url || `https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services/${s.name}/FeatureServer`,
+        serviceUrl:
+          s.url ||
+          `https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services/${s.name}/FeatureServer`,
         layerId: 0,
-        geometryType: s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor') ? 'point' : 'polygon',
+        geometryType:
+          s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor')
+            ? 'point'
+            : 'polygon',
         attribution: 'City of Cape Town — Live ArcGIS REST Directory',
         updateCycle: 'Dynamic',
         license: 'City of Cape Town Open Data Policy',
@@ -505,7 +570,7 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
         featured: false,
         tags: [cleanTitle.toLowerCase(), 'live', 'cct', 'arcgis'],
         keyFields: ['OBJECTID', 'NAME'],
-        sourcePortal: 'City of Cape Town ODP' as const
+        sourcePortal: 'City of Cape Town ODP' as const,
       };
     });
   } catch (err) {
@@ -519,7 +584,7 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
  */
 export function exportDatasetToGeoJson(payload: OpenDatasetFeaturePayload): void {
   const blob = new Blob([JSON.stringify(payload.featureCollection, null, 2)], {
-    type: 'application/geo+json;charset=utf-8'
+    type: 'application/geo+json;charset=utf-8',
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -540,21 +605,23 @@ export function exportDatasetToCsv(payload: OpenDatasetFeaturePayload): void {
 
   // Extract all property keys
   const keysSet = new Set<string>();
-  features.forEach(f => {
+  features.forEach((f) => {
     if (f.properties) {
-      Object.keys(f.properties).forEach(k => keysSet.add(k));
+      Object.keys(f.properties).forEach((k) => keysSet.add(k));
     }
   });
   const headers = Array.from(keysSet);
 
-  const rows = features.map(f => {
+  const rows = features.map((f) => {
     const props = f.properties || {};
-    return headers.map(h => {
-      const val = props[h];
-      if (val === null || val === undefined) return '';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
-    }).join(',');
+    return headers
+      .map((h) => {
+        const val = props[h];
+        if (val === null || val === undefined) return '';
+        const str = String(val).replace(/"/g, '""');
+        return `"${str}"`;
+      })
+      .join(',');
   });
 
   const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');

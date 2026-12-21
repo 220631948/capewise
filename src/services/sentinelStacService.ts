@@ -31,10 +31,10 @@ export interface SentinelStacScene {
   bbox: [number, number, number, number];
   thumbnailUrl?: string;
   bandUrls: {
-    red?: string;    // B04
-    green?: string;  // B03
-    nir?: string;    // B08
-    scl?: string;    // Scene Classification Layer
+    red?: string; // B04
+    green?: string; // B03
+    nir?: string; // B08
+    scl?: string; // Scene Classification Layer
   };
 }
 
@@ -79,10 +79,7 @@ export class SentinelStacService {
   /**
    * Retrieves satellite vegetation and moisture indices for coordinates.
    */
-  public static async getParcelIndices(
-    lon: number,
-    lat: number
-  ): Promise<NdviNdwiResult> {
+  public static async getParcelIndices(lon: number, lat: number): Promise<NdviNdwiResult> {
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('Null-Island coordinates [0,0] rejected');
     }

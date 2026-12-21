@@ -44,12 +44,12 @@
  * ============================================================
  */
 import React, { useState, useRef } from 'react';
-import { 
+import {
   Square,
-  PencilRuler, 
-  Type, 
-  MousePointer2, 
-  Trash2, 
+  PencilRuler,
+  Type,
+  MousePointer2,
+  Trash2,
   Settings2,
   Route,
   MapPin,
@@ -61,7 +61,7 @@ import {
   Compass,
   Hexagon,
   Share2,
-  Layers
+  Layers,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useMap } from 'react-map-gl/maplibre';
@@ -109,7 +109,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   onModeChange,
   layerOpacity,
   onLayerOpacityChange,
-  forceMinimize
+  forceMinimize,
 }) => {
   const pendingOpacityRef = useRef<number | null>(null);
   const opacityRafRef = useRef<number | null>(null);
@@ -145,14 +145,20 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
 
   if (isMinimized) {
     return (
-      <div className={cn(
-        "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl p-1",
-        className
-      )}>
+      <div
+        className={cn(
+          'bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl p-1',
+          className
+        )}
+      >
         <button
           onClick={() => {
             setIsMinimized(false);
-            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'draw-toolbar' } }));
+            window.dispatchEvent(
+              new CustomEvent('capewise:hud:exclusive-expand', {
+                detail: { source: 'draw-toolbar' },
+              })
+            );
           }}
           title="Expand Draw Tools"
           className="p-3 bg-surface-100 hover:bg-surface-200 text-surface-600 hover:text-surface-900 rounded-xl transition-[color,background-color,border-color,opacity,transform] flex items-center justify-center cursor-pointer"
@@ -165,214 +171,216 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
 
   return (
     <>
-    <div className={cn(
-      "flex flex-col gap-1.5 p-1.5 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl",
-      className
-    )}>
-      <div className="flex flex-col gap-1">
-        <ToolbarButton 
-          icon={MousePointer2} 
-          label="Select tool" 
-          active={activeMode === 'select'} 
-          onClick={() => onModeChange('select')} 
-          className={cn(
-            hasSelectedFeature && activeMode !== 'select' && "ring-2 ring-state-success/60 ring-offset-1",
-            hasSelectedFeature && activeMode === 'select' && "ring-2 ring-state-success/60 ring-offset-2"
+      <div
+        className={cn(
+          'flex flex-col gap-1.5 p-1.5 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl',
+          className
+        )}
+      >
+        <div className="flex flex-col gap-1">
+          <ToolbarButton
+            icon={MousePointer2}
+            label="Select tool"
+            active={activeMode === 'select'}
+            onClick={() => onModeChange('select')}
+            className={cn(
+              hasSelectedFeature &&
+                activeMode !== 'select' &&
+                'ring-2 ring-state-success/60 ring-offset-1',
+              hasSelectedFeature &&
+                activeMode === 'select' &&
+                'ring-2 ring-state-success/60 ring-offset-2'
+            )}
+          />
+
+          {hasSelectedFeature && onToggleBuffer && (
+            <ToolbarButton
+              icon={CircleDashed}
+              label={showBuffer ? 'Remove 50m Buffer' : 'Add 50m Buffer'}
+              active={showBuffer}
+              onClick={onToggleBuffer}
+              className={cn(
+                showBuffer
+                  ? 'bg-primary-600 text-surface-50 shadow-sm'
+                  : 'text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30'
+              )}
+            />
           )}
-        />
-        
-        {hasSelectedFeature && onToggleBuffer && (
-          <ToolbarButton 
-            icon={CircleDashed} 
-            label={showBuffer ? "Remove 50m Buffer" : "Add 50m Buffer"} 
-            active={showBuffer}
-            onClick={onToggleBuffer}
-            className={cn(
-              showBuffer 
-                ? "bg-primary-600 text-surface-50 shadow-sm"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
-            )}
-          />
-        )}
-      </div>
-
-      <div className="h-px bg-surface-100 mx-2 my-1" />
-      
-      <div className="flex flex-col gap-1">
-        <ToolbarButton 
-          icon={MapPin} 
-          label="Draw Point" 
-          active={activeMode === 'point'} 
-          onClick={() => onModeChange('point')} 
-        />
-        <ToolbarButton 
-          icon={Route} 
-          label="Draw Line" 
-          active={activeMode === 'line'} 
-          onClick={() => onModeChange('line')} 
-        />
-        <ToolbarButton 
-          icon={Hexagon} 
-          label="Draw Polygon" 
-          active={activeMode === 'polygon'} 
-          onClick={() => onModeChange('polygon')} 
-        />
-        <ToolbarButton 
-          icon={Square}
-          label="Draw Square" 
-          active={activeMode === 'square'} 
-          onClick={() => onModeChange('square')} 
-        />
-        <ToolbarButton 
-          icon={CircleDashed} 
-          label="Radius Analysis" 
-          active={activeMode === 'radius'} 
-          onClick={() => onModeChange('radius')} 
-        />
-        {onToggleGeoprocessing && (
-          <ToolbarButton 
-            icon={Compass} 
-            label="ArcGIS Pro Geoprocessing & Spatial Analysis" 
-            active={showGeoprocessing} 
-            onClick={onToggleGeoprocessing}
-            className={cn(
-              showGeoprocessing 
-                ? "bg-primary-600 text-surface-50 shadow-sm" 
-                : "text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200"
-            )}
-          />
-        )}
-      </div>
-
-      {isSelected && (
-        <>
-          <div className="h-px bg-surface-100 mx-2 my-1" />
-          <div className="flex flex-col gap-1">
-            <ToolbarButton 
-              icon={Settings2} 
-              label="Styles" 
-              onClick={onProperties} 
-            />
-            <ToolbarButton 
-              icon={Type} 
-              label="Annotate" 
-              onClick={onAnnotate} 
-            />
-            <ToolbarButton 
-              icon={Trash2} 
-              label="Delete" 
-              className="text-rose-500 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-100"
-              onClick={onDelete} 
-            />
-          </div>
-        </>
-      )}
-
-      <>
-        <div className="h-px bg-surface-100 mx-2 my-1 hidden sm:block" />
-        <div className="hidden sm:flex flex-col gap-1">
-          <ToolbarButton 
-            icon={Plus} 
-            label="Zoom In" 
-            onClick={handleZoomIn} 
-          />
-          <ToolbarButton 
-            icon={Minus} 
-            label="Zoom Out" 
-            onClick={handleZoomOut} 
-          />
-          <ToolbarButton 
-            icon={Compass} 
-            label="Reset North" 
-            onClick={handleResetBearing} 
-          />
         </div>
-        
-        {onLayerOpacityChange && (
+
+        <div className="h-px bg-surface-100 mx-2 my-1" />
+
+        <div className="flex flex-col gap-1">
+          <ToolbarButton
+            icon={MapPin}
+            label="Draw Point"
+            active={activeMode === 'point'}
+            onClick={() => onModeChange('point')}
+          />
+          <ToolbarButton
+            icon={Route}
+            label="Draw Line"
+            active={activeMode === 'line'}
+            onClick={() => onModeChange('line')}
+          />
+          <ToolbarButton
+            icon={Hexagon}
+            label="Draw Polygon"
+            active={activeMode === 'polygon'}
+            onClick={() => onModeChange('polygon')}
+          />
+          <ToolbarButton
+            icon={Square}
+            label="Draw Square"
+            active={activeMode === 'square'}
+            onClick={() => onModeChange('square')}
+          />
+          <ToolbarButton
+            icon={CircleDashed}
+            label="Radius Analysis"
+            active={activeMode === 'radius'}
+            onClick={() => onModeChange('radius')}
+          />
+          {onToggleGeoprocessing && (
+            <ToolbarButton
+              icon={Compass}
+              label="ArcGIS Pro Geoprocessing & Spatial Analysis"
+              active={showGeoprocessing}
+              onClick={onToggleGeoprocessing}
+              className={cn(
+                showGeoprocessing
+                  ? 'bg-primary-600 text-surface-50 shadow-sm'
+                  : 'text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200'
+              )}
+            />
+          )}
+        </div>
+
+        {isSelected && (
           <>
-            <div className="h-px bg-surface-100 mx-2 my-2 hidden sm:block" />
-            <div className="hidden sm:flex flex-col items-center py-2 relative group" title="Layer Opacity">
-              <Layers className="w-4 h-4 text-surface-400 mb-2" />
-              <div className="h-24 w-4 flex flex-col items-center justify-center">
-                <label htmlFor="draw-toolbar-layer-opacity" className="sr-only">Layer Opacity</label>
-                <input
-                  id="draw-toolbar-layer-opacity"
-                  type="range"
-                  aria-label="Layer Opacity"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={layerOpacity ?? 1}
-                  onChange={(e) => {
-                    pendingOpacityRef.current = parseFloat(e.target.value);
-                    if (opacityRafRef.current !== null) {
-                      return;
-                    }
-                    opacityRafRef.current = requestAnimationFrame(() => {
-                      opacityRafRef.current = null;
-                      if (pendingOpacityRef.current === null) {
-                        return;
-                      }
-                      const next = pendingOpacityRef.current;
-                      pendingOpacityRef.current = null;
-                      opacityCallbackRef.current(next);
-                    });
-                  }}
-                  className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto"
-                  style={{ width: '6rem' }}
-                />
-              </div>
-              <span className="text-[9px] font-bold text-surface-400 mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
-              
-              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 transition-[opacity] duration-200 pointer-events-none whitespace-nowrap" aria-hidden="true">                Map Layer Opacity
-              </span>
+            <div className="h-px bg-surface-100 mx-2 my-1" />
+            <div className="flex flex-col gap-1">
+              <ToolbarButton icon={Settings2} label="Styles" onClick={onProperties} />
+              <ToolbarButton icon={Type} label="Annotate" onClick={onAnnotate} />
+              <ToolbarButton
+                icon={Trash2}
+                label="Delete"
+                className="text-rose-500 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-100"
+                onClick={onDelete}
+              />
             </div>
           </>
         )}
-      </>
 
-      {(onBookmarkClick || onSaveMapClick || onShareLinkClick) && (
         <>
-          <div className="h-px bg-surface-100 mx-2 my-1" />
-          <div className="flex flex-col gap-1">
-            {onBookmarkClick && (
-              <ToolbarButton 
-                icon={Bookmark} 
-                label="Save Bookmark" 
-                onClick={onBookmarkClick} 
-              />
-            )}
-            {onSaveMapClick && (
-              <ToolbarButton 
-                icon={LayoutDashboard} 
-                label="Save Map View" 
-                onClick={onSaveMapClick} 
-              />
-            )}
-            {onShareLinkClick && (
-              <ToolbarButton 
-                icon={Share2} 
-                label="Share View Link" 
-                onClick={onShareLinkClick} 
-                className="text-primary-600 hover:text-primary-700 hover:bg-primary-50 border border-transparent hover:border-primary-100"
-              />
-            )}
+          <div className="h-px bg-surface-100 mx-2 my-1 hidden sm:block" />
+          <div className="hidden sm:flex flex-col gap-1">
+            <ToolbarButton icon={Plus} label="Zoom In" onClick={handleZoomIn} />
+            <ToolbarButton icon={Minus} label="Zoom Out" onClick={handleZoomOut} />
+            <ToolbarButton icon={Compass} label="Reset North" onClick={handleResetBearing} />
           </div>
-        </>
-      )}
-    </div>
 
-    {activeMode !== 'select' && activeMode !== 'edit' && (
-      <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-xl">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">How to use</p>
-        <p className="text-xs text-surface-700 leading-relaxed">
-          {activeMode === 'point' && "Click on the map to place a point. You can add multiple points."}
-          {activeMode === 'line' && "Click to add points to your line. Double-click or press Enter to finish."}
-          {activeMode === 'polygon' && "Click to draw a shape. Click the first point again, double-click, or press Enter to finish."}
-          {activeMode === 'square' && "Click and drag to draw a square/rectangle. Release to finish."}
-          {activeMode === 'radius' && "Click center point to start radius analysis. Then select radius size."}
-        </p>
+          {onLayerOpacityChange && (
+            <>
+              <div className="h-px bg-surface-100 mx-2 my-2 hidden sm:block" />
+              <div
+                className="hidden sm:flex flex-col items-center py-2 relative group"
+                title="Layer Opacity"
+              >
+                <Layers className="w-4 h-4 text-surface-400 mb-2" />
+                <div className="h-24 w-4 flex flex-col items-center justify-center">
+                  <label htmlFor="draw-toolbar-layer-opacity" className="sr-only">
+                    Layer Opacity
+                  </label>
+                  <input
+                    id="draw-toolbar-layer-opacity"
+                    type="range"
+                    aria-label="Layer Opacity"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={layerOpacity ?? 1}
+                    onChange={(e) => {
+                      pendingOpacityRef.current = parseFloat(e.target.value);
+                      if (opacityRafRef.current !== null) {
+                        return;
+                      }
+                      opacityRafRef.current = requestAnimationFrame(() => {
+                        opacityRafRef.current = null;
+                        if (pendingOpacityRef.current === null) {
+                          return;
+                        }
+                        const next = pendingOpacityRef.current;
+                        pendingOpacityRef.current = null;
+                        opacityCallbackRef.current(next);
+                      });
+                    }}
+                    className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto"
+                    style={{ width: '6rem' }}
+                  />
+                </div>
+                <span className="text-[9px] font-bold text-surface-400 mt-2">
+                  {Math.round((layerOpacity ?? 1) * 100)}%
+                </span>
+
+                <span
+                  className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 transition-[opacity] duration-200 pointer-events-none whitespace-nowrap"
+                  aria-hidden="true"
+                >
+                  {' '}
+                  Map Layer Opacity
+                </span>
+              </div>
+            </>
+          )}
+        </>
+
+        {(onBookmarkClick || onSaveMapClick || onShareLinkClick) && (
+          <>
+            <div className="h-px bg-surface-100 mx-2 my-1" />
+            <div className="flex flex-col gap-1">
+              {onBookmarkClick && (
+                <ToolbarButton icon={Bookmark} label="Save Bookmark" onClick={onBookmarkClick} />
+              )}
+              {onSaveMapClick && (
+                <ToolbarButton
+                  icon={LayoutDashboard}
+                  label="Save Map View"
+                  onClick={onSaveMapClick}
+                />
+              )}
+              {onShareLinkClick && (
+                <ToolbarButton
+                  icon={Share2}
+                  label="Share View Link"
+                  onClick={onShareLinkClick}
+                  className="text-primary-600 hover:text-primary-700 hover:bg-primary-50 border border-transparent hover:border-primary-100"
+                />
+              )}
+            </div>
+          </>
+        )}
       </div>
-    )}
+
+      {activeMode !== 'select' && activeMode !== 'edit' && (
+        <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-xl">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">
+            How to use
+          </p>
+          <p className="text-xs text-surface-700 leading-relaxed">
+            {activeMode === 'point' &&
+              'Click on the map to place a point. You can add multiple points.'}
+            {activeMode === 'line' &&
+              'Click to add points to your line. Double-click or press Enter to finish.'}
+            {activeMode === 'polygon' &&
+              'Click to draw a shape. Click the first point again, double-click, or press Enter to finish.'}
+            {activeMode === 'square' &&
+              'Click and drag to draw a square/rectangle. Release to finish.'}
+            {activeMode === 'radius' &&
+              'Click center point to start radius analysis. Then select radius size.'}
+          </p>
+        </div>
+      )}
     </>
   );
 };
@@ -386,13 +394,13 @@ interface ToolbarButtonProps {
   className?: string;
 }
 
-const ToolbarButton: React.FC<ToolbarButtonProps> = ({ 
-  icon: Icon, 
-  label, 
-  active, 
-  disabled, 
+const ToolbarButton: React.FC<ToolbarButtonProps> = ({
+  icon: Icon,
+  label,
+  active,
+  disabled,
   onClick,
-  className
+  className,
 }) => {
   const tooltipId = `tooltip-draw-${label.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
   return (
@@ -404,22 +412,25 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
         aria-label={label}
         aria-describedby={tooltipId}
         className={cn(
-          "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer",
-          active 
-            ? "bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
-            : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
+          'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer',
+          active
+            ? 'bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]'
+            : 'text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50',
           className
         )}
       >
-        <Icon className={cn("h-5 w-5", active ? "stroke-[2.5]" : "stroke-[2]")} />
+        <Icon className={cn('h-5 w-5', active ? 'stroke-[2.5]' : 'stroke-[2]')} />
         {active && (
           <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 dark:border-surface-900 rounded-full shadow-sm" />
         )}
       </button>
-      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-surface-100 text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-[opacity] duration-200 whitespace-nowrap z-[var(--z-dock,40)] border border-surface-700/50">
+      <span
+        id={tooltipId}
+        role="tooltip"
+        className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-surface-100 text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-[opacity] duration-200 whitespace-nowrap z-[var(--z-dock,40)] border border-surface-700/50"
+      >
         {label}
       </span>
     </div>
   );
 };
-

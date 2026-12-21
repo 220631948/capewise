@@ -58,7 +58,15 @@ import path from 'node:path';
 
 const ROOT = process.argv[2] || 'artifacts/composition/sweep';
 const OUT = 'artifacts/composition/matrix.json';
-const VIEWPORT_ORDER = ['1920x1080', '1600x900', '1440x900', '1280x800', '1024x768', '768x1024', '390x844'];
+const VIEWPORT_ORDER = [
+  '1920x1080',
+  '1600x900',
+  '1440x900',
+  '1280x800',
+  '1024x768',
+  '768x1024',
+  '390x844',
+];
 
 function isCell(cell) {
   return !!cell && typeof cell.state === 'string' && typeof cell.viewport === 'string';
@@ -103,7 +111,7 @@ function classify(cell) {
 const cells = collect(ROOT);
 const states = [...new Set(cells.map((c) => c.state))].sort();
 const viewports = [...new Set(cells.map((c) => c.viewport))].sort(
-  (a, b) => VIEWPORT_ORDER.indexOf(a) - VIEWPORT_ORDER.indexOf(b),
+  (a, b) => VIEWPORT_ORDER.indexOf(a) - VIEWPORT_ORDER.indexOf(b)
 );
 
 // One cell per state x viewport is shown; when several labels exist for the same
@@ -142,10 +150,16 @@ const pad = (s, n) => String(s).padEnd(n);
 console.log(pad('State', 8) + viewports.map((v) => pad(v, 14)).join(''));
 for (const row of rows) {
   const flag = (v) => (row.cells[v].interactionLock ? '*' : ' ');
-  console.log(pad(row.state, 8) + viewports.map((v) => pad(flag(v) + row.cells[v].result, 14)).join(''));
+  console.log(
+    pad(row.state, 8) + viewports.map((v) => pad(flag(v) + row.cells[v].result, 14)).join('')
+  );
 }
-console.log('\n* = a declared modal interaction lock (data-overlay-modal-lock) was present and excluded');
-console.log('  from collisions/occlusion by the probe; see the lock detail below for what it covered.');
+console.log(
+  '\n* = a declared modal interaction lock (data-overlay-modal-lock) was present and excluded'
+);
+console.log(
+  '  from collisions/occlusion by the probe; see the lock detail below for what it covered.'
+);
 
 console.log('\n-- non-PASS detail --');
 let failures = 0;
@@ -155,7 +169,7 @@ for (const row of rows) {
     if (c.result === 'PASS') continue;
     failures += 1;
     console.log(
-      `${row.state}@${viewport} ${c.result} [${c.label ?? '-'}] collisions=${c.collisions ?? '-'} occlusion=${c.occlusionPct ?? '-'}% surfaces=${c.surfaces ?? '-'} errors=${c.consoleErrors ?? '-'} lock=${c.interactionLock === null ? '-' : `${c.interactionLock ? 'yes' : 'no'}(${c.lockOcclusionPct ?? '-'}%)`}`,
+      `${row.state}@${viewport} ${c.result} [${c.label ?? '-'}] collisions=${c.collisions ?? '-'} occlusion=${c.occlusionPct ?? '-'}% surfaces=${c.surfaces ?? '-'} errors=${c.consoleErrors ?? '-'} lock=${c.interactionLock === null ? '-' : `${c.interactionLock ? 'yes' : 'no'}(${c.lockOcclusionPct ?? '-'}%)`}`
     );
     if (c.stateEvidence) console.log(`    state: ${c.stateEvidence}`);
     for (const pair of c.pairs) console.log(`    ${pair}`);
@@ -172,11 +186,14 @@ if (locked.length) {
     const cell = byKey.get(`${row.state}|${viewport}`);
     const lock = cell.interactionLock;
     console.log(
-      `${row.state}@${viewport} ids=${(lock.ids || []).join(', ') || '-'} overlays=${(lock.overlays || []).join(', ') || '-'} surfaces=${lock.scopedSurfaceCount ?? 0} canvasOcclusionByLock=${lock.lockCanvasOcclusionPct ?? 0}% countedOcclusion=${cell.canvasOcclusionPct ?? '-'}% collisions=${cell.collisions.length}`,
+      `${row.state}@${viewport} ids=${(lock.ids || []).join(', ') || '-'} overlays=${(lock.overlays || []).join(', ') || '-'} surfaces=${lock.scopedSurfaceCount ?? 0} canvasOcclusionByLock=${lock.lockCanvasOcclusionPct ?? 0}% countedOcclusion=${cell.canvasOcclusionPct ?? '-'}% collisions=${cell.collisions.length}`
     );
   }
 }
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
-fs.writeFileSync(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), root: ROOT, viewports, rows }, null, 2));
+fs.writeFileSync(
+  OUT,
+  JSON.stringify({ generatedAt: new Date().toISOString(), root: ROOT, viewports, rows }, null, 2)
+);
 console.log(`\nwrote ${OUT} (${cells.length} cells read)`);

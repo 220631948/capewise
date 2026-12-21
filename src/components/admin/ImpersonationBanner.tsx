@@ -52,7 +52,13 @@ import { LogOut, ShieldAlert, Loader2, UserCheck, Lock, Eye } from 'lucide-react
 import { Button } from '@/components/ui/Button';
 
 export const ImpersonationBanner = () => {
-  const { isImpersonating, stopImpersonation, impersonatingAdminUid, impersonatorRole, isReadOnly } = useImpersonation();
+  const {
+    isImpersonating,
+    stopImpersonation,
+    impersonatingAdminUid,
+    impersonatorRole,
+    isReadOnly,
+  } = useImpersonation();
   const { user } = useAuth();
   const [isStopping, setIsStopping] = useState(false);
 
@@ -71,7 +77,7 @@ export const ImpersonationBanner = () => {
   const impersonatedIdentifier = user?.displayName || user?.email || user?.uid || 'Target User';
 
   return (
-    <div 
+    <div
       id="impersonation-notification-bar"
       className="w-full shrink-0 z-50 bg-gradient-to-r from-amber-600 via-rose-600 to-amber-600 text-white shadow-lg border-b border-rose-700/60 font-sans transition-all duration-300"
     >
@@ -102,7 +108,8 @@ export const ImpersonationBanner = () => {
               </span>
               {impersonatingAdminUid && (
                 <span className="text-[11px] text-amber-100/80 font-mono hidden md:inline">
-                  (Admin: {impersonatingAdminUid}{impersonatorRole ? ` • ${impersonatorRole}` : ''})
+                  (Admin: {impersonatingAdminUid}
+                  {impersonatorRole ? ` • ${impersonatorRole}` : ''})
                 </span>
               )}
             </div>
@@ -140,4 +147,3 @@ export const ImpersonationBanner = () => {
     </div>
   );
 };
-

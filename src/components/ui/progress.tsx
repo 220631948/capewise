@@ -32,8 +32,8 @@
  *   - value drives translateX via style transform; clamp 0-100 at call sites
  * ============================================================
  */
-import * as React from "react"
-import { cn } from "@/lib/utils"
+import * as React from 'react';
+import { cn } from '@/lib/utils';
 
 const Progress = React.forwardRef<
   HTMLDivElement,
@@ -46,7 +46,7 @@ const Progress = React.forwardRef<
     aria-valuemin={0}
     aria-valuemax={100}
     className={cn(
-      "relative h-2 w-full overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800",
+      'relative h-2 w-full overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800',
       className
     )}
     {...props}
@@ -56,7 +56,7 @@ const Progress = React.forwardRef<
       style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
     />
   </div>
-))
-Progress.displayName = "Progress"
+));
+Progress.displayName = 'Progress';
 
-export { Progress }
+export { Progress };

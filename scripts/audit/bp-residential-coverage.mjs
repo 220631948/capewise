@@ -124,7 +124,7 @@ async function resolveApprovals(erf, suburb) {
   const rows = page?.features ?? [];
   const target = normaliseSuburb(suburb);
   const exact = rows.filter(
-    (r) => (r.attributes?.Suburb ?? '').trim().toUpperCase() === (suburb ?? '').trim().toUpperCase(),
+    (r) => (r.attributes?.Suburb ?? '').trim().toUpperCase() === (suburb ?? '').trim().toUpperCase()
   );
   const normalised = rows.filter((r) => normaliseSuburb(r.attributes?.Suburb) === target);
   const matched = exact.length > 0 ? exact : normalised;
@@ -139,7 +139,9 @@ async function resolveApprovals(erf, suburb) {
     via: exact.length > 0 ? 'exact-suburb' : normalised.length > 0 ? 'normalised-suburb' : null,
     count: matched.length,
     foreignRows,
-    distinctForeignSuburbs: [...new Set(rows.map((r) => r.attributes?.Suburb).filter(Boolean))].slice(0, 4),
+    distinctForeignSuburbs: [
+      ...new Set(rows.map((r) => r.attributes?.Suburb).filter(Boolean)),
+    ].slice(0, 4),
   };
 }
 

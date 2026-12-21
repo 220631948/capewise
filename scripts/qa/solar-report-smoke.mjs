@@ -127,7 +127,10 @@ async function main() {
   await probeReachable(`http://${AUTH_HOST}/`, 'Firebase Auth emulator');
   pass(`Auth emulator reachable at ${AUTH_HOST}`);
 
-  await probeReachable(`http://${FIRESTORE_HOST}/`, 'Firestore emulator (needed for the SEALED seal write)');
+  await probeReachable(
+    `http://${FIRESTORE_HOST}/`,
+    'Firestore emulator (needed for the SEALED seal write)'
+  );
   pass(`Firestore emulator reachable at ${FIRESTORE_HOST}`);
 
   await probeReachable(`${API_BASE}/api/health`, 'CapeWise API');
@@ -165,7 +168,10 @@ async function main() {
     );
   }
   if (dossierBody.isSealed !== true || !dossierBody.sealRecord?.shortCode) {
-    fail('SEALED dossier response is missing the seal record', JSON.stringify(dossierBody).slice(0, 400));
+    fail(
+      'SEALED dossier response is missing the seal record',
+      JSON.stringify(dossierBody).slice(0, 400)
+    );
   }
 
   const pdfBytes = Buffer.from(String(dossierBody.pdfBase64 || ''), 'base64');
@@ -188,7 +194,10 @@ async function main() {
     );
   }
   if (!Array.isArray(stalenessBody.warnings) || typeof stalenessBody.warningCount !== 'number') {
-    fail('Staleness response is missing warnings/warningCount', JSON.stringify(stalenessBody).slice(0, 400));
+    fail(
+      'Staleness response is missing warnings/warningCount',
+      JSON.stringify(stalenessBody).slice(0, 400)
+    );
   }
   pass(`Staleness checkedAt=${stalenessBody.checkedAt}, warnings=${stalenessBody.warningCount}`);
 

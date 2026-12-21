@@ -33,8 +33,8 @@
  * ============================================================
  */
 
-export { SpatialCard } from "./SpatialCard";
-export type { SpatialCardProps } from "./SpatialCard";
+export { SpatialCard } from './SpatialCard';
+export type { SpatialCardProps } from './SpatialCard';
 
 export {
   GeoBadge,
@@ -45,7 +45,7 @@ export {
   SpatialSectionHeader,
   SpatialStepBadge,
   InsightCard,
-} from "./SpatialPrimitives";
+} from './SpatialPrimitives';
 
 export type {
   GeoBadgeProps,
@@ -56,4 +56,4 @@ export type {
   SpatialSectionHeaderProps,
   SpatialStepBadgeProps,
   InsightCardProps,
-} from "./SpatialPrimitives";
+} from './SpatialPrimitives';

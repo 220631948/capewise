@@ -59,8 +59,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const authContextPath = join(here, '..', 'src', 'contexts', 'AuthContext.tsx');
 const source = readFileSync(authContextPath, 'utf8');
 
-const SIGNUP_MARKER_RE = /justSignedUpUidRef\s*=\s*React\.useRef<string\s*\|\s*null>\s*\(\s*null\s*\)/;
-const SIGNUP_ASSIGN_RE = /createUserWithEmailAndPassword[\s\S]{0,400}?justSignedUpUidRef\.current\s*=\s*result\.user\.uid/;
+const SIGNUP_MARKER_RE =
+  /justSignedUpUidRef\s*=\s*React\.useRef<string\s*\|\s*null>\s*\(\s*null\s*\)/;
+const SIGNUP_ASSIGN_RE =
+  /createUserWithEmailAndPassword[\s\S]{0,400}?justSignedUpUidRef\.current\s*=\s*result\.user\.uid/;
 const SKIP_RE = /justSignedUpUidRef\.current\s*===\s*currentUser\.uid/;
 const CONSUME_RE = /justSignedUpUidRef\.current\s*=\s*null/;
 const BUDGET_RE = /const maxAttempts\s*=\s*30/;
@@ -86,7 +88,11 @@ test('claims loop short-circuits for a session sign-up', () => {
 });
 
 test('claims short-circuit is consumed, not remembered forever', () => {
-  assert.match(code, CONSUME_RE, 'a later token change with minted claims must resume the normal loop');
+  assert.match(
+    code,
+    CONSUME_RE,
+    'a later token change with minted claims must resume the normal loop'
+  );
 });
 
 test('the tenant-having user still takes the full resolution path', () => {

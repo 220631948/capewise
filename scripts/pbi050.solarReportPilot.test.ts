@@ -51,7 +51,10 @@ import {
   canonicalManifestJson,
 } from '../src/services/solar/solarManifestGenerator';
 import { assessPermissions } from '../src/services/solar/solarPermissionsService';
-import { TariffStalenessMonitor, checkTariffStaleness } from '../src/services/solar/tariffStalenessMonitor';
+import {
+  TariffStalenessMonitor,
+  checkTariffStaleness,
+} from '../src/services/solar/tariffStalenessMonitor';
 import { generateDossierPdf } from '../src/services/solar/solarDossierPdfService';
 import {
   COCT_RESIDENTIAL_HOME_USER,
@@ -107,7 +110,7 @@ const PILOT_FIXTURES: PilotFixture[] = [
     name: 'Somerset West Heritage (HPOZ / Section 34)',
     suburb: 'Somerset West',
     erfNumber: '54321',
-    coordinates: [18.8474, -34.0810],
+    coordinates: [18.8474, -34.081],
     distributor: 'CITY_OF_CAPE_TOWN',
     tariffClass: 'RESIDENTIAL',
     heritageOverlay: true,
@@ -266,8 +269,14 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       assert.equal(manifest.pvSystem.capacityKwp, 5.0);
       assert.equal(manifest.pvSystem.provenance, 'USER_AUTHORED');
       assert.equal(manifest.weatherSource.source, 'PVGIS_TMY_SARAH2');
-      assert.equal(manifest.tariffsApplied.coctTariffPlanId, 'coct-residential-home-user-2024-2025');
-      assert.equal(manifest.tariffsApplied.eskomTariffPlanId, 'eskom-direct-miniflex-tou-2024-2025');
+      assert.equal(
+        manifest.tariffsApplied.coctTariffPlanId,
+        'coct-residential-home-user-2024-2025'
+      );
+      assert.equal(
+        manifest.tariffsApplied.eskomTariffPlanId,
+        'eskom-direct-miniflex-tou-2024-2025'
+      );
       assert.equal(manifest.tariffsApplied.effectiveFiscalYear, '2024/2025');
       assert.equal(manifest.tariffsApplied.discrepancyFlagged, false);
       assert.equal(manifest.datasetLicences.length, 1);
@@ -281,13 +290,30 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
 
     test('scrubManifestPii removes ownerName, contactNotes, privateAnnotations', () => {
       const input = {
-        manifestId: 'm', siteId: 's', coordinates: [18.4, -33.9] as [number, number],
-        projectedCrs: 'EPSG:32734', createdAt: '2026-01-01T00:00:00Z',
-        pvSystem: { capacityKwp: 1, azimuthDegrees: 0, tiltDegrees: 0, moduleAreaM2: 1, provenance: 'USER_AUTHORED' as const },
+        manifestId: 'm',
+        siteId: 's',
+        coordinates: [18.4, -33.9] as [number, number],
+        projectedCrs: 'EPSG:32734',
+        createdAt: '2026-01-01T00:00:00Z',
+        pvSystem: {
+          capacityKwp: 1,
+          azimuthDegrees: 0,
+          tiltDegrees: 0,
+          moduleAreaM2: 1,
+          provenance: 'USER_AUTHORED' as const,
+        },
         weatherSource: { datasetRange: 'x', solarRadiationKwhM2Year: 1, sourceHash: 'h' },
-        tariffsApplied: { coctTariffPlanId: 'a', eskomTariffPlanId: 'b', effectiveFiscalYear: '2024/2025', discrepancyFlagged: false },
-        simulationHash: 'h', datasetLicences: [],
-        ownerName: 'PII Owner', contactNotes: 'PII notes', privateAnnotations: 'PII ann',
+        tariffsApplied: {
+          coctTariffPlanId: 'a',
+          eskomTariffPlanId: 'b',
+          effectiveFiscalYear: '2024/2025',
+          discrepancyFlagged: false,
+        },
+        simulationHash: 'h',
+        datasetLicences: [],
+        ownerName: 'PII Owner',
+        contactNotes: 'PII notes',
+        privateAnnotations: 'PII ann',
       };
       const scrubbed = scrubManifestPii(input);
       assert.equal((scrubbed as any).ownerName, undefined);
@@ -300,32 +326,76 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
   describe('Test 2 · Manifest Determinism', () => {
     test('identical inputs produce bit-identical sha256Digest', () => {
       const base = {
-        manifestId: 'm-det', siteId: 's-det', coordinates: [18.4629, -33.9591] as [number, number],
-        projectedCrs: 'EPSG:32734', createdAt: '2026-06-15T12:00:00Z',
-        pvSystem: { capacityKwp: 5.0, azimuthDegrees: 180, tiltDegrees: 30, moduleAreaM2: 25.0, provenance: 'USER_AUTHORED' as const },
-        weatherSource: { datasetRange: '2005-2020', solarRadiationKwhM2Year: 1850, sourceHash: 'h' },
-        tariffsApplied: { coctTariffPlanId: 'a', eskomTariffPlanId: 'b', effectiveFiscalYear: '2024/2025', discrepancyFlagged: false },
-        simulationHash: 'sha256:x', datasetLicences: [],
+        manifestId: 'm-det',
+        siteId: 's-det',
+        coordinates: [18.4629, -33.9591] as [number, number],
+        projectedCrs: 'EPSG:32734',
+        createdAt: '2026-06-15T12:00:00Z',
+        pvSystem: {
+          capacityKwp: 5.0,
+          azimuthDegrees: 180,
+          tiltDegrees: 30,
+          moduleAreaM2: 25.0,
+          provenance: 'USER_AUTHORED' as const,
+        },
+        weatherSource: {
+          datasetRange: '2005-2020',
+          solarRadiationKwhM2Year: 1850,
+          sourceHash: 'h',
+        },
+        tariffsApplied: {
+          coctTariffPlanId: 'a',
+          eskomTariffPlanId: 'b',
+          effectiveFiscalYear: '2024/2025',
+          discrepancyFlagged: false,
+        },
+        simulationHash: 'sha256:x',
+        datasetLicences: [],
       };
       const m1 = generateManifest(base);
       const m2 = generateManifest(base);
       const d1 = m1.sha256Digest;
       const d2 = m2.sha256Digest;
       assert.ok(d1 === d2, 'identical inputs must produce bit-identical digest');
-      assert.ok(canonicalManifestJson(m1) === canonicalManifestJson(m2), 'canonical JSON must be identical');
+      assert.ok(
+        canonicalManifestJson(m1) === canonicalManifestJson(m2),
+        'canonical JSON must be identical'
+      );
       // Digest is computed over manifest WITHOUT sha256Digest field; verify by stripping it first.
       const { sha256Digest: _digest, ...manifestWithoutDigest } = m1;
-      assert.ok(computeManifestDigest(manifestWithoutDigest as SolarEvidenceManifest) === d1, 'digest must match recomputation over manifest without digest field');
+      assert.ok(
+        computeManifestDigest(manifestWithoutDigest as SolarEvidenceManifest) === d1,
+        'digest must match recomputation over manifest without digest field'
+      );
     });
 
     test('different inputs produce different digests', () => {
       const base = {
-        manifestId: 'm', siteId: 's', coordinates: [18.4629, -33.9591] as [number, number],
-        projectedCrs: 'EPSG:32734', createdAt: '2026-06-15T12:00:00Z',
-        pvSystem: { capacityKwp: 5.0, azimuthDegrees: 180, tiltDegrees: 30, moduleAreaM2: 25.0, provenance: 'USER_AUTHORED' as const },
-        weatherSource: { datasetRange: '2005-2020', solarRadiationKwhM2Year: 1850, sourceHash: 'h' },
-        tariffsApplied: { coctTariffPlanId: 'a', eskomTariffPlanId: 'b', effectiveFiscalYear: '2024/2025', discrepancyFlagged: false },
-        simulationHash: 'sha256:x', datasetLicences: [],
+        manifestId: 'm',
+        siteId: 's',
+        coordinates: [18.4629, -33.9591] as [number, number],
+        projectedCrs: 'EPSG:32734',
+        createdAt: '2026-06-15T12:00:00Z',
+        pvSystem: {
+          capacityKwp: 5.0,
+          azimuthDegrees: 180,
+          tiltDegrees: 30,
+          moduleAreaM2: 25.0,
+          provenance: 'USER_AUTHORED' as const,
+        },
+        weatherSource: {
+          datasetRange: '2005-2020',
+          solarRadiationKwhM2Year: 1850,
+          sourceHash: 'h',
+        },
+        tariffsApplied: {
+          coctTariffPlanId: 'a',
+          eskomTariffPlanId: 'b',
+          effectiveFiscalYear: '2024/2025',
+          discrepancyFlagged: false,
+        },
+        simulationHash: 'sha256:x',
+        datasetLicences: [],
       };
       const m1 = generateManifest(base);
       const m2 = generateManifest({ ...base, pvSystem: { ...base.pvSystem, capacityKwp: 6.0 } });
@@ -366,7 +436,9 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       const fakeDb = {
         collection: () => ({
           doc: () => ({
-            set: async (data: any) => { saved.push(data); },
+            set: async (data: any) => {
+              saved.push(data);
+            },
           }),
         }),
       };
@@ -384,10 +456,14 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
   describe('Test 4 · Permissions Advisory — Standard Residential', () => {
     test('sizing <= 3.5kW returns CoCT SSEG link and zero heritage flag', () => {
       const checklist = assessPermissions({
-        siteId: 'site-res', suburb: 'Rondebosch',
-        inverterCapacityKva: 3.0, mainCircuitBreakerRatingKva: 6.0,
-        exportIntended: true, offGrid: false,
-        heritageProtectionZone: false, structureAgeYears: 30,
+        siteId: 'site-res',
+        suburb: 'Rondebosch',
+        inverterCapacityKva: 3.0,
+        mainCircuitBreakerRatingKva: 6.0,
+        exportIntended: true,
+        offGrid: false,
+        heritageProtectionZone: false,
+        structureAgeYears: 30,
         distributor: 'CITY_OF_CAPE_TOWN',
       });
       assert.equal(checklist.ssegApplicationRequired, true);
@@ -411,10 +487,14 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
   describe('Test 5 · Permissions Advisory — HPOZ Heritage Structure', () => {
     test('HPOZ flag triggers Heritage Western Cape Section 34 advisory', () => {
       const checklist = assessPermissions({
-        siteId: 'site-heritage', suburb: 'Somerset West',
-        inverterCapacityKva: 5.0, mainCircuitBreakerRatingKva: 6.0,
-        exportIntended: true, offGrid: false,
-        heritageProtectionZone: true, structureAgeYears: 85,
+        siteId: 'site-heritage',
+        suburb: 'Somerset West',
+        inverterCapacityKva: 5.0,
+        mainCircuitBreakerRatingKva: 6.0,
+        exportIntended: true,
+        offGrid: false,
+        heritageProtectionZone: true,
+        structureAgeYears: 85,
         distributor: 'CITY_OF_CAPE_TOWN',
       });
       assert.equal(checklist.heritageReviewTriggered, true);
@@ -424,20 +504,33 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       );
       assert.ok(hwcRef, 'Heritage Western Cape Section 34 reference must be present');
       assert.equal(hwcRef.status, 'PROPOSED_REFERENCE');
-      assert.ok(hwcRef.url.includes('section-34') || hwcRef.url.includes('heritage'), 'Section 34 guideline URL');
-      assert.ok(checklist.recommendedNextSteps.some((s) => s.includes('Section 34')), 'next steps must mention Section 34');
+      assert.ok(
+        hwcRef.url.includes('section-34') || hwcRef.url.includes('heritage'),
+        'Section 34 guideline URL'
+      );
+      assert.ok(
+        checklist.recommendedNextSteps.some((s) => s.includes('Section 34')),
+        'next steps must mention Section 34'
+      );
     });
 
     test('structure > 60 years triggers Section 34 even without HPOZ', () => {
       const checklist = assessPermissions({
-        siteId: 'site-old', suburb: 'Bo-Kaap',
-        inverterCapacityKva: 3.0, mainCircuitBreakerRatingKva: 6.0,
-        exportIntended: false, offGrid: false,
-        heritageProtectionZone: false, structureAgeYears: 72,
+        siteId: 'site-old',
+        suburb: 'Bo-Kaap',
+        inverterCapacityKva: 3.0,
+        mainCircuitBreakerRatingKva: 6.0,
+        exportIntended: false,
+        offGrid: false,
+        heritageProtectionZone: false,
+        structureAgeYears: 72,
         distributor: 'CITY_OF_CAPE_TOWN',
       });
       assert.equal(checklist.heritageReviewTriggered, true);
-      assert.ok(checklist.heritageReason?.includes('60-year'), 'reason must reference 60-year threshold');
+      assert.ok(
+        checklist.heritageReason?.includes('60-year'),
+        'reason must reference 60-year threshold'
+      );
     });
   });
 
@@ -449,8 +542,15 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       assert.equal(dossier.manifest.siteId, fixture.caseId);
       assert.equal(dossier.manifest.distributor, undefined); // manifest has no distributor field; check tariffs
       assert.equal(dossier.manifest.tariffsApplied.coctTariffPlanId, COCT_RESIDENTIAL_HOME_USER.id);
-      assert.equal(dossier.twoBranchComparison.coctBranch.tariffPlan.id, COCT_RESIDENTIAL_HOME_USER.id);
-      assert.equal(dossier.twoBranchComparison.applicableDistributor, null, 'D-24: neither distributor assumed');
+      assert.equal(
+        dossier.twoBranchComparison.coctBranch.tariffPlan.id,
+        COCT_RESIDENTIAL_HOME_USER.id
+      );
+      assert.equal(
+        dossier.twoBranchComparison.applicableDistributor,
+        null,
+        'D-24: neither distributor assumed'
+      );
       assert.equal(dossier.provenance, 'MODELLED');
 
       // CoCT Home User tariff resolution
@@ -459,9 +559,15 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       assert.ok(coctSummary.netPresentValueZar !== undefined || true);
 
       // Positive NPV from financing
-      assert.ok(dossier.financingMetrics.netPresentValueZar > -95000, 'NPV should exceed negative capex baseline');
+      assert.ok(
+        dossier.financingMetrics.netPresentValueZar > -95000,
+        'NPV should exceed negative capex baseline'
+      );
       assert.equal(dossier.permissionsChecklist.ssegCategory, fixture.expectedSseCategory);
-      assert.equal(dossier.permissionsChecklist.heritageReviewTriggered, fixture.expectedHeritageTriggered);
+      assert.equal(
+        dossier.permissionsChecklist.heritageReviewTriggered,
+        fixture.expectedHeritageTriggered
+      );
       assert.ok(dossier.financingMetrics.provenance === 'MODELLED');
     });
   });
@@ -471,7 +577,10 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       const fixture = PILOT_FIXTURES[1];
       const dossier = buildDossier(fixture);
 
-      assert.equal(dossier.twoBranchComparison.eskomBranch.tariffPlan.id, ESKOM_DIRECT_COMMERCIAL_MINIFLEX.id);
+      assert.equal(
+        dossier.twoBranchComparison.eskomBranch.tariffPlan.id,
+        ESKOM_DIRECT_COMMERCIAL_MINIFLEX.id
+      );
       assert.equal(dossier.twoBranchComparison.applicableDistributor, null);
       assert.equal(dossier.permissionsChecklist.ssegCategory, fixture.expectedSseCategory);
 
@@ -479,7 +588,10 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       const eskomSummary = dossier.twoBranchComparison.eskomBranch.causalSummary;
       assert.ok(eskomSummary.totalExportRevenueZar >= 0);
       assert.ok(eskomSummary.maxEnergyConservationDeltaKwh < 0.01, 'energy conservation must hold');
-      assert.equal(dossier.permissionsChecklist.heritageReviewTriggered, fixture.expectedHeritageTriggered);
+      assert.equal(
+        dossier.permissionsChecklist.heritageReviewTriggered,
+        fixture.expectedHeritageTriggered
+      );
     });
   });
 
@@ -488,14 +600,26 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       const fixture = PILOT_FIXTURES[2];
       const dossier = buildDossier(fixture);
 
-      assert.equal(dossier.permissionsChecklist.heritageReviewTriggered, fixture.expectedHeritageTriggered);
+      assert.equal(
+        dossier.permissionsChecklist.heritageReviewTriggered,
+        fixture.expectedHeritageTriggered
+      );
       assert.ok(dossier.permissionsChecklist.heritageReason, 'heritage reason required');
-      assert.ok(dossier.permissionsChecklist.officialReferences.some(
-        (r) => r.regulatoryAuthority === 'HERITAGE_WESTERN_CAPE'
-      ), 'Heritage Western Cape reference required');
+      assert.ok(
+        dossier.permissionsChecklist.officialReferences.some(
+          (r) => r.regulatoryAuthority === 'HERITAGE_WESTERN_CAPE'
+        ),
+        'Heritage Western Cape reference required'
+      );
       assert.equal(dossier.twoBranchComparison.applicableDistributor, null);
-      assert.equal(dossier.twoBranchComparison.coctBranch.tariffPlan.id, COCT_RESIDENTIAL_HOME_USER.id);
-      assert.equal(dossier.twoBranchComparison.eskomBranch.tariffPlan.id, ESKOM_DIRECT_HOMEPOWER.id);
+      assert.equal(
+        dossier.twoBranchComparison.coctBranch.tariffPlan.id,
+        COCT_RESIDENTIAL_HOME_USER.id
+      );
+      assert.equal(
+        dossier.twoBranchComparison.eskomBranch.tariffPlan.id,
+        ESKOM_DIRECT_HOMEPOWER.id
+      );
     });
   });
 
@@ -517,7 +641,10 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       assert.ok(warnings.length > 0, 'staleness warnings must be emitted');
       for (const w of warnings) {
         assert.equal(w.severity, 'STALE_EXPIRED');
-        assert.ok(w.daysUntilExpiry === null || w.daysUntilExpiry! < 0, 'days until expiry must be negative or null');
+        assert.ok(
+          w.daysUntilExpiry === null || w.daysUntilExpiry! < 0,
+          'days until expiry must be negative or null'
+        );
         assert.ok(w.message.includes('expired'), 'message must mention expired');
       }
     });

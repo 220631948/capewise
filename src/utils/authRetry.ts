@@ -53,40 +53,45 @@ export async function signInWithRetry(
     const unreachableSignals = [
       'auth/network-request-failed',
       'auth/internal-error',
-      'auth/service-unavailable'
+      'auth/service-unavailable',
     ];
 
     const invalidCredentialsSignals = [
       'auth/invalid-credential',
       'auth/user-not-found',
       'auth/wrong-password',
-      'auth/invalid-email'
+      'auth/invalid-email',
     ];
 
     // If it's an invalid credential error, do NOT retry under any circumstances and throw immediately
     if (invalidCredentialsSignals.includes(err.code)) {
-      console.error(`[AUTH RETRY ENGINE] Hard credential failure detected: ${err.code}. Terminating retry loop immediately.`);
+      console.error(
+        `[AUTH RETRY ENGINE] Hard credential failure detected: ${err.code}. Terminating retry loop immediately.`
+      );
       // Dispatch custom event to notify UI listeners to render the specific "User Alert" card
-      window.dispatchEvent(new CustomEvent('auth-invalid-credentials', { 
-        detail: { email, code: err.code, message: 'Invalid safety credentials provided.' } 
-      }));
+      window.dispatchEvent(
+        new CustomEvent('auth-invalid-credentials', {
+          detail: { email, code: err.code, message: 'Invalid safety credentials provided.' },
+        })
+      );
       err.isInvalidCredential = true;
       throw err;
     }
 
-    const isUnreachable = unreachableSignals.includes(err.code) || 
+    const isUnreachable =
+      unreachableSignals.includes(err.code) ||
       (err.message && err.message.toLowerCase().includes('backend unreachable'));
 
     if (retries > 0 && isUnreachable) {
       console.warn(
         `[AUTH RETRY ENGINE] Target backend signal intercepted (${err.code || 'backend-unreachable'}). ` +
-        `Retrying in ${delay}ms. Attempts remaining: ${retries}`
+          `Retrying in ${delay}ms. Attempts remaining: ${retries}`
       );
-      
-      await new Promise(resolve => setTimeout(resolve, delay));
+
+      await new Promise((resolve) => setTimeout(resolve, delay));
       return signInWithRetry(auth, email, password, retries - 1, delay * 2);
     }
-    
+
     // Throw final error if retries are exhausted or other non-retryable error
     throw err;
   }

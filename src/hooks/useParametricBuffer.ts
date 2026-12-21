@@ -54,7 +54,14 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import type { LngLatTuple } from '@/types/domain';
-import { BufferUnit, createParametricBuffer, isValidBufferRadiusMeters, queryIntersectingFeatures, toMeters, validateLngLat } from '@/services/spatialAnalysisBus';
+import {
+  BufferUnit,
+  createParametricBuffer,
+  isValidBufferRadiusMeters,
+  queryIntersectingFeatures,
+  toMeters,
+  validateLngLat,
+} from '@/services/spatialAnalysisBus';
 
 export interface ParametricBufferState {
   center: LngLatTuple | null;
@@ -74,7 +81,10 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
   const [unit, setUnit] = useState<BufferUnit>('meters');
   const [bufferFeature, setBufferFeature] = useState<GeoJSON.Feature<GeoJSON.Polygon> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [intersecting, setIntersecting] = useState<{ flat: unknown[]; grouped: Array<{ category: string; count: number; features: unknown[] }> } | null>(null);
+  const [intersecting, setIntersecting] = useState<{
+    flat: unknown[];
+    grouped: Array<{ category: string; count: number; features: unknown[] }>;
+  } | null>(null);
 
   const radiusMeters = useMemo(() => {
     if (!Number.isFinite(distance)) return 0;
@@ -82,7 +92,11 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
   }, [distance, unit]);
 
   const radiusValid = useMemo(() => isValidBufferRadiusMeters(radiusMeters), [radiusMeters]);
-  const centerValid = useMemo(() => (center ? validateLngLat(center) : { valid: false, reason: 'No center selected.' } as const), [center]);
+  const centerValid = useMemo(
+    () =>
+      center ? validateLngLat(center) : ({ valid: false, reason: 'No center selected.' } as const),
+    [center]
+  );
 
   const canGenerate = useMemo(() => {
     return centerValid.valid && radiusValid.valid;
@@ -91,7 +105,12 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
   const isValid = canGenerate && !error && !!bufferFeature;
 
   const generate = useCallback(
-    (opts?: { center?: LngLatTuple; distance?: number; unit?: BufferUnit; allFeatures?: unknown[] }) => {
+    (opts?: {
+      center?: LngLatTuple;
+      distance?: number;
+      unit?: BufferUnit;
+      allFeatures?: unknown[];
+    }) => {
       const c = opts?.center ?? center;
       const d = opts?.distance ?? distance;
       const u = opts?.unit ?? unit;
@@ -153,7 +172,10 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
         return null;
       }
       try {
-        const res = queryIntersectingFeatures(bufferFeature as unknown as GeoJSON.Feature, allFeatures as unknown[]);
+        const res = queryIntersectingFeatures(
+          bufferFeature as unknown as GeoJSON.Feature,
+          allFeatures as unknown[]
+        );
         setIntersecting(res);
         return res;
       } catch {
@@ -174,7 +196,7 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
       isValid,
       error,
       intersectingCount: intersecting?.flat.length ?? 0,
-      groupedResults: intersecting?.grouped ?? []
+      groupedResults: intersecting?.grouped ?? [],
     }),
     [center, distance, unit, radiusMeters, bufferFeature, isValid, error, intersecting]
   );
@@ -198,6 +220,6 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
     clear,
     reconcileIntersecting,
     intersectingFlat: intersecting?.flat ?? [],
-    intersectingGrouped: intersecting?.grouped ?? []
+    intersectingGrouped: intersecting?.grouped ?? [],
   };
 }

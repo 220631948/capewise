@@ -80,66 +80,69 @@ export const getHttpLogs = (): HttpDiagnosticLog[] => httpLogs;
 
 const originalFetch = globalThis.fetch;
 
-export const wrappedDiagnosticFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-  const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
+export const wrappedDiagnosticFetch = async (
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const method = init?.method || 'GET';
   const startTime = performance.now();
-  
+
   try {
     const response = await originalFetch(input, init);
     const endTime = performance.now();
     const latency = endTime - startTime;
-    
+
     httpLogs.push({
       url,
       method,
       status: response.status,
       latency,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
-    
+
     if (httpLogs.length > 100) {
       httpLogs.shift();
     }
-    
+
     if (!response.ok) {
-       console.warn(`[DIAGNOSTICS] URL: ${url} returned status: ${response.status}`);
-       MapsDiagnostics.addEvent({
-         type: 'warning',
-         category: 'session',
-         code: `HTTP_${response.status}`,
-         message: `Network response warning for ${url.split('?')[0]}. Status: ${response.status}`,
-         origin: window.location.origin
-       });
+      console.warn(`[DIAGNOSTICS] URL: ${url} returned status: ${response.status}`);
+      MapsDiagnostics.addEvent({
+        type: 'warning',
+        category: 'session',
+        code: `HTTP_${response.status}`,
+        message: `Network response warning for ${url.split('?')[0]}. Status: ${response.status}`,
+        origin: window.location.origin,
+      });
     }
-    
+
     return response;
   } catch (error: any) {
     const endTime = performance.now();
     const latency = endTime - startTime;
     const errorMessage = error instanceof Error ? error.message : String(error);
-    
+
     httpLogs.push({
       url,
       method,
       status: 0,
       latency,
       timestamp: new Date().toISOString(),
-      error: errorMessage
+      error: errorMessage,
     });
-    
+
     if (httpLogs.length > 100) {
       httpLogs.shift();
     }
-    
+
     MapsDiagnostics.addEvent({
       type: 'error',
       category: 'session',
       code: 'FETCH_ERROR',
       message: `Failed request to ${url.split('?')[0]}. Error: ${errorMessage}`,
-      origin: window.location.origin
+      origin: window.location.origin,
     });
-    
+
     throw error;
   }
 };
@@ -233,7 +236,7 @@ export class MapsDiagnostics {
     const newEvent: MapsDiagnosticEvent = {
       ...event,
       id: `evt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
     events.unshift(newEvent); // newest first
     // Limit to 50 items
@@ -278,7 +281,7 @@ export function initializeMapsDiagnosticMonitor() {
       category: 'initialization',
       code: 'INIT_START',
       message: 'Google Maps JavaScript API loading sequence initiated.',
-      origin: window.location.origin
+      origin: window.location.origin,
     });
 
     // Intercept authentication failures
@@ -289,8 +292,9 @@ export function initializeMapsDiagnosticMonitor() {
         type: 'error',
         category: 'auth',
         code: 'RefererNotAllowedMapError',
-        message: 'Google Maps API Authorization Denied: Unauthorized request URL (RefererNotAllowedMapError). Ensure this environment origin is added under Google Maps Console Referers list.',
-        origin: window.location.origin
+        message:
+          'Google Maps API Authorization Denied: Unauthorized request URL (RefererNotAllowedMapError). Ensure this environment origin is added under Google Maps Console Referers list.',
+        origin: window.location.origin,
       });
 
       if (originalAuthFailure) {
@@ -342,32 +346,39 @@ export function initializeMapsDiagnosticMonitor() {
         }
 
         // Intercept benign Firestore offline notification and log as info instead of browser error
-        if (errorString.includes('Could not reach Cloud Firestore backend') || 
-            errorString.includes("Backend didn't respond within 10 seconds")) {
+        if (
+          errorString.includes('Could not reach Cloud Firestore backend') ||
+          errorString.includes("Backend didn't respond within 10 seconds")
+        ) {
           return console.info.apply(this, ['[Firestore Offline Mode]', ...args]);
         }
 
         // Intercept Algolia index not found in dev/staging environments
-        if (errorString.includes('Index properties_index does not exist') ||
-            errorString.includes('Index not found') ||
-            errorString.includes('index does not exist')) {
+        if (
+          errorString.includes('Index properties_index does not exist') ||
+          errorString.includes('Index not found') ||
+          errorString.includes('index does not exist')
+        ) {
           return console.info.apply(this, ['[Algolia Index Fallback]', ...args]);
         }
 
         // Call original to preserve developer error visibility
         const result = originalConsoleError.apply(this, args);
-        
+
         // Defer diagnostic capture via setTimeout
         try {
-          if (errorString.includes('Google Maps JavaScript API error: RefererNotAllowedMapError') || 
-              errorString.includes('RefererNotAllowedMapError')) {
+          if (
+            errorString.includes('Google Maps JavaScript API error: RefererNotAllowedMapError') ||
+            errorString.includes('RefererNotAllowedMapError')
+          ) {
             setTimeout(() => {
               MapsDiagnostics.addEvent({
                 type: 'error',
                 category: 'auth',
                 code: 'RefererNotAllowedMapError',
-                message: 'Google Maps Console Violation: RefererNotAllowedMapError. The domain of your application is not in the HTTP referers allowlist of the current API key.',
-                origin: window.location.origin
+                message:
+                  'Google Maps Console Violation: RefererNotAllowedMapError. The domain of your application is not in the HTTP referers allowlist of the current API key.',
+                origin: window.location.origin,
               });
             }, 0);
           } else if (errorString.includes('ApiNotActivatedMapError')) {
@@ -377,17 +388,20 @@ export function initializeMapsDiagnosticMonitor() {
                 category: 'auth',
                 code: 'ApiNotActivatedMapError',
                 message: 'Google Maps API is not activated for this API key in your GCP Console.',
-                origin: window.location.origin
+                origin: window.location.origin,
               });
             }, 0);
-          } else if (errorString.includes('InvalidKeyMapError') || errorString.includes('Google Maps API error: InvalidKeyMapError')) {
+          } else if (
+            errorString.includes('InvalidKeyMapError') ||
+            errorString.includes('Google Maps API error: InvalidKeyMapError')
+          ) {
             setTimeout(() => {
               MapsDiagnostics.addEvent({
                 type: 'error',
                 category: 'auth',
                 code: 'InvalidKeyMapError',
                 message: 'The Google Maps Key provided is syntactically invalid or inactive.',
-                origin: window.location.origin
+                origin: window.location.origin,
               });
             }, 0);
           } else if (errorString.includes('QuotaExceededMapError')) {
@@ -397,24 +411,24 @@ export function initializeMapsDiagnosticMonitor() {
                 category: 'session',
                 code: 'QuotaExceededMapError',
                 message: 'Google Maps API daily quota limits exceeded.',
-                origin: window.location.origin
+                origin: window.location.origin,
               });
             }, 0);
           }
         } catch (e) {
           originalConsoleError.apply(console, ['[MapsDiagnostics] capture error:', e]);
         }
-        
+
         return result;
       } finally {
         isHandlingError = false;
       }
     };
 
-  // Monitor network requests (fetch and XHR) to find 400 session errors
-  // Note: Monkey-patching window.fetch is restricted in some environments (e.g. read-only fetch prop),
-  // skipping direct override to avoid "Cannot set property fetch" errors.                
-  /* 
+    // Monitor network requests (fetch and XHR) to find 400 session errors
+    // Note: Monkey-patching window.fetch is restricted in some environments (e.g. read-only fetch prop),
+    // skipping direct override to avoid "Cannot set property fetch" errors.
+    /* 
   if (typeof window.fetch === 'function') {
     const originalFetch = window.fetch;
     window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
@@ -423,36 +437,36 @@ export function initializeMapsDiagnosticMonitor() {
   }
   */
 
-  // Intercept native XHR (used by standard loaders or older map assets)
-  const originalOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (method: string, url: string | URL, ...rest: any[]) {
-    const urlStr = typeof url === 'string' ? url : url.href;
-    
-    this.addEventListener('load', function () {
-      if (urlStr.includes('googleapis.com') && (this.status === 400 || this.status === 403)) {
-        MapsDiagnostics.addEvent({
-          type: 'error',
-          category: 'session',
-          code: `HTTP_${this.status}`,
-          message: `XHR Session Request Failure on Google Maps: ${urlStr.split('?')[0]}. Code: ${this.status}`,
-          origin: window.location.origin
-        });
-      }
-    });
+    // Intercept native XHR (used by standard loaders or older map assets)
+    const originalOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method: string, url: string | URL, ...rest: any[]) {
+      const urlStr = typeof url === 'string' ? url : url.href;
 
-    this.addEventListener('error', function () {
-      if (urlStr.includes('googleapis.com')) {
-        MapsDiagnostics.addEvent({
-          type: 'error',
-          category: 'session',
-          code: 'XHR_NETWORK_ERROR',
-          message: `Network transmission to Google Maps endpoint was blocked: ${urlStr.split('?')[0]}`,
-          origin: window.location.origin
-        });
-      }
-    });
+      this.addEventListener('load', function () {
+        if (urlStr.includes('googleapis.com') && (this.status === 400 || this.status === 403)) {
+          MapsDiagnostics.addEvent({
+            type: 'error',
+            category: 'session',
+            code: `HTTP_${this.status}`,
+            message: `XHR Session Request Failure on Google Maps: ${urlStr.split('?')[0]}. Code: ${this.status}`,
+            origin: window.location.origin,
+          });
+        }
+      });
 
-    return originalOpen.apply(this, [method, url, ...rest] as any);
-  };
+      this.addEventListener('error', function () {
+        if (urlStr.includes('googleapis.com')) {
+          MapsDiagnostics.addEvent({
+            type: 'error',
+            category: 'session',
+            code: 'XHR_NETWORK_ERROR',
+            message: `Network transmission to Google Maps endpoint was blocked: ${urlStr.split('?')[0]}`,
+            origin: window.location.origin,
+          });
+        }
+      });
+
+      return originalOpen.apply(this, [method, url, ...rest] as any);
+    };
   });
 }

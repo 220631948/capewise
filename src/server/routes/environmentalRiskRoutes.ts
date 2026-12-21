@@ -43,7 +43,7 @@ import {
 
 export async function handleEnvironmentalRiskRequest(
   req: Request,
-  res: Response,
+  res: Response
 ): Promise<Response> {
   const authedRequest = req as AuthedRequest;
   if (!authedRequest.auth && !(req as Request & { user?: unknown }).user) {
@@ -81,7 +81,9 @@ export async function handleEnvironmentalRiskRequest(
   }
 }
 
-export function createEnvironmentalRiskRouter(requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown): Router {
+export function createEnvironmentalRiskRouter(
+  requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown
+): Router {
   const router = Router();
   router.post('/api/environmental/risk', requireAuthMiddleware, (req, res) => {
     void handleEnvironmentalRiskRequest(req, res);

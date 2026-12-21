@@ -53,9 +53,8 @@ export function usePropertyRisk({
   distanceToCoast,
   zoningCompliance,
   planningRestrictions,
-  disabled = false
+  disabled = false,
 }: UsePropertyRiskProps): PropertyRiskResult | null {
-  
   const riskResult = useMemo(() => {
     if (disabled) return null;
     return calculatePropertyRisk(
@@ -69,7 +68,7 @@ export function usePropertyRisk({
     distanceToCoast,
     zoningCompliance,
     JSON.stringify(planningRestrictions),
-    disabled
+    disabled,
   ]);
 
   return riskResult;

@@ -87,9 +87,15 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
           type: 'Feature',
           geometry: {
             type: 'Polygon',
-            coordinates: [[
-              [18.4, -33.95], [18.55, -33.95], [18.55, -33.85], [18.4, -33.85], [18.4, -33.95],
-            ]],
+            coordinates: [
+              [
+                [18.4, -33.95],
+                [18.55, -33.95],
+                [18.55, -33.85],
+                [18.4, -33.85],
+                [18.4, -33.95],
+              ],
+            ],
           },
           properties: {
             OBJECTID: 1,
@@ -102,9 +108,15 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
           type: 'Feature',
           geometry: {
             type: 'Polygon',
-            coordinates: [[
-              [18.44, -33.93], [18.46, -33.93], [18.46, -33.91], [18.44, -33.91], [18.44, -33.93],
-            ]],
+            coordinates: [
+              [
+                [18.44, -33.93],
+                [18.46, -33.93],
+                [18.46, -33.91],
+                [18.44, -33.91],
+                [18.44, -33.93],
+              ],
+            ],
           },
           properties: {
             OBJECTID: 2,
@@ -153,9 +165,15 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
           type: 'Feature',
           geometry: {
             type: 'Polygon',
-            coordinates: [[
-              [18.4, -33.95], [18.55, -33.95], [18.55, -33.85], [18.4, -33.85], [18.4, -33.95],
-            ]],
+            coordinates: [
+              [
+                [18.4, -33.95],
+                [18.55, -33.95],
+                [18.55, -33.85],
+                [18.4, -33.85],
+                [18.4, -33.95],
+              ],
+            ],
           },
           properties: { OBJECTID: 1, WARD_NAME: 'Sea Point' },
         },

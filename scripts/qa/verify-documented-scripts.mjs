@@ -99,7 +99,7 @@ function discoverSurfaces() {
         p === '.github/copilot-instructions.md' ||
         (p.startsWith('.github/instructions/') && p.endsWith('.md')) ||
         (p.startsWith('.claude/rules/') && p.endsWith('.md')) ||
-        (p.endsWith('/AGENTS.md') && !p.startsWith('.agents/skills/')),
+        (p.endsWith('/AGENTS.md') && !p.startsWith('.agents/skills/'))
     )
     .sort();
 }
@@ -182,7 +182,12 @@ function readRealScripts() {
  * Live instruction trees walked recursively. A curated file list rots the moment someone
  * adds a doc, so new instruction files under these roots are covered automatically.
  */
-const DOC_TREE_ROOTS = ['docs/engineering', 'docs/planning', '.claude/rules', '.github/instructions'];
+const DOC_TREE_ROOTS = [
+  'docs/engineering',
+  'docs/planning',
+  '.claude/rules',
+  '.github/instructions',
+];
 
 function isExempt(path) {
   return EXEMPT_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
@@ -233,7 +238,9 @@ const real = readRealScripts();
 const claims = collectClaims();
 
 const scanned = surfaces();
-console.log(`Scanning ${scanned.length} doc surface(s) for \`npm run\` claims (archives exempt)...`);
+console.log(
+  `Scanning ${scanned.length} doc surface(s) for \`npm run\` claims (archives exempt)...`
+);
 console.log(`  real scripts in package.json: ${real.size}\n`);
 
 const phantoms = [];
@@ -259,6 +266,6 @@ for (const p of phantoms) {
 }
 console.log(
   '\nResolve deliberately: either implement the script or correct the document.' +
-    '\nThe document is not automatically the source of truth - see AGENTS.md §2.',
+    '\nThe document is not automatically the source of truth - see AGENTS.md §2.'
 );
 process.exit(1);

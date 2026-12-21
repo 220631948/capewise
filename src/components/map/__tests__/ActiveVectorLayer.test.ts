@@ -45,10 +45,7 @@ test('2. TILE_CAPABLE_LAYERS contains all authoritative PBF tile streaming layer
   ];
 
   for (const layerId of requiredLayers) {
-    assert.ok(
-      TILE_CAPABLE_LAYERS.has(layerId),
-      `TILE_CAPABLE_LAYERS must include '${layerId}'`
-    );
+    assert.ok(TILE_CAPABLE_LAYERS.has(layerId), `TILE_CAPABLE_LAYERS must include '${layerId}'`);
   }
 });
 

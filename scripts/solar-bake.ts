@@ -182,7 +182,8 @@ async function describeDataLayers(
       'monthlyFluxUrl',
       'hourlyShadeUrls',
     ].filter((k) => layers[k] !== undefined && layers[k] !== null);
-    const imageryDate = typeof layers.imageryDate === 'string' ? layers.imageryDate : 'not provided';
+    const imageryDate =
+      typeof layers.imageryDate === 'string' ? layers.imageryDate : 'not provided';
     console.log(
       `[solar-bake] ${name}: available — imageryDate=${imageryDate}, ` +
         `layerViews=[${present.join(', ') || 'none'}]`
@@ -239,9 +240,12 @@ export function convertGeoTiffToPmTiles(
 
   // Strategy 1: gdal_translate + pmtiles CLI
   if (tooling.gdalTranslate && tooling.pmtiles) {
-    const tempMbTiles = options.tempMbTilesPath || outputPmTilesPath.replace(/\.pmtiles$/i, '.mbtiles');
+    const tempMbTiles =
+      options.tempMbTilesPath || outputPmTilesPath.replace(/\.pmtiles$/i, '.mbtiles');
     try {
-      console.log(`[solar-bake] converting ${inputTifPath} -> ${tempMbTiles} via gdal_translate...`);
+      console.log(
+        `[solar-bake] converting ${inputTifPath} -> ${tempMbTiles} via gdal_translate...`
+      );
       const gdalRes = spawnSync('gdal_translate', ['-of', 'MBTILES', inputTifPath, tempMbTiles], {
         stdio: 'inherit',
       });
@@ -250,7 +254,9 @@ export function convertGeoTiffToPmTiles(
         return false;
       }
 
-      console.log(`[solar-bake] converting ${tempMbTiles} -> ${outputPmTilesPath} via pmtiles convert...`);
+      console.log(
+        `[solar-bake] converting ${tempMbTiles} -> ${outputPmTilesPath} via pmtiles convert...`
+      );
       const pmtilesRes = spawnSync('pmtiles', ['convert', tempMbTiles, outputPmTilesPath], {
         stdio: 'inherit',
       });
@@ -276,7 +282,9 @@ export function convertGeoTiffToPmTiles(
   // Strategy 2: rio pmtiles CLI
   if (tooling.rio) {
     try {
-      console.log(`[solar-bake] converting ${inputTifPath} -> ${outputPmTilesPath} via rio pmtiles...`);
+      console.log(
+        `[solar-bake] converting ${inputTifPath} -> ${outputPmTilesPath} via rio pmtiles...`
+      );
       const rioRes = spawnSync('rio', ['pmtiles', inputTifPath, '-o', outputPmTilesPath], {
         stdio: 'inherit',
       });
@@ -294,7 +302,9 @@ export function convertGeoTiffToPmTiles(
   // Strategy 3: GDAL direct driver (GDAL 3.8+)
   if (tooling.gdalRasterConvert) {
     try {
-      console.log(`[solar-bake] converting ${inputTifPath} -> ${outputPmTilesPath} via gdal raster convert...`);
+      console.log(
+        `[solar-bake] converting ${inputTifPath} -> ${outputPmTilesPath} via gdal raster convert...`
+      );
       const gdalRes = spawnSync('gdal', ['raster', 'convert', inputTifPath, outputPmTilesPath], {
         stdio: 'inherit',
       });
@@ -359,7 +369,6 @@ async function main(): Promise<void> {
 
   const solarDataDir = new URL('./output/solar/', import.meta.url);
   try {
-
     const dirPath = fileURLToPath(solarDataDir);
 
     if (existsSync(dirPath)) {
@@ -367,7 +376,9 @@ async function main(): Promise<void> {
       const tiffFiles = files.filter((f) => f.endsWith('.tif') || f.endsWith('.tiff'));
 
       if (tiffFiles.length > 0) {
-        console.log(`[solar-bake] found ${tiffFiles.length} GeoTIFF raster(s) in ${dirPath} for PMTiles conversion`);
+        console.log(
+          `[solar-bake] found ${tiffFiles.length} GeoTIFF raster(s) in ${dirPath} for PMTiles conversion`
+        );
         for (const tifFile of tiffFiles) {
           const inputPath = `${dirPath}/${tifFile}`;
           const outputPath = inputPath.replace(/\.tiff?$/i, '.pmtiles');
@@ -383,7 +394,9 @@ async function main(): Promise<void> {
         console.log(`[solar-bake] no .tif rasters found in ${dirPath} to convert`);
       }
     } else {
-      console.log(`[solar-bake] solar raster directory ${dirPath} does not exist yet (rasters not downloaded)`);
+      console.log(
+        `[solar-bake] solar raster directory ${dirPath} does not exist yet (rasters not downloaded)`
+      );
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -406,9 +419,9 @@ async function main(): Promise<void> {
   );
 }
 
-if (process.argv[1] && process.argv[1].endsWith("solar-bake.ts")) {
+if (process.argv[1] && process.argv[1].endsWith('solar-bake.ts')) {
   main().catch((err) => {
-  console.error('[solar-bake] failed:', err instanceof Error ? err.message : err);
-  process.exitCode = 1;
+    console.error('[solar-bake] failed:', err instanceof Error ? err.message : err);
+    process.exitCode = 1;
   });
 }

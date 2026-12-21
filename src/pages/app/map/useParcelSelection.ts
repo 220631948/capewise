@@ -65,7 +65,11 @@ import type { RightDetailDrawerTab } from '@/components/map/RightDetailDrawer';
 export function useParcelSelection() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedErf, setSelectedErf] = useState<ErfRecord | null>(null);
-  const [popupInfo, setPopupInfo] = useState<{ lngLat: [number, number]; feature: any; layerId: string } | null>(null);
+  const [popupInfo, setPopupInfo] = useState<{
+    lngLat: [number, number];
+    feature: any;
+    layerId: string;
+  } | null>(null);
   const [hoveredFeature, setHoveredFeature] = useState<any>(null);
   // Site Assembly State & 3D Envelope Modeling
   const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
@@ -75,20 +79,35 @@ export function useParcelSelection() {
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
   const [drawerMounted, setDrawerMounted] = useState(false);
   const [isFetchingFeature, setIsFetchingFeature] = useState(false);
-  const [hoveredParcel, setHoveredParcel] = useState<{ lngLat: { x: number; y: number }; properties: any } | null>(null);
+  const [hoveredParcel, setHoveredParcel] = useState<{
+    lngLat: { x: number; y: number };
+    properties: any;
+  } | null>(null);
 
   return {
-    drawerOpen, setDrawerOpen,
-    selectedErf, setSelectedErf,
-    popupInfo, setPopupInfo,
-    hoveredFeature, setHoveredFeature,
-    assembledParcels, setAssembledParcels,
-    is3dEnvelopeActive, setIs3dEnvelopeActive,
-    is3dSetbacksActive, setIs3dSetbacksActive,
-    envelopeScenario, setEnvelopeScenario,
-    rightDrawerTab, setRightDrawerTab,
-    drawerMounted, setDrawerMounted,
-    isFetchingFeature, setIsFetchingFeature,
-    hoveredParcel, setHoveredParcel,
+    drawerOpen,
+    setDrawerOpen,
+    selectedErf,
+    setSelectedErf,
+    popupInfo,
+    setPopupInfo,
+    hoveredFeature,
+    setHoveredFeature,
+    assembledParcels,
+    setAssembledParcels,
+    is3dEnvelopeActive,
+    setIs3dEnvelopeActive,
+    is3dSetbacksActive,
+    setIs3dSetbacksActive,
+    envelopeScenario,
+    setEnvelopeScenario,
+    rightDrawerTab,
+    setRightDrawerTab,
+    drawerMounted,
+    setDrawerMounted,
+    isFetchingFeature,
+    setIsFetchingFeature,
+    hoveredParcel,
+    setHoveredParcel,
   };
 }

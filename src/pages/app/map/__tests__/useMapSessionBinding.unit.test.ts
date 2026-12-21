@@ -21,7 +21,11 @@ import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { useMapSessionBinding } from '../useMapSessionBinding';
 
-function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useMapSessionBinding>) => void }) {
+function Probe({
+  onRender,
+}: {
+  onRender?: (hook: ReturnType<typeof useMapSessionBinding>) => void;
+}) {
   const hook = useMapSessionBinding();
   onRender?.(hook);
   return React.createElement(
@@ -37,7 +41,10 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useMapSession
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withRouterDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement) => Promise<void>;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',
@@ -114,10 +121,22 @@ describe('useMapSessionBinding (Slice 1, Stage 1 commit 9)', () => {
       const view = captured as unknown as Record<string, unknown>;
       assert.strictEqual(typeof view.searchParams, 'object', 'searchParams is a URLSearchParams');
       assert.strictEqual(typeof view.setSearchParams, 'function', 'setSearchParams is a function');
-      assert.strictEqual(typeof view.initialSession, 'object', 'initialSession is the read-only seed');
+      assert.strictEqual(
+        typeof view.initialSession,
+        'object',
+        'initialSession is the read-only seed'
+      );
       assert.ok(Array.isArray(view.activeLayers), 'activeLayers is an array');
-      assert.strictEqual(typeof view.setActiveLayersRaw, 'function', 'setActiveLayersRaw is a function');
-      assert.strictEqual('setInitialSession' in view, false, 'initialSession has no setter (read-only seed)');
+      assert.strictEqual(
+        typeof view.setActiveLayersRaw,
+        'function',
+        'setActiveLayersRaw is a function'
+      );
+      assert.strictEqual(
+        'setInitialSession' in view,
+        false,
+        'initialSession has no setter (read-only seed)'
+      );
     });
   });
 
@@ -142,13 +161,19 @@ describe('useMapSessionBinding (Slice 1, Stage 1 commit 9)', () => {
       };
 
       await mount(React.createElement(Harness));
-      const dom = (globalThis as Record<string, unknown>).window as { document: { querySelector: (s: string) => HTMLButtonElement | null } };
+      const dom = (globalThis as Record<string, unknown>).window as {
+        document: { querySelector: (s: string) => HTMLButtonElement | null };
+      };
       await act(async () => {
         dom.document.querySelector('button')?.click();
       });
 
       const last = renders[renders.length - 1];
-      assert.strictEqual(last.searchParams.get('erf'), '1029', 'setSearchParams must reach the live URL');
+      assert.strictEqual(
+        last.searchParams.get('erf'),
+        '1029',
+        'setSearchParams must reach the live URL'
+      );
       // No identity assertion for setSearchParams: react-router recreates the
       // setter per render by design, and MapPage never lists it in any effect
       // dependency (verified), so identity was never load-bearing — the pure

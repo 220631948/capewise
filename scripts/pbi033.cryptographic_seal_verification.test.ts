@@ -60,20 +60,72 @@ import type { ReportSealRecord, PublicVerificationResult } from '../src/services
 // ---------------------------------------------------------------------------
 
 const SAMPLE_PDF_BYTES = new Uint8Array([
-  0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, // %PDF-1.4
-  0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a,       // binary comment
-  0x31, 0x20, 0x30, 0x20, 0x6f, 0x62, 0x6a, 0x0a, // 1 0 obj
+  0x25,
+  0x50,
+  0x44,
+  0x46,
+  0x2d,
+  0x31,
+  0x2e,
+  0x34, // %PDF-1.4
+  0x0a,
+  0x25,
+  0xe2,
+  0xe3,
+  0xcf,
+  0xd3,
+  0x0a, // binary comment
+  0x31,
+  0x20,
+  0x30,
+  0x20,
+  0x6f,
+  0x62,
+  0x6a,
+  0x0a, // 1 0 obj
 ]);
 
 const TAMPERED_PDF_BYTES = new Uint8Array([
-  0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34,
-  0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a,
-  0x31, 0x20, 0x30, 0x20, 0x6f, 0x62, 0x6b, 0x0a, // single modified byte ('b' vs 'j')
+  0x25,
+  0x50,
+  0x44,
+  0x46,
+  0x2d,
+  0x31,
+  0x2e,
+  0x34,
+  0x0a,
+  0x25,
+  0xe2,
+  0xe3,
+  0xcf,
+  0xd3,
+  0x0a,
+  0x31,
+  0x20,
+  0x30,
+  0x20,
+  0x6f,
+  0x62,
+  0x6b,
+  0x0a, // single modified byte ('b' vs 'j')
 ]);
 
-const SAMPLE_SHA256 = crypto.createHash('sha256').update('test-payload').digest('hex').toLowerCase();
-const SAMPLE_PDF_SHA256 = crypto.createHash('sha256').update(SAMPLE_PDF_BYTES).digest('hex').toLowerCase();
-const TAMPERED_PDF_SHA256 = crypto.createHash('sha256').update(TAMPERED_PDF_BYTES).digest('hex').toLowerCase();
+const SAMPLE_SHA256 = crypto
+  .createHash('sha256')
+  .update('test-payload')
+  .digest('hex')
+  .toLowerCase();
+const SAMPLE_PDF_SHA256 = crypto
+  .createHash('sha256')
+  .update(SAMPLE_PDF_BYTES)
+  .digest('hex')
+  .toLowerCase();
+const TAMPERED_PDF_SHA256 = crypto
+  .createHash('sha256')
+  .update(TAMPERED_PDF_BYTES)
+  .digest('hex')
+  .toLowerCase();
 
 const MOCK_SEAL_RECORD: ReportSealRecord = {
   id: SAMPLE_SHA256,
@@ -99,7 +151,6 @@ const MOCK_SEAL_RECORD: ReportSealRecord = {
 };
 
 test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) => {
-
   await t.test('1. Seal Identifier Validation (isValidSealIdentifier)', () => {
     // Valid 8-character shortcodes with CW- prefix
     assert.strictEqual(isValidSealIdentifier('CW-A1B2C3D4'), true);
@@ -112,12 +163,20 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
 
     // Valid 64-character SHA-256 hex digests
     assert.strictEqual(isValidSealIdentifier(SAMPLE_SHA256), true);
-    assert.strictEqual(isValidSealIdentifier(SAMPLE_SHA256.toUpperCase()), true, 'Accepts uppercase SHA-256');
+    assert.strictEqual(
+      isValidSealIdentifier(SAMPLE_SHA256.toUpperCase()),
+      true,
+      'Accepts uppercase SHA-256'
+    );
 
     // Invalid identifiers
     assert.strictEqual(isValidSealIdentifier(''), false, 'Empty string rejected');
     assert.strictEqual(isValidSealIdentifier('SHORT'), false, 'Too short (<6 chars) rejected');
-    assert.strictEqual(isValidSealIdentifier('CW-INVALID!@#'), false, 'Invalid characters rejected');
+    assert.strictEqual(
+      isValidSealIdentifier('CW-INVALID!@#'),
+      false,
+      'Invalid characters rejected'
+    );
     assert.strictEqual(isValidSealIdentifier(null as any), false, 'Null rejected');
     assert.strictEqual(isValidSealIdentifier(undefined as any), false, 'Undefined rejected');
   });
@@ -144,8 +203,16 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     const sanitized = sanitizePublicVerification(MOCK_SEAL_RECORD, verification);
 
     const serialized = JSON.stringify(sanitized);
-    assert.strictEqual(serialized.includes('tenant-secret-uuid-999'), false, 'Must not leak tenantId');
-    assert.strictEqual(serialized.includes('user-secret-firebase-uid'), false, 'Must not leak userId');
+    assert.strictEqual(
+      serialized.includes('tenant-secret-uuid-999'),
+      false,
+      'Must not leak tenantId'
+    );
+    assert.strictEqual(
+      serialized.includes('user-secret-firebase-uid'),
+      false,
+      'Must not leak userId'
+    );
     assert.strictEqual(serialized.includes('Private Owner PII'), false, 'Must not leak ownerName');
 
     // Retains statutory factual fields
@@ -166,10 +233,19 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
 
     // Decoupled 4 claims present
     assert.ok(sanitized.claims, 'Claims container must exist');
-    assert.ok(sanitized.claims.integrityClaim.includes('SHA-256'), 'Integrity claim mentions byte hash');
-    assert.ok(sanitized.claims.issuerAuthenticityClaim.includes('CapeWise ReportSealEngine'), 'Issuer authenticity stated');
+    assert.ok(
+      sanitized.claims.integrityClaim.includes('SHA-256'),
+      'Integrity claim mentions byte hash'
+    );
+    assert.ok(
+      sanitized.claims.issuerAuthenticityClaim.includes('CapeWise ReportSealEngine'),
+      'Issuer authenticity stated'
+    );
     assert.ok(sanitized.claims.sourceTruthClaim.includes('CoCT'), 'Source truth citations stated');
-    assert.ok(sanitized.claims.professionalApprovalClaim.includes('SACPLAN'), 'SACPLAN disclaimer mandatory');
+    assert.ok(
+      sanitized.claims.professionalApprovalClaim.includes('SACPLAN'),
+      'SACPLAN disclaimer mandatory'
+    );
   });
 
   await t.test('5. ADR-0022 Scheme Amendment Currency Evaluation', () => {
@@ -177,7 +253,9 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     const preAmendmentCurrency = evaluateStatutoryCurrency('2025-11-15T10:00:00.000Z');
     assert.strictEqual(preAmendmentCurrency.schemeCurrent, false);
     assert.ok(preAmendmentCurrency.advisoryNotice, 'Must attach scheme amendment notice');
-    assert.ok(preAmendmentCurrency.advisoryNotice.includes('City of Cape Town Municipal Planning By-Law'));
+    assert.ok(
+      preAmendmentCurrency.advisoryNotice.includes('City of Cape Town Municipal Planning By-Law')
+    );
 
     // Report generated after statutory amendment
     const postAmendmentCurrency = evaluateStatutoryCurrency('2026-06-15T10:00:00.000Z');
@@ -199,7 +277,10 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
 
   await t.test('7. Query Parameter ?artifactSha256 Evaluation on GET', () => {
     // Exact match SHA-256 query
-    const matchVerification = verifyArtifactIntegrity(MOCK_SEAL_RECORD, Buffer.from(SAMPLE_PDF_BYTES));
+    const matchVerification = verifyArtifactIntegrity(
+      MOCK_SEAL_RECORD,
+      Buffer.from(SAMPLE_PDF_BYTES)
+    );
     const sanitizedMatch = sanitizePublicVerification(MOCK_SEAL_RECORD, matchVerification, {
       artifactSha256: SAMPLE_PDF_SHA256,
     });
@@ -207,7 +288,10 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     assert.strictEqual(sanitizedMatch.artifactVerified, true);
 
     // Mismatched SHA-256 query
-    const tamperedVerification = verifyArtifactIntegrity(MOCK_SEAL_RECORD, Buffer.from(TAMPERED_PDF_BYTES));
+    const tamperedVerification = verifyArtifactIntegrity(
+      MOCK_SEAL_RECORD,
+      Buffer.from(TAMPERED_PDF_BYTES)
+    );
     const sanitizedMismatch = sanitizePublicVerification(MOCK_SEAL_RECORD, tamperedVerification, {
       artifactSha256: TAMPERED_PDF_SHA256,
     });
@@ -277,8 +361,15 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
 
     assert.strictEqual(statusCode, 200);
     assert.strictEqual(responseBody.status, 'verified');
-    assert.strictEqual(responseBody.artifactVerified, undefined, 'Metadata-only path must not claim byte verification');
-    assert.ok(responseBody.claims.integrityClaim.includes('Submit document bytes'), 'Integrity claim must note bytes not evaluated');
+    assert.strictEqual(
+      responseBody.artifactVerified,
+      undefined,
+      'Metadata-only path must not claim byte verification'
+    );
+    assert.ok(
+      responseBody.claims.integrityClaim.includes('Submit document bytes'),
+      'Integrity claim must note bytes not evaluated'
+    );
   });
 
   await t.test('9. POST /api/reports/verify/:sealId/artifact Evaluates Bytes', async () => {
@@ -320,13 +411,18 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     const getIdx = serverSrc.indexOf('app.get("/api/reports/verify/:sealId"');
     assert.notEqual(getIdx, -1, 'GET /api/reports/verify/:sealId must be mounted');
     const getBlock = serverSrc.slice(getIdx, getIdx + 1200);
-    assert.ok(getBlock.includes('planningLimiter'), 'GET verification route must be rate-limited via planningLimiter');
+    assert.ok(
+      getBlock.includes('planningLimiter'),
+      'GET verification route must be rate-limited via planningLimiter'
+    );
 
     // Assert POST artifact verification route is mounted with rate limiter
     const postIdx = serverSrc.indexOf('app.post("/api/reports/verify/:sealId/artifact"');
     assert.notEqual(postIdx, -1, 'POST /api/reports/verify/:sealId/artifact must be mounted');
     const postBlock = serverSrc.slice(postIdx, postIdx + 1200);
-    assert.ok(postBlock.includes('planningLimiter'), 'POST artifact route must be rate-limited via planningLimiter');
+    assert.ok(
+      postBlock.includes('planningLimiter'),
+      'POST artifact route must be rate-limited via planningLimiter'
+    );
   });
-
 });

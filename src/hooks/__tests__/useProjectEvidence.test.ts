@@ -81,7 +81,7 @@ function createHookHarness(
         ? firestoreOps.getDocsImpl(q)
         : Promise.resolve({ docs: [] }));
 
-      evidence = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as ProjectEvidence));
+      evidence = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as ProjectEvidence);
     } catch (err: any) {
       if (err.message && err.message.includes('index')) {
         const q2 = {
@@ -94,10 +94,8 @@ function createHookHarness(
           ? firestoreOps.getDocsImpl(q2)
           : Promise.resolve({ docs: [] }));
 
-        const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as ProjectEvidence));
-        data.sort(
-          (a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
-        );
+        const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as ProjectEvidence);
+        data.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
         evidence = data;
       } else {
         error = err.message || 'Failed to load evidence.';
@@ -171,7 +169,11 @@ async function runAllTests() {
     });
 
     await harness2.fetchEvidence();
-    assert.strictEqual(getDocsCalled, false, 'Should not query Firestore if projectId is undefined');
+    assert.strictEqual(
+      getDocsCalled,
+      false,
+      'Should not query Firestore if projectId is undefined'
+    );
   });
 
   // Scenario 2: fetchEvidence happy path mapping
@@ -241,7 +243,9 @@ async function runAllTests() {
       getDocsImpl: async (q) => {
         callCount++;
         if (q.hasOrderBy) {
-          throw new Error('The query requires an index. You can create it here: https://firebase...');
+          throw new Error(
+            'The query requires an index. You can create it here: https://firebase...'
+          );
         }
         return { docs: unorderedDocs };
       },
@@ -249,7 +253,11 @@ async function runAllTests() {
 
     await harness.fetchEvidence();
     const state = harness.getState();
-    assert.strictEqual(callCount, 2, 'Should attempt indexed query first and fall back to unindexed query');
+    assert.strictEqual(
+      callCount,
+      2,
+      'Should attempt indexed query first and fall back to unindexed query'
+    );
     assert.strictEqual(state.error, null);
     assert.strictEqual(state.evidence.length, 2);
     // Verified sorted desc by createdAt

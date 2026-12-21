@@ -28,7 +28,9 @@ async function runBenchmark() {
       caught = true;
     }
     const elapsed = performance.now() - start;
-    console.log(`[Scenario 1 - Abort Responsiveness]: Elapsed=${elapsed.toFixed(2)}ms, CaughtAbort=${caught}, FetchCalls=${cancelledAttempts}`);
+    console.log(
+      `[Scenario 1 - Abort Responsiveness]: Elapsed=${elapsed.toFixed(2)}ms, CaughtAbort=${caught}, FetchCalls=${cancelledAttempts}`
+    );
   }
 
   // Scenario 2: Body resource consumption / body cancel tracking
@@ -40,7 +42,7 @@ async function runBenchmark() {
         cancel() {
           canceled = true;
           canceledBodyCount++;
-        }
+        },
       });
       return new Response(stream, { status: 429 });
     };
@@ -51,7 +53,9 @@ async function runBenchmark() {
       await robustFetch('https://mock.api/test');
     } catch (err) {}
     const elapsed = performance.now() - start;
-    console.log(`[Scenario 2 - Unused Body Stream Cancel]: Elapsed=${elapsed.toFixed(2)}ms, CanceledBodies=${canceledBodyCount}`);
+    console.log(
+      `[Scenario 2 - Unused Body Stream Cancel]: Elapsed=${elapsed.toFixed(2)}ms, CanceledBodies=${canceledBodyCount}`
+    );
   }
 
   // Restore

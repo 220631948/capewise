@@ -54,7 +54,7 @@ import {
   Scale,
   Calculator,
   MessageSquare,
-  Info
+  Info,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -64,7 +64,7 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip as RechartsTooltip,
-  Legend
+  Legend,
 } from 'recharts';
 import { Button } from '@/components/ui/Button';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
@@ -111,7 +111,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
     return 'notebook';
   };
 
-  const [activeSubSection, setActiveSubSection] = useState<DealsSubSection>(() => getInitialSub(activeTab as string));
+  const [activeSubSection, setActiveSubSection] = useState<DealsSubSection>(() =>
+    getInitialSub(activeTab as string)
+  );
 
   React.useEffect(() => {
     if (['tax', 'assembly', 'compare', 'crm', 'notes'].includes(activeTab as string)) {
@@ -120,11 +122,23 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
   }, [activeTab]);
 
   const subSections: Array<{ id: DealsSubSection; label: string; badge?: number }> = [
-    { id: 'notebook', label: 'Notebook', badge: featureAnnotations.length > 0 ? featureAnnotations.length : undefined },
+    {
+      id: 'notebook',
+      label: 'Notebook',
+      badge: featureAnnotations.length > 0 ? featureAnnotations.length : undefined,
+    },
     { id: 'crm', label: 'CRM Deals' },
-    { id: 'assembly', label: 'Assembly', badge: assembledParcels.length > 0 ? assembledParcels.length : undefined },
+    {
+      id: 'assembly',
+      label: 'Assembly',
+      badge: assembledParcels.length > 0 ? assembledParcels.length : undefined,
+    },
     { id: 'tax', label: 'UDZ Tax (Section 13quat)' },
-    { id: 'compare', label: 'Compare', badge: compareItems.length > 0 ? compareItems.length : undefined },
+    {
+      id: 'compare',
+      label: 'Compare',
+      badge: compareItems.length > 0 ? compareItems.length : undefined,
+    },
   ];
 
   // Side-by-side comparison calculations
@@ -151,20 +165,45 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
       allotmentArea: feature.allotmentArea || (feature as any).suburb || 'Claremont',
       zoning: feature.zoning === 'SR1' ? 'GR2' : 'SR1',
       lastValuation: Math.round(
-        (feature.lastValuation || (feature as any).valuationZar || (feature as any).valuation || (feature as any).landValue || 1850000) * 1.15
+        (feature.lastValuation ||
+          (feature as any).valuationZar ||
+          (feature as any).valuation ||
+          (feature as any).landValue ||
+          1850000) * 1.15
       ),
       properties: {
         'SHAPE.STArea()': Math.round(
-          (((feature.properties?.['SHAPE.STArea()'] as number | undefined) || feature.areaSqm || (feature as any).extentSqm || 500) * 0.9)
+          ((feature.properties?.['SHAPE.STArea()'] as number | undefined) ||
+            feature.areaSqm ||
+            (feature as any).extentSqm ||
+            500) * 0.9
         ),
       },
     };
   }, [activeCompareTarget, feature]);
 
-  const currentArea = (feature.properties?.['SHAPE.STArea()'] as number | undefined) || feature.areaSqm || (feature as any).extentSqm || 500;
-  const compArea = (compItem.properties?.['SHAPE.STArea()'] as number | undefined) || compItem.areaSqm || compItem.extentSqm || 450;
-  const currentVal = feature.lastValuation || (feature as any).valuation || (feature as any).valuationZar || (feature as any).landValue || 1850000;
-  const compVal = compItem.lastValuation || compItem.valuation || compItem.valuationZar || compItem.landValue || 2127500;
+  const currentArea =
+    (feature.properties?.['SHAPE.STArea()'] as number | undefined) ||
+    feature.areaSqm ||
+    (feature as any).extentSqm ||
+    500;
+  const compArea =
+    (compItem.properties?.['SHAPE.STArea()'] as number | undefined) ||
+    compItem.areaSqm ||
+    compItem.extentSqm ||
+    450;
+  const currentVal =
+    feature.lastValuation ||
+    (feature as any).valuation ||
+    (feature as any).valuationZar ||
+    (feature as any).landValue ||
+    1850000;
+  const compVal =
+    compItem.lastValuation ||
+    compItem.valuation ||
+    compItem.valuationZar ||
+    compItem.landValue ||
+    2127500;
   const currentPsm = currentArea > 0 ? Math.round(currentVal / currentArea) : 0;
   const compPsm = compArea > 0 ? Math.round(compVal / compArea) : 0;
 
@@ -197,7 +236,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
   const hasRealCompTarget = otherCompareParcels.length > 0;
 
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn('space-y-4 animate-in fade-in', className)}>
       {/* Sub-section Navigation Bar */}
       <div
         className="flex items-center gap-1 p-1 bg-surface-100/80 dark:bg-surface-800/80 rounded-xl overflow-x-auto scrollbar-none shrink-0 border border-surface-200/60 dark:border-surface-700/60"
@@ -213,10 +252,10 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               aria-selected={isSelected}
               onClick={() => setActiveSubSection(sub.id)}
               className={cn(
-                "px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring select-none",
+                'px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring select-none',
                 isSelected
-                  ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-2xs border border-surface-200/80 dark:border-surface-700"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/50 dark:hover:bg-surface-700/50 border border-transparent"
+                  ? 'bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-2xs border border-surface-200/80 dark:border-surface-700'
+                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/50 dark:hover:bg-surface-700/50 border border-transparent'
               )}
             >
               <span>{sub.label}</span>
@@ -261,7 +300,8 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 No pinned annotations attached to ERF {feature.erfNumber || feature.id}.
               </p>
               <p className="text-[11px] text-surface-500 mt-0.5">
-                Click "CREATE ENTRY" above to record deal notes, tenant discussions, or statutory findings.
+                Click "CREATE ENTRY" above to record deal notes, tenant discussions, or statutory
+                findings.
               </p>
             </div>
           ) : (
@@ -307,8 +347,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             </div>
 
             <p className="text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
-              Convert ERF {feature.erfNumber || feature.id} into a tracked investment acquisition opportunity.
-              Track due diligence checklists, statutory underwriting snapshots, and expected closing milestones.
+              Convert ERF {feature.erfNumber || feature.id} into a tracked investment acquisition
+              opportunity. Track due diligence checklists, statutory underwriting snapshots, and
+              expected closing milestones.
             </p>
 
             <Button
@@ -347,8 +388,8 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             </div>
 
             <p className="text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
-              Consolidate adjacent cadastral parcels to model boundary dissolution, aggregate site footprint,
-              and unutilized bulk development headroom under DMS 2015.
+              Consolidate adjacent cadastral parcels to model boundary dissolution, aggregate site
+              footprint, and unutilized bulk development headroom under DMS 2015.
             </p>
 
             {onAddCurrentFeatureToAssembly && (
@@ -366,7 +407,13 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           {assembledParcels.length > 0 ? (
-            <Suspense fallback={<div className="p-8 text-center text-xs text-surface-400">Loading Site Assembly Studio…</div>}>
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-xs text-surface-400">
+                  Loading Site Assembly Studio…
+                </div>
+              }
+            >
               <SiteAssemblyStudio
                 parcels={assembledParcels}
                 onRemoveParcel={onRemoveAssembledParcel || (() => {})}
@@ -382,7 +429,8 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 No parcels assembled yet
               </p>
               <p className="text-[11px] text-surface-500 max-w-xs mx-auto">
-                Click "Add Current ERF to Assembly" or select adjacent parcels on the map canvas to simulate perimeter dissolution.
+                Click "Add Current ERF to Assembly" or select adjacent parcels on the map canvas to
+                simulate perimeter dissolution.
               </p>
             </div>
           )}
@@ -413,19 +461,25 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               </div>
               <ul className="list-disc pl-4 space-y-0.5 text-[10px] leading-relaxed">
                 <li>
-                  <strong>Refurbishment:</strong> 20% straight-line allowance over 5 tax years (100% deduction).
+                  <strong>Refurbishment:</strong> 20% straight-line allowance over 5 tax years (100%
+                  deduction).
                 </li>
                 <li>
-                  <strong>New Building Erection:</strong> 20% in Year 1, 8% p.a. over 10 subsequent years (100% deduction over 11 years).
+                  <strong>New Building Erection:</strong> 20% in Year 1, 8% p.a. over 10 subsequent
+                  years (100% deduction over 11 years).
                 </li>
                 <li>
-                  <strong>Developer Acquisitions (Section 13quat(3)):</strong> Deemed capex limited to <strong>55%</strong> of purchase price for new erections, or <strong>30%</strong> for refurbishments.
+                  <strong>Developer Acquisitions (Section 13quat(3)):</strong> Deemed capex limited
+                  to <strong>55%</strong> of purchase price for new erections, or{' '}
+                  <strong>30%</strong> for refurbishments.
                 </li>
                 <li>
-                  <strong>Land Cost Exclusion (Section 13quat(1)):</strong> Land cost strictly non-deductible; excluded from qualifying capex.
+                  <strong>Land Cost Exclusion (Section 13quat(1)):</strong> Land cost strictly
+                  non-deductible; excluded from qualifying capex.
                 </li>
                 <li>
-                  <strong>Section 12V Interaction:</strong> Clean energy generation assets claimed under s12V cannot be double-claimed under s13quat.
+                  <strong>Section 12V Interaction:</strong> Clean energy generation assets claimed
+                  under s12V cannot be double-claimed under s13quat.
                 </li>
               </ul>
             </div>
@@ -434,12 +488,12 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               feature={feature}
               coord={
                 feature.center
-                  ? (Array.isArray(feature.center)
-                      ? [feature.center[0], feature.center[1]]
-                      : [feature.center.lng, feature.center.lat])
+                  ? Array.isArray(feature.center)
+                    ? [feature.center[0], feature.center[1]]
+                    : [feature.center.lng, feature.center.lat]
                   : (feature as any).centroidLng && (feature as any).centroidLat
-                  ? [(feature as any).centroidLng, (feature as any).centroidLat]
-                  : undefined
+                    ? [(feature as any).centroidLng, (feature as any).centroidLat]
+                    : undefined
               }
               onNavigateMapZone={() =>
                 window.dispatchEvent(
@@ -466,7 +520,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             </div>
             <Button
               onClick={handleCompareClick}
-              variant={isComparing(feature.id) ? "secondary" : "primary"}
+              variant={isComparing(feature.id) ? 'secondary' : 'primary'}
               className="w-full text-xs min-h-[44px] justify-center cursor-pointer font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {isComparing(feature.id) ? 'Remove Current from Compare' : '+ Add Current to Compare'}
@@ -505,129 +559,170 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 Add a second parcel to Compare to see sourced valuation, extent and zoning variance.
               </p>
               <p className="text-[10px] text-surface-500">
-                A comparison row is only shown when a real parcel is selected — no estimated figures are substituted.
+                A comparison row is only shown when a real parcel is selected — no estimated figures
+                are substituted.
               </p>
             </div>
           ) : (
             <div className="space-y-4">
-            <div className="space-y-2">
-            <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
-              Side-By-Side Property Audit
-            </h4>
-            <div className="border border-surface-200/80 dark:border-surface-800 rounded-xl overflow-hidden shadow-xs bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200/80 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
-                    <th className="p-2.5">Attribute</th>
-                    <th className="p-2.5 text-primary-600 dark:text-primary-400 bg-primary-500/10">
-                      {currentKey}
-                    </th>
-                    <th className="p-2.5 text-surface-700 dark:text-surface-300">{compKey}</th>
-                    <th className="p-2.5 text-right">Variance</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-100 dark:divide-surface-800 font-medium text-surface-700 dark:text-surface-300">
-                  <tr>
-                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Valuation</td>
-                    <td className="p-2.5 bg-primary-500/5 text-surface-900 dark:text-surface-100 font-bold tabular-nums font-mono">
-                      R {(currentVal / 1000000).toFixed(2)}M
-                    </td>
-                    <td className="p-2.5 text-surface-900 dark:text-surface-100 font-bold tabular-nums font-mono">
-                      R {(compVal / 1000000).toFixed(2)}M
-                    </td>
-                    <td
-                      className={cn(
-                        "p-2.5 text-right font-bold tabular-nums font-mono",
-                        currentVal >= compVal ? "text-state-success" : "text-state-warning"
-                      )}
-                    >
-                      {currentVal >= compVal ? '+' : ''}
-                      {compVal > 0 ? Math.round(((currentVal - compVal) / compVal) * 100) : 0}%
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Land Area</td>
-                    <td className="p-2.5 bg-primary-500/5 tabular-nums font-mono">
-                      {Math.round(currentArea).toLocaleString()} m²
-                    </td>
-                    <td className="p-2.5 tabular-nums font-mono">{Math.round(compArea).toLocaleString()} m²</td>
-                    <td
-                      className={cn(
-                        "p-2.5 text-right tabular-nums font-mono font-bold",
-                        currentArea >= compArea ? "text-state-success" : "text-state-warning"
-                      )}
-                    >
-                      {currentArea >= compArea ? '+' : ''}
-                      {compArea > 0 ? Math.round(((currentArea - compArea) / compArea) * 100) : 0}%
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Zoning Code</td>
-                    <td className="p-2.5 bg-primary-500/5">
-                      <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-primary-500/20">
-                        {feature.zoning || 'SR1'}
-                      </span>
-                    </td>
-                    <td className="p-2.5">
-                      <span className="bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-surface-300/40 dark:border-surface-700">
-                        {compItem.zoning || 'SR1'}
-                      </span>
-                    </td>
-                    <td className="p-2.5 text-right text-[10px] text-surface-400 font-mono">
-                      Class Var
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Valuation/m²</td>
-                    <td className="p-2.5 bg-primary-500/5 font-bold text-primary-700 dark:text-primary-300 tabular-nums font-mono">
-                      R {currentPsm.toLocaleString()}
-                    </td>
-                    <td className="p-2.5 font-bold text-surface-900 dark:text-surface-100 tabular-nums font-mono">
-                      R {compPsm.toLocaleString()}
-                    </td>
-                    <td
-                      className={cn(
-                        "p-2.5 text-right font-bold tabular-nums font-mono",
-                        currentPsm >= compPsm ? "text-state-success" : "text-state-warning"
-                      )}
-                    >
-                      {currentPsm >= compPsm ? '+' : ''}
-                      {compPsm > 0 ? Math.round(((currentPsm - compPsm) / compPsm) * 100) : 0}%
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
+                  Side-By-Side Property Audit
+                </h4>
+                <div className="border border-surface-200/80 dark:border-surface-800 rounded-xl overflow-hidden shadow-xs bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200/80 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
+                        <th className="p-2.5">Attribute</th>
+                        <th className="p-2.5 text-primary-600 dark:text-primary-400 bg-primary-500/10">
+                          {currentKey}
+                        </th>
+                        <th className="p-2.5 text-surface-700 dark:text-surface-300">{compKey}</th>
+                        <th className="p-2.5 text-right">Variance</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-surface-100 dark:divide-surface-800 font-medium text-surface-700 dark:text-surface-300">
+                      <tr>
+                        <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+                          Valuation
+                        </td>
+                        <td className="p-2.5 bg-primary-500/5 text-surface-900 dark:text-surface-100 font-bold tabular-nums font-mono">
+                          R {(currentVal / 1000000).toFixed(2)}M
+                        </td>
+                        <td className="p-2.5 text-surface-900 dark:text-surface-100 font-bold tabular-nums font-mono">
+                          R {(compVal / 1000000).toFixed(2)}M
+                        </td>
+                        <td
+                          className={cn(
+                            'p-2.5 text-right font-bold tabular-nums font-mono',
+                            currentVal >= compVal ? 'text-state-success' : 'text-state-warning'
+                          )}
+                        >
+                          {currentVal >= compVal ? '+' : ''}
+                          {compVal > 0 ? Math.round(((currentVal - compVal) / compVal) * 100) : 0}%
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+                          Land Area
+                        </td>
+                        <td className="p-2.5 bg-primary-500/5 tabular-nums font-mono">
+                          {Math.round(currentArea).toLocaleString()} m²
+                        </td>
+                        <td className="p-2.5 tabular-nums font-mono">
+                          {Math.round(compArea).toLocaleString()} m²
+                        </td>
+                        <td
+                          className={cn(
+                            'p-2.5 text-right tabular-nums font-mono font-bold',
+                            currentArea >= compArea ? 'text-state-success' : 'text-state-warning'
+                          )}
+                        >
+                          {currentArea >= compArea ? '+' : ''}
+                          {compArea > 0
+                            ? Math.round(((currentArea - compArea) / compArea) * 100)
+                            : 0}
+                          %
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+                          Zoning Code
+                        </td>
+                        <td className="p-2.5 bg-primary-500/5">
+                          <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-primary-500/20">
+                            {feature.zoning || 'SR1'}
+                          </span>
+                        </td>
+                        <td className="p-2.5">
+                          <span className="bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-surface-300/40 dark:border-surface-700">
+                            {compItem.zoning || 'SR1'}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-right text-[10px] text-surface-400 font-mono">
+                          Class Var
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+                          Valuation/m²
+                        </td>
+                        <td className="p-2.5 bg-primary-500/5 font-bold text-primary-700 dark:text-primary-300 tabular-nums font-mono">
+                          R {currentPsm.toLocaleString()}
+                        </td>
+                        <td className="p-2.5 font-bold text-surface-900 dark:text-surface-100 tabular-nums font-mono">
+                          R {compPsm.toLocaleString()}
+                        </td>
+                        <td
+                          className={cn(
+                            'p-2.5 text-right font-bold tabular-nums font-mono',
+                            currentPsm >= compPsm ? 'text-state-success' : 'text-state-warning'
+                          )}
+                        >
+                          {currentPsm >= compPsm ? '+' : ''}
+                          {compPsm > 0 ? Math.round(((currentPsm - compPsm) / compPsm) * 100) : 0}%
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
-          {/* Visual Recharts BarChart Variance */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
-              Visual Variance Analysis
-            </h4>
-            <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs border border-surface-200/80 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-xs">
-              <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1} initialDimension={{ width: 320, height: 196 }}>
-                <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--surface-300)" opacity={0.25} />
-                  <XAxis dataKey="metric" tick={{ fontSize: 10, fill: 'var(--surface-500)', fontWeight: 'bold' }} />
-                  <YAxis tick={{ fontSize: 9, fill: 'var(--surface-500)' }} />
-                  <RechartsTooltip
-                    contentStyle={{
-                      background: 'var(--surface-900)',
-                      border: '1px solid var(--surface-700)',
-                      borderRadius: '8px',
-                      color: 'var(--surface-50)',
-                      fontSize: '11px',
-                      fontFamily: 'monospace',
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '5px' }} />
-                  <Bar dataKey={currentKey} fill="var(--color-primary-500)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey={compKey} fill="var(--color-state-warning)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            </div>
+              {/* Visual Recharts BarChart Variance */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
+                  Visual Variance Analysis
+                </h4>
+                <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs border border-surface-200/80 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-xs">
+                  <ResponsiveContainer
+                    width="100%"
+                    height={196}
+                    minHeight={180}
+                    minWidth={1}
+                    initialDimension={{ width: 320, height: 196 }}
+                  >
+                    <BarChart
+                      data={compareChartData}
+                      margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        vertical={false}
+                        stroke="var(--surface-300)"
+                        opacity={0.25}
+                      />
+                      <XAxis
+                        dataKey="metric"
+                        tick={{ fontSize: 10, fill: 'var(--surface-500)', fontWeight: 'bold' }}
+                      />
+                      <YAxis tick={{ fontSize: 9, fill: 'var(--surface-500)' }} />
+                      <RechartsTooltip
+                        contentStyle={{
+                          background: 'var(--surface-900)',
+                          border: '1px solid var(--surface-700)',
+                          borderRadius: '8px',
+                          color: 'var(--surface-50)',
+                          fontSize: '11px',
+                          fontFamily: 'monospace',
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '5px' }} />
+                      <Bar
+                        dataKey={currentKey}
+                        fill="var(--color-primary-500)"
+                        radius={[4, 4, 0, 0]}
+                        isAnimationActive={false}
+                      />
+                      <Bar
+                        dataKey={compKey}
+                        fill="var(--color-state-warning)"
+                        radius={[4, 4, 0, 0]}
+                        isAnimationActive={false}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
             </div>
           )}
 
@@ -648,14 +743,19 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             erfNumber: feature.erfNumber,
             address: feature.address,
             suburb: (feature as any).suburb || feature.allotmentArea,
-            valuation: feature.lastValuation || (feature as any).valuation || (feature as any).marketValueEstimate || undefined,
+            valuation:
+              feature.lastValuation ||
+              (feature as any).valuation ||
+              (feature as any).marketValueEstimate ||
+              undefined,
             zoning: feature.zoning,
             coordinates: feature.center
-              ? (Array.isArray(feature.center)
-                  ? [feature.center[0], feature.center[1]]
-                  : [feature.center.lng, feature.center.lat])
+              ? Array.isArray(feature.center)
+                ? [feature.center[0], feature.center[1]]
+                : [feature.center.lng, feature.center.lat]
               : undefined,
-            extentSqm: feature.areaSqm || (feature.properties?.['SHAPE.STArea()'] as number | undefined),
+            extentSqm:
+              feature.areaSqm || (feature.properties?.['SHAPE.STArea()'] as number | undefined),
             priority: 'Medium',
           }}
         />

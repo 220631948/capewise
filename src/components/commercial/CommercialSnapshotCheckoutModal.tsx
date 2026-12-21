@@ -104,14 +104,7 @@ export interface CommercialSnapshotCheckoutModalProps {
 }
 
 type CheckoutState =
-  | 'idle'
-  | 'lookup'
-  | 'ambiguous'
-  | 'session'
-  | 'paid'
-  | 'downloading'
-  | 'success'
-  | 'error';
+  'idle' | 'lookup' | 'ambiguous' | 'session' | 'paid' | 'downloading' | 'success' | 'error';
 
 interface CheckoutError {
   message: string;
@@ -283,23 +276,26 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
-  const handlePaymentComplete = useCallback((token: string, sealId: string, shortCode: string) => {
-    setState('paid');
-    setEntitlement({
-      sealId,
-      shortCode,
-      entitlementToken: token,
-      downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
-    });
-    setIsLoading(false);
+  const handlePaymentComplete = useCallback(
+    (token: string, sealId: string, shortCode: string) => {
+      setState('paid');
+      setEntitlement({
+        sealId,
+        shortCode,
+        entitlementToken: token,
+        downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
+      });
+      setIsLoading(false);
 
-    onComplete?.({
-      sealId,
-      shortCode,
-      entitlementToken: token,
-      downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
-    });
-  }, [onComplete]);
+      onComplete?.({
+        sealId,
+        shortCode,
+        entitlementToken: token,
+        downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
+      });
+    },
+    [onComplete]
+  );
 
   // Step 4: Download the sealed dossier
   const handleDownload = useCallback(async () => {
@@ -379,14 +375,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       />
 
       {/* Modal panel */}
-      <div
-        className="relative w-full max-w-2xl max-h-[90vh] mx-4 flex flex-col overflow-hidden bg-surface-100 border border-surface-300 rounded-xl shadow-2xl"
-      >
+      <div className="relative w-full max-w-2xl max-h-[90vh] mx-4 flex flex-col overflow-hidden bg-surface-100 border border-surface-300 rounded-xl shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-surface-200">
-          <h2 className="text-lg font-semibold text-surface-900">
-            Commercial Checkout
-          </h2>
+          <h2 className="text-lg font-semibold text-surface-900">Commercial Checkout</h2>
           <Button
             variant="outline"
             size="sm"
@@ -491,7 +483,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   htmlFor="checkout-acknowledge"
                   className="text-xs leading-relaxed text-surface-700 dark:text-surface-300 cursor-pointer"
                 >
-                  I acknowledge that UDZ zone polygons are indicative approximations — verify against the official cadastre and gazetted demarcation. This simulation is not tax advice; confirm eligibility and write-off rates with a registered tax practitioner before claiming.
+                  I acknowledge that UDZ zone polygons are indicative approximations — verify
+                  against the official cadastre and gazetted demarcation. This simulation is not tax
+                  advice; confirm eligibility and write-off rates with a registered tax practitioner
+                  before claiming.
                 </label>
               </div>
 
@@ -519,10 +514,16 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   placeholder="you@example.com"
                   className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                 />
-                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
-                  The payment provider sends your receipt here, and your download link is valid for 24 hours.
+                <p
+                  id="checkout-buyer-email-help"
+                  className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300"
+                >
+                  The payment provider sends your receipt here, and your download link is valid for
+                  24 hours.
                   {buyerEmail.length > 0 && !buyerEmailValid && (
-                    <span className="block font-medium text-state-error">Enter a valid email address.</span>
+                    <span className="block font-medium text-state-error">
+                      Enter a valid email address.
+                    </span>
                   )}
                 </p>
               </div>
@@ -572,9 +573,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
               <div className="space-y-2">
                 <p className="text-xs text-surface-900/70">Seal ID</p>
-                <p className="text-sm font-mono text-surface-900 break-all">
-                  {entitlement.sealId}
-                </p>
+                <p className="text-sm font-mono text-surface-900 break-all">{entitlement.sealId}</p>
                 <p className="text-xs text-surface-900/70">Short Code</p>
                 <p className="text-sm font-mono text-primary-600 dark:text-primary-400 font-bold break-all">
                   {entitlement.shortCode}
@@ -613,9 +612,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {state === 'success' && (
             <div className="flex flex-col items-center justify-center py-8 text-center">
               <ShieldCheck className="w-10 h-10 text-state-success" />
-              <h3 className="mt-2 text-sm font-semibold text-surface-900">
-                Dossier Downloaded
-              </h3>
+              <h3 className="mt-2 text-sm font-semibold text-surface-900">Dossier Downloaded</h3>
               <p className="text-xs text-surface-900/60">
                 Your sealed feasibility dossier has been saved to your downloads.
               </p>

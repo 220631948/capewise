@@ -45,8 +45,8 @@
  * ============================================================
  */
 
-import * as React from "react";
-import { Loader2 } from "lucide-react";
+import * as React from 'react';
+import { Loader2 } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,7 +56,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/AlertDialog";
+} from '@/components/ui/AlertDialog';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -65,21 +65,21 @@ interface ConfirmDialogProps {
   description?: string;
   confirmText?: string;
   cancelText?: string;
-  variant?: "default" | "destructive";
+  variant?: 'default' | 'destructive';
   isLoading?: boolean;
   onConfirm: () => void;
   onCancel?: () => void;
-  onCloseAutoFocus?: React.ComponentPropsWithoutRef<typeof AlertDialogContent>["onCloseAutoFocus"];
+  onCloseAutoFocus?: React.ComponentPropsWithoutRef<typeof AlertDialogContent>['onCloseAutoFocus'];
 }
 
 export function ConfirmDialog({
   open,
   onOpenChange,
-  title = "Are you sure?",
-  description = "This action cannot be undone.",
-  confirmText = "Continue",
-  cancelText = "Cancel",
-  variant = "default",
+  title = 'Are you sure?',
+  description = 'This action cannot be undone.',
+  confirmText = 'Continue',
+  cancelText = 'Cancel',
+  variant = 'default',
   isLoading = false,
   onConfirm,
   onCancel,
@@ -93,7 +93,8 @@ export function ConfirmDialog({
         aria-busy={isLoading}
         onOpenAutoFocus={() => {
           const active = document.activeElement;
-          openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+          openerRef.current =
+            active instanceof HTMLElement && active !== document.body ? active : null;
         }}
         onCloseAutoFocus={(event) => {
           if (onCloseAutoFocus) {
@@ -123,7 +124,11 @@ export function ConfirmDialog({
           </AlertDialogCancel>
           <AlertDialogAction
             disabled={isLoading}
-            className={variant === "destructive" ? "bg-state-error text-surface-50 hover:bg-state-error/90" : undefined}
+            className={
+              variant === 'destructive'
+                ? 'bg-state-error text-surface-50 hover:bg-state-error/90'
+                : undefined
+            }
             onClick={(e) => {
               if (isLoading) {
                 e.preventDefault();
@@ -137,7 +142,9 @@ export function ConfirmDialog({
               }
             }}
           >
-            {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
+            {isLoading && (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+            )}
             {confirmText}
           </AlertDialogAction>
         </AlertDialogFooter>

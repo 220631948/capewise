@@ -59,7 +59,9 @@ delete process.env.STANDARD_USER_PASSWORD;
 const resolved = resolveSeedPasswords();
 
 if (resolved.superAdminPassword !== customSuper) {
-  throw new Error(`FAILED: Expected superAdminPassword to be ${customSuper}, got ${resolved.superAdminPassword}`);
+  throw new Error(
+    `FAILED: Expected superAdminPassword to be ${customSuper}, got ${resolved.superAdminPassword}`
+  );
 }
 
 if (!resolved.tenantAdminPassword || resolved.tenantAdminPassword === customSuper) {

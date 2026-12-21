@@ -64,7 +64,9 @@ export type MapViewportBundle = {
 export function useMapRuntime() {
   const [showCrosshair, setShowCrosshair] = useState(false);
   const [isMapMoving, setIsMapMoving] = useState(false);
-  const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
+  const [mapsAuthError, setMapsAuthError] = useState(() =>
+    Boolean((window as any).googleMapsAuthFailed)
+  );
   // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
   const [canMountMap, setCanMountMap] = useState(false);
   const [mapViewportBundle, setMapViewportBundle] = useState<MapViewportBundle | null>(null);
@@ -76,16 +78,27 @@ export function useMapRuntime() {
   const [activeHeatmapMode, setActiveHeatmapMode] = useState<HeatmapMode>('none');
 
   return {
-    showCrosshair, setShowCrosshair,
-    isMapMoving, setIsMapMoving,
-    mapsAuthError, setMapsAuthError,
-    canMountMap, setCanMountMap,
-    mapViewportBundle, setMapViewportBundle,
-    mapViewportLoadError, setMapViewportLoadError,
-    mapViewportRetryCount, setMapViewportRetryCount,
-    isMapLoading, setIsMapLoading,
-    isMapReady, setIsMapReady,
-    is3DMap, setIs3DMap,
-    activeHeatmapMode, setActiveHeatmapMode,
+    showCrosshair,
+    setShowCrosshair,
+    isMapMoving,
+    setIsMapMoving,
+    mapsAuthError,
+    setMapsAuthError,
+    canMountMap,
+    setCanMountMap,
+    mapViewportBundle,
+    setMapViewportBundle,
+    mapViewportLoadError,
+    setMapViewportLoadError,
+    mapViewportRetryCount,
+    setMapViewportRetryCount,
+    isMapLoading,
+    setIsMapLoading,
+    isMapReady,
+    setIsMapReady,
+    is3DMap,
+    setIs3DMap,
+    activeHeatmapMode,
+    setActiveHeatmapMode,
   };
 }

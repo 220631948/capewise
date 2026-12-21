@@ -129,9 +129,7 @@ export function buildDescriptors(config: LayerSymbologyConfig | undefined): Lege
     case 'unique_values': {
       const uv = config.uniqueValueConfig;
       if (!uv || !uv.categories.length) return [];
-      return [
-        legendService.buildUniqueValuesLegend(uv.categories, { fieldLabel: uv.field }),
-      ];
+      return [legendService.buildUniqueValuesLegend(uv.categories, { fieldLabel: uv.field })];
     }
     default:
       // single_symbol, heatmap, dot_density: no per-class key to draw.
@@ -139,7 +137,10 @@ export function buildDescriptors(config: LayerSymbologyConfig | undefined): Lege
   }
 }
 
-export const SymbologyLegend: React.FC<SymbologyLegendProps> = ({ activeLayers, layerLabels = {} }) => {
+export const SymbologyLegend: React.FC<SymbologyLegendProps> = ({
+  activeLayers,
+  layerLabels = {},
+}) => {
   const configs = useLayerSymbologyStore((state) => state.configs);
 
   const groups = useMemo(() => {

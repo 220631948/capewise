@@ -86,12 +86,7 @@ export interface ParcelSpatialContext {
 }
 
 export type DepartureDimension =
-  | 'HEIGHT'
-  | 'FLOOR_FACTOR'
-  | 'COVERAGE'
-  | 'STREET_SETBACK'
-  | 'COMMON_SETBACK'
-  | 'PARKING';
+  'HEIGHT' | 'FLOOR_FACTOR' | 'COVERAGE' | 'STREET_SETBACK' | 'COMMON_SETBACK' | 'PARKING';
 
 export interface DepartureDeltaItem {
   dimension: DepartureDimension;
@@ -124,11 +119,7 @@ export interface HardBlockerFinding {
   active: boolean;
 }
 
-export type DepartureRiskCategory =
-  | 'LOW'
-  | 'MODERATE'
-  | 'HIGH'
-  | 'SEVERE_BLOCKER';
+export type DepartureRiskCategory = 'LOW' | 'MODERATE' | 'HIGH' | 'SEVERE_BLOCKER';
 
 export interface DepartureEvaluationResult {
   sg26: string;
@@ -163,12 +154,7 @@ export class DepartureDeltaService {
     proposal: ProposedBuildingEnvelope,
     spatialContext?: ParcelSpatialContext
   ): DepartureEvaluationResult {
-    return DepartureDeltaService.evaluateDepartures(
-      sg26,
-      zoneCode,
-      proposal,
-      spatialContext
-    );
+    return DepartureDeltaService.evaluateDepartures(sg26, zoneCode, proposal, spatialContext);
   }
 
   /**
@@ -190,9 +176,7 @@ export class DepartureDeltaService {
     const propHeight = Number(proposal.proposedHeightM) || statHeight;
     const heightDeltaAbs = Number(Math.max(0, propHeight - statHeight).toFixed(2));
     const heightDeltaPct =
-      statHeight > 0
-        ? Number(((heightDeltaAbs / statHeight) * 100).toFixed(1))
-        : 0;
+      statHeight > 0 ? Number(((heightDeltaAbs / statHeight) * 100).toFixed(1)) : 0;
     const heightDeparture = propHeight > statHeight;
 
     deltas.push({
@@ -215,8 +199,7 @@ export class DepartureDeltaService {
     const statFAR = rules.maxFloorFactor;
     const propFAR = Number(proposal.proposedFloorFactor) || statFAR;
     const farDeltaAbs = Number(Math.max(0, propFAR - statFAR).toFixed(2));
-    const farDeltaPct =
-      statFAR > 0 ? Number(((farDeltaAbs / statFAR) * 100).toFixed(1)) : 0;
+    const farDeltaPct = statFAR > 0 ? Number(((farDeltaAbs / statFAR) * 100).toFixed(1)) : 0;
     const farDeparture = propFAR > statFAR;
 
     deltas.push({
@@ -240,9 +223,7 @@ export class DepartureDeltaService {
     const propCoverage = Number(proposal.proposedCoveragePct) || statCoverage;
     const covDeltaAbs = Number(Math.max(0, propCoverage - statCoverage).toFixed(1));
     const covDeltaPct =
-      statCoverage > 0
-        ? Number(((covDeltaAbs / statCoverage) * 100).toFixed(1))
-        : 0;
+      statCoverage > 0 ? Number(((covDeltaAbs / statCoverage) * 100).toFixed(1)) : 0;
     const covDeparture = propCoverage > statCoverage;
 
     deltas.push({
@@ -336,9 +317,7 @@ export class DepartureDeltaService {
         : statParking;
     const parkingShortfall = Math.max(0, statParking - propParking);
     const parkingDeltaPct =
-      statParking > 0
-        ? Number(((parkingShortfall / statParking) * 100).toFixed(1))
-        : 0;
+      statParking > 0 ? Number(((parkingShortfall / statParking) * 100).toFixed(1)) : 0;
     const parkingDeparture = propParking < statParking;
 
     deltas.push({
@@ -357,9 +336,7 @@ export class DepartureDeltaService {
         : 'On-site parking provision meets or exceeds municipal requirement.',
     });
 
-    const departuresRequiredCount = deltas.filter(
-      (d) => d.departureRequired
-    ).length;
+    const departuresRequiredCount = deltas.filter((d) => d.departureRequired).length;
 
     // 2. Evaluate Hard Regulatory Blocker Pre-Flight Gate
     const hardBlockers = this.evaluateHardBlockers(spatialContext);
@@ -378,12 +355,7 @@ export class DepartureDeltaService {
     // Weighted composite risk: Height 30%, Bulk 30%, Setbacks 25%, Parking 15%
     const rawRiskScore = Math.min(
       100,
-      Math.round(
-        heightRisk * 0.3 +
-          bulkRisk * 0.3 +
-          setbackRisk * 0.25 +
-          parkingRisk * 0.15
-      )
+      Math.round(heightRisk * 0.3 + bulkRisk * 0.3 + setbackRisk * 0.25 + parkingRisk * 0.15)
     );
 
     // Baseline feasibility is inverse of risk:
@@ -396,20 +368,16 @@ export class DepartureDeltaService {
       // Deterministic Hard Blocker Capping: max 25/100
       feasibilityScore = Math.min(feasibilityScore, 25);
       riskCategory = 'SEVERE_BLOCKER';
-      approvalPathway =
-        'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development';
+      approvalPathway = 'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development';
     } else if (rawRiskScore > 55 || departuresRequiredCount >= 3) {
       riskCategory = 'HIGH';
-      approvalPathway =
-        'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising';
+      approvalPathway = 'Contested Municipal Planning Tribunal (MPT) Review & Public Advertising';
     } else if (rawRiskScore > 25 || departuresRequiredCount >= 1) {
       riskCategory = 'MODERATE';
-      approvalPathway =
-        'Standard Section 42(b) Departure with Affected Neighbor Notification';
+      approvalPathway = 'Standard Section 42(b) Departure with Affected Neighbor Notification';
     } else {
       riskCategory = 'LOW';
-      approvalPathway =
-        'Conforms to Permissible Rights — Administrative Clearance';
+      approvalPathway = 'Conforms to Permissible Rights — Administrative Clearance';
     }
 
     // Metric separation (QDR-086): rawRiskScore stays the envelope-variance score; a detected
@@ -442,9 +410,7 @@ export class DepartureDeltaService {
    * Only FATAL_BLOCKER findings are returned; conditional gates are reported through
    * StatutoryHardBlockerService.evaluate() directly.
    */
-  public static evaluateHardBlockers(
-    context?: ParcelSpatialContext
-  ): HardBlockerFinding[] {
+  public static evaluateHardBlockers(context?: ParcelSpatialContext): HardBlockerFinding[] {
     const assessment = StatutoryHardBlockerService.evaluate('', {
       isHeritageProtected: context?.isHeritage,
       isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
@@ -507,14 +473,12 @@ export async function handleDepartureEvaluationRequest(
 
     // Fail-closed Bearer authentication guard
     const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-    const bearerToken = typeof authHeader === 'string'
-      ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-      : undefined;
+    const bearerToken =
+      typeof authHeader === 'string' ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1] : undefined;
 
     const middlewareUid = req.auth?.decodedToken?.uid;
-    let evaluatorUid = typeof middlewareUid === 'string' && middlewareUid.trim()
-      ? middlewareUid
-      : undefined;
+    let evaluatorUid =
+      typeof middlewareUid === 'string' && middlewareUid.trim() ? middlewareUid : undefined;
 
     if (!evaluatorUid) {
       if (!bearerToken) {
@@ -589,9 +553,7 @@ export async function handleDepartureEvaluationRequest(
     if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
       const match = deps.parcelsStore.find(
         (p: any) =>
-          p.id === cleanSg26 ||
-          p.sg26Code === cleanSg26 ||
-          cleanSg26.includes(String(p.erfNumber))
+          p.id === cleanSg26 || p.sg26Code === cleanSg26 || cleanSg26.includes(String(p.erfNumber))
       );
       if (match) {
         if (!zoningCode) {
@@ -601,9 +563,18 @@ export async function handleDepartureEvaluationRequest(
           areaSqm: match.areaSqm ? Number(match.areaSqm) : spatialContext.areaSqm,
           isHeritage: match.isHeritage !== undefined ? match.isHeritage : spatialContext.isHeritage,
           heritageGrade: match.heritageGrade || spatialContext.heritageGrade,
-          isCoastalSetback: match.isCoastalSetback !== undefined ? match.isCoastalSetback : spatialContext.isCoastalSetback,
-          isFloodline100Yr: match.isFloodline100Yr !== undefined ? match.isFloodline100Yr : spatialContext.isFloodline100Yr,
-          hasRoadReservation: match.hasRoadReservation !== undefined ? match.hasRoadReservation : spatialContext.hasRoadReservation,
+          isCoastalSetback:
+            match.isCoastalSetback !== undefined
+              ? match.isCoastalSetback
+              : spatialContext.isCoastalSetback,
+          isFloodline100Yr:
+            match.isFloodline100Yr !== undefined
+              ? match.isFloodline100Yr
+              : spatialContext.isFloodline100Yr,
+          hasRoadReservation:
+            match.hasRoadReservation !== undefined
+              ? match.hasRoadReservation
+              : spatialContext.hasRoadReservation,
         };
       }
     }
@@ -635,8 +606,12 @@ export async function handleDepartureEvaluationRequest(
       proposedCoveragePct: Number(rawProposal.proposedCoveragePct) || 0,
       proposedStreetSetbackM: Number(rawProposal.proposedStreetSetbackM) || 0,
       proposedCommonSetbackM: Number(rawProposal.proposedCommonSetbackM) || 0,
-      proposedParkingBays: rawProposal.proposedParkingBays !== undefined ? Number(rawProposal.proposedParkingBays) : undefined,
-      expectedUnits: rawProposal.expectedUnits !== undefined ? Number(rawProposal.expectedUnits) : undefined,
+      proposedParkingBays:
+        rawProposal.proposedParkingBays !== undefined
+          ? Number(rawProposal.proposedParkingBays)
+          : undefined,
+      expectedUnits:
+        rawProposal.expectedUnits !== undefined ? Number(rawProposal.expectedUnits) : undefined,
     };
 
     const evaluation = DepartureDeltaService.evaluateDepartures(

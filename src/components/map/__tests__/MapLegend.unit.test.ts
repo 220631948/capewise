@@ -21,7 +21,10 @@ import { MapLegend } from '../MapLegend';
 import { getLayer } from '@/registry/mapLayerRegistry';
 
 async function withLegendDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement) => Promise<void>;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',

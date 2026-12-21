@@ -41,12 +41,7 @@
  *   - Preserve sourceUrl verbatim from upstream tools; never rewrite URLs.
  * ============================================================
  */
-import type {
-  AgentToolContext,
-  CapeWiseTool,
-  EvidenceItem,
-  ToolResult,
-} from '../types';
+import type { AgentToolContext, CapeWiseTool, EvidenceItem, ToolResult } from '../types';
 
 export interface EvidenceCompileInput {
   items: EvidenceItem[];

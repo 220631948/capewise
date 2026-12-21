@@ -51,19 +51,23 @@ export interface ParametricBufferLayersProps {
 
 export const ParametricBufferLayers: React.FC<ParametricBufferLayersProps> = ({
   bufferFeature,
-  visible = true
+  visible = true,
 }) => {
   if (!visible) return null;
   if (!bufferFeature) return null;
 
   return (
-    <Source id="capewise-parametric-buffer-src" type="geojson" data={bufferFeature as unknown as GeoJSON.Feature}>
+    <Source
+      id="capewise-parametric-buffer-src"
+      type="geojson"
+      data={bufferFeature as unknown as GeoJSON.Feature}
+    >
       <Layer
         id="capewise-parametric-buffer-fill"
         type="fill"
         paint={{
           'fill-color': '#7c3aed',
-          'fill-opacity': 0.12
+          'fill-opacity': 0.12,
         }}
       />
       <Layer
@@ -73,7 +77,7 @@ export const ParametricBufferLayers: React.FC<ParametricBufferLayersProps> = ({
           'line-color': '#7c3aed',
           'line-width': 2,
           'line-dasharray': [4, 4],
-          'line-opacity': 0.85
+          'line-opacity': 0.85,
         }}
       />
     </Source>

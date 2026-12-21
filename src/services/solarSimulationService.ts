@@ -53,46 +53,50 @@ import type {
   SunTimesData,
   AmbientLightingConfig,
   SolarSimulationState,
-  SeasonalPreset
+  SeasonalPreset,
 } from '@/types/simulation3d';
 
 export const CAPE_TOWN_COORDINATES = {
   lat: -33.9249,
   lng: 18.4241,
-  timezoneOffsetHours: 2 // SAST UTC+2
+  timezoneOffsetHours: 2, // SAST UTC+2
 };
 
-export const SEASONAL_PRESETS: Record<SeasonalPreset, { month: number; day: number; label: string; description: string }> = {
+export const SEASONAL_PRESETS: Record<
+  SeasonalPreset,
+  { month: number; day: number; label: string; description: string }
+> = {
   summer_solstice: {
     month: 11, // December
     day: 21,
     label: 'Summer Solstice (Dec 21)',
-    description: 'Longest daylight duration (~14.4h), peak solar altitude (~79.5°).'
+    description: 'Longest daylight duration (~14.4h), peak solar altitude (~79.5°).',
   },
   winter_solstice: {
     month: 5, // June
     day: 21,
     label: 'Winter Solstice (Jun 21)',
-    description: 'Shortest daylight duration (~9.8h), lowest solar altitude (~32.6°). Statutory planning baseline.'
+    description:
+      'Shortest daylight duration (~9.8h), lowest solar altitude (~32.6°). Statutory planning baseline.',
   },
   autumn_equinox: {
     month: 2, // March
     day: 21,
     label: 'Autumn Equinox (Mar 21)',
-    description: 'Balanced day/night (~12.0h), moderate solar altitude (~56.1°).'
+    description: 'Balanced day/night (~12.0h), moderate solar altitude (~56.1°).',
   },
   spring_equinox: {
     month: 8, // September
     day: 21,
     label: 'Spring Equinox (Sep 21)',
-    description: 'Balanced day/night (~12.0h), ascending solar angle (~56.1°).'
+    description: 'Balanced day/night (~12.0h), ascending solar angle (~56.1°).',
   },
   custom: {
     month: 0,
     day: 15,
     label: 'Custom Date',
-    description: 'User-specified astronomical simulation date.'
-  }
+    description: 'User-specified astronomical simulation date.',
+  },
 };
 
 /**
@@ -121,7 +125,7 @@ export function calculateSunPosition(
   if (azimuthDeg < 0) azimuthDeg += 360;
 
   const isDaylight = altitudeDeg > 0;
-  
+
   // Sunlight intensity multiplier based on solar elevation
   const sunlightMultiplier = isDaylight
     ? Math.min(1.0, Math.max(0, Math.sin((altitudeDeg * Math.PI) / 180)))
@@ -135,7 +139,7 @@ export function calculateSunPosition(
   const shadowAngleRad = ((azimuthDeg + 180) % 360) * (Math.PI / 180);
   const shadowVector: [number, number] = [
     Math.sin(shadowAngleRad) * shadowLengthRatio,
-    Math.cos(shadowAngleRad) * shadowLengthRatio
+    Math.cos(shadowAngleRad) * shadowLengthRatio,
   ];
 
   return {
@@ -145,7 +149,7 @@ export function calculateSunPosition(
     isDaylight,
     sunlightMultiplier: Number(sunlightMultiplier.toFixed(2)),
     shadowLengthRatio: Number(shadowLengthRatio.toFixed(2)),
-    shadowVector
+    shadowVector,
   };
 }
 
@@ -180,7 +184,7 @@ export function getCapeTownSunTimes(
     sunset: formatTimeHHMM(times.sunset),
     dawn: formatTimeHHMM(times.dawn),
     dusk: formatTimeHHMM(times.dusk),
-    goldenHour: formatTimeHHMM(times.goldenHour)
+    goldenHour: formatTimeHHMM(times.goldenHour),
   };
 }
 
@@ -197,7 +201,7 @@ export function computeLightingConfig(sunPos: SunPositionData): AmbientLightingC
       skyColor: '#090d16',
       shadowColor: 'rgba(0, 0, 0, 0.85)',
       lightIntensity: 0.15,
-      lightDirection: [1.0, azimuthDeg, 5.0]
+      lightDirection: [1.0, azimuthDeg, 5.0],
     };
   }
 
@@ -209,7 +213,7 @@ export function computeLightingConfig(sunPos: SunPositionData): AmbientLightingC
       skyColor: '#fdba74',
       shadowColor: 'rgba(15, 23, 42, 0.75)',
       lightIntensity: 0.4 + 0.3 * warmRatio,
-      lightDirection: [1.2, azimuthDeg, Math.max(5, altitudeDeg)]
+      lightDirection: [1.2, azimuthDeg, Math.max(5, altitudeDeg)],
     };
   }
 
@@ -219,7 +223,7 @@ export function computeLightingConfig(sunPos: SunPositionData): AmbientLightingC
     skyColor: '#38bdf8',
     shadowColor: 'rgba(15, 23, 42, 0.65)',
     lightIntensity: 0.6 + 0.4 * sunlightMultiplier,
-    lightDirection: [1.5, azimuthDeg, altitudeDeg]
+    lightDirection: [1.5, azimuthDeg, altitudeDeg],
   };
 }
 
@@ -243,7 +247,11 @@ export function evaluateWinterSolsticeCompliance(targetDate?: Date): {
   // Sample every 15 minutes between 09:00 and 15:00 (6 hours window = 24 intervals)
   for (let m = 0; m <= 360; m += 15) {
     const sampleDate = new Date(winterSolstice.getTime() + m * 60 * 1000);
-    const pos = SunCalc.getPosition(sampleDate, CAPE_TOWN_COORDINATES.lat, CAPE_TOWN_COORDINATES.lng);
+    const pos = SunCalc.getPosition(
+      sampleDate,
+      CAPE_TOWN_COORDINATES.lat,
+      CAPE_TOWN_COORDINATES.lng
+    );
     const altDeg = pos.altitude; // suncalc v2 already returns degrees
     if (altDeg >= 10.0) {
       validHours += 0.25;
@@ -257,7 +265,8 @@ export function evaluateWinterSolsticeCompliance(targetDate?: Date): {
     minimumSunHoursRequired,
     achievedSunHours,
     isCompliant: achievedSunHours >= minimumSunHoursRequired,
-    statutoryCitation: 'CoCT MPBL (2019) Item 140 / SANS 10400-XA Solar Access Standard (Min 2.0h direct light on Jun 21)'
+    statutoryCitation:
+      'CoCT MPBL (2019) Item 140 / SANS 10400-XA Solar Access Standard (Min 2.0h direct light on Jun 21)',
   };
 }
 
@@ -312,6 +321,6 @@ export function computeSolarSimulationState(
     sunTimes,
     lighting,
     peakIrradianceKwhM2,
-    statutorySolsticeCompliance
+    statutorySolsticeCompliance,
   };
 }

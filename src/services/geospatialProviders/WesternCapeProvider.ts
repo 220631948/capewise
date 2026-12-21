@@ -50,12 +50,12 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   GeospatialLayerMetadata,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 import {
   CURATED_OPEN_DATASETS,
   getOpenDatasetById,
-  queryOpenDatasetGeoJson
+  queryOpenDatasetGeoJson,
 } from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
@@ -77,14 +77,14 @@ export class WesternCapeProvider implements GeospatialDataProvider {
 
   private initializeProvincialCatalog(): void {
     const wcgItems = CURATED_OPEN_DATASETS.filter(
-      item => item.sourcePortal === 'Western Cape Government'
+      (item) => item.sourcePortal === 'Western Cape Government'
     );
 
     // If none found in curated list, add baseline provincial cadastre
     if (wcgItems.length === 0) {
       this.provincialLayers = [this.createFallbackProvincialCadastreLayer()];
     } else {
-      this.provincialLayers = wcgItems.map(item => this.mapOpenDatasetToDiscoveredLayer(item));
+      this.provincialLayers = wcgItems.map((item) => this.mapOpenDatasetToDiscoveredLayer(item));
     }
   }
 
@@ -109,8 +109,8 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       fieldDefinitions: [
         { name: 'FARM_NAME', type: 'string', alias: 'Farm Name' },
         { name: 'PORTION_NO', type: 'string', alias: 'Portion Number' },
-        { name: 'DISTRICT', type: 'string', alias: 'Magisterial District' }
-      ]
+        { name: 'DISTRICT', type: 'string', alias: 'Magisterial District' },
+      ],
     };
 
     return {
@@ -128,7 +128,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services',
       isConfigured: true,
       featureCountEstimate: '1,200,000 features',
-      featured: false
+      featured: false,
     };
   }
 
@@ -149,7 +149,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       defaultColor: item.color,
       defaultOpacity: 0.8,
       tags: item.tags,
-      fieldDefinitions: item.keyFields.map(f => ({ name: f, type: 'string', alias: f }))
+      fieldDefinitions: item.keyFields.map((f) => ({ name: f, type: 'string', alias: f })),
     };
 
     return {
@@ -166,7 +166,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       serviceUrl: `${item.serviceUrl}/${item.layerId}`,
       isConfigured: true,
       featureCountEstimate: item.recordCountEstimate,
-      featured: item.featured
+      featured: item.featured,
     };
   }
 
@@ -183,7 +183,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
           status: 'degraded',
           message: `Western Cape GIS proxy returned HTTP ${res.status}`,
           lastChecked: new Date().toISOString(),
-          latencyMs
+          latencyMs,
         };
       }
 
@@ -191,14 +191,14 @@ export class WesternCapeProvider implements GeospatialDataProvider {
         status: 'ready',
         message: 'Western Cape Spatial Data Warehouse responsive',
         lastChecked: new Date().toISOString(),
-        latencyMs
+        latencyMs,
       };
     } catch (err: unknown) {
       return {
         status: 'offline',
         message: err instanceof Error ? err.message : 'Unable to reach Western Cape GIS servers',
         lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - startTime
+        latencyMs: Date.now() - startTime,
       };
     }
   }
@@ -206,19 +206,19 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   async discoverLayers(query?: string, category?: string): Promise<DiscoveredGeospatialLayer[]> {
     const cleanQuery = (query || '').toLowerCase().trim();
 
-    return this.provincialLayers.filter(layer => {
+    return this.provincialLayers.filter((layer) => {
       const matchesCat = !category || category === 'all' || layer.category === category;
       const matchesQ =
         !cleanQuery ||
         layer.title.toLowerCase().includes(cleanQuery) ||
         layer.description.toLowerCase().includes(cleanQuery) ||
-        layer.metadata.tags.some(t => t.toLowerCase().includes(cleanQuery));
+        layer.metadata.tags.some((t) => t.toLowerCase().includes(cleanQuery));
       return matchesCat && matchesQ;
     });
   }
 
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layer = this.provincialLayers.find(l => l.id === layerId);
+    const layer = this.provincialLayers.find((l) => l.id === layerId);
     return layer ? layer.metadata : null;
   }
 
@@ -236,7 +236,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       const payload = await queryOpenDatasetGeoJson(item, {
         bbox: options?.bbox,
         limit: options?.limit || 100,
-        where: options?.whereClause || '1=1'
+        where: options?.whereClause || '1=1',
       });
       return payload.featureCollection;
     }
@@ -244,7 +244,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
     // Default empty FeatureCollection if dataset is an external catalog service
     return {
       type: 'FeatureCollection',
-      features: []
+      features: [],
     };
   }
 }

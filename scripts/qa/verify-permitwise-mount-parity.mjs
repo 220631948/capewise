@@ -57,7 +57,8 @@ function parse(relPath, text) {
 function buildImportMap(sourceFile) {
   const map = new Map();
   for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
     const bindings = statement.importClause?.namedBindings;
     if (!bindings || !ts.isNamedImports(bindings)) continue;
     const specifier = statement.moduleSpecifier.text;
@@ -89,7 +90,10 @@ function objectLiteralKeys(node) {
 function membersOfLiteral(literal) {
   const keys = [];
   for (const member of literal.members) {
-    if ((ts.isPropertySignature(member) || ts.isParameter(member)) && ts.isIdentifier(member.name)) {
+    if (
+      (ts.isPropertySignature(member) || ts.isParameter(member)) &&
+      ts.isIdentifier(member.name)
+    ) {
       keys.push(member.name.text);
     }
   }
@@ -125,7 +129,9 @@ function declaredDepsKeys(moduleSource, handlerName) {
   const visit = (node) => {
     if (param) return;
     const isHandlerDeclaration =
-      (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
+      (ts.isFunctionDeclaration(node) ||
+        ts.isArrowFunction(node) ||
+        ts.isFunctionExpression(node)) &&
       node.parameters.length >= 3;
     if (!isHandlerDeclaration) {
       node.forEachChild(visit);
@@ -154,17 +160,27 @@ function declaredDepsKeys(moduleSource, handlerName) {
     named = typeNode.typeName.text;
   } else if (typeNode.kind === ts.SyntaxKind.UnionType) {
     for (const member of typeNode.types) {
-      if (ts.isTypeLiteralNode(member)) { literal = member; break; }
-      if (ts.isTypeReferenceNode(member) && ts.isIdentifier(member.typeName)) { named = member.typeName.text; break; }
+      if (ts.isTypeLiteralNode(member)) {
+        literal = member;
+        break;
+      }
+      if (ts.isTypeReferenceNode(member) && ts.isIdentifier(member.typeName)) {
+        named = member.typeName.text;
+        break;
+      }
     }
   }
   if (named) {
     const resolved = findNamedType(moduleSource, named);
-    if (!resolved) return { error: `deps type "${named}" of "${handlerName}" not declared in module` };
+    if (!resolved)
+      return { error: `deps type "${named}" of "${handlerName}" not declared in module` };
     if (resolved.error) return { error: resolved.error };
     return { keys: resolved, via: named };
   }
-  if (!literal) return { error: `deps type of "${handlerName}" is neither an inline literal nor a resolvable named type` };
+  if (!literal)
+    return {
+      error: `deps type of "${handlerName}" is neither an inline literal nor a resolvable named type`,
+    };
   return { keys: membersOfLiteral(literal) };
 }
 
@@ -187,8 +203,11 @@ function analyzeMounts(serverSource, { serverText } = {}) {
       const route = `${node.expression.name.text.toUpperCase()} ${node.arguments[0].text}`;
       const handlers = [];
       const collect = (inner) => {
-        if (ts.isCallExpression(inner) && ts.isIdentifier(inner.expression) &&
-            /^handle\w+Request$/.test(inner.expression.text)) {
+        if (
+          ts.isCallExpression(inner) &&
+          ts.isIdentifier(inner.expression) &&
+          /^handle\w+Request$/.test(inner.expression.text)
+        ) {
           handlers.push({ name: inner.expression.text, depsArg: inner.arguments[2] });
         }
         inner.forEachChild(collect);
@@ -208,7 +227,9 @@ function analyzeMounts(serverSource, { serverText } = {}) {
           continue;
         }
         if (deps.spread) {
-          inconclusive.push(`${route} -> ${handler.name}: deps object uses a spread (key set unknown)`);
+          inconclusive.push(
+            `${route} -> ${handler.name}: deps object uses a spread (key set unknown)`
+          );
           continue;
         }
         const specifier = importMap.get(handler.name);
@@ -221,7 +242,9 @@ function analyzeMounts(serverSource, { serverText } = {}) {
         try {
           moduleText = readFileSync(resolve(REPO_ROOT, modulePath), 'utf8');
         } catch (error) {
-          inconclusive.push(`${route} -> ${handler.name}: cannot read ${modulePath} (${error.code})`);
+          inconclusive.push(
+            `${route} -> ${handler.name}: cannot read ${modulePath} (${error.code})`
+          );
           continue;
         }
         const declared = declaredDepsKeys(parse(modulePath, moduleText), handler.name);
@@ -266,7 +289,9 @@ function evaluate(mounts) {
     }
     for (const key of passed) {
       if (!declared.has(key)) {
-        notes.push(`${mount.route} -> ${mount.handler} passes "${key}" which its deps type does not declare`);
+        notes.push(
+          `${mount.route} -> ${mount.handler} passes "${key}" which its deps type does not declare`
+        );
       }
     }
   }
@@ -285,7 +310,11 @@ function selfTest() {
     const result = evaluate(analyzeMounts(parse(SERVER_FILE, omission)).mounts);
     checks.push({ name: 'omitted parcelsStore is detected', ok: result.failures.length > 0 });
   } else {
-    checks.push({ name: 'omitted parcelsStore is detected', ok: false, detail: 'mutation did not apply' });
+    checks.push({
+      name: 'omitted parcelsStore is detected',
+      ok: false,
+      detail: 'mutation did not apply',
+    });
   }
 
   const nonLiteral = original.replace(
@@ -300,7 +329,11 @@ function selfTest() {
       ok: inconclusive.some((line) => line.includes('not an object literal')),
     });
   } else {
-    checks.push({ name: 'non-literal deps yields INCONCLUSIVE rather than pass', ok: false, detail: 'mutation did not apply' });
+    checks.push({
+      name: 'non-literal deps yields INCONCLUSIVE rather than pass',
+      ok: false,
+      detail: 'mutation did not apply',
+    });
   }
 
   const control = analyzeMounts(parse(SERVER_FILE, original));
@@ -310,7 +343,9 @@ function selfTest() {
   });
 
   for (const check of checks) {
-    console.log(`  self-test ${check.ok ? 'PASS' : 'FAIL'} — ${check.name}${check.detail ? ` (${check.detail})` : ''}`);
+    console.log(
+      `  self-test ${check.ok ? 'PASS' : 'FAIL'} — ${check.name}${check.detail ? ` (${check.detail})` : ''}`
+    );
     if (check.ok) caught++;
   }
   console.log(`SUMMARY self-test passed=${caught} failed=${checks.length - caught}`);
@@ -325,7 +360,9 @@ function main() {
   const { mounts, inconclusive, skipped } = analyzeMounts(parse(SERVER_FILE, sourceText));
 
   if (mounts.length === 0) {
-    console.log('INCONCLUSIVE: no /api/permitwise/ mounts with an inspectable deps literal were found.');
+    console.log(
+      'INCONCLUSIVE: no /api/permitwise/ mounts with an inspectable deps literal were found.'
+    );
     console.log('This gate is only meaningful while those routes exist — it is not a pass.');
     return 2;
   }

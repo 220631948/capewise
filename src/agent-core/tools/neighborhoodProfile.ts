@@ -90,9 +90,12 @@ function assertValidCenter(lngLat: LngLat): void {
 }
 
 function getFixturePlaces(center: [number, number]): PlaceRecord[] {
-  return CAPE_TOWN_RECORDED_PLACES.map(p => {
+  return CAPE_TOWN_RECORDED_PLACES.map((p) => {
     const category = classifyPlaceTypes(p.types, p.primaryType) || 'education';
-    const dist = calculateStraightLineDistanceMeters(center, [p.location.longitude, p.location.latitude]);
+    const dist = calculateStraightLineDistanceMeters(center, [
+      p.location.longitude,
+      p.location.latitude,
+    ]);
     return {
       id: p.id,
       name: p.displayName.text,
@@ -140,7 +143,8 @@ export function createNeighborhoodProfileTool(
         },
         parcelId: {
           type: 'string',
-          description: 'Optional parcel identifier or ERF number for audit and tenant cache keying.',
+          description:
+            'Optional parcel identifier or ERF number for audit and tenant cache keying.',
         },
         categories: {
           type: 'array',
@@ -206,7 +210,7 @@ export function createNeighborhoodProfileTool(
       // Filter by requested categories if supplied
       if (input.categories && input.categories.length > 0) {
         const catSet = new Set(input.categories);
-        rawPlaces = rawPlaces.filter(p => catSet.has(p.category));
+        rawPlaces = rawPlaces.filter((p) => catSet.has(p.category));
       }
 
       // Compute profile
@@ -233,11 +237,11 @@ export function createNeighborhoodProfileTool(
       }));
 
       const nearestDesc = profile.nearestIndicators
-        .filter(n => n.nearestPlaceName)
-        .map(n => `${n.label}: ${n.nearestPlaceName} (${n.straightLineDistanceMeters}m)`)
+        .filter((n) => n.nearestPlaceName)
+        .map((n) => `${n.label}: ${n.nearestPlaceName} (${n.straightLineDistanceMeters}m)`)
         .join(', ');
 
-      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).`;
+      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter((c) => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).`;
 
       return {
         content: [

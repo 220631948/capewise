@@ -49,10 +49,15 @@ export function useRadiusAnalysis() {
   const [radiusBuffer, setRadiusBuffer] = useState<any>(null);
 
   return {
-    radiusResults, setRadiusResults,
-    analysisRadius, setAnalysisRadius,
-    analysisCenter, setAnalysisCenter,
-    isAnalyzing, setIsAnalyzing,
-    radiusBuffer, setRadiusBuffer,
+    radiusResults,
+    setRadiusResults,
+    analysisRadius,
+    setAnalysisRadius,
+    analysisCenter,
+    setAnalysisCenter,
+    isAnalyzing,
+    setIsAnalyzing,
+    radiusBuffer,
+    setRadiusBuffer,
   };
 }

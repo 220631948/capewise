@@ -68,7 +68,10 @@ function toMessage(error: unknown): string {
 }
 
 function createRunId(now: Date): string {
-  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, '');
+  const stamp = now
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, '');
   return `${stamp}-${randomBytes(3).toString('hex')}`;
 }
 
@@ -144,7 +147,7 @@ function parseFlags(argv: string[], booleanFlags: readonly string[] = []): Parse
 function validateFlags(
   parsed: ParsedFlags,
   allowedValues: readonly string[],
-  allowedBooleans: readonly string[],
+  allowedBooleans: readonly string[]
 ): string[] {
   const errors = [...parsed.errors];
   for (const name of Object.keys(parsed.values)) {
@@ -187,12 +190,7 @@ function printCard(ctx: CliContext, card: LearningCard, index: number): void {
   ctx.stdout('');
 }
 
-function printResult(
-  ctx: CliContext,
-  card: LearningCard,
-  correct: boolean,
-  index: number,
-): void {
+function printResult(ctx: CliContext, card: LearningCard, correct: boolean, index: number): void {
   const verdict = correct ? 'CORRECT' : `INCORRECT (correct: ${card.correct})`;
   ctx.stdout(`${index + 1}. [${card.domain}] ${card.title} — ${verdict}`);
   ctx.stdout(`   Explanation: ${card.explanation}`);
@@ -220,7 +218,7 @@ export function runCheck(argv: string[], ctx: CliContext): number {
     return fail(
       ctx,
       [`Invalid domain: ${domainValue}. Expected security, spatial or workflow.`],
-      true,
+      true
     );
   }
 
@@ -231,7 +229,10 @@ export function runCheck(argv: string[], ctx: CliContext): number {
   }
 
   const rawPaths = parsed.values.paths
-    ? parsed.values.paths.split(',').map((path) => path.trim()).filter(Boolean)
+    ? parsed.values.paths
+        .split(',')
+        .map((path) => path.trim())
+        .filter(Boolean)
     : [];
   const normalized = normalizePaths(rawPaths, ctx.cwd);
   for (const warning of normalized.warnings) {
@@ -282,9 +283,7 @@ export function runCheck(argv: string[], ctx: CliContext): number {
   ctx.stdout('');
   selected.forEach((card, index) => printCard(ctx, card, index));
   ctx.stdout('Submit with:');
-  ctx.stdout(
-    `  npm run learn:submit -- --run ${runId} --answers "card-id=a,card-id=b"`,
-  );
+  ctx.stdout(`  npm run learn:submit -- --run ${runId} --answers "card-id=a,card-id=b"`);
   return 0;
 }
 
@@ -321,18 +320,10 @@ export function runSubmit(argv: string[], ctx: CliContext): number {
   }
 
   if (!state.pending) {
-    return fail(
-      ctx,
-      ['No pending learning run. Start one with npm run learn:check.'],
-      false,
-    );
+    return fail(ctx, ['No pending learning run. Start one with npm run learn:check.'], false);
   }
   if (state.pending.runId !== runId) {
-    return fail(
-      ctx,
-      [`Run "${runId}" is not the pending run. Start a new check.`],
-      false,
-    );
+    return fail(ctx, [`Run "${runId}" is not the pending run. Start a new check.`], false);
   }
 
   const pending = state.pending;
@@ -469,11 +460,11 @@ export function runStatus(argv: string[], ctx: CliContext): number {
 
   const attempts = Object.values(state.cards).reduce(
     (total, progress) => total + progress.attempts,
-    0,
+    0
   );
   const correct = Object.values(state.cards).reduce(
     (total, progress) => total + progress.correct,
-    0,
+    0
   );
   const accuracy =
     attempts === 0 ? 'n/a' : `${correct}/${attempts} (${Math.round((correct / attempts) * 100)}%)`;

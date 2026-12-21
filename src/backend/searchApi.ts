@@ -66,10 +66,23 @@ import type { AuthedRequest } from '../server/authGuard';
 
 export async function searchProperties(req: Request, res: Response) {
   try {
-    const { tenantId, q, lat, lng, radius, priceMin, priceMax, bedrooms, propertyType, status, limit, cursor } = req.query;
+    const {
+      tenantId,
+      q,
+      lat,
+      lng,
+      radius,
+      priceMin,
+      priceMax,
+      bedrooms,
+      propertyType,
+      status,
+      limit,
+      cursor,
+    } = req.query;
 
     if (!tenantId) {
-       return res.status(400).json({ error: 'tenantId is required for multi-tenant isolation' });
+      return res.status(400).json({ error: 'tenantId is required for multi-tenant isolation' });
     }
 
     // Phase C (Task 1): tenant-scoped search needs a verified identity.
@@ -99,13 +112,17 @@ export async function searchProperties(req: Request, res: Response) {
 
     const filterString = filters.join(' AND ');
 
-    const searchParams: { indexName: string, query: string, searchParams: Record<string, string | number> } = {
+    const searchParams: {
+      indexName: string;
+      query: string;
+      searchParams: Record<string, string | number>;
+    } = {
       indexName: PROPERTIES_INDEX,
       query: (q as string) || '',
       searchParams: {
         filters: filterString,
         hitsPerPage: parseInt(limit as string) || 20,
-      }
+      },
     };
 
     if (cursor) {
@@ -114,21 +131,20 @@ export async function searchProperties(req: Request, res: Response) {
 
     // Geo Search Options
     if (lat && lng && radius) {
-       searchParams.searchParams.aroundLatLng = `${lat}, ${lng}`;
-       searchParams.searchParams.aroundRadius = parseInt(radius as string) || 5000; // in meters
+      searchParams.searchParams.aroundLatLng = `${lat}, ${lng}`;
+      searchParams.searchParams.aroundRadius = parseInt(radius as string) || 5000; // in meters
     }
 
     const results = await client.searchSingleIndex(searchParams);
-    
+
     // Set Cache-Control for optimized TTL (tenant-scoped: never shared caches)
     res.set('Cache-Control', 'private, max-age=300'); // 5 minute cache
     return res.json({
-       hits: results.hits,
-       nbHits: results.nbHits,
-       page: results.page,
-       nbPages: results.nbPages
+      hits: results.hits,
+      nbHits: results.nbHits,
+      page: results.page,
+      nbPages: results.nbPages,
     });
-
   } catch (error) {
     console.error('Search API Error:', error);
     return res.status(500).json({ error: 'Internal search error' });
@@ -140,7 +156,7 @@ export async function autocompleteProperties(req: Request, res: Response) {
     const { tenantId, q, limit } = req.query;
 
     if (!tenantId) {
-       return res.status(400).json({ error: 'tenantId is required' });
+      return res.status(400).json({ error: 'tenantId is required' });
     }
 
     // Phase C (Task 1): same verified-identity rule as searchProperties.
@@ -153,7 +169,7 @@ export async function autocompleteProperties(req: Request, res: Response) {
     }
 
     if (!q || (q as string).length < 2) {
-       return res.json({ hits: [] });
+      return res.json({ hits: [] });
     }
 
     const client = getAlgoliaClient();
@@ -161,23 +177,29 @@ export async function autocompleteProperties(req: Request, res: Response) {
       return res.status(503).json({ error: 'Search service not configured' });
     }
 
-    const prefixQuery = (q as string).toLowerCase().trim().replace(/[^a-z0-9 ]/g, '');
+    const prefixQuery = (q as string)
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9 ]/g, '');
 
-    const params: { indexName: string, query: string, searchParams: Record<string, string | number> } = {
-       indexName: PROPERTIES_AUTOCOMPLETE,
-       query: '',
-       searchParams: {
-         filters: `tenantId:${tenantId} AND searchPrefix:${prefixQuery}`,
-         hitsPerPage: parseInt(limit as string) || 8,
-       }
+    const params: {
+      indexName: string;
+      query: string;
+      searchParams: Record<string, string | number>;
+    } = {
+      indexName: PROPERTIES_AUTOCOMPLETE,
+      query: '',
+      searchParams: {
+        filters: `tenantId:${tenantId} AND searchPrefix:${prefixQuery}`,
+        hitsPerPage: parseInt(limit as string) || 8,
+      },
     };
 
     const results = await client.searchSingleIndex(params);
-    
+
     // Autocomplete responses should be fast & cached (tenant-scoped: never shared caches)
     res.set('Cache-Control', 'private, max-age=60'); // 1 minute cache
     return res.json({ hits: results.hits });
-
   } catch (error) {
     console.error('Autocomplete API Error:', error);
     return res.status(500).json({ error: 'Internal autocomplete error' });

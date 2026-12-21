@@ -85,13 +85,24 @@ export interface InspectionPhotoInput {
 
 // In-memory fallback stores for non-SQL / dev environments
 const memBatches = new Map<string, FieldImportBatchInput & { importedAt: Date }>();
-const memInspections = new Map<string, FieldInspectionInput & { qaStatus: string; qaNotes?: string; evidenceId?: string; createdAt: Date; updatedAt: Date }>();
+const memInspections = new Map<
+  string,
+  FieldInspectionInput & {
+    qaStatus: string;
+    qaNotes?: string;
+    evidenceId?: string;
+    createdAt: Date;
+    updatedAt: Date;
+  }
+>();
 const memPhotos = new Map<string, InspectionPhotoInput & { createdAt: Date }>();
 
 /**
  * Persist a new field import batch record.
  */
-export async function createFieldImportBatch(batch: FieldImportBatchInput): Promise<FieldImportBatchInput> {
+export async function createFieldImportBatch(
+  batch: FieldImportBatchInput
+): Promise<FieldImportBatchInput> {
   const now = new Date();
 
   if (isSqlActive()) {
@@ -203,7 +214,10 @@ export async function insertInspectionPhotos(photos: InspectionPhotoInput[]): Pr
 /**
  * Retrieve inspection history for a specific parcel.
  */
-export async function getFieldInspectionsByParcel(parcelId: string, tenantId: string): Promise<any[]> {
+export async function getFieldInspectionsByParcel(
+  parcelId: string,
+  tenantId: string
+): Promise<any[]> {
   if (isSqlActive()) {
     try {
       const rows = await sqlDb
@@ -315,7 +329,9 @@ export async function updateFieldInspectionQa(
       verifierUid: reviewerUid,
     };
 
-    console.log(`[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${evidenceId} for parcel ${inspection.parcelId}`);
+    console.log(
+      `[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${evidenceId} for parcel ${inspection.parcelId}`
+    );
   }
 
   // Update SQL record

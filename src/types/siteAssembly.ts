@@ -108,7 +108,8 @@ export interface StatutoryHurdle {
 
 export interface StatutoryFeasibilityReport {
   overallFeasibilityScore: number; // 0 - 100
-  recommendationRating: 'HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE';
+  recommendationRating:
+    'HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE';
   summaryCommentary: string;
   recommendedMix: DevelopmentMixItem[];
   statutoryHurdles: StatutoryHurdle[];

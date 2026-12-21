@@ -50,14 +50,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import {
-  Compass,
-  Search,
-  Loader2,
-  AlertTriangle,
-  Layers,
-  Sparkles,
-} from 'lucide-react';
+import { Compass, Search, Loader2, AlertTriangle, Layers, Sparkles } from 'lucide-react';
 import {
   PlaceRecord,
   NeighborhoodProfileResult,
@@ -65,9 +58,7 @@ import {
   ALLOWED_RADII,
   DEFAULT_RADIUS,
 } from '../../types/neighborhood';
-import {
-  AmenityCategory,
-} from '../../services/neighborhood/categoryMap';
+import { AmenityCategory } from '../../services/neighborhood/categoryMap';
 import {
   calculateNeighborhoodProfile,
   extractRepresentativePoint,
@@ -86,7 +77,9 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
   className = '',
 }) => {
   const [selectedRadius, setSelectedRadius] = useState<AllowedRadius>(DEFAULT_RADIUS);
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<AmenityCategory | 'all'>('all');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<AmenityCategory | 'all'>(
+    'all'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [profileResult, setProfileResult] = useState<NeighborhoodProfileResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -164,7 +157,9 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               'Google Maps Platform key is not configured on the server. You can enable Fixture Mode below to inspect Cape Town sample amenities.'
           );
         } else {
-          setErrorMessage(data.error || `Error ${res.status}: Failed to retrieve neighborhood amenities.`);
+          setErrorMessage(
+            data.error || `Error ${res.status}: Failed to retrieve neighborhood amenities.`
+          );
         }
         setIsLoading(false);
         return;
@@ -204,7 +199,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
   const displayedCategories = useMemo(() => {
     if (!profileResult) return [];
 
-    return profileResult.categories.filter(cat => {
+    return profileResult.categories.filter((cat) => {
       // Category filter chip
       if (selectedCategoryFilter !== 'all' && cat.category !== selectedCategoryFilter) {
         return false;
@@ -214,7 +209,9 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
         const q = searchQuery.toLowerCase();
         const matchesCategory = cat.label.toLowerCase().includes(q);
         const matchesPlaces = cat.places.some(
-          p => p.name.toLowerCase().includes(q) || (p.formattedAddress && p.formattedAddress.toLowerCase().includes(q))
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            (p.formattedAddress && p.formattedAddress.toLowerCase().includes(q))
         );
         return matchesCategory || matchesPlaces;
       }
@@ -258,7 +255,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
             <input
               type="checkbox"
               checked={isFixtureMode}
-              onChange={e => setIsFixtureMode(e.target.checked)}
+              onChange={(e) => setIsFixtureMode(e.target.checked)}
               className="rounded border-surface-300 text-primary-500 focus:ring-primary-500 w-3.5 h-3.5"
             />
             <span>Fixture Mode</span>
@@ -266,14 +263,17 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
         </div>
 
         <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed">
-          Inspect nearby schools, healthcare, transit stations, parks, shopping, and emergency services within a bounded buffer.
+          Inspect nearby schools, healthcare, transit stations, parks, shopping, and emergency
+          services within a bounded buffer.
         </p>
 
         {/* Radius Selector Options */}
         <div className="flex items-center gap-2 pt-1">
-          <span className="text-xs font-medium text-surface-600 dark:text-surface-300 shrink-0">Radius:</span>
+          <span className="text-xs font-medium text-surface-600 dark:text-surface-300 shrink-0">
+            Radius:
+          </span>
           <div className="grid grid-cols-3 gap-2 flex-1">
-            {ALLOWED_RADII.map(rad => (
+            {ALLOWED_RADII.map((rad) => (
               <button
                 key={rad}
                 type="button"
@@ -305,7 +305,9 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
           ) : (
             <>
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{profileResult ? 'Refresh Neighborhood Profile' : 'Generate Neighborhood Profile'}</span>
+              <span>
+                {profileResult ? 'Refresh Neighborhood Profile' : 'Generate Neighborhood Profile'}
+              </span>
             </>
           )}
         </button>
@@ -363,7 +365,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search amenities by name or address..."
                 className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 placeholder-surface-400 focus:outline-none focus:border-primary-500"
               />
@@ -382,7 +384,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               >
                 All Categories ({profileResult.totalAmenitiesCount})
               </button>
-              {profileResult.categories.map(cat => (
+              {profileResult.categories.map((cat) => (
                 <button
                   key={cat.category}
                   type="button"
@@ -401,7 +403,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
 
           {/* Categorized Places List */}
           <div className="space-y-2">
-            {displayedCategories.map(cat => (
+            {displayedCategories.map((cat) => (
               <AmenityCategoryCard
                 key={cat.category}
                 summary={cat}

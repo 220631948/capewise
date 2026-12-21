@@ -168,14 +168,26 @@ test('detector is not vacuous (pre-fix fixture still trips it)', () => {
     HOOK_CALL_RE.test('const r = useCallback(() => {}, [auth]);'),
     'HOOK_CALL_RE must match useCallback('
   );
-  assert.ok(!HOOK_CALL_RE.test('useAppStore.getState().setAuth(null, null);'), 'store accessor must not match');
-  assert.ok(!HOOK_CALL_RE.test('if (!isMountedRef.current) return;'), 'ref property access must not match');
+  assert.ok(
+    !HOOK_CALL_RE.test('useAppStore.getState().setAuth(null, null);'),
+    'store accessor must not match'
+  );
+  assert.ok(
+    !HOOK_CALL_RE.test('if (!isMountedRef.current) return;'),
+    'ref property access must not match'
+  );
 
   assert.ok(HOOK_CALL_RE.test(PRE_FIX_FIXTURE), 'detector must flag the known-bad fixture');
-  assert.ok(HOOK_CALL_RE.test(extractListenerBody(PRE_FIX_FIXTURE)), 'body extraction must preserve the violation');
+  assert.ok(
+    HOOK_CALL_RE.test(extractListenerBody(PRE_FIX_FIXTURE)),
+    'body extraction must preserve the violation'
+  );
 });
 
 test('current AuthContext listener body is hook-free', () => {
   const body = extractListenerBody(readAuthContext());
-  assert.ok(!HOOK_CALL_RE.test(body), `listener body must be hook-free; hook-shaped match: ${HOOK_CALL_RE.exec(body)?.[0]}`);
+  assert.ok(
+    !HOOK_CALL_RE.test(body),
+    `listener body must be hook-free; hook-shaped match: ${HOOK_CALL_RE.exec(body)?.[0]}`
+  );
 });

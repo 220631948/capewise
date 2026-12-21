@@ -63,21 +63,37 @@
  * ============================================================
  */
 
-import React, { Suspense, lazy, type RefObject } from "react";
-import type { MapRef } from "react-map-gl/maplibre";
-import { Ruler, Layers, X } from "lucide-react";
-import bbox from "@turf/bbox";
-import { cn } from "@/lib/utils";
-import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
-const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
-const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
-const SelectionWorkbench = lazy(() => import("@/components/map/selection/SelectionWorkbench").then(m => ({ default: m.SelectionWorkbench })));
-const FeatureAttributeTable = lazy(() => import("@/components/map/selection/FeatureAttributeTable").then(m => ({ default: m.FeatureAttributeTable })));
-import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
-import { ArcGisSpatialGeoprocessingHUD } from "@/components/map/ArcGisSpatialGeoprocessingHUD";
-import { useOverlayRegistry } from "@/store/overlayRegistryStore";
-import { useMapWorkspace } from "./MapWorkspaceContext";
-import type { DrawMode } from "@/components/map/DrawToolbar";
+import React, { Suspense, lazy, type RefObject } from 'react';
+import type { MapRef } from 'react-map-gl/maplibre';
+import { Ruler, Layers, X } from 'lucide-react';
+import bbox from '@turf/bbox';
+import { cn } from '@/lib/utils';
+import { SpatialActionPill } from '@/components/map/toolbars/SpatialActionPill';
+const ParametricBufferPanel = lazy(() =>
+  import('@/components/map/buffer/ParametricBufferPanel').then((m) => ({
+    default: m.ParametricBufferPanel,
+  }))
+);
+const IntersectionResultsPanel = lazy(() =>
+  import('@/components/map/intersection/IntersectionResultsPanel').then((m) => ({
+    default: m.IntersectionResultsPanel,
+  }))
+);
+const SelectionWorkbench = lazy(() =>
+  import('@/components/map/selection/SelectionWorkbench').then((m) => ({
+    default: m.SelectionWorkbench,
+  }))
+);
+const FeatureAttributeTable = lazy(() =>
+  import('@/components/map/selection/FeatureAttributeTable').then((m) => ({
+    default: m.FeatureAttributeTable,
+  }))
+);
+import { SiteMeasurementHUD } from '@/components/map/SiteMeasurementHUD';
+import { ArcGisSpatialGeoprocessingHUD } from '@/components/map/ArcGisSpatialGeoprocessingHUD';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { useMapWorkspace } from './MapWorkspaceContext';
+import type { DrawMode } from '@/components/map/DrawToolbar';
 
 export interface MapToolsZoneProps {
   spatialSelection: any;
@@ -178,10 +194,10 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       {/* Top-Center Spatial Action Pill */}
       <div
         className={cn(
-          "absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-0.75rem)] sm:w-auto max-w-[calc(100vw-0.75rem)] px-1 sm:px-0 transition-[top] duration-300",
+          'absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-0.75rem)] sm:w-auto max-w-[calc(100vw-0.75rem)] px-1 sm:px-0 transition-[top] duration-300',
           isSpatialBuilderOpen
-            ? "top-[calc(env(safe-area-inset-top,0px)+17.5rem)]"
-            : "top-[calc(env(safe-area-inset-top,0px)+4.75rem)] sm:top-[calc(env(safe-area-inset-top,0px)+5rem)]"
+            ? 'top-[calc(env(safe-area-inset-top,0px)+17.5rem)]'
+            : 'top-[calc(env(safe-area-inset-top,0px)+4.75rem)] sm:top-[calc(env(safe-area-inset-top,0px)+5rem)]'
         )}
       >
         <SpatialActionPill
@@ -192,8 +208,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
             spatialSelection.clear();
             setIntersectionError(null);
             toast({
-              title: "Selection cleared",
-              description: "All selected features have been cleared.",
+              title: 'Selection cleared',
+              description: 'All selected features have been cleared.',
             });
           }}
           drawMode={drawMode}
@@ -202,16 +218,21 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           onToggleBuffer={() => setShowBuffer((prev) => !prev)}
           isMeasuring={isMeasuringMode}
           onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
-          onOpenQueryBuilder={getSelectionFeatures ? () => setIsQueryBuilderOpen((prev) => !prev) : undefined}
-          onOpenAttributeTable={getSelectionFeatures ? () => setIsAttributeTableOpen((prev) => !prev) : undefined}
+          onOpenQueryBuilder={
+            getSelectionFeatures ? () => setIsQueryBuilderOpen((prev) => !prev) : undefined
+          }
+          onOpenAttributeTable={
+            getSelectionFeatures ? () => setIsAttributeTableOpen((prev) => !prev) : undefined
+          }
           isAttributeTableOpen={isAttributeTableOpen}
           onSelectByCircle={() => {
             setShowBuffer(true);
             setIsBufferPicking(true);
             setIsBufferPanelOpen(true);
             toast({
-              title: "Circle selection",
-              description: "Click the map to place the centre, then set the radius in Buffer Tools.",
+              title: 'Circle selection',
+              description:
+                'Click the map to place the centre, then set the radius in Buffer Tools.',
             });
           }}
         />
@@ -233,7 +254,9 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           <Suspense fallback={null}>
             <SelectionWorkbench
               getFeatures={getSelectionFeatures}
-              sourceFeatures={(spatialSelection.selectedFeatures ?? []).map((entry: { feature: GeoJSON.Feature }) => entry.feature)}
+              sourceFeatures={(spatialSelection.selectedFeatures ?? []).map(
+                (entry: { feature: GeoJSON.Feature }) => entry.feature
+              )}
               selectedCount={spatialSelection.selectedCount ?? 0}
               onApply={(action, features) => {
                 spatialSelection.applySelectionAction(action, features);
@@ -280,17 +303,12 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               onClick={() => setIsBufferPanelOpen((v) => !v)}
               aria-pressed={isBufferPanelOpen}
               aria-label={
-                isBufferPanelOpen
-                  ? "Hide parametric buffer tools"
-                  : "Show parametric buffer tools"
+                isBufferPanelOpen ? 'Hide parametric buffer tools' : 'Show parametric buffer tools'
               }
               className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3.5 py-2 text-xs font-bold text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md hover:bg-surface-100 dark:hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
-              <Ruler
-                className="h-4 w-4 text-primary-600 dark:text-primary-400"
-                aria-hidden
-              />
-              {isBufferPanelOpen ? "Hide Buffer" : "Buffer Tools"}
+              <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
+              {isBufferPanelOpen ? 'Hide Buffer' : 'Buffer Tools'}
             </button>
             {parametricBuffer.bufferFeature && (
               <span className="font-mono tabular-nums text-[11px] text-surface-600 dark:text-surface-300">
@@ -309,14 +327,14 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                 if (selectedParcelCenter) {
                   parametricBuffer.setCenter(selectedParcelCenter);
                   toast({
-                    title: "Center set to selection",
+                    title: 'Center set to selection',
                     description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326`,
                   });
                 } else {
                   toast({
-                    title: "No selection",
-                    description: "Select a parcel first or pick on map.",
-                    variant: "destructive",
+                    title: 'No selection',
+                    description: 'Select a parcel first or pick on map.',
+                    variant: 'destructive',
                   });
                 }
               }}
@@ -331,10 +349,9 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                 }
                 if (!centerToUse) {
                   toast({
-                    title: "No center",
-                    description:
-                      "Pick a center via selected parcel or map click.",
-                    variant: "destructive",
+                    title: 'No center',
+                    description: 'Pick a center via selected parcel or map click.',
+                    variant: 'destructive',
                   });
                   return;
                 }
@@ -347,7 +364,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   if (result) {
                     setIntersectionError(null);
                     toast({
-                      title: "Buffer generated",
+                      title: 'Buffer generated',
                       description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326`,
                     });
                   } else if (parametricBuffer.error) {
@@ -378,7 +395,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                       [b[0], b[1]],
                       [b[2], b[3]],
                     ],
-                    { padding: 80, duration: 900, maxZoom: 18 },
+                    { padding: 80, duration: 900, maxZoom: 18 }
                   );
                 } catch {
                   const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as
@@ -409,7 +426,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       {/* Site Measurement HUD Overlay */}
       {(isMeasuringMode || liveMeasurement) && (
         <div
-          style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : "16px" }}
+          style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : '16px' }}
           className="absolute top-16 pointer-events-auto transition-[right] duration-300"
         >
           <Suspense fallback={null}>
@@ -436,11 +453,15 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               <div>
                 <h4 className="font-bold text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                   Similar Parcels Highlighted (
-                  <span className="font-mono tabular-nums">{similarParcelsState.matches.length}</span> Matches)
+                  <span className="font-mono tabular-nums">
+                    {similarParcelsState.matches.length}
+                  </span>{' '}
+                  Matches)
                 </h4>
                 <p className="text-[10px] text-surface-500 dark:text-surface-400">
-                  Anchor: ERF <span className="font-mono tabular-nums">{similarParcelsState.anchor.erfNo}</span> (
-                  {similarParcelsState.anchor.suburb}) • Zoning:{" "}
+                  Anchor: ERF{' '}
+                  <span className="font-mono tabular-nums">{similarParcelsState.anchor.erfNo}</span>{' '}
+                  ({similarParcelsState.anchor.suburb}) • Zoning:{' '}
                   {similarParcelsState.anchor.zoning}
                 </p>
               </div>

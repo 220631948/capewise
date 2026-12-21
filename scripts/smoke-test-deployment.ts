@@ -46,7 +46,8 @@ interface ProbeResult {
   error?: string;
 }
 
-const AZURE_API_HOST = process.env.AZURE_API_HOST || 'https://capewise-fd-dev-api.azurewebsites.net';
+const AZURE_API_HOST =
+  process.env.AZURE_API_HOST || 'https://capewise-fd-dev-api.azurewebsites.net';
 const FIREBASE_SPA_HOST = process.env.FIREBASE_SPA_HOST || 'https://capewise-fd-dev.web.app';
 
 let totalTests = 0;
@@ -93,10 +94,14 @@ async function probeWithRetry(
         return { ok: false, status: response.status, durationMs, data };
       }
 
-      console.warn(`    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`);
+      console.warn(
+        `    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`
+      );
     } catch (err: any) {
       const durationMs = Date.now() - startTime;
-      console.warn(`    [RETRY ${attempt}/${maxRetries}] Request failed (${err?.message || err}). Retrying in ${delay}ms...`);
+      console.warn(
+        `    [RETRY ${attempt}/${maxRetries}] Request failed (${err?.message || err}). Retrying in ${delay}ms...`
+      );
       if (attempt === maxRetries) {
         return { ok: false, status: 0, durationMs, error: err?.message || String(err) };
       }
@@ -121,7 +126,11 @@ async function runSmokeTests() {
   const healthUrl = `${AZURE_API_HOST}/api/health`;
   const healthRes = await probeWithRetry(healthUrl);
   assert(healthRes.ok, `GET ${healthUrl} returned HTTP 200`, `got HTTP ${healthRes.status}`);
-  assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
+  assert(
+    healthRes.data?.status === 'ok',
+    `Health status is 'ok'`,
+    `got ${JSON.stringify(healthRes.data)}`
+  );
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
   console.log(`    API response time: ${healthRes.durationMs}ms`);
 
@@ -164,7 +173,10 @@ async function runSmokeTests() {
   );
   const samplePlace = placesRes.data?.places?.[0];
   assert(samplePlace && typeof samplePlace.id === 'string', `Sample place has valid id string`);
-  assert(samplePlace && typeof samplePlace.name === 'string', `Sample place has name string (${samplePlace?.name})`);
+  assert(
+    samplePlace && typeof samplePlace.name === 'string',
+    `Sample place has name string (${samplePlace?.name})`
+  );
   assert(
     samplePlace && Array.isArray(samplePlace.location) && samplePlace.location.length === 2,
     `Sample place location is [lon, lat]`
@@ -192,7 +204,8 @@ async function runSmokeTests() {
     `got HTTP ${nullIslandRes.status}`
   );
   assert(
-    nullIslandRes.data?.code === 'spatial_threshold_failure' || nullIslandRes.data?.code === 'invalid_coordinates',
+    nullIslandRes.data?.code === 'spatial_threshold_failure' ||
+      nullIslandRes.data?.code === 'invalid_coordinates',
     `Null-Island error code is 'spatial_threshold_failure'`,
     `got ${nullIslandRes.data?.code}`
   );

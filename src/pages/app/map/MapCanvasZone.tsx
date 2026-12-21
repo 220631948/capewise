@@ -52,19 +52,16 @@
  * ============================================================
  */
 
-import React, { Suspense, type RefObject } from "react";
-import { Map, AttributionControl, type MapRef } from "react-map-gl/maplibre";
-import { AlertTriangle } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
-import { CoreMapViewer } from "@/components/map/CoreMapViewer";
-import { FeaturePopup } from "@/components/map/FeaturePopup";
-import { SuburbLayer } from "@/components/map/SuburbLayer";
-import {
-  MapCanvasControls,
-  MapCanvasStatusOverlay,
-} from "@/components/map/MapCanvas";
-import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
+import React, { Suspense, type RefObject } from 'react';
+import { Map, AttributionControl, type MapRef } from 'react-map-gl/maplibre';
+import { AlertTriangle } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { UnifiedMapContainer } from '@/components/map/UnifiedMapContainer';
+import { CoreMapViewer } from '@/components/map/CoreMapViewer';
+import { FeaturePopup } from '@/components/map/FeaturePopup';
+import { SuburbLayer } from '@/components/map/SuburbLayer';
+import { MapCanvasControls, MapCanvasStatusOverlay } from '@/components/map/MapCanvas';
+import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from '@/utils/maplibreConfig';
 
 export interface MapCanvasZoneProps {
   mapRef: RefObject<MapRef | null>;
@@ -194,17 +191,14 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                   WebGL Graphics Acceleration Required
                 </h3>
                 <p className="text-[11px] text-surface-600 mb-6 leading-relaxed">
-                  CapeWise GIS maps require WebGL. Your current browser or
-                  sandbox does not have hardware acceleration enabled.
+                  CapeWise GIS maps require WebGL. Your current browser or sandbox does not have
+                  hardware acceleration enabled.
                 </p>
               </div>
             </div>
           ) : (
             <UnifiedMapContainer
-              className={cn(
-                "w-full h-full relative",
-                isMapMoving && "map-is-moving",
-              )}
+              className={cn('w-full h-full relative', isMapMoving && 'map-is-moving')}
               id="unified-map-wrapper"
               onResize={() => {
                 mapRef.current?.resize();
@@ -261,9 +255,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                   {children}
 
                   {/* Suburb boundaries — default-on layer for geographic scope selection (Part 3) */}
-                  {activeLayers.includes('suburb_boundaries') && (
-                    <SuburbLayer visible={true} />
-                  )}
+                  {activeLayers.includes('suburb_boundaries') && <SuburbLayer visible={true} />}
 
                   {/* Feature Popup */}
                   {popupInfo && !drawerOpen && (
@@ -298,7 +290,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                   <AttributionControl
                     position="bottom-right"
                     compact={false}
-                    style={{ marginRight: "8px", marginBottom: "8px" }}
+                    style={{ marginRight: '8px', marginBottom: '8px' }}
                   />
                 </Map>
               )}
@@ -320,10 +312,8 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
 
                     <div
                       className={cn(
-                        "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[opacity,transform,filter] duration-300 ease-in-out origin-top",
-                        isMapMoving
-                          ? "opacity-20 scale-95 blur-[0.5px]"
-                          : "opacity-100 scale-100",
+                        'absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[opacity,transform,filter] duration-300 ease-in-out origin-top',
+                        isMapMoving ? 'opacity-20 scale-95 blur-[0.5px]' : 'opacity-100 scale-100'
                       )}
                     >
                       <div className="flex items-center gap-1">

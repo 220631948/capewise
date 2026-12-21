@@ -116,13 +116,16 @@ export function createSolarDossierHandler(
         return;
       }
       if (!pv || typeof pv !== 'object' || typeof pv.systemCapacityKwp !== 'number') {
-        res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
+        res
+          .status(400)
+          .json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
         return;
       }
 
-      const inputIntervals = Array.isArray(intervals) && intervals.length > 0
-        ? intervals
-        : TwoBranchComparisonService.generateSyntheticAnnualSeries();
+      const inputIntervals =
+        Array.isArray(intervals) && intervals.length > 0
+          ? intervals
+          : TwoBranchComparisonService.generateSyntheticAnnualSeries();
 
       const comparison = TwoBranchComparisonService.compareBranches({
         siteId,

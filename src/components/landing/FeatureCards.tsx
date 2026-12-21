@@ -108,7 +108,7 @@
  * ============================================================
  */
 
-import React from "react";
+import React from 'react';
 import {
   Layers,
   Calculator,
@@ -117,17 +117,14 @@ import {
   Building2,
   Globe,
   ArrowRight,
-} from "lucide-react";
-import { Link } from "react-router";
-import { DataSourceChip } from "@/components/landing/DataSourceChip";
-import { SpatialCard } from "@/components/landing/spatial/SpatialCard";
-import {
-  LayerChip,
-  SpatialSectionHeader,
-} from "@/components/landing/spatial/SpatialPrimitives";
+} from 'lucide-react';
+import { Link } from 'react-router';
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
+import { SpatialCard } from '@/components/landing/spatial/SpatialCard';
+import { LayerChip, SpatialSectionHeader } from '@/components/landing/spatial/SpatialPrimitives';
 
-type AccentVariant = "primary" | "cyan" | "emerald" | "amber";
-type LayerColor = "primary" | "cyan" | "emerald" | "amber";
+type AccentVariant = 'primary' | 'cyan' | 'emerald' | 'amber';
+type LayerColor = 'primary' | 'cyan' | 'emerald' | 'amber';
 
 interface FeatureItem {
   icon: React.ComponentType<{ className?: string }>;
@@ -145,99 +142,99 @@ interface FeatureItem {
 const FEATURES: FeatureItem[] = [
   {
     icon: Layers,
-    title: "Geodesic Geoprocessing with Turf.js",
-    desc: "Parametric geodesic buffers at Turf.js steps 64, box and lasso multi-select, and intersection queries run against the layers loaded on your map.",
-    badge: "Interactive GIS",
-    href: "/app/map",
-    ctaText: "Launch Geoprocessing",
+    title: 'Geodesic Geoprocessing with Turf.js',
+    desc: 'Parametric geodesic buffers at Turf.js steps 64, box and lasso multi-select, and intersection queries run against the layers loaded on your map.',
+    badge: 'Interactive GIS',
+    href: '/app/map',
+    ctaText: 'Launch Geoprocessing',
     techMeta: [
-      { label: "Turf.js", color: "primary" },
-      { label: "EPSG:4326", color: "cyan" },
-      { label: "Buffer 64-step", color: "primary" },
+      { label: 'Turf.js', color: 'primary' },
+      { label: 'EPSG:4326', color: 'cyan' },
+      { label: 'Buffer 64-step', color: 'primary' },
     ],
-    accent: "primary",
-    iconBg: "bg-primary-500/10",
-    iconColor: "text-primary-400",
+    accent: 'primary',
+    iconBg: 'bg-primary-500/10',
+    iconColor: 'text-primary-400',
   },
   {
     icon: Globe,
-    title: "Open Data Hub & Sentinel-2 NDVI (beta)",
-    desc: "City of Cape Town and Western Cape open-data layers proxied through our server, plus Sentinel-2 NDVI read from a public STAC catalog. Google Earth Engine support is scaffolded server-side and reports unavailable until a service account is configured.",
-    badge: "Open Data",
-    href: "/app/map",
-    ctaText: "Launch Open Data Hub",
+    title: 'Open Data Hub & Sentinel-2 NDVI (beta)',
+    desc: 'City of Cape Town and Western Cape open-data layers proxied through our server, plus Sentinel-2 NDVI read from a public STAC catalog. Google Earth Engine support is scaffolded server-side and reports unavailable until a service account is configured.',
+    badge: 'Open Data',
+    href: '/app/map',
+    ctaText: 'Launch Open Data Hub',
     techMeta: [
-      { label: "STAC API", color: "cyan" },
-      { label: "Sentinel-2", color: "emerald" },
-      { label: "ArcGIS REST (proxied)", color: "primary" },
+      { label: 'STAC API', color: 'cyan' },
+      { label: 'Sentinel-2', color: 'emerald' },
+      { label: 'ArcGIS REST (proxied)', color: 'primary' },
     ],
-    accent: "cyan",
-    iconBg: "bg-accent-cyan-500/10",
-    iconColor: "text-accent-cyan-400",
+    accent: 'cyan',
+    iconBg: 'bg-accent-cyan-500/10',
+    iconColor: 'text-accent-cyan-400',
   },
   {
     icon: Calculator,
-    title: "FY2025 Municipal Rates Model",
+    title: 'FY2025 Municipal Rates Model',
     desc: "Sliding-tier monthly property rates from this product's own FY2025 band table, with the residential exemption and a multi-year fiscal comparison. A model to work from — confirm current tariffs with the City.",
-    badge: "Rates Model",
-    href: "/app/map",
-    ctaText: "Explore Rate Model (sign in)",
+    badge: 'Rates Model',
+    href: '/app/map',
+    ctaText: 'Explore Rate Model (sign in)',
     techMeta: [
-      { label: "FY2025 band model", color: "emerald" },
-      { label: "Sliding Tier", color: "primary" },
-      { label: "Residential Exemption", color: "cyan" },
+      { label: 'FY2025 band model', color: 'emerald' },
+      { label: 'Sliding Tier', color: 'primary' },
+      { label: 'Residential Exemption', color: 'cyan' },
     ],
-    accent: "emerald",
-    iconBg: "bg-accent-emerald-500/10",
-    iconColor: "text-accent-emerald-400",
+    accent: 'emerald',
+    iconBg: 'bg-accent-emerald-500/10',
+    iconColor: 'text-accent-emerald-400',
   },
   {
     icon: Building2,
-    title: "Ten-Stage Acquisition Pipeline",
-    desc: "A kanban deal lifecycle from discovery through to registered transfer, carrying zoning-rights notes, rate estimates and due-diligence findings on each parcel. Ships with sample deals until you add your own.",
-    badge: "Acquisition CRM",
-    href: "/app/deals",
-    ctaText: "Open Deal Pipeline (sign in)",
+    title: 'Ten-Stage Acquisition Pipeline',
+    desc: 'A kanban deal lifecycle from discovery through to registered transfer, carrying zoning-rights notes, rate estimates and due-diligence findings on each parcel. Ships with sample deals until you add your own.',
+    badge: 'Acquisition CRM',
+    href: '/app/deals',
+    ctaText: 'Open Deal Pipeline (sign in)',
     techMeta: [
-      { label: "10-Stage Kanban", color: "amber" },
-      { label: "ZAR Valuation", color: "primary" },
-      { label: "Source Notes", color: "cyan" },
+      { label: '10-Stage Kanban', color: 'amber' },
+      { label: 'ZAR Valuation', color: 'primary' },
+      { label: 'Source Notes', color: 'cyan' },
     ],
-    accent: "amber",
-    iconBg: "bg-accent-amber-500/10",
-    iconColor: "text-accent-amber-400",
+    accent: 'amber',
+    iconBg: 'bg-accent-amber-500/10',
+    iconColor: 'text-accent-amber-400',
   },
   {
     icon: FileSpreadsheet,
-    title: "Cadastre Attribute Table",
-    desc: "Interactive attribute explorer for the loaded Western Cape parcel layers, with multi-row selection, deal creation and CSV/GeoJSON export.",
-    badge: "Attribute Table",
-    href: "/app/map",
-    ctaText: "Inspect the Table (sign in)",
+    title: 'Cadastre Attribute Table',
+    desc: 'Interactive attribute explorer for the loaded Western Cape parcel layers, with multi-row selection, deal creation and CSV/GeoJSON export.',
+    badge: 'Attribute Table',
+    href: '/app/map',
+    ctaText: 'Inspect the Table (sign in)',
     techMeta: [
-      { label: "Virtual Grid", color: "primary" },
-      { label: "GeoJSON / CSV", color: "cyan" },
-      { label: "Western Cape", color: "emerald" },
+      { label: 'Virtual Grid', color: 'primary' },
+      { label: 'GeoJSON / CSV', color: 'cyan' },
+      { label: 'Western Cape', color: 'emerald' },
     ],
-    accent: "primary",
-    iconBg: "bg-primary-500/10",
-    iconColor: "text-primary-400",
+    accent: 'primary',
+    iconBg: 'bg-primary-500/10',
+    iconColor: 'text-primary-400',
   },
   {
     icon: ShieldCheck,
-    title: "Report Fingerprints & Parcel Search",
+    title: 'Report Fingerprints & Parcel Search',
     desc: "Every report snapshot carries a SHA-256 fingerprint of the data behind it, so you can tell whether the figures changed after you exported. It does not certify the contents and does not bind the exported file's bytes. Erf number and address lookup runs against the Algolia index when the build provides a non-placeholder app id and search key, and against the server-side search API otherwise.",
-    badge: "Integrity & Search",
-    href: "/app/deals",
-    ctaText: "View Due Diligence (sign in)",
+    badge: 'Integrity & Search',
+    href: '/app/deals',
+    ctaText: 'View Due Diligence (sign in)',
     techMeta: [
-      { label: "SHA-256 fingerprint", color: "emerald" },
-      { label: "Algolia Cadastre", color: "primary" },
-      { label: "CoCT Open Data", color: "cyan" },
+      { label: 'SHA-256 fingerprint', color: 'emerald' },
+      { label: 'Algolia Cadastre', color: 'primary' },
+      { label: 'CoCT Open Data', color: 'cyan' },
     ],
-    accent: "emerald",
-    iconBg: "bg-accent-emerald-500/10",
-    iconColor: "text-accent-emerald-400",
+    accent: 'emerald',
+    iconBg: 'bg-accent-emerald-500/10',
+    iconColor: 'text-accent-emerald-400',
   },
 ];
 
@@ -253,7 +250,7 @@ export const FeatureCards: React.FC = () => {
           id="features-heading"
           title={
             <>
-              Cadastral mapping, rates modelling and{" "}
+              Cadastral mapping, rates modelling and{' '}
               <span className="text-primary-400">acquisition workflow in one workspace.</span>
             </>
           }
@@ -280,10 +277,7 @@ export const FeatureCards: React.FC = () => {
                     <div
                       className={`w-fit rounded-xl p-3 ${feature.iconBg} shadow-inner transition-all group-hover:brightness-125`}
                     >
-                      <Icon
-                        className={`h-6 w-6 ${feature.iconColor}`}
-                        aria-hidden="true"
-                      />
+                      <Icon className={`h-6 w-6 ${feature.iconColor}`} aria-hidden="true" />
                     </div>
                     <span className="rounded bg-surface-800 border border-surface-700 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-300">
                       {feature.badge}
@@ -300,11 +294,7 @@ export const FeatureCards: React.FC = () => {
                   {/* GIS metadata chips */}
                   <div className="mb-6 flex flex-wrap gap-1.5">
                     {feature.techMeta.map((chip) => (
-                      <LayerChip
-                        key={chip.label}
-                        label={chip.label}
-                        color={chip.color}
-                      />
+                      <LayerChip key={chip.label} label={chip.label} color={chip.color} />
                     ))}
                   </div>
                 </div>

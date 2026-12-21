@@ -73,7 +73,7 @@ import {
   Maximize2,
   Compass,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import {
@@ -81,7 +81,7 @@ import {
   getDmsZoningParams,
   calculateBuildableFootprint,
   type BuildableFootprintResult,
-  DMS_STATUTORY_DISCLAIMER
+  DMS_STATUTORY_DISCLAIMER,
 } from '@/services/ZoningEnvelopeMassingService';
 import { cn } from '@/lib/utils';
 
@@ -100,7 +100,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   onToggle3dEnvelope,
   applySetbacks: propApplySetbacks,
   onToggleSetbacks,
-  className = ''
+  className = '',
 }) => {
   const [heightMode, setHeightMode] = useState<'wallPlate' | 'roof'>('wallPlate');
   const [internalApplySetbacks, setInternalApplySetbacks] = useState<boolean>(false);
@@ -126,7 +126,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
     return calculateStatutoryBulk({
       parcelAreaM2: parcelAreaSqm,
       zoningCode,
-      heightOption: heightMode
+      heightOption: heightMode,
     });
   }, [parcelAreaSqm, zoningCode, heightMode]);
 
@@ -151,7 +151,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
     onToggleSetbacks?.(apply);
     window.dispatchEvent(
       new CustomEvent('capewise:3d-envelope-setbacks-toggle', {
-        detail: { applySetbacks: apply }
+        detail: { applySetbacks: apply },
       })
     );
   };
@@ -169,9 +169,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             <h3 className="font-bold text-base text-surface-900 flex items-center gap-2">
               <span>{baseZoneParams.baseZone}</span>
             </h3>
-            <p className="text-xs text-surface-600">
-              {baseZoneParams.name}
-            </p>
+            <p className="text-xs text-surface-600">{baseZoneParams.name}</p>
           </div>
           <div className="flex flex-col items-end shrink-0">
             <span className="px-2.5 py-1 rounded-lg bg-surface-900 text-primary-400 font-mono text-sm font-bold shadow-xs">
@@ -253,7 +251,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         {/* Metric 1: Building Height */}
         <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
           <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Permissible Height</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">
+              Permissible Height
+            </span>
             <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div className="flex items-baseline gap-1.5">
@@ -273,7 +273,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         {/* Metric 2: Floor Factor & GFA */}
         <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
           <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Floor Factor (FAR)</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">
+              Floor Factor (FAR)
+            </span>
             <Maximize2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div className="flex items-baseline gap-1.5">
@@ -282,14 +284,17 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             </span>
           </div>
           <p className="text-[11px] font-medium text-surface-600 mt-1">
-            Max GFA: <strong className="text-surface-900">{bulkEnvelope.gfaM2.toLocaleString()} m²</strong>
+            Max GFA:{' '}
+            <strong className="text-surface-900">{bulkEnvelope.gfaM2.toLocaleString()} m²</strong>
           </p>
         </div>
 
         {/* Metric 3: Site Coverage */}
         <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
           <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Max Site Coverage</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">
+              Max Site Coverage
+            </span>
             <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div className="flex items-baseline gap-1.5">
@@ -298,7 +303,10 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             </span>
           </div>
           <p className="text-[11px] font-medium text-surface-600 mt-1">
-            Footprint: <strong className="text-surface-900">{bulkEnvelope.maxCoverageFootprintM2.toLocaleString()} m²</strong>
+            Footprint:{' '}
+            <strong className="text-surface-900">
+              {bulkEnvelope.maxCoverageFootprintM2.toLocaleString()} m²
+            </strong>
           </p>
         </div>
 
@@ -315,7 +323,12 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             <span className="text-xs text-surface-500 dark:text-surface-400 font-medium">m²</span>
           </div>
           <p className="text-[11px] font-medium text-surface-600 mt-1">
-            Footprint ratio: {(bulkEnvelope.maxCoverageFootprintM2 / Math.max(1, bulkEnvelope.parcelAreaM2) * 100).toFixed(0)}%
+            Footprint ratio:{' '}
+            {(
+              (bulkEnvelope.maxCoverageFootprintM2 / Math.max(1, bulkEnvelope.parcelAreaM2)) *
+              100
+            ).toFixed(0)}
+            %
           </p>
         </div>
       </div>
@@ -325,9 +338,10 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         <div className="p-3 bg-state-warning/10 border border-state-warning/30 rounded-xl flex items-start gap-2.5 text-xs text-state-warning dark:text-state-warning">
           <AlertTriangle className="h-4 w-4 shrink-0 text-state-warning dark:text-state-warning mt-0.5" />
           <div>
-            <span className="font-bold">Statutory DMS Ceiling Enforced:</span> Gross Floor Area is capped at{' '}
-            <strong>{bulkEnvelope.maxFloorSpaceCapM2} m²</strong> under {bulkEnvelope.zoningCode} scheme regulations
-            (uncapped formula yield: {bulkEnvelope.uncappedGfaM2.toLocaleString()} m²).
+            <span className="font-bold">Statutory DMS Ceiling Enforced:</span> Gross Floor Area is
+            capped at <strong>{bulkEnvelope.maxFloorSpaceCapM2} m²</strong> under{' '}
+            {bulkEnvelope.zoningCode} scheme regulations (uncapped formula yield:{' '}
+            {bulkEnvelope.uncappedGfaM2.toLocaleString()} m²).
           </div>
         </div>
       )}
@@ -390,7 +404,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 </span>
               </div>
               <span className="text-[10px] text-surface-500 dark:text-surface-400">
-                {effectiveApplySetbacks ? 'Extruding Buildable Footprint' : 'Full Cadastre Extrusion'}
+                {effectiveApplySetbacks
+                  ? 'Extruding Buildable Footprint'
+                  : 'Full Cadastre Extrusion'}
               </span>
             </div>
 
@@ -425,9 +441,13 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               <div className="p-2.5 bg-state-error/10 border border-state-error/30 rounded-xl flex items-start gap-2 text-xs text-state-error dark:text-state-error">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-state-error dark:text-state-error mt-0.5" />
                 <div>
-                  <span className="font-bold">Severe Setback Constraint:</span> Statutory boundary clearances sterilize{' '}
-                  <strong>{buildableFootprint.sterilizedPct}%</strong> of this erf (leaving only{' '}
-                  <strong>{Math.round(buildableFootprint.buildableAreaSqm).toLocaleString()} m²</strong> buildable footprint).
+                  <span className="font-bold">Severe Setback Constraint:</span> Statutory boundary
+                  clearances sterilize <strong>{buildableFootprint.sterilizedPct}%</strong> of this
+                  erf (leaving only{' '}
+                  <strong>
+                    {Math.round(buildableFootprint.buildableAreaSqm).toLocaleString()} m²
+                  </strong>{' '}
+                  buildable footprint).
                 </div>
               </div>
             )}
@@ -437,7 +457,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         <div className="p-2 bg-surface-100/70 rounded-lg text-[11px] text-surface-500 dark:text-surface-400 flex items-start gap-2">
           <ShieldAlert className="h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
           <span>
-            Setback clearances define mandatory envelope offsets from cadastral boundaries before vertical massing extrusion.
+            Setback clearances define mandatory envelope offsets from cadastral boundaries before
+            vertical massing extrusion.
           </span>
         </div>
       </div>
@@ -484,9 +505,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       {/* Statutory Disclaimer Notice */}
       <div className="p-3.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-600 flex items-start gap-2.5">
         <Info className="h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
-        <p className="leading-relaxed text-[11px]">
-          {DMS_STATUTORY_DISCLAIMER}
-        </p>
+        <p className="leading-relaxed text-[11px]">{DMS_STATUTORY_DISCLAIMER}</p>
       </div>
     </div>
   );

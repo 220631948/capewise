@@ -45,21 +45,30 @@
  *   - Keep filter logic case-insensitive and provider-agnostic
  * ============================================================
  */
-import React, { useState, useEffect } from "react";
-import { useSourceCatalog } from "@/hooks/useSourceCatalog";
-import { ProvenanceCard } from "@/components/ui/ProvenanceCard";
-import { Search, Database, ShieldCheck, Server, Layers, HelpCircle, Globe, Sparkles } from "lucide-react";
-import { DataStatusBanner } from "@/components/ui/DataStatusBanner";
-import { ConnectionDashboard } from "@/components/ui/ConnectionDashboard";
-import { useNavigate } from "react-router";
-import { motion, AnimatePresence } from "motion/react";
-import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
-import { WebGLBackground } from "@/components/ui/WebGLBackground";
-import { ThemeToggle } from "@/components/ThemeToggle";
-import { OpenDataPortalExplorerModal } from "@/components/map/OpenDataPortalExplorerModal";
+import React, { useState, useEffect } from 'react';
+import { useSourceCatalog } from '@/hooks/useSourceCatalog';
+import { ProvenanceCard } from '@/components/ui/ProvenanceCard';
+import {
+  Search,
+  Database,
+  ShieldCheck,
+  Server,
+  Layers,
+  HelpCircle,
+  Globe,
+  Sparkles,
+} from 'lucide-react';
+import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
+import { ConnectionDashboard } from '@/components/ui/ConnectionDashboard';
+import { useNavigate } from 'react-router';
+import { motion, AnimatePresence } from 'motion/react';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+import { WebGLBackground } from '@/components/ui/WebGLBackground';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { OpenDataPortalExplorerModal } from '@/components/map/OpenDataPortalExplorerModal';
 
 const EmptyState = () => (
-  <motion.div 
+  <motion.div
     initial={{ opacity: 0, y: 10 }}
     animate={{ opacity: 1, y: 0 }}
     className="col-span-full py-16 flex flex-col items-center justify-center text-center bg-surface-900/40 border border-surface-800 rounded-2xl relative overflow-hidden backdrop-blur-md"
@@ -68,8 +77,13 @@ const EmptyState = () => (
     <div className="w-16 h-16 bg-surface-800 rounded-full flex items-center justify-center border border-surface-800 mb-6 relative z-10">
       <Server className="w-8 h-8 text-surface-500 opacity-50" />
     </div>
-    <h3 className="text-xl font-semibold text-white mb-2 relative z-10 font-display">No spatial datasets found</h3>
-    <p className="text-surface-400 max-w-sm relative z-10 text-sm">We couldn't locate any sources matching your query. Try adjusting your search criteria or explore other categories.</p>
+    <h3 className="text-xl font-semibold text-white mb-2 relative z-10 font-display">
+      No spatial datasets found
+    </h3>
+    <p className="text-surface-400 max-w-sm relative z-10 text-sm">
+      We couldn't locate any sources matching your query. Try adjusting your search criteria or
+      explore other categories.
+    </p>
   </motion.div>
 );
 
@@ -81,8 +95,8 @@ export const SourcesPage = () => {
       'Browse the CapeWise spatial data catalogue: municipal valuation, zoning and cadastre datasets with provenance, category and live status for each source.',
   });
   const { sources, isLoading, fetchSources } = useSourceCatalog();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -102,36 +116,35 @@ export const SourcesPage = () => {
   const filteredSources = sources.filter(
     (s) =>
       s.name.toLowerCase().includes(debouncedQuery.toLowerCase()) ||
-      s.category.toLowerCase().includes(debouncedQuery.toLowerCase()),
+      s.category.toLowerCase().includes(debouncedQuery.toLowerCase())
   );
 
   const publicAuthoritative = filteredSources.filter(
-    (s) => s.category === "zoning" || s.category === "cadastre",
+    (s) => s.category === 'zoning' || s.category === 'cadastre'
   );
-  const openContextual = filteredSources.filter(
-    (s) => s.category === "contextual",
-  );
-  const analyticalImagery = filteredSources.filter(
-    (s) => s.category === "imagery",
-  );
+  const openContextual = filteredSources.filter((s) => s.category === 'contextual');
+  const analyticalImagery = filteredSources.filter((s) => s.category === 'imagery');
   const pendingCommercial = filteredSources.filter(
-    (s) => s.category === "registry" || s.category === "market",
+    (s) => s.category === 'registry' || s.category === 'market'
   );
 
   const renderSkeletons = () => (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="bg-surface-900 border border-surface-800 rounded-xl p-5 h-[220px] flex flex-col justify-between overflow-hidden relative">
+        <div
+          key={i}
+          className="bg-surface-900 border border-surface-800 rounded-xl p-5 h-[220px] flex flex-col justify-between overflow-hidden relative"
+        >
           <div>
             <div className="flex justify-between items-start mb-4">
-               <SkeletonBlock width="60%" height="24px" rounded="sm" />
-               <SkeletonBlock width="40px" height="20px" rounded="full" />
+              <SkeletonBlock width="60%" height="24px" rounded="sm" />
+              <SkeletonBlock width="40px" height="20px" rounded="full" />
             </div>
             <SkeletonBlock lines={2} className="mt-3" />
           </div>
           <div className="flex gap-2">
-             <SkeletonBlock width="70px" height="24px" rounded="full" />
-             <SkeletonBlock width="90px" height="24px" rounded="full" />
+            <SkeletonBlock width="70px" height="24px" rounded="full" />
+            <SkeletonBlock width="90px" height="24px" rounded="full" />
           </div>
         </div>
       ))}
@@ -145,13 +158,13 @@ export const SourcesPage = () => {
           layer to the scrolling shell below, so it moved 0→142px once the header laid out and
           scored 0.845 of the page's CLS. Only the paint properties are overridden. */}
       <WebGLBackground className="pointer-events-none opacity-25 mix-blend-overlay" />
-      
+
       {/* Premium Spatial Control Center Header */}
       <div className="relative bg-surface-900/60 border-b border-surface-800/80 py-24 px-8 overflow-hidden backdrop-blur-xl">
         {/* Subtle decorative grid/glow backdrops */}
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(244,63,94,0.08),transparent_50%)] pointer-events-none" />
         <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.02] pointer-events-none mix-blend-overlay" />
-        
+
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -165,22 +178,24 @@ export const SourcesPage = () => {
             <Layers className="h-4 w-4 animate-pulse text-rose-400" />
             Authoritative Provenance Engine
           </div>
-          
+
           <div className="space-y-4">
             <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-white flex items-center gap-4 font-sans">
               <Database className="h-12 w-12 text-rose-500 drop-shadow-[0_0_15px_rgba(244,63,94,0.4)]" />
               Spatial Data Catalog
             </h1>
-            
+
             <p className="text-surface-300 max-w-3xl text-lg leading-relaxed font-light">
-              We operate on a model of absolute data transparency. Every parcel boundary, 
-              zoning declaration, and spatial metadata point in the CapeWise workspace traces 
-              directly back to a verifiable municipal or national geographic source.
+              We operate on a model of absolute data transparency. Every parcel boundary, zoning
+              declaration, and spatial metadata point in the CapeWise workspace traces directly back
+              to a verifiable municipal or national geographic source.
             </p>
           </div>
 
           <div className="relative max-w-xl pt-2">
-            <label htmlFor="sources-search-input" className="sr-only">Search datasets, providers, or layer schemes</label>
+            <label htmlFor="sources-search-input" className="sr-only">
+              Search datasets, providers, or layer schemes
+            </label>
             <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-surface-400">
               <Search className="h-5 w-5 mt-2" />
             </div>
@@ -200,20 +215,26 @@ export const SourcesPage = () => {
 
       {/* Main Content Area */}
       <div className="max-w-7xl mx-auto px-8 py-16 space-y-20">
-
         {/* City of Cape Town & Western Cape Open Data Hub Spotlight */}
-        <section aria-labelledby="opendata-spotlight-title" className="bg-gradient-to-r from-primary-950/60 via-surface-900/80 to-surface-900/60 border border-primary-500/30 p-6 sm:p-8 rounded-2xl backdrop-blur-xl relative overflow-hidden shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <section
+          aria-labelledby="opendata-spotlight-title"
+          className="bg-gradient-to-r from-primary-950/60 via-surface-900/80 to-surface-900/60 border border-primary-500/30 p-6 sm:p-8 rounded-2xl backdrop-blur-xl relative overflow-hidden shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
+        >
           <div className="space-y-2 max-w-2xl relative z-10">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-primary-500/10 border border-primary-500/20 text-primary-400 text-xs font-mono font-bold">
               <Globe className="w-3.5 h-3.5" />
               <span>Direct ArcGIS REST Hub Integration</span>
             </div>
-            <h2 id="opendata-spotlight-title" className="text-xl sm:text-2xl font-bold text-white font-display">
+            <h2
+              id="opendata-spotlight-title"
+              className="text-xl sm:text-2xl font-bold text-white font-display"
+            >
               City of Cape Town & Western Cape Open Data Hub
             </h2>
             <p className="text-sm text-surface-300 leading-relaxed font-light">
-              Explore 16+ verified statutory datasets directly connected to official ArcGIS REST FeatureServers.
-              Inspect cadastral parcels, DMS zoning, urban tree canopies, GV2022/GV2025 municipal valuations, and MyCiTi transit networks.
+              Explore 16+ verified statutory datasets directly connected to official ArcGIS REST
+              FeatureServers. Inspect cadastral parcels, DMS zoning, urban tree canopies,
+              GV2022/GV2025 municipal valuations, and MyCiTi transit networks.
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0 relative z-10">
@@ -235,7 +256,7 @@ export const SourcesPage = () => {
             </button>
           </div>
         </section>
-        
+
         {/* Connection & Diagnostics Panel */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
           <div className="lg:col-span-2">
@@ -249,13 +270,16 @@ export const SourcesPage = () => {
                   Data Custody Policy
                 </h2>
                 <p className="text-sm text-surface-200 leading-relaxed font-light">
-                  CapeWise maintains real-time sync with statutory City of Cape Town GIS nodes. System integration statuses are monitored hourly. 
-                  Third-party layers require secure OAuth or active subscription claims.
+                  CapeWise maintains real-time sync with statutory City of Cape Town GIS nodes.
+                  System integration statuses are monitored hourly. Third-party layers require
+                  secure OAuth or active subscription claims.
                 </p>
               </div>
               <div className="pt-4 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-300 font-mono">
                 <span>Update Cadence</span>
-                <span className="text-emerald-400 font-bold tracking-wider uppercase">Hourly Poll</span>
+                <span className="text-emerald-400 font-bold tracking-wider uppercase">
+                  Hourly Poll
+                </span>
               </div>
             </div>
           </div>
@@ -276,16 +300,13 @@ export const SourcesPage = () => {
               Authoritative Public Registries
             </h2>
             <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
-              {publicAuthoritative.length} {publicAuthoritative.length === 1 ? "source" : "sources"}
+              {publicAuthoritative.length} {publicAuthoritative.length === 1 ? 'source' : 'sources'}
             </span>
           </div>
           {isLoading ? (
             renderSkeletons()
           ) : (
-            <motion.div
-              layout
-              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-            >
+            <motion.div layout className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               <AnimatePresence mode="popLayout">
                 {publicAuthoritative.length > 0 ? (
                   publicAuthoritative.slice(0, 6).map((source) => (
@@ -321,16 +342,13 @@ export const SourcesPage = () => {
               Open Contextual Datasets
             </h2>
             <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
-              {openContextual.length} {openContextual.length === 1 ? "source" : "sources"}
+              {openContextual.length} {openContextual.length === 1 ? 'source' : 'sources'}
             </span>
           </div>
           {isLoading ? (
             renderSkeletons()
           ) : (
-            <motion.div
-              layout
-              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-            >
+            <motion.div layout className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               <AnimatePresence mode="popLayout">
                 {openContextual.length > 0 ? (
                   openContextual.slice(0, 6).map((source) => (
@@ -366,16 +384,13 @@ export const SourcesPage = () => {
               Analytical Remote Sensing & Imagery
             </h2>
             <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
-              {analyticalImagery.length} {analyticalImagery.length === 1 ? "source" : "sources"}
+              {analyticalImagery.length} {analyticalImagery.length === 1 ? 'source' : 'sources'}
             </span>
           </div>
           {isLoading ? (
             renderSkeletons()
           ) : (
-            <motion.div
-              layout
-              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-            >
+            <motion.div layout className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               <AnimatePresence mode="popLayout">
                 {analyticalImagery.length > 0 ? (
                   analyticalImagery.slice(0, 6).map((source) => (
@@ -411,16 +426,13 @@ export const SourcesPage = () => {
               Enterprise Registries & Market Layers
             </h2>
             <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
-              {pendingCommercial.length} {pendingCommercial.length === 1 ? "source" : "sources"}
+              {pendingCommercial.length} {pendingCommercial.length === 1 ? 'source' : 'sources'}
             </span>
           </div>
           {isLoading ? (
             renderSkeletons()
           ) : (
-            <motion.div
-              layout
-              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-            >
+            <motion.div layout className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               <AnimatePresence mode="popLayout">
                 {pendingCommercial.length > 0 ? (
                   pendingCommercial.slice(0, 6).map((source) => (

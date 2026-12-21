@@ -107,11 +107,7 @@ export class CameraController {
       zoom: lerp(kA.camera.zoom, kB.camera.zoom, u),
       pitch: Math.min(60, Math.max(0, lerp(kA.camera.pitch, kB.camera.pitch, u))),
       bearing: lerpAngle(kA.camera.bearing, kB.camera.bearing, u),
-      exaggeration: lerp(
-        kA.camera.exaggeration ?? 1.25,
-        kB.camera.exaggeration ?? 1.25,
-        u
-      ),
+      exaggeration: lerp(kA.camera.exaggeration ?? 1.25, kB.camera.exaggeration ?? 1.25, u),
     };
 
     // Layer states: transition threshold at midpoint u >= 0.5
@@ -132,11 +128,7 @@ export class CameraController {
     if (!map || typeof map.jumpTo !== 'function') return;
 
     // Validate coordinates
-    if (
-      isNaN(pose.lng) ||
-      isNaN(pose.lat) ||
-      (pose.lng === 0 && pose.lat === 0)
-    ) {
+    if (isNaN(pose.lng) || isNaN(pose.lat) || (pose.lng === 0 && pose.lat === 0)) {
       return;
     }
 

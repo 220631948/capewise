@@ -56,11 +56,17 @@
  * ============================================================
  */
 import { ApiError, useApiErrorStore } from './apiError';
-async function logFailedRequest(url: string, method: string, status: number, latency: number, errorMsg: string) {
+async function logFailedRequest(
+  url: string,
+  method: string,
+  status: number,
+  latency: number,
+  errorMsg: string
+) {
   try {
     const { db, auth } = await import('@/lib/firebase');
     const { collection, addDoc } = await import('firebase/firestore');
-    
+
     const userId = auth?.currentUser?.uid || 'anonymous';
     await addDoc(collection(db, 'diagnostics'), {
       url,
@@ -70,7 +76,7 @@ async function logFailedRequest(url: string, method: string, status: number, lat
       userId,
       context: 'Centralized API Error Interceptor',
       error: errorMsg,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
   } catch (err) {
     console.warn('[DIAGNOSTICS] Failed to write diagnostics log over Firestore:', err);
@@ -154,13 +160,21 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
           // Exponential backoff with full jitter (0.5x - 1.0x factor)
           const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
           const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-          console.warn(`Fetch to ${url} failed with status ${response.status}, retrying in ${delay}ms...`);
+          console.warn(
+            `Fetch to ${url} failed with status ${response.status}, retrying in ${delay}ms...`
+          );
 
           await abortableDelay(delay, signal);
           continue;
         } else if (!shouldRetry || i >= MAX_RETRIES - 1) {
           const latency = performance.now() - startTime;
-          logFailedRequest(url, method, response.status, latency, `Retries exhausted. Status: ${response.status}`);
+          logFailedRequest(
+            url,
+            method,
+            response.status,
+            latency,
+            `Retries exhausted. Status: ${response.status}`
+          );
         }
       }
 
@@ -178,7 +192,7 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
         await abortableDelay(delay, signal);
         continue;
       }
-      
+
       const latency = performance.now() - startTime;
       const errorMessage = error instanceof Error ? error.message : String(error);
       logFailedRequest(url, method, 0, latency, `Fetch error: ${errorMessage}`);
@@ -195,7 +209,13 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
     const response = await fetch(url, options);
     if (!response.ok) {
       const latency = performance.now() - startTime;
-      logFailedRequest(url, method, response.status, latency, `Final fallback returned non-ok status: ${response.status}`);
+      logFailedRequest(
+        url,
+        method,
+        response.status,
+        latency,
+        `Final fallback returned non-ok status: ${response.status}`
+      );
     }
     return response;
   } catch (err: unknown) {
@@ -208,32 +228,37 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function fetchJson<T = any>(url: string, options: RequestInit = {}): Promise<T> {
-    const response = await robustFetch(url, options);
-    const status = response.status;
-    const setApiError = useApiErrorStore.getState().setApiError;
+  const response = await robustFetch(url, options);
+  const status = response.status;
+  const setApiError = useApiErrorStore.getState().setApiError;
 
-    if (!response.ok) {
-        const apiError = new ApiError(`HTTP ${status} from ${url}`, status);
-        setApiError(apiError);
-        throw apiError;
-    }
+  if (!response.ok) {
+    const apiError = new ApiError(`HTTP ${status} from ${url}`, status);
+    setApiError(apiError);
+    throw apiError;
+  }
 
-    const contentType = response.headers.get("content-type");
-    const text = await response.text();
-    // Allow geojson which often returns as application/geo+json
-    if (!contentType || (!contentType.includes("application/json") && !contentType.includes("application/geo+json"))) {
-        console.error(`Expected JSON but got ${contentType} from ${url}. Preview: ${text.substring(0, 500)}`);
-        const apiError = new ApiError(`Expected JSON but got ${contentType} from ${url}`, status);
-        setApiError(apiError);
-        throw apiError;
-    }
+  const contentType = response.headers.get('content-type');
+  const text = await response.text();
+  // Allow geojson which often returns as application/geo+json
+  if (
+    !contentType ||
+    (!contentType.includes('application/json') && !contentType.includes('application/geo+json'))
+  ) {
+    console.error(
+      `Expected JSON but got ${contentType} from ${url}. Preview: ${text.substring(0, 500)}`
+    );
+    const apiError = new ApiError(`Expected JSON but got ${contentType} from ${url}`, status);
+    setApiError(apiError);
+    throw apiError;
+  }
 
-    try {
-        return JSON.parse(text);
-    } catch (e) {
-        console.error(`Failed to parse JSON from ${url}. Preview: ${text.substring(0, 500)}`, e);
-        const apiError = new ApiError(`Failed to parse JSON from ${url}`, status);
-        setApiError(apiError);
-        throw apiError;
-    }
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    console.error(`Failed to parse JSON from ${url}. Preview: ${text.substring(0, 500)}`, e);
+    const apiError = new ApiError(`Failed to parse JSON from ${url}`, status);
+    setApiError(apiError);
+    throw apiError;
+  }
 }

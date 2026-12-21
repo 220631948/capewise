@@ -52,7 +52,12 @@ export function createReportSealRecord(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+    reportType:
+      | 'due_diligence_dossier'
+      | 'valuation_objection_pack'
+      | 'site_assembly_memo'
+      | 'feasibility_dossier'
+      | 'solar_insights_report';
     generatedByUserId?: string;
     expiresAt?: string | null;
   }
@@ -89,7 +94,12 @@ export function createReportSealRecordWithArtifact(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+    reportType:
+      | 'due_diligence_dossier'
+      | 'valuation_objection_pack'
+      | 'site_assembly_memo'
+      | 'feasibility_dossier'
+      | 'solar_insights_report';
     generatedByUserId?: string;
     expiresAt?: string | null;
   },

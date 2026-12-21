@@ -53,13 +53,7 @@ import pointToLineDistance from '@turf/point-to-line-distance';
 import { assertValidLngLat, isValidLngLat, type LngLatTuple } from '@/types/domain';
 
 export type SpatialRelation =
-  | 'within'
-  | 'contains'
-  | 'intersects'
-  | 'touches'
-  | 'overlaps'
-  | 'crosses'
-  | 'withinDistance';
+  'within' | 'contains' | 'intersects' | 'touches' | 'overlaps' | 'crosses' | 'withinDistance';
 
 export interface LocationQueryParams {
   geometry: GeoJSON.Geometry;
@@ -89,11 +83,7 @@ function isAreaGeometry(geometry: GeoJSON.Geometry | null | undefined): boolean 
 function validateGeometry(geometry: GeoJSON.Geometry): void {
   const walk = (node: unknown): void => {
     if (!Array.isArray(node)) return;
-    if (
-      node.length >= 2 &&
-      typeof node[0] === 'number' &&
-      typeof node[1] === 'number'
-    ) {
+    if (node.length >= 2 && typeof node[0] === 'number' && typeof node[1] === 'number') {
       assertValidLngLat([node[0], node[1]] as LngLatTuple, 'spatial query geometry');
       return;
     }
@@ -188,9 +178,7 @@ function distanceMetersTo(query: GeoJSON.Feature, target: GeoJSON.Feature): numb
 
   // Anchor: the query point when it is a point, otherwise its centroid.
   const anchor: GeoJSON.Feature<GeoJSON.Point> =
-    query.geometry?.type === 'Point'
-      ? (query as GeoJSON.Feature<GeoJSON.Point>)
-      : centroid(query);
+    query.geometry?.type === 'Point' ? (query as GeoJSON.Feature<GeoJSON.Point>) : centroid(query);
 
   const targetGeometry = target.geometry;
 
@@ -199,24 +187,24 @@ function distanceMetersTo(query: GeoJSON.Feature, target: GeoJSON.Feature): numb
       // Negative results mean the point is inside the polygon.
       return Math.max(
         0,
-        pointToPolygonDistance(
-          anchor,
-          targetGeometry as GeoJSON.Polygon | GeoJSON.MultiPolygon,
-          { units: 'meters', method: 'geodesic' }
-        )
+        pointToPolygonDistance(anchor, targetGeometry as GeoJSON.Polygon | GeoJSON.MultiPolygon, {
+          units: 'meters',
+          method: 'geodesic',
+        })
       );
     }
-    if (
-      targetGeometry.type === 'LineString' ||
-      targetGeometry.type === 'MultiLineString'
-    ) {
+    if (targetGeometry.type === 'LineString' || targetGeometry.type === 'MultiLineString') {
       if (targetGeometry.type === 'MultiLineString') {
         return Math.min(
           ...targetGeometry.coordinates.map((line) =>
-            pointToLineDistance(anchor, {
-              type: 'LineString',
-              coordinates: line,
-            }, { units: 'meters' })
+            pointToLineDistance(
+              anchor,
+              {
+                type: 'LineString',
+                coordinates: line,
+              },
+              { units: 'meters' }
+            )
           )
         );
       }
@@ -279,7 +267,13 @@ export function selectByLocation(
   const { geometry, relation, distanceMeters = 0, bufferMeters = 0 } = params;
 
   if (!geometry) {
-    return { features: [], count: 0, totalCount: features.length, relation, error: 'No query geometry supplied.' };
+    return {
+      features: [],
+      count: 0,
+      totalCount: features.length,
+      relation,
+      error: 'No query geometry supplied.',
+    };
   }
 
   try {

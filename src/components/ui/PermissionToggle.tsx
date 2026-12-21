@@ -56,7 +56,7 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
   datasetId,
   permissionType,
   initialState,
-  onToggleSuccess
+  onToggleSuccess,
 }) => {
   const [checked, setChecked] = useState(initialState);
   const [loading, setLoading] = useState(false);
@@ -77,29 +77,29 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
     try {
       const user = auth.currentUser;
       if (!user) {
-        throw new Error("You must be logged in to modify permissions.");
+        throw new Error('You must be logged in to modify permissions.');
       }
-      
+
       const token = await user.getIdToken();
-      
+
       const response = await fetch('/api/user/permissions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${token}`
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           userId,
           datasetId,
           permissionType,
-          value: newValue
-        })
+          value: newValue,
+        }),
       });
 
       let responseData;
-      const contentType = response.headers.get("content-type");
-      if (contentType && contentType.includes("application/json")) {
+      const contentType = response.headers.get('content-type');
+      if (contentType && contentType.includes('application/json')) {
         responseData = await response.json();
       } else {
         const text = await response.text();
@@ -108,7 +108,9 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
       }
 
       if (!response.ok) {
-        throw new Error(responseData?.error || `Failed to update permission. Server status: ${response.status}`);
+        throw new Error(
+          responseData?.error || `Failed to update permission. Server status: ${response.status}`
+        );
       }
 
       setChecked(newValue);
@@ -149,9 +151,7 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
             ${checked ? 'translate-x-5' : 'translate-x-0'}
           `}
         >
-          {loading && (
-            <Loader2 className="h-3 w-3 animate-spin text-primary-600" />
-          )}
+          {loading && <Loader2 className="h-3 w-3 animate-spin text-primary-600" />}
         </span>
       </button>
 

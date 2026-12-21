@@ -51,18 +51,11 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
   showCitywideIndicator = true,
   maxChips = 0,
 }) => {
-  const {
-    activeSuburbs,
-    scopeSize,
-    isCitywide,
-    scopeSuburbs,
-    removeSuburb,
-    clearScope,
-  } = useGeographicScope();
+  const { activeSuburbs, scopeSize, isCitywide, scopeSuburbs, removeSuburb, clearScope } =
+    useGeographicScope();
 
-  const displaySuburbs = maxChips && scopeSuburbs.length > maxChips
-    ? scopeSuburbs.slice(0, maxChips)
-    : scopeSuburbs;
+  const displaySuburbs =
+    maxChips && scopeSuburbs.length > maxChips ? scopeSuburbs.slice(0, maxChips) : scopeSuburbs;
   const hasMore = maxChips && scopeSuburbs.length > maxChips;
 
   if (isCitywide) {

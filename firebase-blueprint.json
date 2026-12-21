@@ -109,7 +109,10 @@
         "id": { "type": "string" },
         "ownerUid": { "type": "string" },
         "projectId": { "type": "string" },
-        "targetType": { "type": "string", "enum": ["drawing", "map", "saved-map", "placeholder-feature", "parcel"] },
+        "targetType": {
+          "type": "string",
+          "enum": ["drawing", "map", "saved-map", "placeholder-feature", "parcel"]
+        },
         "targetId": { "type": "string" },
         "title": { "type": "string" },
         "body": { "type": "string" },
@@ -125,17 +128,17 @@
       "type": "object",
       "properties": {
         "layerId": { "type": "string" },
-        "originalCoords": { 
-           "type": "array", 
-           "items": { "type": "number" },
-           "minItems": 2,
-           "maxItems": 2
+        "originalCoords": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2
         },
-        "newCoords": { 
-           "type": "array", 
-           "items": { "type": "number" },
-           "minItems": 2,
-           "maxItems": 2
+        "newCoords": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2
         },
         "reason": { "type": "string" },
         "verifiedBy": { "type": "string" },

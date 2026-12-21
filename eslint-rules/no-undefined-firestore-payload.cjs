@@ -8,12 +8,13 @@ module.exports = {
     },
     messages: {
       noUndefinedAllowed: 'Firestore payloads cannot contain undefined. Use null explicitly.',
-      noSpreadAnyAllowed: 'Do not spread objects of type Record<string, any> or unknown types into Firestore payloads, as they may contain undefined.',
+      noSpreadAnyAllowed:
+        'Do not spread objects of type Record<string, any> or unknown types into Firestore payloads, as they may contain undefined.',
     },
     schema: [],
   },
   create(context) {
-    // This is a basic AST check. For true type checking, we would need 
+    // This is a basic AST check. For true type checking, we would need
     // Typescript parser services, but we can do some syntax-level checks for 'undefined'.
     return {
       Property(node) {
@@ -29,7 +30,7 @@ module.exports = {
         // But for strict AST we might need typescript type checker.
         // Let's rely on typescript-eslint for any.
         // Just flag `undefined` identifiers in any ObjectExpression that might be a payload.
-      }
+      },
     };
   },
 };

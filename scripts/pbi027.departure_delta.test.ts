@@ -38,7 +38,6 @@ import {
   type ParcelSpatialContext,
 } from '../src/services/permitwise/DepartureDeltaService';
 
-
 const VALID_SG26 = 'C0160001000004920000100000';
 const INVALID_SG26 = 'SHORT_SG26';
 
@@ -46,19 +45,42 @@ function responseCapture() {
   return {
     statusCode: 200,
     body: undefined as any,
-    status(code: number) { this.statusCode = code; return this; },
-    json(body: any) { this.body = body; return this; },
+    status(code: number) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body: any) {
+      this.body = body;
+      return this;
+    },
   };
 }
 
 test('departure authentication rejects malformed headers before using a verifier', async (t) => {
-  for (const authorization of ['', 'Basic opaque', 'Bearer ', 'Bearer two tokens', ['Bearer opaque']]) {
+  for (const authorization of [
+    '',
+    'Basic opaque',
+    'Bearer ',
+    'Bearer two tokens',
+    ['Bearer opaque'],
+  ]) {
     await t.test(JSON.stringify(authorization), async () => {
       const res = responseCapture();
       let verifierCalls = 0;
-      await handleDepartureEvaluationRequest({
-        params: { sg26: VALID_SG26 }, headers: { authorization }, body: {},
-      }, res, { verifyToken: async () => { verifierCalls++; return { uid: 'must-not-admit' }; } });
+      await handleDepartureEvaluationRequest(
+        {
+          params: { sg26: VALID_SG26 },
+          headers: { authorization },
+          body: {},
+        },
+        res,
+        {
+          verifyToken: async () => {
+            verifierCalls++;
+            return { uid: 'must-not-admit' };
+          },
+        }
+      );
       assert.equal(res.statusCode, 401);
       assert.equal(res.body.code, 'UNAUTHENTICATED');
       assert.equal(res.body.data, undefined);
@@ -68,12 +90,26 @@ test('departure authentication rejects malformed headers before using a verifier
 });
 
 test('departure authentication requires a nonempty verified Firebase uid', async (t) => {
-  for (const principal of [null, undefined, {}, { uid: '' }, { uid: ' ' }, { uid: 7 }, { sub: 'only-sub' }]) {
+  for (const principal of [
+    null,
+    undefined,
+    {},
+    { uid: '' },
+    { uid: ' ' },
+    { uid: 7 },
+    { sub: 'only-sub' },
+  ]) {
     await t.test(JSON.stringify(principal) ?? 'undefined', async () => {
       const res = responseCapture();
-      await handleDepartureEvaluationRequest({
-        params: { sg26: VALID_SG26 }, headers: { authorization: 'Bearer opaque' }, body: {},
-      }, res, { verifyToken: async () => principal });
+      await handleDepartureEvaluationRequest(
+        {
+          params: { sg26: VALID_SG26 },
+          headers: { authorization: 'Bearer opaque' },
+          body: {},
+        },
+        res,
+        { verifyToken: async () => principal }
+      );
       assert.equal(res.statusCode, 401);
       assert.equal(res.body.code, 'UNAUTHENTICATED');
       assert.equal(res.body.data, undefined);
@@ -83,19 +119,34 @@ test('departure authentication requires a nonempty verified Firebase uid', async
 
 test('departure authentication reuses middleware decoded principal without another verification', async () => {
   const res = responseCapture();
-  await handleDepartureEvaluationRequest({
-    params: { sg26: VALID_SG26 }, body: { zoneCode: 'SR1' },
-    auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
-  } as any, res, { verifyToken: async () => { throw new Error('must reuse middleware verification'); } });
+  await handleDepartureEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      body: { zoneCode: 'SR1' },
+      auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
+    } as any,
+    res,
+    {
+      verifyToken: async () => {
+        throw new Error('must reuse middleware verification');
+      },
+    }
+  );
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
 });
 
 test('departure authentication accepts case-insensitive Bearer scheme and Admin verifier', async () => {
   const res = responseCapture();
-  await handleDepartureEvaluationRequest({
-    params: { sg26: VALID_SG26 }, headers: { authorization: 'bearer opaque' }, body: { zoneCode: 'SR1' },
-  }, res, { adminApp: { auth: () => ({ verifyIdToken: async () => ({ uid: 'admin-verified' }) }) } });
+  await handleDepartureEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: { authorization: 'bearer opaque' },
+      body: { zoneCode: 'SR1' },
+    },
+    res,
+    { adminApp: { auth: () => ({ verifyIdToken: async () => ({ uid: 'admin-verified' }) }) } }
+  );
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
 });
@@ -105,39 +156,54 @@ test('mounted departure guard returns structured 401 and passes one verified pri
   let verifierCalls = 0;
   const app = express();
   app.use(express.json());
-  const guard = createRequireAuth({
-    verifyToken: async (token) => {
-      verifierCalls++;
-      if (token === 'opaque-empty') return {} as any;
-      if (token !== 'opaque-valid') throw new Error('invalid test credential');
-      return { uid: 'mounted-principal' } as any;
+  const guard = createRequireAuth(
+    {
+      verifyToken: async (token) => {
+        verifierCalls++;
+        if (token === 'opaque-empty') return {} as any;
+        if (token !== 'opaque-valid') throw new Error('invalid test credential');
+        return { uid: 'mounted-principal' } as any;
+      },
+      resolveIdentity: async () => ({ role: 'standard_user', isSuperAdmin: false }),
     },
-    resolveIdentity: async () => ({ role: 'standard_user', isSuperAdmin: false }),
-  }, { structuredErrors: true });
+    { structuredErrors: true }
+  );
   app.post('/api/permitwise/parcels/:sg26/departure-eval', guard, async (req, res) => {
     handlerCalls++;
     await handleDepartureEvaluationRequest(req, res);
   });
   const server = app.listen(0, '127.0.0.1');
-  t.after(() => new Promise<void>((resolve, reject) => {
-    server.close((err) => err ? reject(err) : resolve());
-    server.closeAllConnections();
-  }));
+  t.after(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+        server.closeAllConnections();
+      })
+  );
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   const url = `http://127.0.0.1:${address.port}/api/permitwise/parcels/${VALID_SG26}/departure-eval`;
-  for (const authorization of [undefined, 'Basic opaque', 'Bearer opaque-invalid', 'Bearer opaque-empty']) {
+  for (const authorization of [
+    undefined,
+    'Basic opaque',
+    'Bearer opaque-invalid',
+    'Bearer opaque-empty',
+  ]) {
     const response = await fetch(url, {
-      method: 'POST', headers: authorization ? { authorization } : {}, signal: AbortSignal.timeout(5000),
+      method: 'POST',
+      headers: authorization ? { authorization } : {},
+      signal: AbortSignal.timeout(5000),
     });
     assert.equal(response.status, 401);
     assert.equal((await response.json()).code, 'UNAUTHENTICATED');
     assert.equal(handlerCalls, 0);
   }
   const response = await fetch(url, {
-    method: 'POST', headers: { authorization: 'bearer opaque-valid', 'content-type': 'application/json' },
-    body: JSON.stringify({ zoneCode: 'SR1', proposal: { proposedHeightM: 8 } }), signal: AbortSignal.timeout(5000),
+    method: 'POST',
+    headers: { authorization: 'bearer opaque-valid', 'content-type': 'application/json' },
+    body: JSON.stringify({ zoneCode: 'SR1', proposal: { proposedHeightM: 8 } }),
+    signal: AbortSignal.timeout(5000),
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).success, true);
@@ -170,7 +236,11 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
 
   // Verify all deltas are flagged departureRequired = false
   for (const delta of result.deltas) {
-    assert.strictEqual(delta.departureRequired, false, `${delta.dimension} should not require departure`);
+    assert.strictEqual(
+      delta.departureRequired,
+      false,
+      `${delta.dimension} should not require departure`
+    );
     assert.strictEqual(delta.deltaAbs, 0);
   }
 });
@@ -201,7 +271,10 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
   assert.strictEqual(heightDelta.proposedValue, 12.0);
   assert.strictEqual(heightDelta.deltaAbs, 2.0);
   assert.strictEqual(heightDelta.deltaPct, 20.0);
-  assert.strictEqual(heightDelta.statutoryAuthority, 'City of Cape Town Municipal Planning By-Law MPBL §42(b)');
+  assert.strictEqual(
+    heightDelta.statutoryAuthority,
+    'City of Cape Town Municipal Planning By-Law MPBL §42(b)'
+  );
   assert.strictEqual(heightDelta.policyItem, 'CoCT MPBL Item 22 Height Regulations');
 
   // 2. Floor factor delta
@@ -255,11 +328,18 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
   const heritageContext: ParcelSpatialContext = {
     isHeritageGrade1Or2: true,
   };
-  const heritageResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, heritageContext);
+  const heritageResult = service.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    compliantProposal,
+    heritageContext
+  );
   assert.strictEqual(heritageResult.fatalBlockerDetected, true);
   assert.strictEqual(heritageResult.riskCategory, 'SEVERE_BLOCKER');
   assert.ok(heritageResult.feasibilityScore <= 25, 'Feasibility must be capped at <= 25');
-  const heritageBlocker = heritageResult.hardBlockers.find((b) => b.key === 'HERITAGE_GRADE_1_OR_2');
+  const heritageBlocker = heritageResult.hardBlockers.find(
+    (b) => b.key === 'HERITAGE_GRADE_1_OR_2'
+  );
   assert.ok(heritageBlocker);
   assert.strictEqual(heritageBlocker.active, true);
   assert.ok(heritageBlocker.statute.includes('National Heritage Resources Act'));
@@ -268,7 +348,12 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
   const coastalContext: ParcelSpatialContext = {
     isCoastalSetbackZone: true,
   };
-  const coastalResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, coastalContext);
+  const coastalResult = service.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    compliantProposal,
+    coastalContext
+  );
   assert.strictEqual(coastalResult.fatalBlockerDetected, true);
   assert.ok(coastalResult.feasibilityScore <= 25);
   const coastalBlocker = coastalResult.hardBlockers.find((b) => b.key === 'COASTAL_HAZARD_BUFFER');
@@ -280,7 +365,12 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
   const floodContext: ParcelSpatialContext = {
     is100YrFloodline: true,
   };
-  const floodResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, floodContext);
+  const floodResult = service.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    compliantProposal,
+    floodContext
+  );
   assert.strictEqual(floodResult.fatalBlockerDetected, true);
   assert.ok(floodResult.feasibilityScore <= 25);
   const floodBlocker = floodResult.hardBlockers.find((b) => b.key === 'STORMWATER_100YR_FLOODLINE');
@@ -328,10 +418,18 @@ test('DepartureDeltaService - handles multiple hard blockers simultaneously', ()
 
 test('isValidSg26 - validates 26-character Surveyor General cadastral code', () => {
   assert.strictEqual(isValidSg26(VALID_SG26), true);
-  assert.strictEqual(isValidSg26('c0160001000004920000100000'), true, 'Case insensitive alphanumeric');
+  assert.strictEqual(
+    isValidSg26('c0160001000004920000100000'),
+    true,
+    'Case insensitive alphanumeric'
+  );
   assert.strictEqual(isValidSg26(INVALID_SG26), false, 'Too short');
   assert.strictEqual(isValidSg26('C0160001000004920000100000EXTRA'), false, 'Too long');
-  assert.strictEqual(isValidSg26('C016-0001-00000492-000010'), false, 'Non-alphanumeric punctuation rejected');
+  assert.strictEqual(
+    isValidSg26('C016-0001-00000492-000010'),
+    false,
+    'Non-alphanumeric punctuation rejected'
+  );
   assert.strictEqual(isValidSg26(''), false);
 });
 
@@ -577,13 +675,23 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
     await test(JSON.stringify(body), async () => {
       const res = responseCapture();
       await handleDepartureEvaluationRequest(
-        { params: { sg26: VALID_SG26 }, body, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
+        {
+          params: { sg26: VALID_SG26 },
+          body,
+          auth: {
+            decodedToken: { uid: 'verified-principal' },
+            identity: { role: 'standard_user' },
+          },
+        } as any,
         res,
-        { parcelsStore: [] },
+        { parcelsStore: [] }
       );
       assert.equal(res.statusCode, 400);
       assert.equal(res.body.code, 'MISSING_PARCEL_FACTS');
-      assert.ok(!JSON.stringify(res.body).includes('SR1'), 'a rejection must not leak a fabricated zone');
+      assert.ok(
+        !JSON.stringify(res.body).includes('SR1'),
+        'a rejection must not leak a fabricated zone'
+      );
     });
   }
 });
@@ -593,8 +701,15 @@ test('departure evaluation refuses to score a zone the DMS schedule does not car
     await test(zoneCode, async () => {
       const res = responseCapture();
       await handleDepartureEvaluationRequest(
-        { params: { sg26: VALID_SG26 }, body: { zoneCode, proposal: { proposedHeightM: 8 } }, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
-        res,
+        {
+          params: { sg26: VALID_SG26 },
+          body: { zoneCode, proposal: { proposedHeightM: 8 } },
+          auth: {
+            decodedToken: { uid: 'verified-principal' },
+            identity: { role: 'standard_user' },
+          },
+        } as any,
+        res
       );
       assert.equal(res.statusCode, 400);
       assert.equal(res.body.code, 'INVALID_SCENARIO_INPUT');

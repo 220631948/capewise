@@ -64,12 +64,12 @@ export function useProjectHeatmap(projectId?: string) {
     const points: Feature<Point>[] = [];
 
     // 1. Process Drawings
-    drawings.forEach(drawing => {
+    drawings.forEach((drawing) => {
       if (!drawing.geometry) return;
-      
+
       try {
         let centroid: Feature<Point>;
-        
+
         if (drawing.geometryType === 'Point') {
           centroid = turf.point(drawing.geometry.coordinates);
         } else {
@@ -79,11 +79,13 @@ export function useProjectHeatmap(projectId?: string) {
 
         if (centroid && centroid.geometry) {
           // Weight the point based on if it's a drawing or has annotations
-          points.push(turf.point(centroid.geometry.coordinates, {
-            id: drawing.id,
-            type: 'drawing',
-            weight: 1
-          }));
+          points.push(
+            turf.point(centroid.geometry.coordinates, {
+              id: drawing.id,
+              type: 'drawing',
+              weight: 1,
+            })
+          );
         }
       } catch (e) {
         console.warn('Failed to calculate centroid for drawing heatmap', drawing.id, e);
@@ -92,21 +94,24 @@ export function useProjectHeatmap(projectId?: string) {
 
     // 2. Process Annotations
     // For annotations, we link them to their target's location
-    annotations.forEach(annotation => {
+    annotations.forEach((annotation) => {
       if (annotation.targetType === 'drawing') {
-        const linkedDrawing = drawings.find(d => d.id === annotation.targetId);
+        const linkedDrawing = drawings.find((d) => d.id === annotation.targetId);
         if (linkedDrawing && linkedDrawing.geometry) {
           try {
-            const centroid = linkedDrawing.geometryType === 'Point' 
-              ? turf.point(linkedDrawing.geometry.coordinates)
-              : turf.centroid(linkedDrawing.geometry);
-            
-            points.push(turf.point(centroid.geometry.coordinates, {
-              id: annotation.id,
-              type: 'annotation',
-              weight: 0.5 // Annotations add weight to the 'pulse'
-            }));
-          } catch(e) {
+            const centroid =
+              linkedDrawing.geometryType === 'Point'
+                ? turf.point(linkedDrawing.geometry.coordinates)
+                : turf.centroid(linkedDrawing.geometry);
+
+            points.push(
+              turf.point(centroid.geometry.coordinates, {
+                id: annotation.id,
+                type: 'annotation',
+                weight: 0.5, // Annotations add weight to the 'pulse'
+              })
+            );
+          } catch (e) {
             console.debug('Heatmap point calculation failed', e);
           }
         }
@@ -119,6 +124,6 @@ export function useProjectHeatmap(projectId?: string) {
 
   return {
     heatmapData,
-    isLoading: loadingAnnotations || loadingDrawings
+    isLoading: loadingAnnotations || loadingDrawings,
   };
 }

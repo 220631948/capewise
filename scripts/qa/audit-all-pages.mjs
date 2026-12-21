@@ -253,15 +253,23 @@ async function run() {
       console.log(`  ✔ PASS [0 console errors, 0 a11y violations]`);
     } else {
       results.summary.failedRoutes++;
-      console.log(`  ✖ FINDINGS: ${errorCount} errors/exceptions, ${a11yCount} a11y rules violated, ${routeResult.consoleWarnings.length} warnings`);
+      console.log(
+        `  ✖ FINDINGS: ${errorCount} errors/exceptions, ${a11yCount} a11y rules violated, ${routeResult.consoleWarnings.length} warnings`
+      );
       if (routeResult.consoleErrors.length > 0) {
-        routeResult.consoleErrors.slice(0, 3).forEach((e) => console.log(`     Console error: ${e.text}`));
+        routeResult.consoleErrors
+          .slice(0, 3)
+          .forEach((e) => console.log(`     Console error: ${e.text}`));
       }
       if (pageErrors.length > 0) {
         pageErrors.slice(0, 3).forEach((e) => console.log(`     Page exception: ${e}`));
       }
       if (routeResult.a11yViolations.length > 0) {
-        routeResult.a11yViolations.slice(0, 3).forEach((v) => console.log(`     A11y [${v.impact}]: ${v.id} (${v.description}) - ${v.nodes} nodes`));
+        routeResult.a11yViolations
+          .slice(0, 3)
+          .forEach((v) =>
+            console.log(`     A11y [${v.impact}]: ${v.id} (${v.description}) - ${v.nodes} nodes`)
+          );
       }
     }
 

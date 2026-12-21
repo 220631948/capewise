@@ -49,8 +49,10 @@ export function isWebGLAvailable(): boolean {
   try {
     const canvas = document.createElement('canvas');
     return !!(
-      window.WebGLRenderingContext && 
-      (canvas.getContext('webgl') || canvas.getContext('experimental-webgl') || canvas.getContext('webgl2'))
+      window.WebGLRenderingContext &&
+      (canvas.getContext('webgl') ||
+        canvas.getContext('experimental-webgl') ||
+        canvas.getContext('webgl2'))
     );
   } catch (e) {
     return false;

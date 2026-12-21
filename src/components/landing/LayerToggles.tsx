@@ -55,10 +55,10 @@
  *   - aria-checked stays boolean (never "mixed") for valid role="switch"
  * ============================================================
  */
-import React, { useMemo } from "react";
-import { Building2, LandPlot, Layers, Route } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import type { HeroCanvasBridge, LayerToggleId } from "./heroCanvasTypes";
+import React, { useMemo } from 'react';
+import { Building2, LandPlot, Layers, Route } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { HeroCanvasBridge, LayerToggleId } from './heroCanvasTypes';
 
 interface LayerToggleMeta {
   id: LayerToggleId;
@@ -67,10 +67,10 @@ interface LayerToggleMeta {
 }
 
 const LAYER_META: readonly LayerToggleMeta[] = [
-  { id: "buildings", label: "Buildings", Icon: Building2 },
-  { id: "parcels", label: "Parcels", Icon: LandPlot },
-  { id: "analysis", label: "Analysis", Icon: Layers },
-  { id: "flows", label: "Flows", Icon: Route },
+  { id: 'buildings', label: 'Buildings', Icon: Building2 },
+  { id: 'parcels', label: 'Parcels', Icon: LandPlot },
+  { id: 'analysis', label: 'Analysis', Icon: Layers },
+  { id: 'flows', label: 'Flows', Icon: Route },
 ];
 
 interface LayerTogglesProps {
@@ -86,18 +86,23 @@ export const LayerToggles: React.FC<LayerTogglesProps> = ({ bridge }) => {
         Icon,
         visible: bridge?.layers?.[id] ?? false,
       })),
-    [bridge],
+    [bridge]
   );
 
   const ready = bridge?.ready ?? false;
 
   return (
     <div className="relative w-56 overflow-hidden rounded-2xl border border-surface-700/80 bg-surface-900/95 p-2.5 shadow-2xl backdrop-blur-2xl">
-      <div className="pointer-events-none absolute right-0 top-0 h-24 w-24 rounded-full bg-primary-500/10 blur-3xl" aria-hidden="true" />
+      <div
+        className="pointer-events-none absolute right-0 top-0 h-24 w-24 rounded-full bg-primary-500/10 blur-3xl"
+        aria-hidden="true"
+      />
       <div className="relative z-10 flex items-center justify-between px-2 pb-2 pt-1">
-        <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-surface-300">Layers</div>
+        <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-surface-300">
+          Layers
+        </div>
         <span
-          className={`h-1.5 w-1.5 rounded-full ${ready ? "bg-state-success animate-pulse motion-reduce:animate-none" : "bg-surface-600"}`}
+          className={`h-1.5 w-1.5 rounded-full ${ready ? 'bg-state-success animate-pulse motion-reduce:animate-none' : 'bg-surface-600'}`}
           aria-hidden="true"
         />
       </div>
@@ -118,10 +123,10 @@ export const LayerToggles: React.FC<LayerTogglesProps> = ({ bridge }) => {
             </span>
             <span
               aria-hidden="true"
-              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ${visible ? "bg-primary-500" : "bg-surface-700"}`}
+              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ${visible ? 'bg-primary-500' : 'bg-surface-700'}`}
             >
               <span
-                className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-surface-50 shadow-sm transition-transform duration-200 ${visible ? "translate-x-4" : ""}`}
+                className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-surface-50 shadow-sm transition-transform duration-200 ${visible ? 'translate-x-4' : ''}`}
               />
             </span>
           </button>

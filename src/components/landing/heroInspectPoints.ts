@@ -67,48 +67,48 @@ export function isValidLngLat(lng: number, lat: number): boolean {
 
 export const HERO_INSPECT_POINTS: HeroInspectPoint[] = [
   {
-    id: "cbd-valuation-core",
-    label: "Valuation Core",
+    id: 'cbd-valuation-core',
+    label: 'Valuation Core',
     coordinates: [18.4241, -33.9249],
     zoom: 14.5,
     pitch: 60,
     bearing: -30,
-    heading: "Cape Town CBD — Valuation Density",
+    heading: 'Cape Town CBD — Valuation Density',
     body:
-      "Densest assessment cluster in the demonstration dataset. CapeWise lines up zoning, " +
-      "erf extent and municipal rate factors band by band, and states which source each " +
-      "figure came from so you can check it.",
-    stat: "FY2025",
+      'Densest assessment cluster in the demonstration dataset. CapeWise lines up zoning, ' +
+      'erf extent and municipal rate factors band by band, and states which source each ' +
+      'figure came from so you can check it.',
+    stat: 'FY2025',
     statLabel: "rate factors computed from this product's FY2025 band table — advisory",
   },
   {
-    id: "khayelitsha-corridor",
-    label: "Growth Corridor",
+    id: 'khayelitsha-corridor',
+    label: 'Growth Corridor',
     coordinates: [18.6674, -34.0403],
     zoom: 12.5,
     pitch: 55,
     bearing: 15,
-    heading: "Khayelitsha — Service-Delivery Corridor",
+    heading: 'Khayelitsha — Service-Delivery Corridor',
     body:
-      "Service-request hotspots are spatially binned alongside valuation growth pressure so " +
-      "maintenance debt is visible before it prices in. In this demonstration the hotspot " +
-      "points are sample data, not a live CoCT feed.",
-    stat: "C3",
-    statLabel: "sample hotspot layer · not live service data",
+      'Service-request hotspots are spatially binned alongside valuation growth pressure so ' +
+      'maintenance debt is visible before it prices in. In this demonstration the hotspot ' +
+      'points are sample data, not a live CoCT feed.',
+    stat: 'C3',
+    statLabel: 'sample hotspot layer · not live service data',
   },
   {
-    id: "coastal-belt",
-    label: "Zoning Coverage",
+    id: 'coastal-belt',
+    label: 'Zoning Coverage',
     coordinates: [18.3775, -33.9055],
     zoom: 12,
     pitch: 50,
     bearing: -75,
-    heading: "Coastal Belt — Zoning & Single-Residential Coverage",
+    heading: 'Coastal Belt — Zoning & Single-Residential Coverage',
     body:
-      "SR1-dominated littoral with flood and setback overlays. CapeWise surfaces scheme rules " +
-      "and rate estimates for one parcel in a single query. Overlays here are illustrative — " +
+      'SR1-dominated littoral with flood and setback overlays. CapeWise surfaces scheme rules ' +
+      'and rate estimates for one parcel in a single query. Overlays here are illustrative — ' +
       "confirm rights and constraints with the City's scheme.",
-    stat: "SR1",
-    statLabel: "illustrative zoning overlay · verify rights with CoCT",
+    stat: 'SR1',
+    statLabel: 'illustrative zoning overlay · verify rights with CoCT',
   },
 ];

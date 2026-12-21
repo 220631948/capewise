@@ -13,19 +13,16 @@
  */
 
 import type { FeatureCollection, Polygon } from 'geojson';
-import {
-  COCT_ENVIRONMENTAL_HAZARDS,
-} from '@/data/coctEnvironmentalHazards';
-import type {
-  HazardZoneFeature,
-  HazardZoneProperties,
-} from '@/types/environmentalHazard';
+import { COCT_ENVIRONMENTAL_HAZARDS } from '@/data/coctEnvironmentalHazards';
+import type { HazardZoneFeature, HazardZoneProperties } from '@/types/environmentalHazard';
 
 export class EnvironmentalHazardRepository {
   private static instance: EnvironmentalHazardRepository;
   private readonly data: FeatureCollection<Polygon, HazardZoneProperties>;
 
-  constructor(seedData: FeatureCollection<Polygon, HazardZoneProperties> = COCT_ENVIRONMENTAL_HAZARDS) {
+  constructor(
+    seedData: FeatureCollection<Polygon, HazardZoneProperties> = COCT_ENVIRONMENTAL_HAZARDS
+  ) {
     this.data = seedData;
   }
 

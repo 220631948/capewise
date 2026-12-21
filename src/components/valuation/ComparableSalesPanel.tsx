@@ -59,7 +59,7 @@ import {
   Calendar,
   MapPin,
   Check,
-  X
+  X,
 } from 'lucide-react';
 import { ComparableSale } from '@/types/valuation';
 import { filterAndRankComparables } from '@/services/valuationService';
@@ -88,7 +88,7 @@ const MOCK_CBD_SOUTHERN_SUBURBS_SALES: ComparableSale[] = [
     zoning: 'SR1',
     address: '12 Main Road, Retreat',
     erfNumber: '1042',
-    coordinates: [18.4735, -34.0510]
+    coordinates: [18.4735, -34.051],
   },
   {
     id: 'comp-2',
@@ -99,7 +99,7 @@ const MOCK_CBD_SOUTHERN_SUBURBS_SALES: ComparableSale[] = [
     zoning: 'SR1',
     address: '8 Station Road, Retreat',
     erfNumber: '988',
-    coordinates: [18.4740, -34.0530]
+    coordinates: [18.474, -34.053],
   },
   {
     id: 'comp-3',
@@ -110,7 +110,7 @@ const MOCK_CBD_SOUTHERN_SUBURBS_SALES: ComparableSale[] = [
     zoning: 'GB1',
     address: '44 Tokai Road, Retreat',
     erfNumber: '1105',
-    coordinates: [18.4715, -34.0545]
+    coordinates: [18.4715, -34.0545],
   },
   {
     id: 'comp-4',
@@ -121,7 +121,7 @@ const MOCK_CBD_SOUTHERN_SUBURBS_SALES: ComparableSale[] = [
     zoning: 'SR1',
     address: '3 Retreat Road, Retreat',
     erfNumber: '1015',
-    coordinates: [18.4760, -34.0490]
+    coordinates: [18.476, -34.049],
   },
   {
     id: 'comp-5',
@@ -132,8 +132,8 @@ const MOCK_CBD_SOUTHERN_SUBURBS_SALES: ComparableSale[] = [
     zoning: 'GR2',
     address: '99 Keyser River Drive',
     erfNumber: '1540',
-    coordinates: [18.4690, -34.0560]
-  }
+    coordinates: [18.469, -34.056],
+  },
 ];
 
 export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
@@ -144,7 +144,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   municipalValuationZar: propValuation,
   sampleSales = MOCK_CBD_SOUTHERN_SUBURBS_SALES,
   onSelectCandidate,
-  onClose
+  onClose,
 }) => {
   const { parcel } = useSiteReport();
 
@@ -162,12 +162,14 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     if (typeof parcel?.longitude === 'number' && typeof parcel?.latitude === 'number') {
       return [parcel.longitude, parcel.latitude];
     }
-    return [18.4735, -34.0510]; // Canonical Retreat default
+    return [18.4735, -34.051]; // Canonical Retreat default
   }, [propCoords, parcel]);
 
-  const resolvedAreaSqm = propArea ?? Number(parcel?.areaSqm ?? parcel?.properties?.['SHAPE.STArea()'] ?? 500);
+  const resolvedAreaSqm =
+    propArea ?? Number(parcel?.areaSqm ?? parcel?.properties?.['SHAPE.STArea()'] ?? 500);
   const resolvedZoning = propZoning ?? String(parcel?.zoning ?? parcel?.zoningCategory ?? 'SR1');
-  const resolvedValuation = propValuation ?? (typeof parcel?.lastValuation === 'number' ? parcel.lastValuation : 3100000);
+  const resolvedValuation =
+    propValuation ?? (typeof parcel?.lastValuation === 'number' ? parcel.lastValuation : 3100000);
 
   const [radiusMeters, setRadiusMeters] = useState<number>(1000);
   const [maxRecencyMonths, setMaxRecencyMonths] = useState<number | null>(24);
@@ -183,7 +185,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
       {
         radiusMeters,
         maxRecencyMonths,
-        sameZoningOnly
+        sameZoningOnly,
       }
     );
   }, [
@@ -194,7 +196,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     sampleSales,
     radiusMeters,
     maxRecencyMonths,
-    sameZoningOnly
+    sameZoningOnly,
   ]);
 
   const formatCurrency = (val: number | null) => {
@@ -202,7 +204,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     return new Intl.NumberFormat('en-ZA', {
       style: 'currency',
       currency: 'ZAR',
-      maximumFractionDigits: 0
+      maximumFractionDigits: 0,
     }).format(val);
   };
 
@@ -216,8 +218,8 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         new CustomEvent('map:center-on-feature', {
           detail: {
             center: sale.coordinates,
-            zoom: 17
-          }
+            zoom: 17,
+          },
         })
       );
     }
@@ -261,8 +263,8 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 analysis.confidenceCategory === 'High'
                   ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
                   : analysis.confidenceCategory === 'Moderate'
-                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-                  : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
+                    ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                    : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
               )}
             >
               {analysis.confidenceCategory} ({analysis.confidenceScore}%)
@@ -296,7 +298,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           {/* Radius Selector */}
           <div>
             <label className="block text-surface-500 dark:text-surface-400 mb-1">
-              Radius: <span className="font-semibold text-surface-800 dark:text-surface-200">{radiusMeters}m</span>
+              Radius:{' '}
+              <span className="font-semibold text-surface-800 dark:text-surface-200">
+                {radiusMeters}m
+              </span>
             </label>
             <input
               type="range"
@@ -315,7 +320,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             <label className="block text-surface-500 dark:text-surface-400 mb-1">Max Recency</label>
             <select
               value={maxRecencyMonths ?? 'all'}
-              onChange={(e) => setMaxRecencyMonths(e.target.value === 'all' ? null : Number(e.target.value))}
+              onChange={(e) =>
+                setMaxRecencyMonths(e.target.value === 'all' ? null : Number(e.target.value))
+              }
               className="w-full px-2 py-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-800 dark:text-surface-200 min-h-[36px]"
               aria-label="Transaction recency filter"
             >
@@ -369,9 +376,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <div className="text-base font-bold text-surface-900 dark:text-surface-100 mt-0.5">
             {formatCurrency(analysis.municipalValuationZar)}
           </div>
-          <div className="text-[11px] text-surface-500 mt-0.5">
-            Ref: FY2025 Statutory Valuation
-          </div>
+          <div className="text-[11px] text-surface-500 mt-0.5">Ref: FY2025 Statutory Valuation</div>
         </div>
 
         {/* Valuation Roll Variance */}
@@ -396,9 +401,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               <span className="text-base font-bold text-surface-400">N/A</span>
             )}
           </div>
-          <div className="text-[11px] text-surface-500 mt-0.5">
-            Market vs Municipal Roll
-          </div>
+          <div className="text-[11px] text-surface-500 mt-0.5">Market vs Municipal Roll</div>
         </div>
       </div>
 
@@ -412,7 +415,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         {analysis.comparables.length === 0 ? (
           <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-900 text-surface-500 text-xs flex flex-col items-center gap-1">
             <AlertCircle className="w-4 h-4 text-amber-500" />
-            <span>No comparable sales matched current filter options. Try expanding the radius or recency.</span>
+            <span>
+              No comparable sales matched current filter options. Try expanding the radius or
+              recency.
+            </span>
           </div>
         ) : (
           <div className="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">

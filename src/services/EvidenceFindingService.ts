@@ -48,12 +48,12 @@
  * ============================================================
  */
 
-import { 
-  VerifiedEvidenceItem, 
-  EvidenceType, 
-  SpatialFinding, 
-  ResearchBrief, 
-  ResearchQuestion
+import {
+  VerifiedEvidenceItem,
+  EvidenceType,
+  SpatialFinding,
+  ResearchBrief,
+  ResearchQuestion,
 } from '../types/evidence';
 import { LngLatTuple, ValuationMatrixResult } from '../types/spatial';
 import { SpatialComputationService } from './SpatialComputationService';
@@ -103,12 +103,12 @@ export class EvidenceFindingService {
         sourceCrs,
         capturedAt,
         collectorUid: params.collectorUid,
-        method: params.method
+        method: params.method,
       },
       rawPayload: params.rawPayload,
       verified: params.verified ?? true,
       verifiedAt: capturedAt,
-      verifierUid: params.collectorUid
+      verifierUid: params.collectorUid,
     };
   }
 
@@ -126,10 +126,25 @@ export class EvidenceFindingService {
       throw new Error('Cannot compile finding without verified evidence item.');
     }
 
-    const { valuationZar, taxableValueZar, monthlyPropertyRatesZar, totalMonthlyUtilityEstimateZar, band, isCommercial } = valuationMatrix;
+    const {
+      valuationZar,
+      taxableValueZar,
+      monthlyPropertyRatesZar,
+      totalMonthlyUtilityEstimateZar,
+      band,
+      isCommercial,
+    } = valuationMatrix;
 
-    const formattedValuation = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(valuationZar);
-    const formattedRates = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(monthlyPropertyRatesZar);
+    const formattedValuation = new Intl.NumberFormat('en-ZA', {
+      style: 'currency',
+      currency: 'ZAR',
+      maximumFractionDigits: 0,
+    }).format(valuationZar);
+    const formattedRates = new Intl.NumberFormat('en-ZA', {
+      style: 'currency',
+      currency: 'ZAR',
+      maximumFractionDigits: 0,
+    }).format(monthlyPropertyRatesZar);
 
     const finding: SpatialFinding = {
       id: `find-statutory-${propertyId}-${Date.now()}`,
@@ -143,22 +158,22 @@ export class EvidenceFindingService {
         inputParameters: {
           valuationZar,
           zoning: isCommercial ? 'Commercial' : 'Residential',
-          fiscalBand: band.id
+          fiscalBand: band.id,
         },
         outputMetrics: {
           taxableValueZar,
           monthlyPropertyRatesZar,
           totalMonthlyUtilityEstimateZar,
           fixedRefuseZar: band.fixedRefuseChargeZar,
-          fixedElectricityZar: band.fixedElectricityServiceZar
+          fixedElectricityZar: band.fixedElectricityServiceZar,
         },
-        valuationMatrix
+        valuationMatrix,
       },
       linkedEvidenceIds: [evidenceItem.id],
       confidenceScore: 1.0,
       severityOrImpact: isCommercial ? 'neutral' : 'positive',
       recommendation: `Verify valuation roll effective date against municipal fiscal year cycle.`,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     };
 
     if (tenantId) {
@@ -197,19 +212,22 @@ export class EvidenceFindingService {
         inputParameters: {
           centerCoordinates: center,
           radiusMeters,
-          radiusKm
+          radiusKm,
         },
         outputMetrics: {
           amenityCount,
           bufferGeometryType: bufferFeature.geometry.type,
-          coordinateRingCount: bufferFeature.geometry.coordinates?.[0]?.length || 0
-        }
+          coordinateRingCount: bufferFeature.geometry.coordinates?.[0]?.length || 0,
+        },
       },
       linkedEvidenceIds: [evidenceItem.id],
       confidenceScore: 0.95,
       severityOrImpact: amenityCount >= 3 ? 'positive' : 'advisory',
-      recommendation: amenityCount < 3 ? 'Consider supplementary infrastructure feasibility audit.' : 'Site satisfies standard urban density walkability criteria.',
-      createdAt: new Date().toISOString()
+      recommendation:
+        amenityCount < 3
+          ? 'Consider supplementary infrastructure feasibility audit.'
+          : 'Site satisfies standard urban density walkability criteria.',
+      createdAt: new Date().toISOString(),
     };
 
     if (tenantId) {
@@ -246,18 +264,18 @@ export class EvidenceFindingService {
         method: 'City of Cape Town DMS 2015 Development Rights Evaluation',
         inputParameters: {
           zoningCode,
-          parcelAreaM2
+          parcelAreaM2,
         },
         outputMetrics: {
           zoningCode,
-          parcelAreaM2
-        }
+          parcelAreaM2,
+        },
       },
       linkedEvidenceIds: [evidenceItem.id],
       confidenceScore: 1.0,
       severityOrImpact: 'positive',
       recommendation: `Confirm setback requirements and secondary dwelling conditions with local District Planning office.`,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     };
 
     if (tenantId) {
@@ -273,23 +291,23 @@ export class EvidenceFindingService {
    */
   static evaluateResearchBrief(brief: ResearchBrief, findings: SpatialFinding[]): ResearchBrief {
     const updatedQuestions = brief.questions.map((q: ResearchQuestion) => {
-      const matchingFindings = findings.filter(f => f.category === q.category);
+      const matchingFindings = findings.filter((f) => f.category === q.category);
       const isResolved = matchingFindings.length > 0;
-      const resolutionSummary = isResolved 
-        ? matchingFindings.map(f => f.summary).join(' ') 
+      const resolutionSummary = isResolved
+        ? matchingFindings.map((f) => f.summary).join(' ')
         : undefined;
 
       return {
         ...q,
         isResolved,
-        resolutionSummary
+        resolutionSummary,
       };
     });
 
     return {
       ...brief,
       questions: updatedQuestions,
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
     };
   }
 }

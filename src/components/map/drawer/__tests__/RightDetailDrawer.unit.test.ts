@@ -112,7 +112,10 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   test('5b. CANONICAL_DRAWER_TABS: every tab carries a label and a short label', () => {
     for (const t of CANONICAL_DRAWER_TABS) {
       assert.ok(typeof t.label === 'string' && t.label.length > 0, `tab ${t.id} missing label`);
-      assert.ok(typeof t.short === 'string' && t.short.length > 0, `tab ${t.id} missing short label`);
+      assert.ok(
+        typeof t.short === 'string' && t.short.length > 0,
+        `tab ${t.id} missing short label`
+      );
     }
   });
 

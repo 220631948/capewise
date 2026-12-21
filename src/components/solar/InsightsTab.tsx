@@ -27,8 +27,30 @@
  */
 
 import React, { useState } from 'react';
-import { Sun, Zap, FileText, Shield, TrendingUp, Download, Lock, Loader2, Compass } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
+import {
+  Sun,
+  Zap,
+  FileText,
+  Shield,
+  TrendingUp,
+  Download,
+  Lock,
+  Loader2,
+  Compass,
+} from 'lucide-react';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Badge,
+  Button,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from '@/components/ui';
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 
 type Distributor = 'coct' | 'eskom' | 'both';
@@ -84,7 +106,9 @@ export const InsightsTab: React.FC = () => {
           <div className="flex items-start gap-3">
             <Lock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="flex-1">
-              <p className="text-sm text-surface-800 font-medium">Sealed reports require entitlement (FEAT-COMM-001)</p>
+              <p className="text-sm text-surface-800 font-medium">
+                Sealed reports require entitlement (FEAT-COMM-001)
+              </p>
               <p className="text-xs text-surface-600 mt-1">
                 Plain reports are free. Sealed reports consume one entitlement credit and bind the
                 evidence manifest (bytes) via SHA-256 seal. Entitlement integration pending
@@ -98,60 +122,86 @@ export const InsightsTab: React.FC = () => {
       {/* Assessment Configuration */}
       <Card className="bg-surface-100 border-surface-200 shadow-sm">
         <CardHeader>
-          <CardTitle className="text-lg text-surface-900 font-bold">Assessment Configuration</CardTitle>
+          <CardTitle className="text-lg text-surface-900 font-bold">
+            Assessment Configuration
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">System Size (kWp)</label>
+              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                System Size (kWp)
+              </label>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
                   value={config.systemKwp}
-                  onChange={(e) => setConfig({ ...config, systemKwp: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) =>
+                    setConfig({ ...config, systemKwp: Math.max(0, Number(e.target.value) || 0) })
+                  }
                   className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">kWp</span>
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Battery (kWh)</label>
+              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Battery (kWh)
+              </label>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
                   value={config.batteryKwh}
-                  onChange={(e) => setConfig({ ...config, batteryKwh: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) =>
+                    setConfig({ ...config, batteryKwh: Math.max(0, Number(e.target.value) || 0) })
+                  }
                   className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">kWh</span>
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Azimuth (°)</label>
+              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Azimuth (°)
+              </label>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
                   value={config.azimuth}
-                  onChange={(e) => setConfig({ ...config, azimuth: Math.max(0, Math.min(360, Number(e.target.value) || 0)) })}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      azimuth: Math.max(0, Math.min(360, Number(e.target.value) || 0)),
+                    })
+                  }
                   className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">0 = North</span>
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Tilt (°)</label>
+              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Tilt (°)
+              </label>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
                   value={config.tilt}
-                  onChange={(e) => setConfig({ ...config, tilt: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      tilt: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
+                    })
+                  }
                   className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">0 = flat</span>
               </div>
             </div>
             <div className="space-y-2 flex flex-col justify-end">
-              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Distributor</label>
+              <label className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Distributor
+              </label>
               <div className="flex gap-2">
                 {(['coct', 'eskom', 'both'] as const).map((d) => (
                   <Button
@@ -198,7 +248,9 @@ export const InsightsTab: React.FC = () => {
         <Card className="bg-surface-100 border-surface-200 shadow-sm">
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle className="text-lg text-surface-900 font-bold">Assessment {assessmentId}</CardTitle>
+              <CardTitle className="text-lg text-surface-900 font-bold">
+                Assessment {assessmentId}
+              </CardTitle>
               <Badge variant={running ? 'default' : 'outline'} className="text-xs">
                 {running ? 'Running…' : 'Completed'}
               </Badge>
@@ -245,13 +297,25 @@ export const InsightsTab: React.FC = () => {
       {resultsReady && (
         <Tabs defaultValue={activeSubTab} className="w-full">
           <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
-            <TabsTrigger value="results" onClick={() => setActiveSubTab('results')} className="text-xs font-medium">
+            <TabsTrigger
+              value="results"
+              onClick={() => setActiveSubTab('results')}
+              className="text-xs font-medium"
+            >
               <TrendingUp className="h-3 w-3 mr-1" /> Results
             </TabsTrigger>
-            <TabsTrigger value="trends" onClick={() => setActiveSubTab('trends')} className="text-xs font-medium">
+            <TabsTrigger
+              value="trends"
+              onClick={() => setActiveSubTab('trends')}
+              className="text-xs font-medium"
+            >
               <Compass className="h-3 w-3 mr-1" /> Trends
             </TabsTrigger>
-            <TabsTrigger value="reports" onClick={() => setActiveSubTab('reports')} className="text-xs font-medium">
+            <TabsTrigger
+              value="reports"
+              onClick={() => setActiveSubTab('reports')}
+              className="text-xs font-medium"
+            >
               <Download className="h-3 w-3 mr-1" /> Reports
             </TabsTrigger>
           </TabsList>
@@ -262,24 +326,41 @@ export const InsightsTab: React.FC = () => {
               <Card className="bg-surface-100 border-surface-200 shadow-sm">
                 <CardHeader className="flex items-center justify-between">
                   <div>
-                    <CardTitle className="text-sm text-surface-900 font-bold">City of Cape Town</CardTitle>
-                    <CardDescription className="text-[10px] text-surface-500">CoCT tariff · TOU</CardDescription>
+                    <CardTitle className="text-sm text-surface-900 font-bold">
+                      City of Cape Town
+                    </CardTitle>
+                    <CardDescription className="text-[10px] text-surface-500">
+                      CoCT tariff · TOU
+                    </CardDescription>
                   </div>
-                  <Badge variant="outline" className="text-xs border-primary-500 text-primary-600 bg-primary-50/50">Causal Primary</Badge>
+                  <Badge
+                    variant="outline"
+                    className="text-xs border-primary-500 text-primary-600 bg-primary-50/50"
+                  >
+                    Causal Primary
+                  </Badge>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 text-center">
-                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Annual Yield</div>
-                      <div className="text-lg font-bold text-surface-900 font-mono">8,420 kWh/yr</div>
+                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">
+                        Annual Yield
+                      </div>
+                      <div className="text-lg font-bold text-surface-900 font-mono">
+                        8,420 kWh/yr
+                      </div>
                     </div>
                     <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 text-center">
-                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Payback Period</div>
+                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">
+                        Payback Period
+                      </div>
                       <div className="text-lg font-bold text-surface-900 font-mono">6.2 yrs</div>
                     </div>
                   </div>
                   <div className="p-3 bg-surface-100 rounded-lg border border-surface-200">
-                    <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold mb-2">Two-Branch Diff</div>
+                    <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold mb-2">
+                      Two-Branch Diff
+                    </div>
                     <div className="flex justify-between text-xs text-surface-600 mb-1">
                       <span>Self-Consumption</span>
                       <span className="font-bold text-surface-900">68%</span>
@@ -295,7 +376,11 @@ export const InsightsTab: React.FC = () => {
                   </div>
                   <div className="mt-2 flex items-center gap-2 text-[10px]">
                     <ProvenanceBadge status="SOURCE-BACKED" citation="PVGIS TMY + Astronomy core" />
-                    <ProvenanceBadge status="LIVE" citation="CoCT tariff annexure" className="ml-2" />
+                    <ProvenanceBadge
+                      status="LIVE"
+                      citation="CoCT tariff annexure"
+                      className="ml-2"
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -305,23 +390,38 @@ export const InsightsTab: React.FC = () => {
                 <CardHeader className="flex items-center justify-between">
                   <div>
                     <CardTitle className="text-sm text-surface-900 font-bold">Eskom</CardTitle>
-                    <CardDescription className="text-[10px] text-surface-500">Eskom tariff · Megaflex</CardDescription>
+                    <CardDescription className="text-[10px] text-surface-500">
+                      Eskom tariff · Megaflex
+                    </CardDescription>
                   </div>
-                  <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-600 bg-emerald-50/50">Ceiling Secondary</Badge>
+                  <Badge
+                    variant="outline"
+                    className="text-xs border-emerald-500 text-emerald-600 bg-emerald-50/50"
+                  >
+                    Ceiling Secondary
+                  </Badge>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 text-center">
-                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Annual Yield</div>
-                      <div className="text-lg font-bold text-surface-900 font-mono">8,420 kWh/yr</div>
+                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">
+                        Annual Yield
+                      </div>
+                      <div className="text-lg font-bold text-surface-900 font-mono">
+                        8,420 kWh/yr
+                      </div>
                     </div>
                     <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 text-center">
-                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Payback Period</div>
+                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">
+                        Payback Period
+                      </div>
                       <div className="text-lg font-bold text-surface-900 font-mono">7.1 yrs</div>
                     </div>
                   </div>
                   <div className="p-3 bg-surface-100 rounded-lg border border-surface-200">
-                    <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold mb-2">Two-Branch Diff</div>
+                    <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold mb-2">
+                      Two-Branch Diff
+                    </div>
                     <div className="flex justify-between text-xs text-surface-600 mb-1">
                       <span>Self-Consumption</span>
                       <span className="font-bold text-surface-900">64%</span>
@@ -338,12 +438,18 @@ export const InsightsTab: React.FC = () => {
                   <div className="mt-2 p-2 bg-amber-50 border border-amber-100 rounded-lg">
                     <div className="flex items-center gap-2 text-xs">
                       <span className="text-amber-600 font-bold">⚠</span>
-                      <span className="text-amber-700">Eskom tariff applied — never CoCT values for this branch (D-24)</span>
+                      <span className="text-amber-700">
+                        Eskom tariff applied — never CoCT values for this branch (D-24)
+                      </span>
                     </div>
                   </div>
                   <div className="mt-2 flex items-center gap-2 text-[10px]">
                     <ProvenanceBadge status="SOURCE-BACKED" citation="PVGIS TMY + Astronomy core" />
-                    <ProvenanceBadge status="LIVE" citation="Eskom tariff schedule" className="ml-2" />
+                    <ProvenanceBadge
+                      status="LIVE"
+                      citation="Eskom tariff schedule"
+                      className="ml-2"
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -356,8 +462,12 @@ export const InsightsTab: React.FC = () => {
                   <Compass className="h-3 w-3" />
                   <span className="font-medium text-surface-700">Perfect-foresight ceiling:</span>
                   <span className="text-surface-900 font-semibold">R 16,200/yr</span>
-                  <span>vs causal band {config.distributor === 'both' ? 'R 12,400–14,850/yr' : ''}</span>
-                  <span className="ml-auto text-[9px] italic">Ceiling shown as secondary — never headline (D-22/D-23)</span>
+                  <span>
+                    vs causal band {config.distributor === 'both' ? 'R 12,400–14,850/yr' : ''}
+                  </span>
+                  <span className="ml-auto text-[9px] italic">
+                    Ceiling shown as secondary — never headline (D-22/D-23)
+                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -367,8 +477,12 @@ export const InsightsTab: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Card className="bg-surface-100 border-surface-200 shadow-sm">
                 <CardHeader>
-                  <CardTitle className="text-sm text-surface-900 font-bold">Suburb Adoption Heatmap</CardTitle>
-                  <CardDescription className="text-[10px] text-surface-500">Deeds + building plans · nightly batch</CardDescription>
+                  <CardTitle className="text-sm text-surface-900 font-bold">
+                    Suburb Adoption Heatmap
+                  </CardTitle>
+                  <CardDescription className="text-[10px] text-surface-500">
+                    Deeds + building plans · nightly batch
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="h-48 bg-surface-200/40 rounded-lg border border-surface-200 flex items-center justify-center text-surface-500 text-sm">
                   Trend chart — pre-aggregated nightly tiles (OQ4 decision pending)
@@ -376,8 +490,12 @@ export const InsightsTab: React.FC = () => {
               </Card>
               <Card className="bg-surface-100 border-surface-200 shadow-sm">
                 <CardHeader>
-                  <CardTitle className="text-sm text-surface-900 font-bold">Tariff ROI Trajectory</CardTitle>
-                  <CardDescription className="text-[10px] text-surface-500">Escalation × NPV sensitivity</CardDescription>
+                  <CardTitle className="text-sm text-surface-900 font-bold">
+                    Tariff ROI Trajectory
+                  </CardTitle>
+                  <CardDescription className="text-[10px] text-surface-500">
+                    Escalation × NPV sensitivity
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="h-48 bg-surface-200/40 rounded-lg border border-surface-200 flex items-center justify-center text-surface-500 text-sm">
                   3×3 sensitivity matrix — tariff escalation × capex multiplier
@@ -391,10 +509,19 @@ export const InsightsTab: React.FC = () => {
               <Card className="bg-surface-100 border-surface-200 shadow-sm">
                 <CardHeader className="flex items-center justify-between">
                   <div>
-                    <CardTitle className="text-sm text-surface-900 font-bold">Plain Report</CardTitle>
-                    <CardDescription className="text-[10px] text-surface-500">Free · downloadable PDF</CardDescription>
+                    <CardTitle className="text-sm text-surface-900 font-bold">
+                      Plain Report
+                    </CardTitle>
+                    <CardDescription className="text-[10px] text-surface-500">
+                      Free · downloadable PDF
+                    </CardDescription>
                   </div>
-                  <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200">Free</Badge>
+                  <Badge
+                    variant="outline"
+                    className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200"
+                  >
+                    Free
+                  </Badge>
                 </CardHeader>
                 <CardContent>
                   <p className="text-xs text-surface-600 mb-3">
@@ -411,10 +538,19 @@ export const InsightsTab: React.FC = () => {
               <Card className="bg-surface-100 border-surface-200 shadow-sm">
                 <CardHeader className="flex items-center justify-between">
                   <div>
-                    <CardTitle className="text-sm text-surface-900 font-bold">Sealed Report</CardTitle>
-                    <CardDescription className="text-[10px] text-surface-500">Paid · entitlement-gated</CardDescription>
+                    <CardTitle className="text-sm text-surface-900 font-bold">
+                      Sealed Report
+                    </CardTitle>
+                    <CardDescription className="text-[10px] text-surface-500">
+                      Paid · entitlement-gated
+                    </CardDescription>
                   </div>
-                  <Badge variant="outline" className="text-xs bg-surface-100 text-surface-500 border-surface-200">Paid</Badge>
+                  <Badge
+                    variant="outline"
+                    className="text-xs bg-surface-100 text-surface-500 border-surface-200"
+                  >
+                    Paid
+                  </Badge>
                 </CardHeader>
                 <CardContent>
                   <p className="text-xs text-surface-600 mb-3">

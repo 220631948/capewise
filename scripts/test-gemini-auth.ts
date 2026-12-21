@@ -75,46 +75,49 @@ function runGeminiAuthTests(): void {
 
   // ---- 1. Server gates chat AND insights with verifyIdToken + 401 ----
   const gateBlock = server.match(
-    /if\s*\(\s*action\s*===\s*'chat'\s*\|\|\s*action\s*===\s*'insights'\s*\)\s*\{[\s\S]*?verifyIdToken[\s\S]*?\n\s*\}/,
+    /if\s*\(\s*action\s*===\s*'chat'\s*\|\|\s*action\s*===\s*'insights'\s*\)\s*\{[\s\S]*?verifyIdToken[\s\S]*?\n\s*\}/
   );
   assert(!!gateBlock, 'server gates chat AND insights behind one token-gate block');
   assert(
     !!gateBlock && gateBlock[0].includes('401'),
-    'server gate returns HTTP 401 on missing/invalid token',
+    'server gate returns HTTP 401 on missing/invalid token'
   );
   assert(
     !!gateBlock && gateBlock[0].includes('verifyIdToken'),
-    'server gate calls verifyIdToken (not just header presence)',
+    'server gate calls verifyIdToken (not just header presence)'
   );
   assert(
     !!gateBlock && gateBlock[0].includes('Bearer '),
-    'server gate reads the Authorization Bearer token',
+    'server gate reads the Authorization Bearer token'
   );
 
   // ---- 2. Gate order: AFTER input validation, BEFORE any model call ----
-  const validationIdx = server.indexOf("Message required as string <= 4000 chars.");
-  const gateIdx = server.indexOf("ID-gate expensive chat/insights actions");
+  const validationIdx = server.indexOf('Message required as string <= 4000 chars.');
+  const gateIdx = server.indexOf('ID-gate expensive chat/insights actions');
   const modelCallIdx = server.indexOf('ai.models.generateContent');
   assert(
-    validationIdx !== -1 && gateIdx !== -1 && modelCallIdx !== -1 &&
-      validationIdx < gateIdx && gateIdx < modelCallIdx,
+    validationIdx !== -1 &&
+      gateIdx !== -1 &&
+      modelCallIdx !== -1 &&
+      validationIdx < gateIdx &&
+      gateIdx < modelCallIdx,
     'gate order: input validation < chat/insights gate < first model call',
-    `validation@${validationIdx} gate@${gateIdx} model@${modelCallIdx}`,
+    `validation@${validationIdx} gate@${gateIdx} model@${modelCallIdx}`
   );
 
   // ---- 3. parseQuery stays public (no gate) ----
   const parseQuerySection = server.slice(
     server.indexOf("app.post('/api/gemini'"),
-    server.indexOf("else if (action === 'areaSummary')"),
+    server.indexOf("else if (action === 'areaSummary')")
   );
-  const parseQueryGated = /action\s*===\s*'parseQuery'[\s\S]{0,400}?verifyIdToken/.test(
-    parseQuerySection,
-  ) || /parseQuery[\s\S]{0,200}?401/.test(parseQuerySection);
+  const parseQueryGated =
+    /action\s*===\s*'parseQuery'[\s\S]{0,400}?verifyIdToken/.test(parseQuerySection) ||
+    /parseQuery[\s\S]{0,200}?401/.test(parseQuerySection);
   assert(!parseQueryGated, 'parseQuery has no token gate (public by ledger ruling)');
   assert(
     service.includes("action: 'parseQuery'") &&
       !service.match(/parseSpatialQuery[\s\S]{0,800}?Authorization/),
-    'geminiService.parseSpatialQuery sends no Authorization header',
+    'geminiService.parseSpatialQuery sends no Authorization header'
   );
 
   // ---- 4. geminiService forwards Authorization on chat/insights paths ----
@@ -122,43 +125,40 @@ function runGeminiAuthTests(): void {
   assert(authSends >= 1, `geminiService builds Authorization headers (found ${authSends})`);
   assert(
     service.includes('authHeaders(idToken)') || service.includes('Authorization'),
-    'geminiService attaches Bearer on streamMarketChat proxy path',
+    'geminiService attaches Bearer on streamMarketChat proxy path'
   );
-  assert(
-    service.includes('getIdToken'),
-    'geminiService resolves the Firebase ID token via auth',
-  );
+  assert(service.includes('getIdToken'), 'geminiService resolves the Firebase ID token via auth');
 
   // ---- 5. Guest/401 fallbacks (never a crash) ----
   assert(
     service.includes('streamLocalMarketChat(query, viewportStats') &&
       service.includes('response.status === 401'),
-    'streamMarketChat degrades guests/401 to streamLocalMarketChat',
+    'streamMarketChat degrades guests/401 to streamLocalMarketChat'
   );
   assert(
     service.includes('[GeminiService] Unauthenticated insights request') ||
       (service.includes('response.status === 401') &&
         service.includes('streamLocalParcelInsights(parcel, context)')),
-    'streamParcelInsights routes 401 to the local deterministic fallback',
+    'streamParcelInsights routes 401 to the local deterministic fallback'
   );
   assert(
     service.includes('if (!idToken) return null') &&
       service.includes('if (response.status === 401) return null'),
-    'generateText/generateAdvancedReport return null for guests/401',
+    'generateText/generateAdvancedReport return null for guests/401'
   );
 
   // ---- 6. Direct-fetch callers forward the token too ----
   assert(
     zoningPanel.includes('Authorization') && zoningPanel.includes('Bearer '),
-    'AIZoningPanel sends Authorization Bearer on its insights fetch',
+    'AIZoningPanel sends Authorization Bearer on its insights fetch'
   );
   assert(
     zoningPanel.includes('response.status === 401'),
-    'AIZoningPanel routes 401 to the existing error UI',
+    'AIZoningPanel routes 401 to the existing error UI'
   );
   assert(
     verifyPage.includes('Authorization') && verifyPage.includes('Bearer '),
-    'FeatureVerificationPage sends Authorization Bearer on its insights fetch',
+    'FeatureVerificationPage sends Authorization Bearer on its insights fetch'
   );
 
   // ---- 7. No tokens logged or embedded in URLs ----
@@ -168,7 +168,7 @@ function runGeminiAuthTests(): void {
   ] as const) {
     assert(
       !/console\.(log|warn|error|info)\([^)]*idToken[^)]*\)/.test(src),
-      `${name}: ID token never written to console logs`,
+      `${name}: ID token never written to console logs`
     );
   }
 

@@ -44,10 +44,29 @@ import { JSDOM } from 'jsdom';
 
 const DEFAULT_ROOT = 'docs';
 const DIAGRAM_KEYWORDS = new Set([
-  'graph', 'flowchart', 'sequencediagram', 'classdiagram', 'statediagram',
-  'statediagram-v2', 'erdiagram', 'journey', 'gantt', 'pie', 'mindmap',
-  'block', 'block-beta', 'requirement', 'xychart', 'architecture', 'packet',
-  'gitgraph', 'c4', 'timeline', 'zenuml', 'sankey', 'xychart',
+  'graph',
+  'flowchart',
+  'sequencediagram',
+  'classdiagram',
+  'statediagram',
+  'statediagram-v2',
+  'erdiagram',
+  'journey',
+  'gantt',
+  'pie',
+  'mindmap',
+  'block',
+  'block-beta',
+  'requirement',
+  'xychart',
+  'architecture',
+  'packet',
+  'gitgraph',
+  'c4',
+  'timeline',
+  'zenuml',
+  'sankey',
+  'xychart',
 ]);
 
 let failures = 0;
@@ -149,7 +168,9 @@ async function verifyFile(file, mermaid) {
           // warning here must never be mistaken for a syntax pass.
           equipped = false;
           warns++;
-          console.log(`    [warn] ${file}:${block.line} DOMPurify headless env — block NOT syntax-validated: ${msg.split('\n')[0]}`);
+          console.log(
+            `    [warn] ${file}:${block.line} DOMPurify headless env — block NOT syntax-validated: ${msg.split('\n')[0]}`
+          );
         } else {
           problems.push(`mermaid parse error: ${msg.split('\n')[0]}`);
         }
@@ -212,10 +233,16 @@ async function runSelfTest(mermaid) {
   let bad = 0;
   for (const [expectValid, name, txt] of SELF_TEST) {
     let valid = true;
-    try { await mermaid.parse(txt); } catch { valid = false; }
+    try {
+      await mermaid.parse(txt);
+    } catch {
+      valid = false;
+    }
     const pass = valid === expectValid;
     if (!pass) bad++;
-    console.log(`  [${pass ? 'PASS' : 'FAIL'}] ${name}${pass ? '' : ` (expected ${expectValid ? 'valid' : 'invalid'}, got ${valid ? 'valid' : 'invalid'})`}`);
+    console.log(
+      `  [${pass ? 'PASS' : 'FAIL'}] ${name}${pass ? '' : ` (expected ${expectValid ? 'valid' : 'invalid'}, got ${valid ? 'valid' : 'invalid'})`}`
+    );
   }
   console.log(`\n  self-test: ${SELF_TEST.length - bad}/${SELF_TEST.length} cases correct`);
   return bad === 0;

@@ -88,7 +88,7 @@ const DEFAULT_SESSION_STATE: MapSessionState = {
   pitch: 0,
   bearing: 0,
   activeLayers: ['erf_boundaries', 'zoning_dms'],
-  baseMap: 'hybrid'
+  baseMap: 'hybrid',
 };
 
 export function migrateLegacyLayerId(id: string): string {
@@ -122,8 +122,10 @@ export function getSavedMapSessionState(): MapSessionState {
         zoom: parsed.zoom,
         pitch: typeof parsed.pitch === 'number' ? parsed.pitch : 0,
         bearing: typeof parsed.bearing === 'number' ? parsed.bearing : 0,
-        activeLayers: Array.from(new Set((parsed.activeLayers as string[]).map(migrateLegacyLayerId))),
-        baseMap: parsed.baseMap || 'hybrid'
+        activeLayers: Array.from(
+          new Set((parsed.activeLayers as string[]).map(migrateLegacyLayerId))
+        ),
+        baseMap: parsed.baseMap || 'hybrid',
       };
     }
   } catch (err) {
@@ -143,16 +145,15 @@ export function clearAllMapLocalState(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
     // Remove all UID-scoped layer preference caches
-    const keysToRemove = Object.keys(localStorage)
-      .filter(k => k.startsWith('capewise_layer_prefs_'));
-    keysToRemove.forEach(k => localStorage.removeItem(k));
+    const keysToRemove = Object.keys(localStorage).filter((k) =>
+      k.startsWith('capewise_layer_prefs_')
+    );
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
   } catch (err) {
     console.warn('clearAllMapLocalState localStorage failed:', err);
   }
   // Clear IndexedDB stores (best-effort async — not awaited on logout)
-  clearAllLocalPreferences().catch(err =>
-    console.warn('clearAllMapLocalState IDB failed:', err)
-  );
+  clearAllLocalPreferences().catch((err) => console.warn('clearAllMapLocalState IDB failed:', err));
 }
 
 export interface UseMapSessionPersistenceOptions {
@@ -186,7 +187,9 @@ export function useMapSessionPersistence(
         const sanitizedState = {
           ...debouncedState,
           schemaVersion: SCHEMA_VERSION,
-          activeLayers: Array.from(new Set((debouncedState.activeLayers || []).map(migrateLegacyLayerId)))
+          activeLayers: Array.from(
+            new Set((debouncedState.activeLayers || []).map(migrateLegacyLayerId))
+          ),
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizedState));
       } catch (err) {

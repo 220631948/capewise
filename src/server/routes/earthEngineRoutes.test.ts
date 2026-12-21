@@ -71,7 +71,7 @@ function mountApp() {
   app.get('/api/earth-engine/catalog', createEarthEngineCatalogHandler());
   app.get(
     ['/api/earth-engine/tiles/:layerOrYear/:z/:x/:y', '/api/earth-engine/tiles/:layerId/:z/:x/:y'],
-    createEarthEngineTileHandler(),
+    createEarthEngineTileHandler()
   );
   return app;
 }
@@ -149,7 +149,10 @@ test('status reports unconfigured when neither credential is present', async () 
     'srtm-elevation',
     'landsat-annual',
   ]);
-  assert.equal(body.setupGuide, 'https://developers.google.com/earth-engine/guides/service_account');
+  assert.equal(
+    body.setupGuide,
+    'https://developers.google.com/earth-engine/guides/service_account'
+  );
 });
 
 test('status reports configured on the API key alone', async () => {
@@ -182,7 +185,7 @@ test('status never leaks the credential value it inspected', async () => {
   const raw = await (await client('/api/earth-engine/status')).text();
   assert.ok(
     !raw.includes('EE-API-SECRET-abcdef123456'),
-    'the status handler must report presence, never the key itself',
+    'the status handler must report presence, never the key itself'
   );
 });
 
@@ -197,12 +200,10 @@ test('catalog serves the four documented datasets with unchanged metadata', asyn
   const res = await client('/api/earth-engine/catalog');
   assert.equal(res.status, 200);
   const body: any = await res.json();
-  assert.deepEqual(body.catalog.map((d: any) => d.id), [
-    'sentinel2-ndvi',
-    'dynamic-world-landcover',
-    'srtm-elevation',
-    'landsat-annual',
-  ]);
+  assert.deepEqual(
+    body.catalog.map((d: any) => d.id),
+    ['sentinel2-ndvi', 'dynamic-world-landcover', 'srtm-elevation', 'landsat-annual']
+  );
 
   const [ndvi, dw, srtm, landsat] = body.catalog;
   assert.equal(ndvi.resolutionMeters, 10);
@@ -248,7 +249,7 @@ test('tiles resolves a four-digit year to the landsat annual map id', async () =
   assert.equal(res.status, 200);
   assert.equal(
     calls[0],
-    'https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/landsat-annual-2021/tiles/12/2000/1300?key=TEST-EE-KEY',
+    'https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/landsat-annual-2021/tiles/12/2000/1300?key=TEST-EE-KEY'
   );
 });
 
@@ -283,7 +284,11 @@ test('tiles returns the upstream bytes as image/png with a one-day cache', async
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'image/png');
   assert.equal(res.headers.get('cache-control'), 'public, max-age=86400');
-  assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], png, 'tile bytes must pass through unaltered');
+  assert.deepEqual(
+    [...new Uint8Array(await res.arrayBuffer())],
+    png,
+    'tile bytes must pass through unaltered'
+  );
 });
 
 test('tiles converts an upstream failure into a 500 naming the EE status', async () => {
@@ -326,10 +331,14 @@ test('tile handler falls back to layerId when the route binds that param name', 
   try {
     const calls = stubHandlerFetch();
     const res = await realFetch(
-      `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/earth-engine/tiles/sentinel2-ndvi/9/8/7`,
+      `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/earth-engine/tiles/sentinel2-ndvi/9/8/7`
     );
     assert.equal(res.status, 200);
-    assert.match(calls[0], /\/maps\/sentinel2-ndvi\/tiles\/9\/8\/7\?key=TEST-EE-KEY$/, 'layerId must resolve like layerOrYear');
+    assert.match(
+      calls[0],
+      /\/maps\/sentinel2-ndvi\/tiles\/9\/8\/7\?key=TEST-EE-KEY$/,
+      'layerId must resolve like layerOrYear'
+    );
   } finally {
     srv.close();
   }

@@ -42,10 +42,7 @@ import { PDFDocument, PDFRawStream } from 'pdf-lib';
 
 import * as complianceFlags from '../src/config/complianceFlags';
 import { calculateRentalEstimate } from '../src/services/rentalService';
-import {
-  calculatePropertyRisk,
-  evaluateFloodAndWaterTableRisk,
-} from '../src/services/riskService';
+import { calculatePropertyRisk, evaluateFloodAndWaterTableRisk } from '../src/services/riskService';
 import * as riskPanelModule from '../src/components/risk/PropertyRiskPanel';
 import { CommercialSnapshotCheckoutModal } from '../src/components/commercial/CommercialSnapshotCheckoutModal';
 
@@ -95,24 +92,42 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
 
   it('TC-1A-2: Static Sea Point SAMPLE PDF is valid multi-page PDF with decompressed redaction & 2026_27_POST_SAPOA rates', async () => {
     const samplePdfPath = path.join(REPO_ROOT, 'public/samples/capewise-sample-sea-point.pdf');
-    assert.ok(fs.existsSync(samplePdfPath), 'public/samples/capewise-sample-sea-point.pdf must exist');
+    assert.ok(
+      fs.existsSync(samplePdfPath),
+      'public/samples/capewise-sample-sea-point.pdf must exist'
+    );
 
     const pdfBytes = fs.readFileSync(samplePdfPath);
     assert.ok(pdfBytes.length >= 3000 && pdfBytes.length <= 250000);
     assert.strictEqual(pdfBytes.subarray(0, 5).toString('utf-8'), '%PDF-');
 
     const loadedDoc = await PDFDocument.load(pdfBytes);
-    assert.ok(loadedDoc.getPageCount() >= 2, 'Sample PDF must preview both Tier 1 & Tier 2 across >= 2 pages');
+    assert.ok(
+      loadedDoc.getPageCount() >= 2,
+      'Sample PDF must preview both Tier 1 & Tier 2 across >= 2 pages'
+    );
 
     const metaText = `${loadedDoc.getTitle() ?? ''} ${loadedDoc.getSubject() ?? ''} ${loadedDoc.getKeywords() ?? ''}`;
     assert.ok(metaText.includes('SAMPLE'), 'Metadata must clearly label SAMPLE');
     assert.ok(metaText.includes('2026_27_POST_SAPOA'), 'Metadata must stamp 2026_27_POST_SAPOA');
 
     const decodedStreams = extractDecompressedPdfText(loadedDoc);
-    assert.ok(decodedStreams.includes('ERF 0000-SAMPLE'), 'Decoded stream must display synthetic ERF 0000-SAMPLE');
-    assert.ok(decodedStreams.includes('REDACTED'), 'Decoded stream must mark owner identity REDACTED');
-    assert.ok(decodedStreams.includes('0.00701'), 'Decoded stream must include verified residential factor 0.00701');
-    assert.ok(decodedStreams.includes('620,000') || decodedStreams.includes('620000'), 'Decoded stream must include R620,000 reduction');
+    assert.ok(
+      decodedStreams.includes('ERF 0000-SAMPLE'),
+      'Decoded stream must display synthetic ERF 0000-SAMPLE'
+    );
+    assert.ok(
+      decodedStreams.includes('REDACTED'),
+      'Decoded stream must mark owner identity REDACTED'
+    );
+    assert.ok(
+      decodedStreams.includes('0.00701'),
+      'Decoded stream must include verified residential factor 0.00701'
+    );
+    assert.ok(
+      decodedStreams.includes('620,000') || decodedStreams.includes('620000'),
+      'Decoded stream must include R620,000 reduction'
+    );
     assert.ok(!/NO PI\s*[—-]\s*POPIA Safe/i.test(decodedStreams));
     assert.ok(!/Safe to Share with Banks/i.test(decodedStreams));
   });
@@ -165,12 +180,15 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
       const modalHtml = container.innerHTML;
       assert.ok(modalHtml.includes('/samples/capewise-sample-sea-point.pdf'));
       assert.ok(modalHtml.includes('R199') && modalHtml.includes('R450'));
-      assert.ok(modalHtml.includes('dark:text-primary-'), 'Primary text tokens must include dark contrast overrides');
+      assert.ok(
+        modalHtml.includes('dark:text-primary-'),
+        'Primary text tokens must include dark contrast overrides'
+      );
       assert.ok(!modalHtml.includes('§'), 'Modal copy must not emit § markers');
       assert.ok(!/\b(bg-white|bg-black|slate-|zinc-|indigo-)\b/.test(modalHtml));
 
-      const tier2Button = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Tier 2') || b.textContent?.includes('R450')
+      const tier2Button = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.includes('Tier 2') || b.textContent?.includes('R450')
       );
       assert.ok(tier2Button, 'Tier 2 selection button must exist inside checkout modal table');
 
@@ -217,7 +235,9 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
           'Checkout must stay disabled until the acknowledgement is ticked'
         );
 
-        const ackCheckbox = container.querySelector('#checkout-acknowledge') as HTMLInputElement | null;
+        const ackCheckbox = container.querySelector(
+          '#checkout-acknowledge'
+        ) as HTMLInputElement | null;
         assert.ok(ackCheckbox, 'Acknowledgement checkbox must render before payment');
         await act(async () => {
           ackCheckbox.click();
@@ -230,7 +250,9 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
           'Checkout must stay disabled until a valid buyer email is present'
         );
 
-        const emailInput = container.querySelector('#checkout-buyer-email') as HTMLInputElement | null;
+        const emailInput = container.querySelector(
+          '#checkout-buyer-email'
+        ) as HTMLInputElement | null;
         assert.ok(emailInput, 'Buyer email input must render before payment');
         const setNativeValue = Object.getOwnPropertyDescriptor(
           dom.window.HTMLInputElement.prototype,

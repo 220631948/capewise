@@ -45,7 +45,10 @@ export interface SchemaValidationResult {
   missingFields: string[];
 }
 
-export function validateVectorTileSchema(features: any[], layerId?: string): SchemaValidationResult {
+export function validateVectorTileSchema(
+  features: any[],
+  layerId?: string
+): SchemaValidationResult {
   if (!features || features.length === 0) {
     return { isValid: false, missingFields: ['erfNumber', 'municipality', 'zoning'] };
   }
@@ -54,7 +57,11 @@ export function validateVectorTileSchema(features: any[], layerId?: string): Sch
   let targetRequired = REQUIRED_FIELDS;
   if (layerId) {
     const lowerId = layerId.toLowerCase();
-    if (lowerId === 'erf_boundaries' || lowerId.includes('cadastre') || lowerId.includes('property')) {
+    if (
+      lowerId === 'erf_boundaries' ||
+      lowerId.includes('cadastre') ||
+      lowerId.includes('property')
+    ) {
       targetRequired = ['erfnumber', 'municipality'];
     } else if (lowerId === 'zoning_dms' || lowerId.includes('zoning')) {
       targetRequired = ['zoning'];
@@ -73,7 +80,7 @@ export function validateVectorTileSchema(features: any[], layerId?: string): Sch
 
   for (let i = 0; i < sampleSize; i++) {
     const props = features[i].properties || {};
-    
+
     // Some sources might use different casing
     const lowercaseProps = Object.keys(props).reduce((acc: any, key) => {
       acc[key.toLowerCase()] = props[key];
@@ -82,54 +89,57 @@ export function validateVectorTileSchema(features: any[], layerId?: string): Sch
 
     for (const field of Array.from(missingFields)) {
       if (
-        lowercaseProps[field] !== undefined || 
-        lowercaseProps[field.replace('_', '')] !== undefined || 
+        lowercaseProps[field] !== undefined ||
+        lowercaseProps[field.replace('_', '')] !== undefined ||
         lowercaseProps[field.replace('number', '_number')] !== undefined
       ) {
         missingFields.delete(field);
-      } else if (field === 'erfnumber' && (
-        lowercaseProps.prty_nmbr !== undefined ||
-        lowercaseProps.tag_value !== undefined ||
-        lowercaseProps.erf !== undefined ||
-        lowercaseProps.sl_land_prcl_key !== undefined ||
-        lowercaseProps.objectid !== undefined
-      )) {
+      } else if (
+        field === 'erfnumber' &&
+        (lowercaseProps.prty_nmbr !== undefined ||
+          lowercaseProps.tag_value !== undefined ||
+          lowercaseProps.erf !== undefined ||
+          lowercaseProps.sl_land_prcl_key !== undefined ||
+          lowercaseProps.objectid !== undefined)
+      ) {
         missingFields.delete(field);
-      } else if (field === 'municipality' && (
-        lowercaseProps.ofc_sbrb_name !== undefined ||
-        lowercaseProps.ward_name !== undefined ||
-        lowercaseProps.town_name !== undefined ||
-        lowercaseProps.sub_cncl_nmbr !== undefined ||
-        lowercaseProps.suburb !== undefined ||
-        lowercaseProps.city !== undefined ||
-        lowercaseProps.municipality !== undefined ||
-        lowercaseProps.int_zone_desc !== undefined ||
-        lowercaseProps.int_zone_code !== undefined ||
-        lowercaseProps.lu_izng_cd_key !== undefined
-      )) {
+      } else if (
+        field === 'municipality' &&
+        (lowercaseProps.ofc_sbrb_name !== undefined ||
+          lowercaseProps.ward_name !== undefined ||
+          lowercaseProps.town_name !== undefined ||
+          lowercaseProps.sub_cncl_nmbr !== undefined ||
+          lowercaseProps.suburb !== undefined ||
+          lowercaseProps.city !== undefined ||
+          lowercaseProps.municipality !== undefined ||
+          lowercaseProps.int_zone_desc !== undefined ||
+          lowercaseProps.int_zone_code !== undefined ||
+          lowercaseProps.lu_izng_cd_key !== undefined)
+      ) {
         missingFields.delete(field);
-      } else if (field === 'zoning' && (
-        lowercaseProps.int_zone_desc !== undefined ||
-        lowercaseProps.int_zone_code !== undefined ||
-        lowercaseProps.lu_izng_cd_key !== undefined ||
-        lowercaseProps.zoning !== undefined
-      )) {
+      } else if (
+        field === 'zoning' &&
+        (lowercaseProps.int_zone_desc !== undefined ||
+          lowercaseProps.int_zone_code !== undefined ||
+          lowercaseProps.lu_izng_cd_key !== undefined ||
+          lowercaseProps.zoning !== undefined)
+      ) {
         missingFields.delete(field);
       }
     }
-    
+
     if (missingFields.size === 0) break;
   }
 
   // Map back to original casing for display
   const displayNames: Record<string, string> = {
-    'erfnumber': 'erfNumber',
-    'municipality': 'municipality',
-    'zoning': 'zoning'
+    erfnumber: 'erfNumber',
+    municipality: 'municipality',
+    zoning: 'zoning',
   };
 
   return {
     isValid: missingFields.size === 0,
-    missingFields: Array.from(missingFields).map(f => displayNames[f] || f)
+    missingFields: Array.from(missingFields).map((f) => displayNames[f] || f),
   };
 }

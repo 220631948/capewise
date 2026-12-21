@@ -45,7 +45,7 @@
 import centroid from '@turf/centroid';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import pointOnFeature from '@turf/point-on-feature';
-import {assertValidLngLat, isNullIsland} from '@/types/domain';
+import { assertValidLngLat, isNullIsland } from '@/types/domain';
 
 /**
  * Structural slice of `Drawing` that the annotation-marker anchor needs. Kept structural
@@ -67,7 +67,7 @@ export interface DrawingAnnotationMarker {
 
 /** GeoJSON FeatureCollection consumed by the `drawing-annotations` <Source>. */
 export interface DrawingAnnotationMarkerCollection {
-  type: "FeatureCollection";
+  type: 'FeatureCollection';
   features: DrawingAnnotationMarker[];
 }
 
@@ -76,7 +76,7 @@ export interface DrawingAnnotationMarkerCollection {
  * without churning the <Source data> prop on every idle callback.
  */
 export const EMPTY_ANNOTATION_MARKERS: DrawingAnnotationMarkerCollection = {
-  type: "FeatureCollection",
+  type: 'FeatureCollection',
   features: [],
 };
 
@@ -93,7 +93,7 @@ export const EMPTY_ANNOTATION_MARKERS: DrawingAnnotationMarkerCollection = {
  * the mount path via idle-budgeted effects. Coordinates stay EPSG:4326 [longitude, latitude].
  */
 export function buildDrawingAnnotationMarkers(
-  visibleDrawings: DrawingAnnotationInput[],
+  visibleDrawings: DrawingAnnotationInput[]
 ): DrawingAnnotationMarkerCollection {
   if (!visibleDrawings.length) return EMPTY_ANNOTATION_MARKERS;
 
@@ -109,13 +109,10 @@ export function buildDrawingAnnotationMarkers(
       const feature = { type: 'Feature', properties: {}, geometry: geom } as any;
       let anchor = pointOnFeature(feature);
       const polygonal = geom.type === 'Polygon' || geom.type === 'MultiPolygon';
-      if (
-        polygonal &&
-        !booleanPointInPolygon(anchor as any, feature, { ignoreBoundary: false })
-      ) {
+      if (polygonal && !booleanPointInPolygon(anchor as any, feature, { ignoreBoundary: false })) {
         console.warn(
           'Annotation marker anchor fell outside its own parcel; used the geometric centre instead.',
-          { code: 'MARKER_ANCHOR_OFF_LOT', drawingId: d.id },
+          { code: 'MARKER_ANCHOR_OFF_LOT', drawingId: d.id }
         );
         anchor = centroid(feature);
       }
@@ -124,7 +121,7 @@ export function buildDrawingAnnotationMarkers(
       if (isNullIsland(coords)) {
         console.error(
           'Skipped an annotation marker: the drawing geometry resolves to [0, 0], which is not a valid location.',
-          { code: 'NULL_ISLAND_REJECTED', drawingId: d.id },
+          { code: 'NULL_ISLAND_REJECTED', drawingId: d.id }
         );
         continue;
       }
@@ -142,10 +139,10 @@ export function buildDrawingAnnotationMarkers(
           code: 'MARKER_GEOMETRY_UNUSABLE',
           drawingId: d.id,
           detail: err instanceof Error ? err.message : String(err),
-        },
+        }
       );
     }
   }
 
-  return { type: "FeatureCollection", features };
+  return { type: 'FeatureCollection', features };
 }

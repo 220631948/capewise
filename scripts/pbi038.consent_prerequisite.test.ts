@@ -34,9 +34,7 @@ import {
   extractScaleFromQuery,
   type ConsentPrerequisiteResult,
 } from '../src/services/permitwise/ConsentPrerequisiteService';
-import {
-  InMemoryDmsScheduleRepository,
-} from '../src/services/permitwise/DmsScheduleRepository';
+import { InMemoryDmsScheduleRepository } from '../src/services/permitwise/DmsScheduleRepository';
 import {
   DMS_2015_RULES_MATRIX,
   DMS_SCHEDULE_VERSION,
@@ -64,14 +62,8 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     assert.strictEqual(result.pathways.length, 1);
 
     const pathway = result.pathways[0];
-    assert.strictEqual(
-      pathway.applicationType?.citation,
-      'Section 42(i) Consent Use Application'
-    );
-    assert.strictEqual(
-      pathway.schemeReference.sourceRef,
-      'CoCT MPBL Schedule 3 (DMS) Item 21(c)'
-    );
+    assert.strictEqual(pathway.applicationType?.citation, 'Section 42(i) Consent Use Application');
+    assert.strictEqual(pathway.schemeReference.sourceRef, 'CoCT MPBL Schedule 3 (DMS) Item 21(c)');
     assert.ok(result.checklist !== undefined, 'Checklist must be populated');
     assert.ok(
       result.checklist.some((item) => item.id === 'CHK-CONS-01'),
@@ -151,10 +143,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
 
     const pathway = result.pathways[0];
     assert.strictEqual(pathway.verdict, 'REZONING_REQUIRED');
-    assert.strictEqual(
-      pathway.applicationType?.citation,
-      'Section 42(a) Rezoning Application'
-    );
+    assert.strictEqual(pathway.applicationType?.citation, 'Section 42(a) Rezoning Application');
     assert.ok(result.checklist !== undefined, 'Rezoning requires submission checklist');
     assert.ok(
       result.checklist.some((item) => item.id === 'CHK-REZ-01'),
@@ -175,10 +164,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
 
     assert.strictEqual(result.status, 'AMBIGUOUS');
     assert.strictEqual(result.primaryVerdict, 'AMBIGUOUS');
-    assert.strictEqual(
-      result.ambiguity?.reason,
-      'CONDITION_ASSESSMENT_REQUIRED'
-    );
+    assert.strictEqual(result.ambiguity?.reason, 'CONDITION_ASSESSMENT_REQUIRED');
     assert.strictEqual(
       result.checklist,
       undefined,
@@ -186,8 +172,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     );
     assert.ok(result.statutoryNotice.length > 0, 'Statutory notice must be populated');
     assert.ok(
-      result.ambiguity?.conditionalBreakdown &&
-        result.ambiguity.conditionalBreakdown.length >= 2,
+      result.ambiguity?.conditionalBreakdown && result.ambiguity.conditionalBreakdown.length >= 2,
       'Must provide explicit conditional breakdown for scale brackets'
     );
   });
@@ -210,7 +195,11 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       'Most onerous verdict wins: CONSENT_REQUIRED (400) > DEPARTURE_REQUIRED (300)'
     );
     assert.strictEqual(result.conditionAssessment, 'EXCEEDED');
-    assert.strictEqual(result.pathways.length, 2, 'Must emit dual pathways on scale ceiling exceedance');
+    assert.strictEqual(
+      result.pathways.length,
+      2,
+      'Must emit dual pathways on scale ceiling exceedance'
+    );
 
     const [p1, p2] = result.pathways;
     assert.strictEqual(p1.verdict, 'CONSENT_REQUIRED');
@@ -457,8 +446,14 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
 
     const serialized = JSON.stringify(evalResponse);
     assert.ok(!serialized.includes('§'), 'Serialized response must contain no § governance marker');
-    assert.ok(!serialized.includes('AGENTS.md'), 'Serialized response must contain no AGENTS.md reference');
-    assert.ok(!serialized.includes('surface-950'), 'Serialized response must contain no surface-950 styling token');
+    assert.ok(
+      !serialized.includes('AGENTS.md'),
+      'Serialized response must contain no AGENTS.md reference'
+    );
+    assert.ok(
+      !serialized.includes('surface-950'),
+      'Serialized response must contain no surface-950 styling token'
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -479,7 +474,11 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       'Exceeding additional use scale ceiling requires MPBL s42(b) regulation departure'
     );
     assert.strictEqual(result.conditionAssessment, 'EXCEEDED');
-    assert.strictEqual(result.pathways.length, 2, 'Must yield both additional use and departure pathways');
+    assert.strictEqual(
+      result.pathways.length,
+      2,
+      'Must yield both additional use and departure pathways'
+    );
 
     const [additionalPathway, departurePathway] = result.pathways;
     assert.strictEqual(additionalPathway.verdict, 'ADDITIONAL_USE');
@@ -517,7 +516,11 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     assert.strictEqual(result.conditionAssessment, 'SATISFIED');
     assert.strictEqual(result.pathways.length, 1);
     assert.strictEqual(result.pathways[0].verdict, 'ADDITIONAL_USE');
-    assert.strictEqual(result.checklist, undefined, 'Compliant additional use requires no application checklist');
+    assert.strictEqual(
+      result.checklist,
+      undefined,
+      'Compliant additional use requires no application checklist'
+    );
   });
 
   // -------------------------------------------------------------------------

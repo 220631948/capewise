@@ -34,8 +34,16 @@
  * ============================================================
  */
 
-import React, { createContext, useContext, useState, useRef, useMemo, useCallback, type ReactNode } from "react";
-import type { ErfRecord } from "@/hooks/useErfSearch";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useRef,
+  useMemo,
+  useCallback,
+  type ReactNode,
+} from 'react';
+import type { ErfRecord } from '@/hooks/useErfSearch';
 
 export interface MapViewState {
   latitude: number;
@@ -190,22 +198,26 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   const [isMapReady, setIsMapReady] = useState<boolean>(initialState?.isMapReady ?? false);
   const [isMapLoading, setIsMapLoading] = useState<boolean>(initialState?.isMapLoading ?? false);
   const [isMapMoving, setIsMapMoving] = useState<boolean>(initialState?.isMapMoving ?? false);
-  const [webglAvailable, setWebglAvailable] = useState<boolean>(initialState?.webglAvailable ?? true);
+  const [webglAvailable, setWebglAvailable] = useState<boolean>(
+    initialState?.webglAvailable ?? true
+  );
   const [canMountMap, setCanMountMap] = useState<boolean>(initialState?.canMountMap ?? true);
   const [viewportBBox, setViewportBBox] = useState<[number, number, number, number] | null>(
     initialState?.viewportBBox ?? null
   );
 
   // Basemap & Styles
-  const [baseMap, setBaseMap] = useState<string>(initialState?.baseMap || "osm-bright");
+  const [baseMap, setBaseMap] = useState<string>(initialState?.baseMap || 'osm-bright');
   const [is3DMap, setIs3DMap] = useState<boolean>(initialState?.is3DMap ?? false);
-  const [mapTheme, setMapTheme] = useState<string>(initialState?.mapTheme || "system");
+  const [mapTheme, setMapTheme] = useState<string>(initialState?.mapTheme || 'system');
   const [showHillshade, setShowHillshade] = useState<boolean>(initialState?.showHillshade ?? false);
-  const [showProjectPulse, setShowProjectPulse] = useState<boolean>(initialState?.showProjectPulse ?? false);
+  const [showProjectPulse, setShowProjectPulse] = useState<boolean>(
+    initialState?.showProjectPulse ?? false
+  );
 
   // Layers
   const [activeLayers, setActiveLayers] = useState<string[]>(
-    initialState?.activeLayers || ["cadastre", "zoning", "suburb_boundaries"]
+    initialState?.activeLayers || ['cadastre', 'zoning', 'suburb_boundaries']
   );
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(
     initialState?.selectedLayerId ?? null
@@ -235,8 +247,8 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   const [popupInfo, setPopupInfo] = useState<any>(initialState?.popupInfo ?? null);
 
   // Tools
-  const [drawMode, setDrawMode] = useState<string>(initialState?.drawMode || "simple_select");
-  const [activeTool, setActiveTool] = useState<string>(initialState?.activeTool || "none");
+  const [drawMode, setDrawMode] = useState<string>(initialState?.drawMode || 'simple_select');
+  const [activeTool, setActiveTool] = useState<string>(initialState?.activeTool || 'none');
   const [isMeasuringMode, setIsMeasuringMode] = useState<boolean>(
     initialState?.isMeasuringMode ?? false
   );
@@ -258,12 +270,12 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   const [drawerOpen, setDrawerOpen] = useState<boolean>(initialState?.drawerOpen ?? false);
   const rightOffset = useMemo<number>(() => {
     if (!drawerOpen) return 0;
-    if (typeof window !== "undefined" && window.innerWidth < 1024) return 0;
-    if (typeof window !== "undefined" && window.innerWidth >= 1536) return 540;
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) return 0;
+    if (typeof window !== 'undefined' && window.innerWidth >= 1536) return 540;
     return 480;
   }, [drawerOpen]);
   const [rightDrawerTab, setRightDrawerTab] = useState<string>(
-    initialState?.rightDrawerTab || "overview"
+    initialState?.rightDrawerTab || 'overview'
   );
   const [isPanelExpanded, setIsPanelExpanded] = useState<boolean>(
     initialState?.isPanelExpanded ?? true
@@ -283,9 +295,7 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   }, []);
 
   // Telemetry & Utility
-  const [showCrosshair, setShowCrosshair] = useState<boolean>(
-    initialState?.showCrosshair ?? false
-  );
+  const [showCrosshair, setShowCrosshair] = useState<boolean>(initialState?.showCrosshair ?? false);
   const [isTimeSeriesActive, setIsTimeSeriesActive] = useState<boolean>(
     initialState?.isTimeSeriesActive ?? false
   );
@@ -424,16 +434,14 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   );
 
   return (
-    <MapWorkspaceContext.Provider value={contextValue}>
-      {children}
-    </MapWorkspaceContext.Provider>
+    <MapWorkspaceContext.Provider value={contextValue}>{children}</MapWorkspaceContext.Provider>
   );
 };
 
 export const useMapWorkspace = (): MapWorkspaceContextValue => {
   const context = useContext(MapWorkspaceContext);
   if (!context) {
-    throw new Error("useMapWorkspace must be used within a MapWorkspaceProvider");
+    throw new Error('useMapWorkspace must be used within a MapWorkspaceProvider');
   }
   return context;
 };

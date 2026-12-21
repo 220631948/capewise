@@ -50,7 +50,7 @@ export const ApiErrorBanner: React.FC = () => {
 
   if (!error) return null;
 
-  const isAuthError = error.isAuthError;   // 401 -> Unauthorized
+  const isAuthError = error.isAuthError; // 401 -> Unauthorized
   const isAuthzError = error.isAuthzError; // 403 -> Forbidden
 
   const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
@@ -105,11 +105,17 @@ export const ApiErrorBanner: React.FC = () => {
         <div className="flex flex-col min-w-0">
           <h3 className="font-semibold text-state-error">Not authorized</h3>
           <p className="text-[11px] text-surface-500 leading-relaxed">
-            You don't have permission to perform this action. Contact your tenant admin if you believe this is an error.
+            You don't have permission to perform this action. Contact your tenant admin if you
+            believe this is an error.
           </p>
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
-          <Button size="sm" variant="ghost" onClick={dismiss} className="text-xs text-surface-500 hover:text-surface-700">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={dismiss}
+            className="text-xs text-surface-500 hover:text-surface-700"
+          >
             <X className="h-3 w-3" aria-hidden="true" />
           </Button>
         </div>
@@ -128,7 +134,8 @@ export const ApiErrorBanner: React.FC = () => {
       <div className="flex flex-col min-w-0">
         <h3 className="font-semibold text-state-warning">Some data unavailable</h3>
         <p className="text-[11px] text-surface-500 leading-relaxed">
-          Part of this page could not load. The rest of the app remains usable — try again or check your connection.
+          Part of this page could not load. The rest of the app remains usable — try again or check
+          your connection.
         </p>
       </div>
       <div className="ml-auto shrink-0 flex items-center gap-1.5">

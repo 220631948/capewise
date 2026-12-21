@@ -202,8 +202,10 @@ export function useDossierEntitlement({
           erfNumber,
           suburb,
           profile,
-          returnUrl: typeof window !== 'undefined' ? window.location.href : 'https://capewise.co.za/app/map',
-          cancelUrl: typeof window !== 'undefined' ? window.location.href : 'https://capewise.co.za/app/map',
+          returnUrl:
+            typeof window !== 'undefined' ? window.location.href : 'https://capewise.co.za/app/map',
+          cancelUrl:
+            typeof window !== 'undefined' ? window.location.href : 'https://capewise.co.za/app/map',
         }),
       });
 

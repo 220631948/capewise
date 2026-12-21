@@ -99,7 +99,7 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
           ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'
           : 'bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300',
         interactive && 'cursor-pointer hover:bg-primary-200 dark:hover:bg-primary-800/60',
-        className,
+        className
       )}
       aria-label={`AI provider: ${current.label}${interactive ? '. Click to change' : ''}`}
       aria-haspopup={interactive ? 'listbox' : undefined}
@@ -130,11 +130,7 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
       {open && (
         <>
           {/* Backdrop */}
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setOpen(false)}
-            aria-hidden
-          />
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden />
           {/* Dropdown */}
           <ul
             role="listbox"
@@ -144,7 +140,7 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
               'border-surface-200 dark:border-surface-700',
               'bg-surface-50 dark:bg-surface-800',
               'shadow-lg shadow-surface-900/10 dark:shadow-surface-900/40',
-              'py-1',
+              'py-1'
             )}
           >
             {PROVIDERS.map((p) => (
@@ -159,13 +155,11 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
                 className={cn(
                   'flex cursor-pointer flex-col px-3 py-2 text-sm transition-colors',
                   'hover:bg-surface-100 dark:hover:bg-surface-700',
-                  p.value === provider && 'text-primary-600 dark:text-primary-400',
+                  p.value === provider && 'text-primary-600 dark:text-primary-400'
                 )}
               >
                 <span className="font-medium">{p.label}</span>
-                <span className="text-xs text-surface-500 dark:text-surface-400">
-                  {p.sublabel}
-                </span>
+                <span className="text-xs text-surface-500 dark:text-surface-400">{p.sublabel}</span>
               </li>
             ))}
           </ul>

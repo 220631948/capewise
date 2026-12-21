@@ -97,15 +97,15 @@
  * ============================================================
  */
 
-import { isValidWgs84Coord, nullIslandGuard, Wgs84Coord } from "../types/spatial";
-import { GeoJSONFeature, GeoJSONGeometry } from "../types/spatial";
+import { isValidWgs84Coord, nullIslandGuard, Wgs84Coord } from '../types/spatial';
+import { GeoJSONFeature, GeoJSONGeometry } from '../types/spatial';
 
 export class ValidationError extends Error {
   readonly code: string;
 
   constructor(message: string, code: string) {
     super(message);
-    this.name = "ValidationError";
+    this.name = 'ValidationError';
     this.code = code;
   }
 }
@@ -123,23 +123,23 @@ export const validateCoord = (coord: unknown): coord is Wgs84Coord => {
 };
 
 export const validateGeoJSONGeometry = (geom: unknown): geom is GeoJSONGeometry => {
-  if (!geom || typeof geom !== "object") return false;
+  if (!geom || typeof geom !== 'object') return false;
   const g = geom as { type: string; coordinates: unknown } | undefined;
   if (!g || !g.type) return false;
   const validTypes = [
-    "Point",
-    "MultiPoint",
-    "LineString",
-    "MultiLineString",
-    "Polygon",
-    "MultiPolygon",
-    "GeometryCollection",
+    'Point',
+    'MultiPoint',
+    'LineString',
+    'MultiLineString',
+    'Polygon',
+    'MultiPolygon',
+    'GeometryCollection',
   ];
   if (!validTypes.includes(g.type)) return false;
   // For Position (Point) and PositionList (MultiPoint), validate
   // coordinate tuples. For others, basic type-check is sufficient
   // for now; deeper coordinate validation is done by the caller.
-  if (g.type === "Point" || g.type === "MultiPoint") {
+  if (g.type === 'Point' || g.type === 'MultiPoint') {
     if (!Array.isArray(g.coordinates) || g.coordinates.length < 2) return false;
     return validateCoord(g.coordinates as Wgs84Coord);
   }
@@ -149,22 +149,29 @@ export const validateGeoJSONGeometry = (geom: unknown): geom is GeoJSONGeometry 
 export const validatePolygonRing = (ring: unknown): void => {
   if (!Array.isArray(ring) || ring.length < 4) {
     throw new ValidationError(
-      "Polygon ring must have at least 4 coordinate points (closing point included).",
-      "degenerate-ring",
+      'Polygon ring must have at least 4 coordinate points (closing point included).',
+      'degenerate-ring'
     );
   }
   // Every vertex must be a finite EPSG:4326 [lng, lat] pair.
   ring.forEach((pt, i) => {
-    if (!Array.isArray(pt) || pt.length !== 2 || typeof pt[0] !== "number" || typeof pt[1] !== "number" || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+    if (
+      !Array.isArray(pt) ||
+      pt.length !== 2 ||
+      typeof pt[0] !== 'number' ||
+      typeof pt[1] !== 'number' ||
+      !Number.isFinite(pt[0]) ||
+      !Number.isFinite(pt[1])
+    ) {
       throw new ValidationError(
         `Polygon ring vertex ${i} is not a finite [lng, lat] pair.`,
-        "invalid-coord",
+        'invalid-coord'
       );
     }
     if (pt[0] < -180 || pt[0] > 180 || pt[1] < -90 || pt[1] > 90) {
       throw new ValidationError(
         `Polygon ring vertex ${i} [${pt[0]}, ${pt[1]}] violates EPSG:4326 ranges.`,
-        "coord-out-of-range",
+        'coord-out-of-range'
       );
     }
   });
@@ -173,16 +180,16 @@ export const validatePolygonRing = (ring: unknown): void => {
   const last = ring[ring.length - 1];
   if (first[0] !== last[0] || first[1] !== last[1]) {
     throw new ValidationError(
-      "Polygon ring is not closed: first and last coordinate differ.",
-      "ring-not-closed",
+      'Polygon ring is not closed: first and last coordinate differ.',
+      'ring-not-closed'
     );
   }
   // Detect self-intersecting edges: any non-adjacent segment pair that
   // crosses indicates a crossing boundary / bow-tie topology violation.
   if (ringHasSelfIntersection(ring as [number, number][])) {
     throw new ValidationError(
-      "Polygon ring self-intersects: a non-adjacent edge crosses another edge.",
-      "self-intersection",
+      'Polygon ring self-intersects: a non-adjacent edge crosses another edge.',
+      'self-intersection'
     );
   }
 };
@@ -225,7 +232,7 @@ export const ringHasSelfIntersection = (ring: [number, number][]): boolean => {
 /** Validate one Polygon's coordinate array: an array of linear rings (shell + holes). */
 export const validatePolygonCoordinates = (polygon: unknown): void => {
   if (!Array.isArray(polygon) || polygon.length === 0) {
-    throw new ValidationError("Polygon must contain at least one linear ring.", "degenerate-ring");
+    throw new ValidationError('Polygon must contain at least one linear ring.', 'degenerate-ring');
   }
   polygon.forEach((ring, i) => {
     try {
@@ -241,7 +248,7 @@ export const validatePolygonCoordinates = (polygon: unknown): void => {
 
 export const validateMultiPolygonWinding = (polygons: unknown): void => {
   if (!Array.isArray(polygons)) {
-    throw new ValidationError("MultiPolygon must be an array of polygons.", "invalid-multipoly");
+    throw new ValidationError('MultiPolygon must be an array of polygons.', 'invalid-multipoly');
   }
   // MultiPolygon nesting is Polygon[] (each polygon is a Ring[]); the
   // previous implementation validated at the wrong depth.
@@ -258,9 +265,9 @@ export const validateMultiPolygonWinding = (polygons: unknown): void => {
 };
 
 export const validateGeoJSONFeature = (feature: unknown): feature is GeoJSONFeature => {
-  if (!feature || typeof feature !== "object") return false;
+  if (!feature || typeof feature !== 'object') return false;
   const f = feature as { type: string; geometry: unknown; properties: unknown } | undefined;
-  if (!f || f.type !== "Feature") return false;
+  if (!f || f.type !== 'Feature') return false;
   if (!f.geometry) return false;
   return validateGeoJSONGeometry(f.geometry);
 };
@@ -272,16 +279,16 @@ export const validateGeoJSONFeature = (feature: unknown): feature is GeoJSONFeat
  */
 export const validateAndSanitizeFeature = (feature: unknown): GeoJSONFeature => {
   if (!validateGeoJSONFeature(feature)) {
-    throw new ValidationError("Invalid GeoJSON feature structure.", "invalid-feature");
+    throw new ValidationError('Invalid GeoJSON feature structure.', 'invalid-feature');
   }
   const geoJSONFeature = feature as GeoJSONFeature;
   // Ensure polygon rings are closed, in-range, and free of
   // self-intersections before storage or analysis.
-  if (geoJSONFeature.geometry.type === "Polygon") {
+  if (geoJSONFeature.geometry.type === 'Polygon') {
     const rings = geoJSONFeature.geometry.coordinates as unknown;
     validatePolygonCoordinates(rings);
   }
-  if (geoJSONFeature.geometry.type === "MultiPolygon") {
+  if (geoJSONFeature.geometry.type === 'MultiPolygon') {
     const polygons = geoJSONFeature.geometry.coordinates as unknown;
     validateMultiPolygonWinding(polygons);
   }

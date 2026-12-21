@@ -120,13 +120,7 @@ import { resolveApiUrl } from '@/utils/apiConfig';
 // ============================================================
 
 export type RegistryLayerCategory =
-  | 'cadastre'
-  | 'zoning'
-  | 'infrastructure'
-  | 'environment'
-  | 'risk'
-  | 'landuse'
-  | 'transport';
+  'cadastre' | 'zoning' | 'infrastructure' | 'environment' | 'risk' | 'landuse' | 'transport';
 
 export type RegistrySourceType = 'geojson' | 'vector' | 'raster' | 'tiles';
 
@@ -249,17 +243,28 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: true,
     minZoom: 13,
     maxZoom: 22,
-    style: { color: 'transparent', fillOpacity: 0, lineWidth: 1.5, outlineColor: '#f43f5e', icon: 'map' },
+    style: {
+      color: 'transparent',
+      fillOpacity: 0,
+      lineWidth: 1.5,
+      outlineColor: '#f43f5e',
+      icon: 'map',
+    },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
     tileUrl: resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf'),
     attribution: 'City of Cape Town / Western Cape Government',
-    legend: { type: 'color', items: [{ label: 'Erf boundary', color: '#f43f5e' }], description: 'Cadastral erf / land parcel boundaries' },
+    legend: {
+      type: 'color',
+      items: [{ label: 'Erf boundary', color: '#f43f5e' }],
+      description: 'Cadastral erf / land parcel boundaries',
+    },
     description: 'Canonical cadastre layer — CoCT EGIS Viewer parcels + WCGP cadastre vector tiles',
     sourceId: 'erf_boundaries',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'properties' },
     rights: 'approved',
     licenceDatasetId: 'DATA-019',
-    license: 'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data), retrieved 2026-11-29 — data made available without any remuneration, as-is, no redistribution restriction in the retrieved text; ArcGIS Online item 7c59bb7a1b724d11a70d3db591233df1',
+    license:
+      'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data), retrieved 2026-11-29 — data made available without any remuneration, as-is, no redistribution restriction in the retrieved text; ArcGIS Online item 7c59bb7a1b724d11a70d3db591233df1',
   },
   {
     id: 'wcg-provincial-cadastre',
@@ -275,39 +280,67 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     minZoom: 10,
     maxZoom: 22,
-    style: { color: '#d97706', fillOpacity: 0.05, lineWidth: 1.5, outlineColor: '#d97706', icon: 'map' },
+    style: {
+      color: '#d97706',
+      fillOpacity: 0.05,
+      lineWidth: 1.5,
+      outlineColor: '#d97706',
+      icon: 'map',
+    },
     url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2',
     tileUrl: resolveApiUrl('/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf'),
     attribution: 'Western Cape Government — Department of Agriculture',
     legend: {
       type: 'color',
       items: [{ label: 'Provincial Farm / Cadastral Portion', color: '#d97706' }],
-      description: 'Western Cape provincial farm portions, agricultural holdings, and rural cadastral boundaries'
+      description:
+        'Western Cape provincial farm portions, agricultural holdings, and rural cadastral boundaries',
     },
-    description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape (1.2M features)',
+    description:
+      'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape (1.2M features)',
     sourceId: 'wcg-provincial-cadastre',
     licenceDatasetId: 'DATA-028',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
   },
   {
     id: 'cct-cadastre-pmtiles',
-    aliases: ['coct-pmtiles-cadastre', 'pmtiles-parcels', 'pmtiles_cadastre', 'serverless_cadastre', 'coct_pmtiles'],
+    aliases: [
+      'coct-pmtiles-cadastre',
+      'pmtiles-parcels',
+      'pmtiles_cadastre',
+      'serverless_cadastre',
+      'coct_pmtiles',
+    ],
     name: 'City of Cape Town Serverless Cadastre (PMTiles)',
     category: 'cadastre',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('cct-cadastre-pmtiles', 'Polygon', 'vector', { supportsEditing: false, supportsOffline: true }),
+    capabilities: caps('cct-cadastre-pmtiles', 'Polygon', 'vector', {
+      supportsEditing: false,
+      supportsOffline: true,
+    }),
     defaultOpacity: 0.85,
     opacity: 0.85,
     defaultVisible: false,
     visible: false,
     minZoom: 13,
     maxZoom: 16,
-    style: { color: 'transparent', fillOpacity: 0, lineWidth: 1.2, outlineColor: '#3b82f6', icon: 'map' },
+    style: {
+      color: 'transparent',
+      fillOpacity: 0,
+      lineWidth: 1.2,
+      outlineColor: '#3b82f6',
+      icon: 'map',
+    },
     tileUrl: 'pmtiles://https://storage.capewise.co.za/tiles/cadastre.pmtiles',
     attribution: 'City of Cape Town Open Data (PMTiles v3)',
-    legend: { type: 'color', items: [{ label: 'Serverless Erf Boundary', color: '#3b82f6' }], description: 'Serverless HTTP Range Cadastral Boundaries' },
-    description: 'Cloud-native serverless cadastral vector tiles streaming via PMTiles v3 HTTP byte ranges (ADR-0028)',
+    legend: {
+      type: 'color',
+      items: [{ label: 'Serverless Erf Boundary', color: '#3b82f6' }],
+      description: 'Serverless HTTP Range Cadastral Boundaries',
+    },
+    description:
+      'Cloud-native serverless cadastral vector tiles streaming via PMTiles v3 HTTP byte ranges (ADR-0028)',
     sourceId: 'cct-cadastre-pmtiles',
     licenceDatasetId: 'DATA-019',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
@@ -319,21 +352,41 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'infrastructure',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('suburb_boundaries', 'Polygon', 'vector', { supportsEditing: false, supportsFiltering: true }),
+    capabilities: caps('suburb_boundaries', 'Polygon', 'vector', {
+      supportsEditing: false,
+      supportsFiltering: true,
+    }),
     defaultOpacity: 0.4,
     opacity: 0.4,
     defaultVisible: true,
     visible: true,
     minZoom: 9,
     maxZoom: 22,
-    style: { color: '#0e98d9', fillOpacity: 0.15, lineWidth: 2, outlineColor: '#0369a1', icon: 'map-pin' },
+    style: {
+      color: '#0e98d9',
+      fillOpacity: 0.15,
+      lineWidth: 2,
+      outlineColor: '#0369a1',
+      icon: 'map-pin',
+    },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6',
     attribution: 'City of Cape Town / Western Cape Government',
-    legend: { type: 'color', items: [{ label: 'Suburb boundary', color: '#0e98d9' }], description: 'Cape Town suburb/ward boundaries for geographic scope selection' },
-    description: 'Cape Town suburb/ward boundaries (118 wards from ODP_SPLIT_5/layer 6). Default-on layer for geographic scope. Click a suburb to set/add geographic scope.',
+    legend: {
+      type: 'color',
+      items: [{ label: 'Suburb boundary', color: '#0e98d9' }],
+      description: 'Cape Town suburb/ward boundaries for geographic scope selection',
+    },
+    description:
+      'Cape Town suburb/ward boundaries (118 wards from ODP_SPLIT_5/layer 6). Default-on layer for geographic scope. Click a suburb to set/add geographic scope.',
     sourceId: 'cct-suburb-boundaries',
     licenceDatasetId: 'DATA-024',
-    metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'suburbs', isRenderable: false, isQueryable: true },
+    metadata: {
+      province: 'Western Cape',
+      epsg: '4326',
+      sourceLayer: 'suburbs',
+      isRenderable: false,
+      isQueryable: true,
+    },
   },
   {
     id: 'general_plans',
@@ -347,7 +400,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     minZoom: 12,
-    style: { color: '#f43f5e', fillOpacity: 0.08, lineWidth: 1, outlineColor: '#e11d48', icon: 'file-stack' },
+    style: {
+      color: '#f43f5e',
+      fillOpacity: 0.08,
+      lineWidth: 1,
+      outlineColor: '#e11d48',
+      icon: 'file-stack',
+    },
     attribution: 'Surveyor-General / City of Cape Town',
     legend: { type: 'color', items: [{ label: 'General plan diagram', color: '#f43f5e' }] },
     description: 'Statutory general plan diagrams',
@@ -358,7 +417,11 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('wcgp-topo', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false, supportsEditing: false }),
+    capabilities: caps('wcgp-topo', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+      supportsEditing: false,
+    }),
     defaultOpacity: 0.85,
     opacity: 0.85,
     defaultVisible: false,
@@ -375,7 +438,11 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'infrastructure',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('wcgp-admin-boundaries', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false, supportsEditing: false }),
+    capabilities: caps('wcgp-admin-boundaries', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+      supportsEditing: false,
+    }),
     defaultOpacity: 1,
     opacity: 1,
     defaultVisible: false,
@@ -400,7 +467,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     minZoom: 13,
     maxZoom: 22,
-    style: { color: '#3b82f6', fillOpacity: 0.45, lineWidth: 1, outlineColor: '#ffffff', icon: 'layers' },
+    style: {
+      color: '#3b82f6',
+      fillOpacity: 0.45,
+      lineWidth: 1,
+      outlineColor: '#ffffff',
+      icon: 'layers',
+    },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
     attribution: 'City of Cape Town (DMS)',
     // The City's Zoning Viewer disclaimer states its data map is all rights
@@ -410,7 +483,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     // gated off until written permission is on file.
     rights: 'restricted',
     licenceDatasetId: 'DATA-020',
-    license: 'City of Cape Town Zoning Viewer disclaimer — all rights reserved, written permission required',
+    license:
+      'City of Cape Town Zoning Viewer disclaimer — all rights reserved, written permission required',
     legend: {
       type: 'color',
       items: [
@@ -456,7 +530,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     minZoom: 9,
     maxZoom: 22,
-    style: { color: '#8b5cf6', fillOpacity: 0.18, lineWidth: 2, outlineColor: '#7c3aed', icon: 'shield' },
+    style: {
+      color: '#8b5cf6',
+      fillOpacity: 0.18,
+      lineWidth: 2,
+      outlineColor: '#7c3aed',
+      icon: 'shield',
+    },
     url: '/api/layers/udz',
     attribution: 'City of Cape Town & National Treasury (SARS Section 13quad)',
     legend: {
@@ -464,14 +544,16 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
       items: [
         { label: 'Inner City & Foreshore UDZ', color: '#7c3aed' },
         { label: 'Woodstock & Salt River UDZ', color: '#9333ea' },
-        { label: 'Voortrekker Road Corridor UDZ', color: '#a855f7' }
+        { label: 'Voortrekker Road Corridor UDZ', color: '#a855f7' },
       ],
-      description: 'Promulgated SARS Section 13quad Urban Development Zones for accelerated depreciation'
+      description:
+        'Promulgated SARS Section 13quad Urban Development Zones for accelerated depreciation',
     },
-    description: 'Indicative CoCT Urban Development Zone areas for SARS Section 13quad accelerated depreciation modelling — approximate boundaries, verify against the gazetted demarcation before relying.',
+    description:
+      'Indicative CoCT Urban Development Zone areas for SARS Section 13quad accelerated depreciation modelling — approximate boundaries, verify against the gazetted demarcation before relying.',
     sourceId: 'cct-udz-boundary',
     licenceDatasetId: 'DATA-027',
-    metadata: { statute: 'Income Tax Act Section 13quad', authority: 'SARS / CoCT' }
+    metadata: { statute: 'Income Tax Act Section 13quad', authority: 'SARS / CoCT' },
   },
   {
     id: 'buildable_envelope',
@@ -486,7 +568,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#06b6d4', fillOpacity: 0.15, lineWidth: 2, outlineColor: '#0891b2' },
-    description: 'Permissible building footprint envelope after statutory street and common boundary setbacks (DMS 2015)',
+    description:
+      'Permissible building footprint envelope after statutory street and common boundary setbacks (DMS 2015)',
     attribution: 'CapeWise DMS 2015 Engine',
     legend: { type: 'color', items: [{ label: 'Buildable Footprint', color: '#06b6d4' }] },
   },
@@ -519,7 +602,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     opacity: 0.35,
     defaultVisible: false,
     visible: false,
-    style: { color: '#eab308', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#ca8a04', icon: 'home' },
+    style: {
+      color: '#eab308',
+      fillOpacity: 0.35,
+      lineWidth: 1,
+      outlineColor: '#ca8a04',
+      icon: 'home',
+    },
     attribution: 'City of Cape Town — DMS SR zones',
     legend: { type: 'color', items: [{ label: 'Single Residential (SR1/SR2)', color: '#eab308' }] },
     description: 'Single Residential land-use tier',
@@ -536,7 +625,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     opacity: 0.35,
     defaultVisible: false,
     visible: false,
-    style: { color: '#0284c7', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#0369a1', icon: 'building-2' },
+    style: {
+      color: '#0284c7',
+      fillOpacity: 0.35,
+      lineWidth: 1,
+      outlineColor: '#0369a1',
+      icon: 'building-2',
+    },
     attribution: 'City of Cape Town — DMS GB zones',
     legend: { type: 'color', items: [{ label: 'General Business (GB1–GB7)', color: '#0284c7' }] },
     description: 'General Business land-use tier',
@@ -553,7 +648,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     opacity: 0.35,
     defaultVisible: false,
     visible: false,
-    style: { color: '#8b5cf6', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#7c3aed', icon: 'layers' },
+    style: {
+      color: '#8b5cf6',
+      fillOpacity: 0.35,
+      lineWidth: 1,
+      outlineColor: '#7c3aed',
+      icon: 'layers',
+    },
     attribution: 'City of Cape Town — DMS MU zones',
     legend: { type: 'color', items: [{ label: 'Mixed Use (MU1–MU3)', color: '#8b5cf6' }] },
     description: 'Mixed land-use tier',
@@ -565,12 +666,20 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'landuse',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('private_business_property', 'Polygon', 'vector', { supportsEditing: false }),
+    capabilities: caps('private_business_property', 'Polygon', 'vector', {
+      supportsEditing: false,
+    }),
     defaultOpacity: 0.35,
     opacity: 0.35,
     defaultVisible: false,
     visible: false,
-    style: { color: '#ef4444', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#dc2626', icon: 'briefcase' },
+    style: {
+      color: '#ef4444',
+      fillOpacity: 0.3,
+      lineWidth: 1,
+      outlineColor: '#dc2626',
+      icon: 'briefcase',
+    },
     attribution: 'City of Cape Town — Commercial/Business zones',
     legend: { type: 'color', items: [{ label: 'Private Business (CO/ED)', color: '#ef4444' }] },
     description: 'Private business/property tier',
@@ -587,7 +696,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     opacity: 0.35,
     defaultVisible: false,
     visible: false,
-    style: { color: '#22c55e', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#16a34a', icon: 'leaf' },
+    style: {
+      color: '#22c55e',
+      fillOpacity: 0.3,
+      lineWidth: 1,
+      outlineColor: '#16a34a',
+      icon: 'leaf',
+    },
     attribution: 'City of Cape Town — Open Space zones',
     legend: { type: 'color', items: [{ label: 'Public Open Space (POS/OS)', color: '#22c55e' }] },
     description: 'Public open space tier',
@@ -599,12 +714,20 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'infrastructure',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('municipal_utility_reserves', 'Polygon', 'vector', { supportsEditing: false }),
+    capabilities: caps('municipal_utility_reserves', 'Polygon', 'vector', {
+      supportsEditing: false,
+    }),
     defaultOpacity: 0.3,
     opacity: 0.3,
     defaultVisible: false,
     visible: false,
-    style: { color: '#9ca3af', fillOpacity: 0.25, lineWidth: 1, outlineColor: '#6b7280', icon: 'zap' },
+    style: {
+      color: '#9ca3af',
+      fillOpacity: 0.25,
+      lineWidth: 1,
+      outlineColor: '#6b7280',
+      icon: 'zap',
+    },
     attribution: 'City of Cape Town — Utility/Reserve overlays',
     legend: { type: 'color', items: [{ label: 'Utility Reserve (UT/UR)', color: '#9ca3af' }] },
     description: 'Municipal utility reserves',
@@ -616,12 +739,21 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'landuse',
     sourceType: 'geojson',
     geometryType: 'Polygon',
-    capabilities: caps('heritage_protection', 'Polygon', 'geojson', { supportsEditing: false, supportsFiltering: true }),
+    capabilities: caps('heritage_protection', 'Polygon', 'geojson', {
+      supportsEditing: false,
+      supportsFiltering: true,
+    }),
     defaultOpacity: 0.35,
     opacity: 0.35,
     defaultVisible: false,
     visible: false,
-    style: { color: '#ca8a04', fillOpacity: 0.25, lineWidth: 1.5, outlineColor: '#a16207', icon: 'landmark' },
+    style: {
+      color: '#ca8a04',
+      fillOpacity: 0.25,
+      lineWidth: 1.5,
+      outlineColor: '#a16207',
+      icon: 'landmark',
+    },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3',
     data: COCT_HERITAGE_BOUNDARIES,
     licenceDatasetId: 'DATA-022',
@@ -633,9 +765,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
         { label: 'Grade 2 (Provincial Heritage Site)', color: '#ca8a04' },
         { label: 'Grade 3A / 3B (Local HPOZ)', color: '#eab308' },
       ],
-      description: 'Promulgated City of Cape Town Heritage Protection Overlay Zones'
+      description: 'Promulgated City of Cape Town Heritage Protection Overlay Zones',
     },
-    description: 'Promulgated City of Cape Town Heritage Protection Overlay Zones (HPOZ) under NHRA §34 and CoCT Municipal Planning By-Law',
+    description:
+      'Promulgated City of Cape Town Heritage Protection Overlay Zones (HPOZ) under NHRA §34 and CoCT Municipal Planning By-Law',
     sourceId: 'coct-heritage-boundaries',
     metadata: {
       statute: 'National Heritage Resources Act (Act 25 of 1999) & CoCT MPBL',
@@ -649,7 +782,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'zoning',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('sdf', 'Polygon', 'vector', { supportsEditing: false, supportsFiltering: false }),
+    capabilities: caps('sdf', 'Polygon', 'vector', {
+      supportsEditing: false,
+      supportsFiltering: false,
+    }),
     defaultOpacity: 0.25,
     opacity: 0.25,
     defaultVisible: false,
@@ -712,12 +848,18 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     // permitted-with-attribution, reviewRequired: false (verified 2026-11-28).
     rights: 'approved',
     licenceDatasetId: 'DATA-023',
-    license: 'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data) — city-owned open data permitted with attribution (DATA-023, reviewRequired: false)',
+    license:
+      'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data) — city-owned open data permitted with attribution (DATA-023, reviewRequired: false)',
     attribution: 'City of Cape Town — Open Data Portal (live)',
     legend: { type: 'color', items: [{ label: 'Address point', color: '#0e98d9' }] },
-    description: 'CCT ODP Street Address Numbers (866,457 points, ODP_SPLIT_6/layer 1). Server-side spatial query + client-side clustering (60px radius, breakout at zoom 14).',
+    description:
+      'CCT ODP Street Address Numbers (866,457 points, ODP_SPLIT_6/layer 1). Server-side spatial query + client-side clustering (60px radius, breakout at zoom 14).',
     sourceId: 'cct-odp-street-address-numbers',
-    metadata: { epsg: '4326', recordCountEstimate: '866,457', clustering: { radius: 60, maxZoom: 14 } },
+    metadata: {
+      epsg: '4326',
+      recordCountEstimate: '866,457',
+      clustering: { radius: 60, maxZoom: 14 },
+    },
   },
   {
     id: 'health_care',
@@ -735,7 +877,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
-    legend: { type: 'icon', items: [{ label: 'Clinic / Hospital', color: '#ef4444', icon: 'activity' }] },
+    legend: {
+      type: 'icon',
+      items: [{ label: 'Clinic / Hospital', color: '#ef4444', icon: 'activity' }],
+    },
   },
   {
     id: 'libraries',
@@ -788,7 +933,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/1',
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
-    legend: { type: 'icon', items: [{ label: 'Sports ground', color: '#3b82f6', icon: 'droplets' }] },
+    legend: {
+      type: 'icon',
+      items: [{ label: 'Sports ground', color: '#3b82f6', icon: 'droplets' }],
+    },
   },
   {
     id: 'electricity_substations',
@@ -823,7 +971,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/11',
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
-    legend: { type: 'icon', items: [{ label: 'Trading area', color: '#f59e0b', icon: 'message-square' }] },
+    legend: {
+      type: 'icon',
+      items: [{ label: 'Trading area', color: '#f59e0b', icon: 'message-square' }],
+    },
   },
   {
     id: 'taxi_routes',
@@ -894,16 +1045,24 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     minZoom: 10,
-    style: { color: '#8b5cf6', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#7c3aed', icon: 'layers' },
+    style: {
+      color: '#8b5cf6',
+      fillOpacity: 0.35,
+      lineWidth: 1,
+      outlineColor: '#7c3aed',
+      icon: 'layers',
+    },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_4/FeatureServer/1',
     attribution: 'City of Cape Town — Open Data Portal (live)',
     legend: { type: 'color', items: [{ label: 'Split zoning fragment', color: '#8b5cf6' }] },
-    description: 'Zoning supplement (INT_ZONE_CODE/DESC + SL_ZNG_SPLT_KEY, 21k polygons, bbox-paged); does not replace zoning_dms',
+    description:
+      'Zoning supplement (INT_ZONE_CODE/DESC + SL_ZNG_SPLT_KEY, 21k polygons, bbox-paged); does not replace zoning_dms',
     sourceId: 'odp_split_zoning',
     metadata: { epsg: '4326', maxRecordCount: 4000, paging: 'bbox' },
     rights: 'approved',
     licenceDatasetId: 'DATA-020',
-    license: 'City of Cape Town Open Data Portal publisher terms (service copyrightText: Corporate GIS, City of Cape Town); Open Data Terms of Use retrieved 2026-11-29 — no per-layer restriction in either retrieved instrument; the separate Zoning Viewer written-permission question is with the CoCT Development Management Dept (enquiry drafted 2026-11-30)',
+    license:
+      'City of Cape Town Open Data Portal publisher terms (service copyrightText: Corporate GIS, City of Cape Town); Open Data Terms of Use retrieved 2026-11-29 — no per-layer restriction in either retrieved instrument; the separate Zoning Viewer written-permission question is with the CoCT Development Management Dept (enquiry drafted 2026-11-30)',
   },
   {
     id: 'odp_libraries',
@@ -922,7 +1081,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town — Open Data Portal (live)',
-    legend: { type: 'icon', items: [{ label: 'Library (live)', color: '#3b82f6', icon: 'library' }] },
+    legend: {
+      type: 'icon',
+      items: [{ label: 'Library (live)', color: '#3b82f6', icon: 'library' }],
+    },
     description: 'Live library points (NAME/CTGY, n=102, single fetch)',
     sourceId: 'odp_libraries',
     metadata: { epsg: '4326' },
@@ -944,7 +1106,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town — Open Data Portal (live)',
-    legend: { type: 'icon', items: [{ label: 'Clinic / Hospital (live)', color: '#0e98d9', icon: 'activity' }] },
+    legend: {
+      type: 'icon',
+      items: [{ label: 'Clinic / Hospital (live)', color: '#0e98d9', icon: 'activity' }],
+    },
     description: 'Live health facility points (NAME/TYPE/ADR, n=159, single fetch)',
     sourceId: 'odp_health',
     metadata: { epsg: '4326' },
@@ -966,7 +1131,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10',
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town — Open Data Portal (live)',
-    legend: { type: 'icon', items: [{ label: 'MyCiTi stop (live)', color: '#0e98d9', icon: 'bus' }] },
+    legend: {
+      type: 'icon',
+      items: [{ label: 'MyCiTi stop (live)', color: '#0e98d9', icon: 'bus' }],
+    },
     description: 'Live MyCiTi stop points (STOP_NAME/TYPE/STS, single fetch)',
     sourceId: 'odp_myciti_stops',
     metadata: { epsg: '4326' },
@@ -984,7 +1152,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     minZoom: 10,
-    style: { color: '#22c55e', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#16a34a', icon: 'leaf' },
+    style: {
+      color: '#22c55e',
+      fillOpacity: 0.3,
+      lineWidth: 1,
+      outlineColor: '#16a34a',
+      icon: 'leaf',
+    },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town — Open Data Portal (live)',
@@ -1002,14 +1176,24 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('ee_ndvi', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('ee_ndvi', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.24,
     opacity: 0.24,
     defaultVisible: false,
     visible: false,
     style: { color: '#10b981', fillOpacity: 0.24, icon: 'leaf' },
     attribution: 'Sentinel-2 / Google Earth Engine',
-    legend: { type: 'gradient', items: [{ label: 'Low vegetation', color: '#fef3c7' }, { label: 'High vegetation', color: '#15803d' }], description: 'NDVI 0 → 1' },
+    legend: {
+      type: 'gradient',
+      items: [
+        { label: 'Low vegetation', color: '#fef3c7' },
+        { label: 'High vegetation', color: '#15803d' },
+      ],
+      description: 'NDVI 0 → 1',
+    },
   },
   {
     id: 'ee_landcover',
@@ -1017,7 +1201,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('ee_landcover', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('ee_landcover', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.5,
     opacity: 0.5,
     defaultVisible: false,
@@ -1033,7 +1220,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'risk',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('ee_flood_indicator', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('ee_flood_indicator', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.45,
     opacity: 0.45,
     defaultVisible: false,
@@ -1048,14 +1238,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('ee_lst', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('ee_lst', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.5,
     opacity: 0.5,
     defaultVisible: false,
     visible: false,
     style: { color: '#f97316' },
     attribution: 'Google Earth Engine',
-    legend: { type: 'gradient', items: [{ label: 'Cool', color: '#38bdf8' }, { label: 'Hot', color: '#ef4444' }] },
+    legend: {
+      type: 'gradient',
+      items: [
+        { label: 'Cool', color: '#38bdf8' },
+        { label: 'Hot', color: '#ef4444' },
+      ],
+    },
   },
   {
     id: 'ee_elevation',
@@ -1063,14 +1262,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('ee_elevation', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('ee_elevation', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.5,
     opacity: 0.5,
     defaultVisible: false,
     visible: false,
     style: { color: '#78716c' },
     attribution: 'Google Earth Engine',
-    legend: { type: 'gradient', items: [{ label: 'Low', color: '#a7f3d0' }, { label: 'High', color: '#78350f' }] },
+    legend: {
+      type: 'gradient',
+      items: [
+        { label: 'Low', color: '#a7f3d0' },
+        { label: 'High', color: '#78350f' },
+      ],
+    },
   },
   {
     id: 'ee_slope',
@@ -1078,14 +1286,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('ee_slope', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('ee_slope', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.5,
     opacity: 0.5,
     defaultVisible: false,
     visible: false,
     style: { color: '#a16207' },
     attribution: 'Google Earth Engine',
-    legend: { type: 'gradient', items: [{ label: 'Flat', color: '#fef3c7' }, { label: 'Steep', color: '#78350f' }] },
+    legend: {
+      type: 'gradient',
+      items: [
+        { label: 'Flat', color: '#fef3c7' },
+        { label: 'Steep', color: '#78350f' },
+      ],
+    },
   },
   {
     id: 'ee_water',
@@ -1093,7 +1310,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('ee_water', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('ee_water', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.5,
     opacity: 0.5,
     defaultVisible: false,
@@ -1109,7 +1329,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'transport',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('google-traffic', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('google-traffic', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.85,
     opacity: 0.85,
     defaultVisible: false,
@@ -1118,7 +1341,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     tileUrl: resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}'),
     licenceDatasetId: 'DATA-029',
     attribution: '© Google Traffic',
-    legend: { type: 'gradient', items: [{ label: 'Free flow', color: '#22c55e' }, { label: 'Congested', color: '#ef4444' }] },
+    legend: {
+      type: 'gradient',
+      items: [
+        { label: 'Free flow', color: '#22c55e' },
+        { label: 'Congested', color: '#ef4444' },
+      ],
+    },
   },
   {
     id: 'flood-risk',
@@ -1127,7 +1356,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'risk',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('flood-risk', 'Polygon', 'vector', { supportsFiltering: true, supportsOffline: false }),
+    capabilities: caps('flood-risk', 'Polygon', 'vector', {
+      supportsFiltering: true,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.3,
     opacity: 0.3,
     defaultVisible: false,
@@ -1144,14 +1376,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'risk',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('environmental_hazards', 'Polygon', 'vector', { supportsEditing: false, supportsFiltering: true }),
+    capabilities: caps('environmental_hazards', 'Polygon', 'vector', {
+      supportsEditing: false,
+      supportsFiltering: true,
+    }),
     defaultOpacity: 0.4,
     opacity: 0.4,
     defaultVisible: false,
     visible: false,
     minZoom: 10,
     maxZoom: 22,
-    style: { color: '#0284c7', fillOpacity: 0.3, lineWidth: 1.5, outlineColor: '#0369a1', icon: 'waves' },
+    style: {
+      color: '#0284c7',
+      fillOpacity: 0.3,
+      lineWidth: 1.5,
+      outlineColor: '#0369a1',
+      icon: 'waves',
+    },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Flood_Lines_and_Risk_Areas/FeatureServer/0',
     tileUrl: resolveApiUrl('/api/tiles/environmental_hazards/{z}/{x}/{y}.pbf'),
     licenceDatasetId: 'DATA-026',
@@ -1166,7 +1407,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
       ],
       description: 'Promulgated City of Cape Town Floodlines & Coastal Management Setbacks',
     },
-    description: 'Promulgated 1:50/1:100 year floodlines and coastal setback risk lines under NWA Section 144 and CoCT Coastal Management By-Law',
+    description:
+      'Promulgated 1:50/1:100 year floodlines and coastal setback risk lines under NWA Section 144 and CoCT Coastal Management By-Law',
     sourceId: 'coct-environmental-hazards',
     metadata: {
       statute: 'National Water Act 36 of 1998 Section 144 & NEM:ICMA Act 24 of 2008 Section 15',
@@ -1180,14 +1422,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Polygon',
-    capabilities: caps('sentinel2_ndvi', 'Polygon', 'raster', { supportsEditing: false, supportsFiltering: true }),
+    capabilities: caps('sentinel2_ndvi', 'Polygon', 'raster', {
+      supportsEditing: false,
+      supportsFiltering: true,
+    }),
     defaultOpacity: 0.6,
     opacity: 0.6,
     defaultVisible: false,
     visible: false,
     minZoom: 9,
     maxZoom: 18,
-    style: { color: '#16a34a', fillOpacity: 0.5, lineWidth: 1, outlineColor: '#15803d', icon: 'trees' },
+    style: {
+      color: '#16a34a',
+      fillOpacity: 0.5,
+      lineWidth: 1,
+      outlineColor: '#15803d',
+      icon: 'trees',
+    },
     tileUrl: resolveApiUrl('/api/raster/stac/tiles/{z}/{x}/{y}?expression=(B08-B04)/(B08%2BB04)'),
     licenceDatasetId: 'DATA-030',
     attribution: 'ESA Copernicus Sentinel-2 / Microsoft Planetary Computer',
@@ -1199,9 +1450,11 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
         { label: 'Sparse / Fynbos (0.1 - 0.3)', color: '#eab308' },
         { label: 'Built Surface / Bare Ground', color: '#a8a29e' },
       ],
-      description: 'Dynamic Normalized Difference Vegetation Index derived from Sentinel-2 L2A NIR and Red bands',
+      description:
+        'Dynamic Normalized Difference Vegetation Index derived from Sentinel-2 L2A NIR and Red bands',
     },
-    description: 'Dynamic Sentinel-2 10m resolution NDVI raster showing vegetation density, canopy health, and urban greening',
+    description:
+      'Dynamic Sentinel-2 10m resolution NDVI raster showing vegetation density, canopy health, and urban greening',
     sourceId: 'sentinel2-l2a-stac',
     metadata: {
       provider: 'Microsoft Planetary Computer / Copernicus',
@@ -1215,7 +1468,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'risk',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('compliance-risk', 'Polygon', 'vector', { supportsFiltering: true, supportsOffline: false }),
+    capabilities: caps('compliance-risk', 'Polygon', 'vector', {
+      supportsFiltering: true,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.2,
     opacity: 0.2,
     defaultVisible: false,
@@ -1230,14 +1486,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'risk',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('crime_heatmap', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('crime_heatmap', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.5,
     opacity: 0.5,
     defaultVisible: false,
     visible: false,
     style: { color: '#ef4444' },
     attribution: 'SAPS / CoCT',
-    legend: { type: 'gradient', items: [{ label: 'Low risk', color: '#fef3c7' }, { label: 'High risk', color: '#dc2626' }] },
+    legend: {
+      type: 'gradient',
+      items: [
+        { label: 'Low risk', color: '#fef3c7' },
+        { label: 'High risk', color: '#dc2626' },
+      ],
+    },
   },
   {
     id: 'contours',
@@ -1245,7 +1510,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'vector',
     geometryType: 'LineString',
-    capabilities: caps('contours', 'LineString', 'vector', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('contours', 'LineString', 'vector', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.6,
     opacity: 0.6,
     defaultVisible: false,
@@ -1262,7 +1530,11 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'infrastructure',
     sourceType: 'geojson',
     geometryType: 'Unknown',
-    capabilities: caps('imported_geojson', 'Unknown', 'geojson', { supportsFiltering: true, supportsOffline: true, supportsEditing: true }),
+    capabilities: caps('imported_geojson', 'Unknown', 'geojson', {
+      supportsFiltering: true,
+      supportsOffline: true,
+      supportsEditing: true,
+    }),
     defaultOpacity: 0.8,
     opacity: 0.8,
     defaultVisible: false,
@@ -1293,7 +1565,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'infrastructure',
     sourceType: 'geojson',
     geometryType: 'Unknown',
-    capabilities: caps('user_drawings', 'Unknown', 'geojson', { supportsFiltering: true, supportsEditing: true }),
+    capabilities: caps('user_drawings', 'Unknown', 'geojson', {
+      supportsFiltering: true,
+      supportsEditing: true,
+    }),
     defaultOpacity: 0.85,
     opacity: 0.85,
     defaultVisible: false,
@@ -1323,7 +1598,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
         { label: '10 Min Walk (750m)', color: '#0e98d9' },
         { label: '15 Min Walk (1.1km)', color: '#6366f1' },
       ],
-      description: 'Travel shed accessibility isochrone rings around selected parcel'
+      description: 'Travel shed accessibility isochrone rings around selected parcel',
     },
     description: 'Walkability travel sheds (5, 10, 15 min) for 15-minute city accessibility',
   },
@@ -1347,9 +1622,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
         { label: '1:100yr Catchment Floodline', color: '#06b6d4' },
         { label: 'Wetland Buffer / Estuary Choke', color: '#38bdf8' },
       ],
-      description: 'Keysers River, Diep River & Zandvlei 1:100 year floodlines'
+      description: 'Keysers River, Diep River & Zandvlei 1:100 year floodlines',
     },
-    description: 'Statutory 1:100-year flood lines and stormwater attenuation wetland buffer corridors',
+    description:
+      'Statutory 1:100-year flood lines and stormwater attenuation wetland buffer corridors',
   },
   {
     id: 'planning_hotspots',
@@ -1373,7 +1649,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
         { label: 'Elevated Recurrence', color: '#f59e0b' },
         { label: 'Standard Maintenance', color: '#3b82f6' },
       ],
-      description: 'POPIA-anonymised municipal maintenance complaint clusters'
+      description: 'POPIA-anonymised municipal maintenance complaint clusters',
     },
     description: 'Anonymised C3 municipal maintenance complaints and chronic recurrence clusters',
   },
@@ -1398,7 +1674,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('drone_ortho', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('drone_ortho', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.9,
     opacity: 0.9,
     defaultVisible: false,
@@ -1413,7 +1692,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'infrastructure',
     sourceType: 'vector',
     geometryType: 'Unknown',
-    capabilities: caps('osm_geofabrik_sa', 'Unknown', 'vector', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('osm_geofabrik_sa', 'Unknown', 'vector', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.7,
     opacity: 0.7,
     defaultVisible: false,
@@ -1429,7 +1711,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'cadastre',
     sourceType: 'vector',
     geometryType: 'Polygon',
-    capabilities: caps('sa_deeds', 'Polygon', 'vector', { supportsFiltering: true, supportsOffline: true }),
+    capabilities: caps('sa_deeds', 'Polygon', 'vector', {
+      supportsFiltering: true,
+      supportsOffline: true,
+    }),
     defaultOpacity: 0.6,
     opacity: 0.6,
     defaultVisible: false,
@@ -1451,7 +1736,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#f59e0b', icon: 'file-stack' },
     attribution: 'City of Cape Town — Planning',
-    legend: { type: 'icon', items: [{ label: 'Application', color: '#f59e0b', icon: 'file-stack' }] },
+    legend: {
+      type: 'icon',
+      items: [{ label: 'Application', color: '#f59e0b', icon: 'file-stack' }],
+    },
   },
   {
     id: 'solar_potential',
@@ -1459,14 +1747,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'environment',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('solar_potential', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('solar_potential', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.5,
     opacity: 0.5,
     defaultVisible: false,
     visible: false,
     style: { color: '#facc15' },
     attribution: 'CSIR / EE',
-    legend: { type: 'gradient', items: [{ label: 'Low irradiance', color: '#fef3c7' }, { label: 'High irradiance', color: '#eab308' }] },
+    legend: {
+      type: 'gradient',
+      items: [
+        { label: 'Low irradiance', color: '#fef3c7' },
+        { label: 'High irradiance', color: '#eab308' },
+      ],
+    },
   },
   {
     id: 'zoning_intensity',
@@ -1474,14 +1771,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'zoning',
     sourceType: 'raster',
     geometryType: 'Raster',
-    capabilities: caps('zoning_intensity', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    capabilities: caps('zoning_intensity', 'Raster', 'raster', {
+      supportsFiltering: false,
+      supportsOffline: false,
+    }),
     defaultOpacity: 0.55,
     opacity: 0.55,
     defaultVisible: false,
     visible: false,
     style: { color: '#0e98d9' },
     attribution: 'CapeWise analytics',
-    legend: { type: 'gradient', items: [{ label: 'Low intensity', color: '#e0f2fe' }, { label: 'High intensity', color: '#0e98d9' }] },
+    legend: {
+      type: 'gradient',
+      items: [
+        { label: 'Low intensity', color: '#e0f2fe' },
+        { label: 'High intensity', color: '#0e98d9' },
+      ],
+    },
   },
   {
     id: 'sectional_units',
@@ -1490,7 +1796,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     category: 'cadastre',
     sourceType: 'geojson',
     geometryType: 'Point',
-    capabilities: caps('sectional_units', 'Point', 'geojson', { supportsEditing: false, supportsFiltering: true }),
+    capabilities: caps('sectional_units', 'Point', 'geojson', {
+      supportsEditing: false,
+      supportsFiltering: true,
+    }),
     defaultOpacity: 0.9,
     opacity: 0.9,
     defaultVisible: false,
@@ -1499,18 +1808,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: '#0e98d9', icon: 'building-2' },
     attribution: 'City of Cape Town Deeds Office / CapeWise sectional title register',
-    legend: { type: 'icon', items: [{ label: 'Sectional unit', color: '#0e98d9', icon: 'building-2' }] },
-    description: 'Sectional title unit markers clustered over their parent erf; click opens the unit detail drawer',
+    legend: {
+      type: 'icon',
+      items: [{ label: 'Sectional unit', color: '#0e98d9', icon: 'building-2' }],
+    },
+    description:
+      'Sectional title unit markers clustered over their parent erf; click opens the unit detail drawer',
     sourceId: 'sectional_units',
     metadata: { province: 'Western Cape', epsg: '4326', clustering: { radius: 50, maxZoom: 15 } },
     rights: 'approved',
-    license: 'City of Cape Town Deeds Office data via CapeWise sectional title register; tenant-scoped, no public redistribution',
+    license:
+      'City of Cape Town Deeds Office data via CapeWise sectional title register; tenant-scoped, no public redistribution',
   },
 ];
 
 // Alias compat: allow old exact legacy layerId lookups via LAYER_ALIASES map
 export const LAYER_ALIASES: Record<string, string> = Object.fromEntries(
-  MAP_LAYER_REGISTRY.flatMap(l => (l.aliases ?? []).map(a => [a, l.id]))
+  MAP_LAYER_REGISTRY.flatMap((l) => (l.aliases ?? []).map((a) => [a, l.id]))
 );
 
 // Back-compat alias table for immediate migration (explicit overrides stay canonical)
@@ -1520,12 +1834,12 @@ export const CANONICAL_ID_OVERRIDES: Record<string, string> = {
   'wcgp-zoning-raster': 'zoning_dms',
   'wcgp-cadastre': 'erf_boundaries',
   'google-traffic': 'google-traffic',
-  'ee_ndvi': 'ee_ndvi',
+  ee_ndvi: 'ee_ndvi',
 };
 
 // ⚡ Bolt Optimization: O(1) Static Lookup Maps for layer lookups
 const MAP_LAYER_BY_ID = new Map<string, CanonicalLayerDefinition>(
-  MAP_LAYER_REGISTRY.map(l => [l.id, l])
+  MAP_LAYER_REGISTRY.map((l) => [l.id, l])
 );
 
 const MAP_LAYERS_BY_CATEGORY = MAP_LAYER_REGISTRY.reduce((acc, layer) => {
@@ -1560,7 +1874,7 @@ export function getLayersByCategory(category: RegistryLayerCategory): CanonicalL
 }
 
 export function getVisibleLayers(): CanonicalLayerDefinition[] {
-  return MAP_LAYER_REGISTRY.filter(l => l.defaultVisible || l.visible);
+  return MAP_LAYER_REGISTRY.filter((l) => l.defaultVisible || l.visible);
 }
 
 export function getLayerCapabilities(layerId: string): LayerCapabilities | undefined {
@@ -1574,7 +1888,7 @@ export function hasLayer(id: string): boolean {
 
 /** All canonical ids. */
 export function getAllLayerIds(): string[] {
-  return MAP_LAYER_REGISTRY.map(l => l.id);
+  return MAP_LAYER_REGISTRY.map((l) => l.id);
 }
 
 /** Category counts for dashboards. */
@@ -1589,7 +1903,9 @@ export const MAP_LAYERS = MAP_LAYER_REGISTRY;
 export const ALL_LAYERS = MAP_LAYER_REGISTRY;
 
 // Alias for prior naming — 20-entry LayerCapabilities array exposed via capabilities
-export const layerCapabilityRegistryCompat: LayerCapabilities[] = MAP_LAYER_REGISTRY.map(l => l.capabilities);
+export const layerCapabilityRegistryCompat: LayerCapabilities[] = MAP_LAYER_REGISTRY.map(
+  (l) => l.capabilities
+);
 
 // ============================================================
 // VectorLayerConfig adapters (for useVectorLayer / ActiveVectorLayer)
@@ -1633,9 +1949,9 @@ export function getAllVectorLayerConfigs(): VectorLayerConfig[] {
   // Layers the registry marks isRenderable:false have a dedicated component
   // (e.g. suburb_boundaries is drawn by SuburbBoundaryLayer). Rendering them
   // here too doubled the fetch per moveend and drew the geometry twice.
-  return MAP_LAYER_REGISTRY
-    .filter(l => !!l.url && l.metadata?.isRenderable !== false)
-    .map(toVectorLayerConfig);
+  return MAP_LAYER_REGISTRY.filter((l) => !!l.url && l.metadata?.isRenderable !== false).map(
+    toVectorLayerConfig
+  );
 }
 
 // Backward compat: old import path `import { VECTOR_LAYERS } from '@/hooks/useVectorLayer'`
@@ -1675,7 +1991,10 @@ export function getDefaultBaseStyle(): UnifiedBaseStyle {
 }
 
 export function assertValidBaseStyle(value: string): asserts value is UnifiedBaseStyle {
-  if (!isValidBaseStyle(value)) throw new Error(`[UnifiedBaseStyle] Unknown basemap style "${value}". Expected one of ${BASE_STYLES.join(', ')}`);
+  if (!isValidBaseStyle(value))
+    throw new Error(
+      `[UnifiedBaseStyle] Unknown basemap style "${value}". Expected one of ${BASE_STYLES.join(', ')}`
+    );
 }
 
 // Default export for ergonomic import

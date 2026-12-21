@@ -53,7 +53,9 @@ try {
   const res = await fetch(`${BASE}/api/health`);
   if (!res.ok) throw new Error(`server not healthy on ${BASE}`);
 } catch (e) {
-  console.error(`BLOCKED: dev server unreachable at ${BASE} (${e.message}). Start it with PORT=3002 npm run dev`);
+  console.error(
+    `BLOCKED: dev server unreachable at ${BASE} (${e.message}). Start it with PORT=3002 npm run dev`
+  );
   process.exit(2);
 }
 
@@ -72,31 +74,56 @@ check('agent rail opens via capewise:open-gis-agent', railOpen1 > 0, `matches=${
 
 // 2. studio requests exclusive expand → rail must close
 await page.evaluate(() => {
-  window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } }));
+  window.dispatchEvent(
+    new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } })
+  );
 });
 await page.waitForTimeout(800);
 const railAfterStudio = await page.locator(RAIL_SELECTOR).count();
-check('rail closes when Suitability Studio expands', railAfterStudio === 0, `matches=${railAfterStudio}`);
+check(
+  'rail closes when Suitability Studio expands',
+  railAfterStudio === 0,
+  `matches=${railAfterStudio}`
+);
 
 // 3. open the studio directly, then the rail expands → studio must close
 const studioOpened = await page.evaluate(() => {
-  window.dispatchEvent(new CustomEvent('capewise:open-suitability-studio', {
-    detail: { selectedParcel: { erf: '123456', ward: 'Test', areaSqm: 400 }, coordinates: [18.42, -33.92] },
-  }));
+  window.dispatchEvent(
+    new CustomEvent('capewise:open-suitability-studio', {
+      detail: {
+        selectedParcel: { erf: '123456', ward: 'Test', areaSqm: 400 },
+        coordinates: [18.42, -33.92],
+      },
+    })
+  );
   return true;
 });
 await page.waitForTimeout(1200);
 const studioCount = await page.locator(STUDIO_SELECTOR).count();
-check('studio region mounts on open event', studioOpened && studioCount > 0, `matches=${studioCount}`);
+check(
+  'studio region mounts on open event',
+  studioOpened && studioCount > 0,
+  `matches=${studioCount}`
+);
 
 await page.evaluate(() => {
-  window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } }));
+  window.dispatchEvent(
+    new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } })
+  );
 });
 await page.waitForTimeout(800);
 const studioAfterRail = await page.locator(STUDIO_SELECTOR).count();
-check('studio closes when agent/chat rail expands', studioAfterRail === 0, `matches=${studioAfterRail}`);
+check(
+  'studio closes when agent/chat rail expands',
+  studioAfterRail === 0,
+  `matches=${studioAfterRail}`
+);
 
 await browser.close();
 
-console.log(failures ? `\nRESULT: FAIL (${failures})` : '\nRESULT: PASS — HUD exclusivity holds both directions');
+console.log(
+  failures
+    ? `\nRESULT: FAIL (${failures})`
+    : '\nRESULT: PASS — HUD exclusivity holds both directions'
+);
 process.exit(failures ? 1 : 0);

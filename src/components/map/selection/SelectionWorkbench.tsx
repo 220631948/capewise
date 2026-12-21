@@ -272,7 +272,9 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
   }, []);
 
   const updateCondition = (id: string, patch: Partial<Condition>) => {
-    setConditions((prev) => prev.map((condition) => (condition.id === id ? { ...condition, ...patch } : condition)));
+    setConditions((prev) =>
+      prev.map((condition) => (condition.id === id ? { ...condition, ...patch } : condition))
+    );
     setOutcome(null);
   };
 
@@ -295,11 +297,19 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
     if (!scopedFeatures) return { features: [], error: 'No features loaded yet.', total: 0 };
     const filter = buildFilter(conditions, conjunction);
     if (!filter) {
-      return { features: [], error: 'Add at least one complete condition.', total: scopedFeatures.length };
+      return {
+        features: [],
+        error: 'Add at least one complete condition.',
+        total: scopedFeatures.length,
+      };
     }
     const validation = validateFilter(filter);
     if (!validation.valid) {
-      return { features: [], error: validation.error ?? 'Invalid query.', total: scopedFeatures.length };
+      return {
+        features: [],
+        error: validation.error ?? 'Invalid query.',
+        total: scopedFeatures.length,
+      };
     }
     const result = evaluateFilterAgainstFeatures(filter, scopedFeatures);
     return { features: result.features, error: null, total: result.totalCount };
@@ -406,7 +416,11 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         </div>
       </header>
 
-      <div role="tablist" aria-label="Selection method" className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-surface-100 p-1 dark:bg-surface-800">
+      <div
+        role="tablist"
+        aria-label="Selection method"
+        className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-surface-100 p-1 dark:bg-surface-800"
+      >
         {(['attributes', 'location'] as const).map((value) => (
           <button
             key={value}
@@ -424,7 +438,11 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100'
             )}
           >
-            {value === 'attributes' ? <Filter className="h-3.5 w-3.5" /> : <MapPin className="h-3.5 w-3.5" />}
+            {value === 'attributes' ? (
+              <Filter className="h-3.5 w-3.5" />
+            ) : (
+              <MapPin className="h-3.5 w-3.5" />
+            )}
             {value === 'attributes' ? 'By attribute' : 'By location'}
           </button>
         ))}
@@ -443,7 +461,9 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       {tab === 'attributes' && (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-surface-500">Match</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+              Match
+            </span>
             <select
               aria-label="Combine conditions"
               value={conjunction}
@@ -461,15 +481,21 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           {conditions.map((condition, index) => {
             const descriptor = fields.find((field) => field.name === condition.field);
             const operators = operatorsForFieldType(descriptor?.type ?? 'unknown');
-            const needsValue = condition.operator !== 'isNull' && condition.operator !== 'isNotNull';
+            const needsValue =
+              condition.operator !== 'isNull' && condition.operator !== 'isNotNull';
             const isBetween = condition.operator === 'between';
             const isList = condition.operator === 'inList';
             const inputId = `condition-${condition.id}`;
 
             return (
-              <div key={condition.id} className="rounded-lg border border-surface-200 p-2 dark:border-surface-700">
+              <div
+                key={condition.id}
+                className="rounded-lg border border-surface-200 p-2 dark:border-surface-700"
+              >
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-surface-500">Condition {index + 1}</span>
+                  <span className="text-[11px] font-semibold text-surface-500">
+                    Condition {index + 1}
+                  </span>
                   {conditions.length > 1 && (
                     <button
                       type="button"
@@ -483,30 +509,46 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                 </div>
 
                 <div className="mt-1 grid grid-cols-2 gap-1.5">
-                  <label className="sr-only" htmlFor={`${inputId}-field`}>Field</label>
+                  <label className="sr-only" htmlFor={`${inputId}-field`}>
+                    Field
+                  </label>
                   <select
                     id={`${inputId}-field`}
                     value={condition.field}
                     onChange={(event) => {
                       const nextField = fields.find((field) => field.name === event.target.value);
-                      const nextOperator = operatorsForFieldType(nextField?.type ?? 'unknown')[0] ?? 'equals';
-                      updateCondition(condition.id, { field: event.target.value, operator: nextOperator });
+                      const nextOperator =
+                        operatorsForFieldType(nextField?.type ?? 'unknown')[0] ?? 'equals';
+                      updateCondition(condition.id, {
+                        field: event.target.value,
+                        operator: nextOperator,
+                      });
                     }}
                     className="min-h-[34px] min-w-0 rounded-md border border-surface-200 bg-surface-50 px-1.5 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
                   >
                     {visibleFields.map((field) => (
-                      <option key={field.name} value={field.name}>{field.name}</option>
+                      <option key={field.name} value={field.name}>
+                        {field.name}
+                      </option>
                     ))}
                   </select>
-                  <label className="sr-only" htmlFor={`${inputId}-operator`}>Operator</label>
+                  <label className="sr-only" htmlFor={`${inputId}-operator`}>
+                    Operator
+                  </label>
                   <select
                     id={`${inputId}-operator`}
                     value={condition.operator}
-                    onChange={(event) => updateCondition(condition.id, { operator: event.target.value as AttributeOperator })}
+                    onChange={(event) =>
+                      updateCondition(condition.id, {
+                        operator: event.target.value as AttributeOperator,
+                      })
+                    }
                     className="min-h-[34px] min-w-0 rounded-md border border-surface-200 bg-surface-50 px-1.5 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
                   >
                     {operators.map((operator) => (
-                      <option key={operator} value={operator}>{OPERATOR_LABELS[operator]}</option>
+                      <option key={operator} value={operator}>
+                        {OPERATOR_LABELS[operator]}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -520,19 +562,27 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
                       id={`${inputId}-value`}
                       type={descriptor?.type === 'number' && !isList ? 'number' : 'text'}
                       value={condition.value}
-                      onChange={(event) => updateCondition(condition.id, { value: event.target.value })}
+                      onChange={(event) =>
+                        updateCondition(condition.id, { value: event.target.value })
+                      }
                       placeholder={isList ? 'value1, value2' : isBetween ? 'min' : 'value'}
-                      list={isList || descriptor?.type === 'string' ? `${inputId}-options` : undefined}
+                      list={
+                        isList || descriptor?.type === 'string' ? `${inputId}-options` : undefined
+                      }
                       className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
                     />
                     {isBetween && (
                       <>
-                        <label className="sr-only" htmlFor={`${inputId}-high`}>Upper bound</label>
+                        <label className="sr-only" htmlFor={`${inputId}-high`}>
+                          Upper bound
+                        </label>
                         <input
                           id={`${inputId}-high`}
                           type="number"
                           value={condition.high}
-                          onChange={(event) => updateCondition(condition.id, { high: event.target.value })}
+                          onChange={(event) =>
+                            updateCondition(condition.id, { high: event.target.value })
+                          }
                           placeholder="max"
                           className="min-h-[34px] min-w-0 flex-1 rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
                         />
@@ -565,7 +615,10 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       {tab === 'location' && (
         <div className="space-y-2">
           <div>
-            <label htmlFor="location-relation" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+            <label
+              htmlFor="location-relation"
+              className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500"
+            >
               Feature relation
             </label>
             <select
@@ -578,14 +631,19 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               className="min-h-[34px] w-full rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
             >
               {RELATION_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
               ))}
             </select>
           </div>
 
           {relation === 'withinDistance' && (
             <div>
-              <label htmlFor="location-distance" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+              <label
+                htmlFor="location-distance"
+                className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500"
+              >
                 Distance (metres)
               </label>
               <input
@@ -603,7 +661,10 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           )}
 
           <div>
-            <label htmlFor="location-buffer" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+            <label
+              htmlFor="location-buffer"
+              className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500"
+            >
               Buffer source geometry (metres, optional)
             </label>
             <input
@@ -629,7 +690,9 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       )}
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-surface-200 pt-2 dark:border-surface-700">
-        <label htmlFor="selection-action" className="sr-only">Selection action</label>
+        <label htmlFor="selection-action" className="sr-only">
+          Selection action
+        </label>
         <select
           id="selection-action"
           value={action}
@@ -637,7 +700,9 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           className="min-h-[36px] rounded-md border border-surface-200 bg-surface-50 px-2 text-xs text-surface-900 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100"
         >
           {ACTION_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>{option.label}</option>
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
           ))}
         </select>
 
@@ -684,7 +749,10 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
       {outcome && !outcome.error && (
         <div className="mt-2">
-          <ResultList features={outcome.features} onInspect={(feature) => onApply('new', [feature])} />
+          <ResultList
+            features={outcome.features}
+            onInspect={(feature) => onApply('new', [feature])}
+          />
         </div>
       )}
     </section>

@@ -53,10 +53,10 @@ interface SpatialAnalysisPanelProps {
   mapRef: any;
 }
 
-export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({ 
+export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({
   onClose,
   onAnalysisResult,
-  mapRef
+  mapRef,
 }) => {
   const [activeTab, setActiveTab] = useState<'buffer' | 'measure' | 'query'>('buffer');
 
@@ -68,52 +68,75 @@ export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({
   return (
     <Card className="p-4 shadow-xl w-80 pointer-events-auto border border-surface-200 bg-surface-50">
       <div className="flex items-center justify-between mb-4">
-         <h2 className="text-sm font-bold text-surface-900">Geospatial Analysis</h2>
-         <button onClick={onClose} aria-label="Close geospatial analysis" className="text-surface-400 hover:text-surface-600">
-            <X className="w-4 h-4" />
-         </button>
+        <h2 className="text-sm font-bold text-surface-900">Geospatial Analysis</h2>
+        <button
+          onClick={onClose}
+          aria-label="Close geospatial analysis"
+          className="text-surface-400 hover:text-surface-600"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
 
       <div className="flex bg-surface-100 rounded-md p-1 mb-4">
-         <button 
-           onClick={() => setActiveTab('buffer')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'buffer' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
-         >
-           Buffer
-         </button>
-         <button 
-           onClick={() => setActiveTab('measure')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'measure' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
-         >
-           Measure
-         </button>
-         <button 
-           onClick={() => setActiveTab('query')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'query' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
-         >
-           Query
-         </button>
+        <button
+          onClick={() => setActiveTab('buffer')}
+          className={cn(
+            'flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]',
+            activeTab === 'buffer'
+              ? 'bg-surface-50 shadow-sm text-primary-600'
+              : 'text-surface-500 hover:text-surface-900'
+          )}
+        >
+          Buffer
+        </button>
+        <button
+          onClick={() => setActiveTab('measure')}
+          className={cn(
+            'flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]',
+            activeTab === 'measure'
+              ? 'bg-surface-50 shadow-sm text-primary-600'
+              : 'text-surface-500 hover:text-surface-900'
+          )}
+        >
+          Measure
+        </button>
+        <button
+          onClick={() => setActiveTab('query')}
+          className={cn(
+            'flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]',
+            activeTab === 'query'
+              ? 'bg-surface-50 shadow-sm text-primary-600'
+              : 'text-surface-500 hover:text-surface-900'
+          )}
+        >
+          Query
+        </button>
       </div>
 
       <div className="min-h-[150px]">
         {activeTab === 'buffer' && (
-           <BufferAnalysisTool 
-             center={mapRef?.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : null}
-             onBufferGenerated={onAnalysisResult}
-             onClose={() => {}}
-           />
+          <BufferAnalysisTool
+            center={
+              mapRef?.current?.getCenter()
+                ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
+                : null
+            }
+            onBufferGenerated={onAnalysisResult}
+            onClose={() => {}}
+          />
         )}
         {activeTab === 'measure' && (
-            <div className="text-center py-10 text-sm text-surface-500">
-                <Ruler className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                Click on the map to start measuring distances.
-            </div>
+          <div className="text-center py-10 text-sm text-surface-500">
+            <Ruler className="w-8 h-8 mx-auto mb-2 opacity-50" />
+            Click on the map to start measuring distances.
+          </div>
         )}
         {activeTab === 'query' && (
-             <div className="text-center py-10 text-sm text-surface-500">
-                 <MapPin className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                 Select a region to run point-in-polygon queries on visible data.
-             </div>
+          <div className="text-center py-10 text-sm text-surface-500">
+            <MapPin className="w-8 h-8 mx-auto mb-2 opacity-50" />
+            Select a region to run point-in-polygon queries on visible data.
+          </div>
         )}
       </div>
     </Card>

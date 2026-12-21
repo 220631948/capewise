@@ -77,7 +77,7 @@ import {
   X,
   FastForward,
   Rewind,
-  Sliders
+  Sliders,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -97,27 +97,101 @@ export interface TimeSeriesSliderHUDProps {
 
 // CoCT Historical Epoch Landmarks for property valuation & spatial development
 const HISTORICAL_EPOCHS = [
-  { year: 2010, label: '2010 World Cup Infra', description: 'Major transit & stadium development surge' },
-  { year: 2015, label: '2015 MyCiTi Corridor', description: 'BRT expansion & urban infill densification' },
-  { year: 2018, label: '2018 CoCT GV Cycle', description: 'Statutory municipal valuation & water conservation' },
-  { year: 2022, label: '2022 Post-Pandemic', description: 'Semigration trend & high-density zoning reforms' },
-  { year: 2026, label: '2026 Present Roll', description: 'Latest Deeds registry & valuation roll' }
+  {
+    year: 2010,
+    label: '2010 World Cup Infra',
+    description: 'Major transit & stadium development surge',
+  },
+  {
+    year: 2015,
+    label: '2015 MyCiTi Corridor',
+    description: 'BRT expansion & urban infill densification',
+  },
+  {
+    year: 2018,
+    label: '2018 CoCT GV Cycle',
+    description: 'Statutory municipal valuation & water conservation',
+  },
+  {
+    year: 2022,
+    label: '2022 Post-Pandemic',
+    description: 'Semigration trend & high-density zoning reforms',
+  },
+  { year: 2026, label: '2026 Present Roll', description: 'Latest Deeds registry & valuation roll' },
 ];
 
 // Synthetic yearly Cape Town benchmark series (model values, not statutory data).
 // gvTariff is the rate as a percentage: 0.63% corresponds to a 0.0063 factor.
-const YEARLY_BENCHMARKS: Record<number, { avgPriceZar: number; volume: number; gvTariff: string; notes: string }> = {
-  2000: { avgPriceZar: 450000, volume: 180, gvTariff: '0.35%', notes: 'Early Southern Suburbs development expansion' },
-  2005: { avgPriceZar: 1100000, volume: 340, gvTariff: '0.42%', notes: 'Coastal property boom across Atlantic Seaboard' },
-  2010: { avgPriceZar: 2200000, volume: 510, gvTariff: '0.51%', notes: 'FIFA 2010 Stadium & Green Point revitalization' },
-  2012: { avgPriceZar: 2600000, volume: 480, gvTariff: '0.53%', notes: 'Commercial hub expansion in Century City' },
-  2015: { avgPriceZar: 3400000, volume: 620, gvTariff: '0.58%', notes: 'Woodstock & Salt River urban regeneration' },
-  2018: { avgPriceZar: 4500000, volume: 590, gvTariff: '0.62%', notes: 'CoCT statutory revaluation roll implementation' },
-  2020: { avgPriceZar: 4900000, volume: 410, gvTariff: '0.63%', notes: 'COVID-19 market shift to suburban work-from-home' },
-  2022: { avgPriceZar: 5800000, volume: 730, gvTariff: '0.63%', notes: 'Semigration wave driving Milnerton & Blouberg demand' },
-  2024: { avgPriceZar: 6400000, volume: 820, gvTariff: '0.64%', notes: 'Mixed-use inclusionary housing developments' },
-  2025: { avgPriceZar: 6900000, volume: 890, gvTariff: '0.65%', notes: 'CoCT general valuation roll update' },
-  2026: { avgPriceZar: 7350000, volume: 940, gvTariff: '0.65%', notes: 'Current spatial intelligence valuation baseline' }
+const YEARLY_BENCHMARKS: Record<
+  number,
+  { avgPriceZar: number; volume: number; gvTariff: string; notes: string }
+> = {
+  2000: {
+    avgPriceZar: 450000,
+    volume: 180,
+    gvTariff: '0.35%',
+    notes: 'Early Southern Suburbs development expansion',
+  },
+  2005: {
+    avgPriceZar: 1100000,
+    volume: 340,
+    gvTariff: '0.42%',
+    notes: 'Coastal property boom across Atlantic Seaboard',
+  },
+  2010: {
+    avgPriceZar: 2200000,
+    volume: 510,
+    gvTariff: '0.51%',
+    notes: 'FIFA 2010 Stadium & Green Point revitalization',
+  },
+  2012: {
+    avgPriceZar: 2600000,
+    volume: 480,
+    gvTariff: '0.53%',
+    notes: 'Commercial hub expansion in Century City',
+  },
+  2015: {
+    avgPriceZar: 3400000,
+    volume: 620,
+    gvTariff: '0.58%',
+    notes: 'Woodstock & Salt River urban regeneration',
+  },
+  2018: {
+    avgPriceZar: 4500000,
+    volume: 590,
+    gvTariff: '0.62%',
+    notes: 'CoCT statutory revaluation roll implementation',
+  },
+  2020: {
+    avgPriceZar: 4900000,
+    volume: 410,
+    gvTariff: '0.63%',
+    notes: 'COVID-19 market shift to suburban work-from-home',
+  },
+  2022: {
+    avgPriceZar: 5800000,
+    volume: 730,
+    gvTariff: '0.63%',
+    notes: 'Semigration wave driving Milnerton & Blouberg demand',
+  },
+  2024: {
+    avgPriceZar: 6400000,
+    volume: 820,
+    gvTariff: '0.64%',
+    notes: 'Mixed-use inclusionary housing developments',
+  },
+  2025: {
+    avgPriceZar: 6900000,
+    volume: 890,
+    gvTariff: '0.65%',
+    notes: 'CoCT general valuation roll update',
+  },
+  2026: {
+    avgPriceZar: 7350000,
+    volume: 940,
+    gvTariff: '0.65%',
+    notes: 'Current spatial intelligence valuation baseline',
+  },
 };
 
 const MIN_YEAR = 2000;
@@ -131,7 +205,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
   mode = 'all',
   onModeChange,
   filterStrategy = 'exact',
-  onFilterStrategyChange
+  onFilterStrategyChange,
 }) => {
   const activeYear = selectedYear ?? MAX_YEAR;
   const [isPlaying, setIsPlaying] = useState(false);
@@ -201,10 +275,11 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
   }, [isMinimized]);
 
   // Lookup benchmark details for current year or nearest lower year
-  const benchmarkYear = Object.keys(YEARLY_BENCHMARKS)
-    .map(Number)
-    .reverse()
-    .find((y) => y <= activeYear) || MIN_YEAR;
+  const benchmarkYear =
+    Object.keys(YEARLY_BENCHMARKS)
+      .map(Number)
+      .reverse()
+      .find((y) => y <= activeYear) || MIN_YEAR;
   const benchmark = YEARLY_BENCHMARKS[benchmarkYear] || YEARLY_BENCHMARKS[MIN_YEAR];
 
   if (!isOpen) return null;
@@ -226,8 +301,14 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <Calendar className="w-4 h-4 text-primary-500 dark:text-primary-400" />
               <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
                 <span className="text-surface-500">Time Filter:</span>
-                <span className="font-bold text-primary-600 dark:text-primary-400 text-sm">{activeYear}</span>
-                {selectedYear === null && <span className="text-[10px] text-state-success bg-state-success/10 px-1.5 py-0.5 rounded font-sans font-medium">Full History</span>}
+                <span className="font-bold text-primary-600 dark:text-primary-400 text-sm">
+                  {activeYear}
+                </span>
+                {selectedYear === null && (
+                  <span className="text-[10px] text-state-success bg-state-success/10 px-1.5 py-0.5 rounded font-sans font-medium">
+                    Full History
+                  </span>
+                )}
               </div>
             </div>
 
@@ -235,18 +316,28 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <button
                 onClick={() => setIsPlaying(!isPlaying)}
                 className={cn(
-                  "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer",
-                  isPlaying ? "bg-primary-500/20 text-primary-600 dark:text-primary-400 border border-primary-500/30" : "bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100"
+                  'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer',
+                  isPlaying
+                    ? 'bg-primary-500/20 text-primary-600 dark:text-primary-400 border border-primary-500/30'
+                    : 'bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100'
                 )}
-                title={isPlaying ? "Pause Timeline" : "Play Timeline"}
-                aria-label={isPlaying ? "Pause Timeline" : "Play Timeline"}
+                title={isPlaying ? 'Pause Timeline' : 'Play Timeline'}
+                aria-label={isPlaying ? 'Pause Timeline' : 'Play Timeline'}
               >
-                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                {isPlaying ? (
+                  <Pause className="w-4 h-4" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current" />
+                )}
               </button>
               <button
                 onClick={() => {
                   setIsMinimized(false);
-                  window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'time-series' } }));
+                  window.dispatchEvent(
+                    new CustomEvent('capewise:hud:exclusive-expand', {
+                      detail: { source: 'time-series' },
+                    })
+                  );
                 }}
                 className="min-h-[44px] px-3 flex items-center gap-1.5 text-xs font-semibold text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-100 bg-surface-100 dark:bg-surface-800/80 hover:bg-surface-200 dark:hover:bg-surface-700/80 rounded-full transition-colors border border-surface-200/80 dark:border-surface-700/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                 aria-label="Expand Time-Series HUD"
@@ -274,12 +365,16 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-surface-900 dark:text-surface-100 tracking-wide">Spatial Time-Series Filter</h4>
+                    <h4 className="text-sm font-bold text-surface-900 dark:text-surface-100 tracking-wide">
+                      Spatial Time-Series Filter
+                    </h4>
                     <span className="text-[11px] font-mono tracking-normal bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-md">
                       CoCT Deeds & GIS
                     </span>
                   </div>
-                  <p className="text-[11px] font-semibold text-surface-500">Filter property transactions & historical urban growth layers by year</p>
+                  <p className="text-[11px] font-semibold text-surface-500">
+                    Filter property transactions & historical urban growth layers by year
+                  </p>
                 </div>
               </div>
 
@@ -287,8 +382,10 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <button
                   onClick={() => setShowSettings(!showSettings)}
                   className={cn(
-                    "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                    showSettings ? "bg-primary-500/20 border-primary-500/40 text-primary-600 dark:text-primary-300" : "bg-surface-100 dark:bg-surface-800 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
+                    'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    showSettings
+                      ? 'bg-primary-500/20 border-primary-500/40 text-primary-600 dark:text-primary-300'
+                      : 'bg-surface-100 dark:bg-surface-800 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
                   )}
                   title="Configure Filter Strategy & Target Mode"
                   aria-label="Configure Filter Strategy and Target Mode"
@@ -329,37 +426,55 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 >
                   {/* Mode Selector */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[11px] font-semibold text-surface-500">Target layer:</span>
+                    <span className="text-[11px] font-semibold text-surface-500">
+                      Target layer:
+                    </span>
                     <div className="grid grid-cols-3 gap-1 bg-surface-50 dark:bg-surface-900 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
-                      {(['all', 'transactions', 'urban_layers'] as TimeSeriesTargetMode[]).map((m) => (
-                        <button
-                          key={m}
-                          onClick={() => onModeChange?.(m)}
-                          className={cn(
-                            "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            mode === m ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
-                          )}
-                        >
-                          {m === 'all' ? 'All Data' : m === 'transactions' ? 'Transactions' : 'Satellite GIS'}
-                        </button>
-                      ))}
+                      {(['all', 'transactions', 'urban_layers'] as TimeSeriesTargetMode[]).map(
+                        (m) => (
+                          <button
+                            key={m}
+                            onClick={() => onModeChange?.(m)}
+                            className={cn(
+                              'min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                              mode === m
+                                ? 'bg-primary-600 text-surface-50 font-bold shadow-sm'
+                                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
+                            )}
+                          >
+                            {m === 'all'
+                              ? 'All Data'
+                              : m === 'transactions'
+                                ? 'Transactions'
+                                : 'Satellite GIS'}
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
 
                   {/* Filter Strategy */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[11px] font-semibold text-surface-500">Filter window:</span>
+                    <span className="text-[11px] font-semibold text-surface-500">
+                      Filter window:
+                    </span>
                     <div className="grid grid-cols-3 gap-1 bg-surface-50 dark:bg-surface-900 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
                       {(['exact', 'cumulative', 'range'] as TimeSeriesFilterStrategy[]).map((s) => (
                         <button
                           key={s}
                           onClick={() => onFilterStrategyChange?.(s)}
                           className={cn(
-                            "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            filterStrategy === s ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
+                            'min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                            filterStrategy === s
+                              ? 'bg-primary-600 text-surface-50 font-bold shadow-sm'
+                              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
                           )}
                         >
-                          {s === 'exact' ? 'Exact Year' : s === 'cumulative' ? 'Up to Year' : '5-Yr Window'}
+                          {s === 'exact'
+                            ? 'Exact Year'
+                            : s === 'cumulative'
+                              ? 'Up to Year'
+                              : '5-Yr Window'}
                         </button>
                       ))}
                     </div>
@@ -373,7 +488,9 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-surface-500 font-mono">Selected Era:</span>
-                  <span className="tabular-nums font-mono text-2xl font-black text-primary-600 dark:text-primary-400 tracking-tight">{activeYear}</span>
+                  <span className="tabular-nums font-mono text-2xl font-black text-primary-600 dark:text-primary-400 tracking-tight">
+                    {activeYear}
+                  </span>
                   {selectedYear === null ? (
                     <span className="text-[10px] tabular-nums font-mono text-state-success bg-state-success/10 border border-state-success/20 px-2 py-0.5 rounded-md">
                       Showing All History
@@ -388,14 +505,18 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 {/* Benchmark Mini Badge */}
                 <div className="hidden sm:flex items-center gap-3 text-right">
                   <div>
-                    <div className="text-[11px] font-semibold text-surface-500 font-mono">CoCT Avg Sales Index</div>
+                    <div className="text-[11px] font-semibold text-surface-500 font-mono">
+                      CoCT Avg Sales Index
+                    </div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                       R {(benchmark.avgPriceZar / 1000000).toFixed(2)}M
                     </div>
                   </div>
                   <div className="h-6 w-px bg-surface-200 dark:bg-surface-700" />
                   <div>
-                    <div className="text-[11px] font-semibold text-surface-500 font-mono">Registered Deeds</div>
+                    <div className="text-[11px] font-semibold text-surface-500 font-mono">
+                      Registered Deeds
+                    </div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-surface-700 dark:text-surface-200">
                       {benchmark.volume} / yr
                     </div>
@@ -423,8 +544,10 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                       key={epoch.year}
                       onClick={() => onYearChange(epoch.year)}
                       className={cn(
-                        "hover:text-primary-600 dark:hover:text-primary-300 transition-colors cursor-pointer py-1 px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded",
-                        activeYear === epoch.year ? "text-primary-600 dark:text-primary-400 font-bold underline underline-offset-2" : ""
+                        'hover:text-primary-600 dark:hover:text-primary-300 transition-colors cursor-pointer py-1 px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded',
+                        activeYear === epoch.year
+                          ? 'text-primary-600 dark:text-primary-400 font-bold underline underline-offset-2'
+                          : ''
                       )}
                       title={epoch.description}
                     >
@@ -451,12 +574,12 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <button
                   onClick={() => setIsPlaying(!isPlaying)}
                   className={cn(
-                    "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    'min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     isPlaying
-                      ? "bg-amber-500 text-surface-900 font-bold"
-                      : "bg-primary-600 text-surface-50 hover:bg-primary-500"
+                      ? 'bg-amber-500 text-surface-900 font-bold'
+                      : 'bg-primary-600 text-surface-50 hover:bg-primary-500'
                   )}
-                  aria-label={isPlaying ? "Pause timeline animation" : "Animate timeline playback"}
+                  aria-label={isPlaying ? 'Pause timeline animation' : 'Animate timeline playback'}
                 >
                   {isPlaying ? (
                     <>
@@ -488,10 +611,10 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                       key={speed}
                       onClick={() => setPlaybackSpeed(speed)}
                       className={cn(
-                        "min-h-[44px] min-w-[32px] px-1.5 flex items-center justify-center rounded-lg text-xs tabular-nums font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                        'min-h-[44px] min-w-[32px] px-1.5 flex items-center justify-center rounded-lg text-xs tabular-nums font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         playbackSpeed === speed
-                          ? "bg-surface-50 dark:bg-surface-700 text-primary-600 dark:text-primary-400 font-bold shadow-2xs"
-                          : "text-surface-500 hover:text-surface-900 dark:hover:text-surface-200"
+                          ? 'bg-surface-50 dark:bg-surface-700 text-primary-600 dark:text-primary-400 font-bold shadow-2xs'
+                          : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
                       )}
                       aria-label={`Set playback speed to ${speed}x`}
                     >
@@ -519,10 +642,10 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                     key={epoch.year}
                     onClick={() => onYearChange(epoch.year)}
                     className={cn(
-                      "min-h-[44px] px-3 flex items-center justify-center rounded-xl text-xs tabular-nums font-mono whitespace-nowrap transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                      'min-h-[44px] px-3 flex items-center justify-center rounded-xl text-xs tabular-nums font-mono whitespace-nowrap transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       activeYear === epoch.year
-                        ? "bg-primary-500/20 text-primary-700 dark:text-primary-300 border-primary-500/50 font-bold"
-                        : "bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-700 hover:text-surface-900 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700"
+                        ? 'bg-primary-500/20 text-primary-700 dark:text-primary-300 border-primary-500/50 font-bold'
+                        : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-700 hover:text-surface-900 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700'
                     )}
                     title={epoch.description}
                   >
@@ -542,7 +665,10 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   GV tariff {benchmark.gvTariff} · model benchmark
                 </span>
                 <span className="truncate">
-                  <strong className="text-surface-900 dark:text-surface-200">{activeYear} Urban Insight:</strong> {benchmark.notes}
+                  <strong className="text-surface-900 dark:text-surface-200">
+                    {activeYear} Urban Insight:
+                  </strong>{' '}
+                  {benchmark.notes}
                 </span>
               </div>
             )}

@@ -126,7 +126,10 @@ function testCoordinateAndNullIslandGuards() {
     assertValidWgs84Coord([0.00005, -0.00005]);
     assert(false, 'Rejects near-zero Null-Island coordinates');
   } catch (err: any) {
-    assert(err.message.includes('SpatialThresholdFailure'), 'Rejects near-zero Null-Island coordinates');
+    assert(
+      err.message.includes('SpatialThresholdFailure'),
+      'Rejects near-zero Null-Island coordinates'
+    );
   }
 }
 
@@ -164,15 +167,18 @@ function testFieldMasksAndTableATypes() {
 
   // NEARBY_FIELD_MASK must prefix every field with 'places.'
   const nearbyFields = NEARBY_FIELD_MASK.split(',');
-  const allPrefixed = nearbyFields.every(f => f.startsWith('places.'));
+  const allPrefixed = nearbyFields.every((f) => f.startsWith('places.'));
   assert(allPrefixed, "NEARBY_FIELD_MASK uses 'places.' prefix for all fields", NEARBY_FIELD_MASK);
   assert(nearbyFields.includes('places.id'), 'NEARBY_FIELD_MASK includes places.id');
-  assert(nearbyFields.includes('places.displayName'), 'NEARBY_FIELD_MASK includes places.displayName');
+  assert(
+    nearbyFields.includes('places.displayName'),
+    'NEARBY_FIELD_MASK includes places.displayName'
+  );
   assert(nearbyFields.includes('places.location'), 'NEARBY_FIELD_MASK includes places.location');
 
   // DETAILS_FIELD_MASK must NOT prefix fields with 'places.'
   const detailFields = DETAILS_FIELD_MASK.split(',');
-  const nonePrefixed = detailFields.every(f => !f.startsWith('places.'));
+  const nonePrefixed = detailFields.every((f) => !f.startsWith('places.'));
   assert(nonePrefixed, "DETAILS_FIELD_MASK does NOT use 'places.' prefix", DETAILS_FIELD_MASK);
   assert(detailFields.includes('id'), 'DETAILS_FIELD_MASK includes id');
   assert(detailFields.includes('displayName'), 'DETAILS_FIELD_MASK includes displayName');
@@ -180,7 +186,7 @@ function testFieldMasksAndTableATypes() {
   // Verify Cape Town public transport caveat exists
   assert(
     typeof CATEGORY_COVERAGE_CAVEATS.public_transport === 'string' &&
-    CATEGORY_COVERAGE_CAVEATS.public_transport.includes('Minibus taxi'),
+      CATEGORY_COVERAGE_CAVEATS.public_transport.includes('Minibus taxi'),
     'Public transport caveat explains minibus taxi coverage reality'
   );
 
@@ -208,7 +214,10 @@ function testTenantCacheKeyIsolation() {
   const keyA = `tenant_${tenantA}_parcel_${parcelId}_r${radius}_cat_${catHash}`;
   const keyB = `tenant_${tenantB}_parcel_${parcelId}_r${radius}_cat_${catHash}`;
 
-  assert((keyA as string) !== (keyB as string), 'Cache keys for different tenants on same parcel are strictly isolated');
+  assert(
+    (keyA as string) !== (keyB as string),
+    'Cache keys for different tenants on same parcel are strictly isolated'
+  );
   assert(keyA.startsWith(`tenant_${tenantA}_`), 'Cache key A starts with tenant A identifier');
   assert(keyB.startsWith(`tenant_${tenantB}_`), 'Cache key B starts with tenant B identifier');
 }
@@ -217,7 +226,10 @@ function testTenantCacheKeyIsolation() {
 function testFixtureModeAndPlaceRecordContract() {
   console.log('\n--- 6. Fixture Mode & PlaceRecord Contract Validation ---');
 
-  assert(CAPE_TOWN_RECORDED_PLACES.length > 0, 'CAPE_TOWN_RECORDED_PLACES contains verified fixtures');
+  assert(
+    CAPE_TOWN_RECORDED_PLACES.length > 0,
+    'CAPE_TOWN_RECORDED_PLACES contains verified fixtures'
+  );
 
   const center: [number, number] = [18.4241, -33.9249]; // Cape Town City Hall vicinity
   const eduFixtures = getRecordedPlacesForCategory('education', center, 3000);
@@ -226,7 +238,10 @@ function testFixtureModeAndPlaceRecordContract() {
   const first = eduFixtures[0];
   assert(first.id.length > 0, 'Fixture has durable place id');
   assert(typeof first.displayName.text === 'string', 'Fixture has displayName.text');
-  assert(Number.isFinite(first.location.latitude) && Number.isFinite(first.location.longitude), 'Fixture has finite lat/lon');
+  assert(
+    Number.isFinite(first.location.latitude) && Number.isFinite(first.location.longitude),
+    'Fixture has finite lat/lon'
+  );
 
   // Validate PlaceRecord schema semantics
   const testRecord: PlaceRecord = {
@@ -248,7 +263,10 @@ function testFixtureModeAndPlaceRecordContract() {
 
   assert(testRecord.routeDistanceMeters === null, 'routeDistanceMeters is strictly null');
   assert(testRecord.routeDurationMinutes === null, 'routeDurationMinutes is strictly null');
-  assert(testRecord.routeUnavailableReason === 'routes_api_unconfigured', 'routeUnavailableReason is explicit');
+  assert(
+    testRecord.routeUnavailableReason === 'routes_api_unconfigured',
+    'routeUnavailableReason is explicit'
+  );
   assert(testRecord.tier === 'provider', "Places API tier is strictly 'provider' (not Tier 1)");
   assert(testRecord.location[0] === first.location.longitude, 'Location is [lon, lat] EPSG:4326');
 }

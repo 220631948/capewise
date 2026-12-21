@@ -74,13 +74,20 @@ interface SaveMapDialogProps {
   compareTrayIds: string[];
 }
 
-export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, viewport, visibleLayers, selectedParcelId, compareTrayIds }) => {
+export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
+  isOpen,
+  onClose,
+  viewport,
+  visibleLayers,
+  selectedParcelId,
+  compareTrayIds,
+}) => {
   const { activeProject } = useWorkspace();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [projectId, setProjectId] = useState<string>(activeProject?.id || '');
   const [isSaving, setIsSaving] = useState(false);
-  
+
   const { createSavedMap } = useSavedMaps();
   const { projects } = useProjects();
   const { toast } = useToast();
@@ -128,12 +135,12 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
         latitude: viewport.latitude || -33.9249,
         longitude: viewport.longitude || 18.4241,
         zoom: viewport.zoom || 12,
-        viewport
+        viewport,
       });
       toast({
-        title: "Map Saved",
+        title: 'Map Saved',
         description: `Successfully saved map view "${title}".`,
-        variant: "success",
+        variant: 'success',
       });
       setTitle('');
       setDescription('');
@@ -142,9 +149,9 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
     } catch (err: any) {
       console.error(err);
       toast({
-        title: "Save Failed",
-        description: err.message || "Failed to save map view.",
-        variant: "destructive",
+        title: 'Save Failed',
+        description: err.message || 'Failed to save map view.',
+        variant: 'destructive',
       });
     } finally {
       setIsSaving(false);
@@ -165,63 +172,73 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
             aria-label="Close Save Map Dialog"
             className="rounded-full min-h-[44px] min-w-[44px] -mr-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
           >
-             <X className="w-4 h-4" />
+            <X className="w-4 h-4" />
           </Button>
         </div>
 
         <div className="p-6 space-y-4">
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-700">Map Title <span className="text-rose-500">*</span></label>
-            <input 
-               type="text" 
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
-               placeholder="e.g. CBD Focus Area Analysis"
-               value={title}
-               onChange={e => setTitle(e.target.value)}
-               autoFocus
+            <label className="text-sm font-medium text-surface-700">
+              Map Title <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
+              placeholder="e.g. CBD Focus Area Analysis"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              autoFocus
             />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-surface-700">Description</label>
-            <textarea 
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
-               rows={3}
-               placeholder="What are you looking at? (Optional)"
-               value={description}
-               onChange={e => setDescription(e.target.value)}
+            <textarea
+              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
+              rows={3}
+              placeholder="What are you looking at? (Optional)"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
             />
           </div>
 
           <div className="space-y-1.5 flex flex-col">
             <label className="text-sm font-medium text-surface-700">Link to Project</label>
             <select
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm bg-surface-50"
-               value={projectId}
-               onChange={e => setProjectId(e.target.value)}
+              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm bg-surface-50"
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
             >
-               <option value="">-- No Project --</option>
-               {projects.map(p => (
-                  <option key={p.id} value={p.id}>{p.title}</option>
-               ))}
+              <option value="">-- No Project --</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
+              ))}
             </select>
           </div>
-          
+
           <div className="bg-surface-50 border border-surface-200 rounded-md p-3 text-xs text-surface-600 space-y-1">
-             <p>This will save:</p>
-             <ul className="list-disc pl-4 space-y-0.5 text-surface-500">
-               <li>Current map coordinates and zoom: Z{Math.round(viewport.zoom)}</li>
-               <li>{visibleLayers.length === 0 ? 'No active layers' : `${visibleLayers.length} active layers`}</li>
-               <li>Active town planning filters</li>
-             </ul>
+            <p>This will save:</p>
+            <ul className="list-disc pl-4 space-y-0.5 text-surface-500">
+              <li>Current map coordinates and zoom: Z{Math.round(viewport.zoom)}</li>
+              <li>
+                {visibleLayers.length === 0
+                  ? 'No active layers'
+                  : `${visibleLayers.length} active layers`}
+              </li>
+              <li>Active town planning filters</li>
+            </ul>
           </div>
         </div>
 
         <div className="px-6 py-4 bg-surface-50 border-t border-surface-200 flex justify-end gap-3 rounded-b-xl">
-           <Button variant="outline" onClick={onClose} disabled={isSaving}>Cancel</Button>
-           <Button onClick={handleSave} disabled={isSaving || !title.trim()}>
-              {isSaving ? 'Saving...' : 'Save Map View'}
-           </Button>
+          <Button variant="outline" onClick={onClose} disabled={isSaving}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} disabled={isSaving || !title.trim()}>
+            {isSaving ? 'Saving...' : 'Save Map View'}
+          </Button>
         </div>
       </div>
     </div>

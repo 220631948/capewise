@@ -83,13 +83,9 @@ import {
   UdzAmortizationResult,
   UdzCalculationInput,
   UdzYearSchedule,
-  assertValidWgs84Coord
+  assertValidWgs84Coord,
 } from '@/types/tax';
-import {
-  COCT_UDZ_BOUNDARIES,
-  COCT_UDZ_GEOJSON,
-  SARS_UDZ_METADATA
-} from '@/data/coctUdzBoundaries';
+import { COCT_UDZ_BOUNDARIES, COCT_UDZ_GEOJSON, SARS_UDZ_METADATA } from '@/data/coctUdzBoundaries';
 
 export class UdzTaxService {
   /**
@@ -97,7 +93,9 @@ export class UdzTaxService {
    * is within a CoCT UDZ zone.
    * If outside, computes accurate geodesic distance in meters to the nearest boundary using pointToPolygonDistance.
    */
-  public static checkEligibility(input: [number, number] | GeoJSON.Feature | GeoJSON.Geometry): UdzEligibilityResult {
+  public static checkEligibility(
+    input: [number, number] | GeoJSON.Feature | GeoJSON.Geometry
+  ): UdzEligibilityResult {
     let matchedZone = null;
     let evalPt: GeoJSON.Feature<GeoJSON.Point>;
 
@@ -156,7 +154,8 @@ export class UdzTaxService {
         statutoryAct: SARS_UDZ_METADATA.actName,
         authority: 'City of Cape Town & South African Revenue Service (SARS)',
         gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
-        qualifyingPeriod: 'Section 13quad tax incentive applicable to qualifying building erections and refurbishments.'
+        qualifyingPeriod:
+          'Section 13quad tax incentive applicable to qualifying building erections and refurbishments.',
       };
     }
 
@@ -184,7 +183,7 @@ export class UdzTaxService {
       statutoryAct: SARS_UDZ_METADATA.actName,
       authority: 'City of Cape Town & South African Revenue Service (SARS)',
       gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
-      qualifyingPeriod: 'Property is outside the promulgated CoCT Urban Development Zone boundary.'
+      qualifyingPeriod: 'Property is outside the promulgated CoCT Urban Development Zone boundary.',
     };
   }
 
@@ -208,13 +207,13 @@ export class UdzTaxService {
     const rawTax = Number(input.marginalTaxRatePercent);
     const taxRatePercent = Number.isFinite(rawTax)
       ? Math.min(100, Math.max(0, rawTax))
-      : (SARS_UDZ_METADATA.corporateTaxRate * 100);
+      : SARS_UDZ_METADATA.corporateTaxRate * 100;
     const taxRate = taxRatePercent / 100;
 
     const rawDiscount = Number(input.discountRatePercent);
     const discountRatePercent = Number.isFinite(rawDiscount)
       ? Math.min(100, Math.max(0, rawDiscount))
-      : (SARS_UDZ_METADATA.defaultDiscountRate * 100);
+      : SARS_UDZ_METADATA.defaultDiscountRate * 100;
     const discountRate = discountRatePercent / 100;
 
     const projectType = input.projectType;
@@ -224,12 +223,12 @@ export class UdzTaxService {
     if (projectType === 'refurbishment') {
       yearsCount = 5;
       for (let i = 0; i < 5; i++) {
-        rates.push(0.20); // 20% each year for 5 years
+        rates.push(0.2); // 20% each year for 5 years
       }
     } else if (projectType === 'new_erection') {
       // s13quat(3)(a): 20% in the year brought into use + 8% in each of the 10 succeeding years (11-year total).
       yearsCount = 11;
-      rates.push(0.20); // Year 1: 20%
+      rates.push(0.2); // Year 1: 20%
       for (let i = 1; i < 11; i++) {
         rates.push(0.08); // Years 2-11: 8% each year
       }
@@ -240,7 +239,7 @@ export class UdzTaxService {
       for (let i = 1; i < 6; i++) {
         rates.push(0.13); // Years 2-6: 13% each year
       }
-      rates.push(0.10); // Year 7: 10%
+      rates.push(0.1); // Year 7: 10%
     }
 
     const schedule: UdzYearSchedule[] = [];
@@ -266,7 +265,7 @@ export class UdzTaxService {
         taxSavingsZar: savings,
         cumulativeWriteOffZar: cumWriteOff,
         cumulativeTaxSavingsZar: cumTaxSavings,
-        discountedSavingsZar: discountedSavings
+        discountedSavingsZar: discountedSavings,
       });
     }
 
@@ -282,12 +281,13 @@ export class UdzTaxService {
       totalTaxSavingsZar: cumTaxSavings,
       npvTaxSavingsZar: npvSavings,
       annualSchedule: schedule,
-      sarsRequirements: SARS_UDZ_METADATA.complianceChecklist.map(r => ({
+      sarsRequirements: SARS_UDZ_METADATA.complianceChecklist.map((r) => ({
         ...r,
-        completed: false
+        completed: false,
       })),
       statutoryReference: SARS_UDZ_METADATA.actName,
-      disclaimer: 'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.'
+      disclaimer:
+        'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.',
     };
   }
 

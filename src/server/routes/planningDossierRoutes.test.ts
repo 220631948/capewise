@@ -54,24 +54,27 @@ const ledger = new Map<string, any>();
 before(async () => {
   const app = express();
   app.use(express.json());
-  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
-    getDb: () => undefined,
-    sanitizeAgentText,
-    clampInt: (v, def, min, max) => {
-      const n = v === undefined ? def : Number(v);
-      if (!Number.isFinite(n)) return def;
-      return Math.min(max, Math.max(min, Math.floor(n)));
-    },
-    planningError: (res, err) => {
-      res.status(err?.status || 500).json({
-        success: false,
-        error: err?.message || 'Planning request failed',
-        code: err?.code || 'PLANNING_ERROR',
-      });
-    },
-    resolvePlanningTenant: async () => ({ tenantId: 'char-test-tenant' }),
-    verificationLedger: ledger,
-  }));
+  app.post(
+    '/api/planning/dossier/generate',
+    createPlanningDossierHandler({
+      getDb: () => undefined,
+      sanitizeAgentText,
+      clampInt: (v, def, min, max) => {
+        const n = v === undefined ? def : Number(v);
+        if (!Number.isFinite(n)) return def;
+        return Math.min(max, Math.max(min, Math.floor(n)));
+      },
+      planningError: (res, err) => {
+        res.status(err?.status || 500).json({
+          success: false,
+          error: err?.message || 'Planning request failed',
+          code: err?.code || 'PLANNING_ERROR',
+        });
+      },
+      resolvePlanningTenant: async () => ({ tenantId: 'char-test-tenant' }),
+      verificationLedger: ledger,
+    })
+  );
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -101,7 +104,12 @@ test('dossier generate rejects Null Island with the original error contract', as
 });
 
 test('dossier generate returns an attested PDF and records the ledger entry', async () => {
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat', zoningCode: 'SR1', valuationZar: 3500000 });
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    zoningCode: 'SR1',
+    valuationZar: 3500000,
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -113,7 +121,10 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   assert.equal(json.certificate.payloadFingerprint, json.sha256Digest.slice(0, 16));
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
-  assert.ok(ledger.has(json.sha256Digest.toLowerCase()), 'digest must be recorded in shared ledger');
+  assert.ok(
+    ledger.has(json.sha256Digest.toLowerCase()),
+    'digest must be recorded in shared ledger'
+  );
   const expected = coctFY2025(3500000, 'SR1');
   assert.equal(json.metadata.monthlyRatesZar, expected.monthlyPropertyRatesZar);
 });

@@ -77,17 +77,21 @@ const CAPE_TOWN_CENTER: [number, number] = [18.4241, -33.9249];
 function makeRectPolygon(lng: number, lat: number, halfW: number, halfH: number): GeoJSON.Polygon {
   return {
     type: 'Polygon',
-    coordinates: [[
-      [lng - halfW, lat - halfH],
-      [lng + halfW, lat - halfH],
-      [lng + halfW, lat + halfH],
-      [lng - halfW, lat + halfH],
-      [lng - halfW, lat - halfH],
-    ]],
+    coordinates: [
+      [
+        [lng - halfW, lat - halfH],
+        [lng + halfW, lat - halfH],
+        [lng + halfW, lat + halfH],
+        [lng - halfW, lat + halfH],
+        [lng - halfW, lat - halfH],
+      ],
+    ],
   };
 }
 
-function normalizeResults(results: SpatialQueryResult[]): Array<{ category: string; count: number; ids: string[] }> {
+function normalizeResults(
+  results: SpatialQueryResult[]
+): Array<{ category: string; count: number; ids: string[] }> {
   return results
     .map((r) => ({
       category: r.category,
@@ -163,7 +167,12 @@ function unfilteredIntersectingOracle(
       let hit = false;
       if (t === 'Point') {
         hit = turfBooleanPointInPolygon(f, polygon);
-      } else if (t === 'Polygon' || t === 'MultiPolygon' || t === 'LineString' || t === 'MultiLineString') {
+      } else if (
+        t === 'Polygon' ||
+        t === 'MultiPolygon' ||
+        t === 'LineString' ||
+        t === 'MultiLineString'
+      ) {
         try {
           hit = turfBooleanIntersects(f, polygon);
         } catch {
@@ -206,7 +215,11 @@ describe('computeAABB export', () => {
     const first = computeAABB(poly);
     const second = computeAABB(poly);
     assert.deepStrictEqual(first, [18.25, -34.5, 18.75, -33.5]);
-    assert.strictEqual(first, second, 'expected WeakMap cache hit returning identical tuple reference');
+    assert.strictEqual(
+      first,
+      second,
+      'expected WeakMap cache hit returning identical tuple reference'
+    );
 
     const feat = turfFeature(poly);
     assert.deepStrictEqual(computeAABB(feat), first, 'Feature wrapper should resolve to same AABB');
@@ -227,23 +240,80 @@ describe('spatialAnalysisBus AABB pre-filtering equivalence', () => {
   // Point, LineString, Polygon, MultiPolygon, and malformed geometries.
   const mixedFeatures: any[] = [
     // Inside Point
-    { type: 'Feature', id: 'pt-in', properties: { category: 'points' }, geometry: { type: 'Point', coordinates: [18.4245, -33.925] } },
+    {
+      type: 'Feature',
+      id: 'pt-in',
+      properties: { category: 'points' },
+      geometry: { type: 'Point', coordinates: [18.4245, -33.925] },
+    },
     // Boundary-adjacent Point (~495m north of center: 495 / 111195 ≈ 0.0044516 deg)
-    { type: 'Feature', id: 'pt-edge-in', properties: { category: 'points' }, geometry: { type: 'Point', coordinates: [18.4241, -33.9249 + 0.00445] } },
+    {
+      type: 'Feature',
+      id: 'pt-edge-in',
+      properties: { category: 'points' },
+      geometry: { type: 'Point', coordinates: [18.4241, -33.9249 + 0.00445] },
+    },
     // Just-outside Point (~520m north)
-    { type: 'Feature', id: 'pt-edge-out', properties: { category: 'points' }, geometry: { type: 'Point', coordinates: [18.4241, -33.9249 + 0.0047] } },
+    {
+      type: 'Feature',
+      id: 'pt-edge-out',
+      properties: { category: 'points' },
+      geometry: { type: 'Point', coordinates: [18.4241, -33.9249 + 0.0047] },
+    },
     // Far-disjoint Point (Stellenbosch)
-    { type: 'Feature', id: 'pt-far', properties: { category: 'points' }, geometry: { type: 'Point', coordinates: [18.8602, -33.9321] } },
+    {
+      type: 'Feature',
+      id: 'pt-far',
+      properties: { category: 'points' },
+      geometry: { type: 'Point', coordinates: [18.8602, -33.9321] },
+    },
     // Crossing LineString (starts outside, crosses circle, ends outside)
-    { type: 'Feature', id: 'ln-cross', properties: { category: 'transit' }, geometry: { type: 'LineString', coordinates: [[18.41, -33.9249], [18.438, -33.9249]] } },
+    {
+      type: 'Feature',
+      id: 'ln-cross',
+      properties: { category: 'transit' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [18.41, -33.9249],
+          [18.438, -33.9249],
+        ],
+      },
+    },
     // Disjoint LineString
-    { type: 'Feature', id: 'ln-far', properties: { category: 'transit' }, geometry: { type: 'LineString', coordinates: [[18.6, -33.8], [18.62, -33.81]] } },
+    {
+      type: 'Feature',
+      id: 'ln-far',
+      properties: { category: 'transit' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [18.6, -33.8],
+          [18.62, -33.81],
+        ],
+      },
+    },
     // Inside Polygon
-    { type: 'Feature', id: 'poly-in', properties: { category: 'cadastre' }, geometry: makeRectPolygon(18.4242, -33.9248, 0.0003, 0.0003) },
+    {
+      type: 'Feature',
+      id: 'poly-in',
+      properties: { category: 'cadastre' },
+      geometry: makeRectPolygon(18.4242, -33.9248, 0.0003, 0.0003),
+    },
     // Partially overlapping Polygon (centroid outside, corner inside)
-    { type: 'Feature', id: 'poly-overlap', properties: { category: 'cadastre' }, geometry: makeRectPolygon(18.4241 + 0.006, -33.9249, 0.002, 0.001) },
+    {
+      type: 'Feature',
+      id: 'poly-overlap',
+      properties: { category: 'cadastre' },
+      geometry: makeRectPolygon(18.4241 + 0.006, -33.9249, 0.002, 0.001),
+    },
     // Disjoint Polygon
-    { type: 'Feature', id: 'poly-far', properties: { category: 'cadastre' }, geometry: makeRectPolygon(18.55, -34.05, 0.001, 0.001) },
+    {
+      type: 'Feature',
+      id: 'poly-far',
+      properties: { category: 'cadastre' },
+      geometry: makeRectPolygon(18.55, -34.05, 0.001, 0.001),
+    },
     // MultiPolygon with one part inside and one far
     {
       type: 'Feature',
@@ -272,10 +342,26 @@ describe('spatialAnalysisBus AABB pre-filtering equivalence', () => {
     },
     // Malformed geometries (must not throw and must match baseline behavior)
     { type: 'Feature', id: 'bad-null', properties: { category: 'broken' }, geometry: null },
-    { type: 'Feature', id: 'bad-empty-poly', properties: { category: 'broken' }, geometry: { type: 'Polygon', coordinates: [] } },
-    { type: 'Feature', id: 'bad-nan-pt', properties: { category: 'broken' }, geometry: { type: 'Point', coordinates: [NaN, NaN] } },
+    {
+      type: 'Feature',
+      id: 'bad-empty-poly',
+      properties: { category: 'broken' },
+      geometry: { type: 'Polygon', coordinates: [] },
+    },
+    {
+      type: 'Feature',
+      id: 'bad-nan-pt',
+      properties: { category: 'broken' },
+      geometry: { type: 'Point', coordinates: [NaN, NaN] },
+    },
     // Feature without category (falls back to layer.id then 'General')
-    { type: 'Feature', id: 'layer-cat', layer: { id: 'layer-erf_boundaries-fill' }, properties: {}, geometry: { type: 'Point', coordinates: [18.4241, -33.9249] } },
+    {
+      type: 'Feature',
+      id: 'layer-cat',
+      layer: { id: 'layer-erf_boundaries-fill' },
+      properties: {},
+      geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+    },
   ];
 
   it('queryNearbyFeatures matches unfiltered Turf oracle identically', () => {
@@ -393,7 +479,13 @@ describe('scopedViewportQuery helper', () => {
       getLayer: (id) => styleLayers.find((l) => l.id === id),
       queryRenderedFeatures: (...args: unknown[]) => {
         calls.push({ args });
-        return [{ id: 'mock-feat', geometry: { type: 'Point', coordinates: CAPE_TOWN_CENTER }, properties: {} }];
+        return [
+          {
+            id: 'mock-feat',
+            geometry: { type: 'Point', coordinates: CAPE_TOWN_CENTER },
+            properties: {},
+          },
+        ];
       },
     };
     return { map, calls };
@@ -414,12 +506,18 @@ describe('scopedViewportQuery helper', () => {
 
     const bbox: [number, number, number, number] = [18.42, -33.93, 18.43, -33.92];
     const screenBounds = projectBBoxToScreenBounds(map, bbox);
-    assert.deepStrictEqual(screenBounds, [[200, 200], [300, 300]]);
+    assert.deepStrictEqual(screenBounds, [
+      [200, 200],
+      [300, 300],
+    ]);
 
     const res = queryScopedRenderedFeatures(map, { bbox });
     assert.strictEqual(res.length, 1);
     assert.strictEqual(calls.length, 1);
-    assert.deepStrictEqual(calls[0].args[0], [[200, 200], [300, 300]]);
+    assert.deepStrictEqual(calls[0].args[0], [
+      [200, 200],
+      [300, 300],
+    ]);
     assert.deepStrictEqual(calls[0].args[1], {
       layers: ['layer-erf_boundaries-fill', 'layer-zoning_dms-fill', 'imported-fill-abc'],
     });
@@ -456,15 +554,28 @@ describe('scopedViewportQuery helper', () => {
     const bbox: [number, number, number, number] = [18.42, -33.93, 18.43, -33.92];
     queryScopedRenderedFeatures(map, { bbox });
     assert.strictEqual(calls.length, 1);
-    assert.strictEqual(calls[0].args.length, 1, 'should omit options object when no matching layers exist');
-    assert.deepStrictEqual(calls[0].args[0], [[200, 200], [300, 300]]);
+    assert.strictEqual(
+      calls[0].args.length,
+      1,
+      'should omit options object when no matching layers exist'
+    );
+    assert.deepStrictEqual(calls[0].args[0], [
+      [200, 200],
+      [300, 300],
+    ]);
   });
 });
 
 describe('static contract: no unfiltered queryRenderedFeatures in analysis handlers', () => {
   it('MapPage.tsx analysis handlers and useSimilarParcels.ts use queryScopedRenderedFeatures', () => {
-    const mapPageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'), 'utf8');
-    const similarSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/map/useSimilarParcels.ts'), 'utf8');
+    const mapPageSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'),
+      'utf8'
+    );
+    const similarSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/app/map/useSimilarParcels.ts'),
+      'utf8'
+    );
 
     assert.ok(
       !similarSrc.includes('map.queryRenderedFeatures('),
@@ -488,7 +599,9 @@ describe('static contract: no unfiltered queryRenderedFeatures in analysis handl
 
     // Ensure no unfiltered map.queryRenderedFeatures() remains adjacent to spatialAnalysisBus calls
     assert.ok(
-      !/map\.queryRenderedFeatures\(\)[\s\S]{0,200}(queryFeaturesInPolygon|queryIntersectingFeatures|queryNearbyFeatures)/.test(mapPageSrc),
+      !/map\.queryRenderedFeatures\(\)[\s\S]{0,200}(queryFeaturesInPolygon|queryIntersectingFeatures|queryNearbyFeatures)/.test(
+        mapPageSrc
+      ),
       'Found unfiltered map.queryRenderedFeatures() feeding a spatialAnalysisBus query in MapPage.tsx'
     );
   });

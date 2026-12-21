@@ -50,7 +50,7 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   GeospatialLayerMetadata,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
 
@@ -79,8 +79,10 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
   public readonly id = 'usgs-seismic-provider';
   public readonly name = 'USGS & Regional Seismic Monitoring';
   public readonly sourceType = 'usgs_seismic' as const;
-  public readonly description = 'Earthquake history, magnitude tracking, and Western Cape fault line proximity.';
-  public readonly defaultAttribution = 'Data courtesy of U.S. Geological Survey / Council for Geoscience';
+  public readonly description =
+    'Earthquake history, magnitude tracking, and Western Cape fault line proximity.';
+  public readonly defaultAttribution =
+    'Data courtesy of U.S. Geological Survey / Council for Geoscience';
 
   // Southern Africa BBox: [minLon, minLat, maxLon, maxLat]
   private readonly REGION_BBOX: [number, number, number, number] = [16.0, -35.5, 33.0, -22.0];
@@ -88,27 +90,29 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const start = Date.now();
     try {
-      const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson');
+      const res = await fetch(
+        'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson'
+      );
       if (!res.ok) {
         return {
           status: 'degraded',
           message: `USGS feed returned HTTP ${res.status}`,
           lastChecked: new Date().toISOString(),
-          latencyMs: Date.now() - start
+          latencyMs: Date.now() - start,
         };
       }
       return {
         status: 'ready',
         message: 'USGS global earthquake feed is live and responsive',
         lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - start
+        latencyMs: Date.now() - start,
       };
     } catch (err: unknown) {
       return {
         status: 'offline',
         message: (err as Error)?.message || 'Failed to reach USGS feed',
         lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - start
+        latencyMs: Date.now() - start,
       };
     }
   }
@@ -117,7 +121,8 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
     const meta: GeospatialLayerMetadata = {
       id: 'usgs-seismic-regional',
       title: 'Regional Seismic Events (30 Days)',
-      description: 'Recent earthquake tremors and tectonic movements recorded across Southern Africa.',
+      description:
+        'Recent earthquake tremors and tectonic movements recorded across Southern Africa.',
       source: 'usgs_seismic',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
@@ -128,7 +133,7 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
       spatialCoverage: 'Southern Africa & Western Cape',
       updateFrequency: '15 minutes',
       documentationUrl: 'https://earthquake.usgs.gov/earthquakes/feed/',
-      tags: ['earthquake', 'seismic', 'geotechnical', 'fault-line', 'risk']
+      tags: ['earthquake', 'seismic', 'geotechnical', 'fault-line', 'risk'],
     };
 
     return [
@@ -144,14 +149,14 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
         renderType: 'vector_geojson',
         metadata: meta,
         isConfigured: true,
-        featured: false
-      }
+        featured: false,
+      },
     ];
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
     const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
+    const match = layers.find((l) => l.id === layerId);
     return match ? match.metadata : null;
   }
 
@@ -160,7 +165,9 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
    */
   public async getPropertySeismicRisk(lon: number, lat: number) {
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
+      throw new Error(
+        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`
+      );
     }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
@@ -185,7 +192,7 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
             nearestDistKm = dist;
             nearest = {
               ...evt,
-              distanceKmToParcel: Math.round(dist * 10) / 10
+              distanceKmToParcel: Math.round(dist * 10) / 10,
             };
           }
         }
@@ -195,9 +202,10 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
         // Ceres-Tulbagh zone (~19.31, -33.37)
         const ceresFaultDist = this.haversineKm(lat, lon, -33.37, 19.31);
 
-        const nearestFaultName = milnertonFaultDist < ceresFaultDist
-          ? 'Milnerton Fault Zone (Intraplate Strike-Slip)'
-          : 'Ceres-Tulbagh Syntaxis Fault Belt';
+        const nearestFaultName =
+          milnertonFaultDist < ceresFaultDist
+            ? 'Milnerton Fault Zone (Intraplate Strike-Slip)'
+            : 'Ceres-Tulbagh Syntaxis Fault Belt';
         const nearestFaultKm = Math.round(Math.min(milnertonFaultDist, ceresFaultDist));
 
         let tier: 'VERY_LOW' | 'LOW' | 'MODERATE' | 'NOTABLE' = 'VERY_LOW';
@@ -213,15 +221,16 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
           nearestFaultZone: nearestFaultName,
           nearestFaultDistanceEstimateKm: nearestFaultKm,
           baselineHazardTier: tier,
-          geotechnicalNote: 'Western Cape is characterized as an intraplate stable continental region (SCR); moderate historical seismic risk associated with 1969 Ceres M6.3 event.',
+          geotechnicalNote:
+            'Western Cape is characterized as an intraplate stable continental region (SCR); moderate historical seismic risk associated with 1969 Ceres M6.3 event.',
           retrievedAt: new Date().toISOString(),
-          attribution: this.defaultAttribution
+          attribution: this.defaultAttribution,
         };
       },
       {
         ttlMs: 60 * 60 * 1000, // 1 hour TTL
         staleWhileRevalidateMs: 24 * 60 * 60 * 1000, // 24 hours stale grace
-        sourceAttribution: this.defaultAttribution
+        sourceAttribution: this.defaultAttribution,
       }
     );
   }
@@ -251,7 +260,7 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
           magnitude: f.properties?.mag || 0,
           depthKm: f.geometry?.coordinates[2] || 10,
           coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
-          timestamp: new Date(f.properties?.time || Date.now()).toISOString()
+          timestamp: new Date(f.properties?.time || Date.now()).toISOString(),
         }));
     } catch {
       return [];
@@ -264,8 +273,10 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
     const dLon = (lon2 - lon1) * (Math.PI / 180);
     const a =
       Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      Math.cos(lat1 * (Math.PI / 180)) *
+        Math.cos(lat2 * (Math.PI / 180)) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return R * c;
   }

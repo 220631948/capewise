@@ -49,10 +49,7 @@ test('firestore.rules restricts /report_seals collection to super_admin read and
   const rulesContent = fs.readFileSync(path.resolve('firestore.rules'), 'utf-8');
   const sealMatch = rulesContent.match(/match\s+\/report_seals\/\{sealId\}\s*\{([\s\S]*?)\}/);
 
-  assert.ok(
-    sealMatch,
-    'firestore.rules must define match /report_seals/{sealId}'
-  );
+  assert.ok(sealMatch, 'firestore.rules must define match /report_seals/{sealId}');
 
   assert.match(
     sealMatch[1],

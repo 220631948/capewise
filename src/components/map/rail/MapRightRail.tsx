@@ -83,10 +83,12 @@ export interface MapRightRailProps {
 }
 
 const UnifiedIntelligenceRail = lazy(() =>
-  import('@/components/agent/UnifiedIntelligenceRail').then(m => ({ default: m.UnifiedIntelligenceRail }))
+  import('@/components/agent/UnifiedIntelligenceRail').then((m) => ({
+    default: m.UnifiedIntelligenceRail,
+  }))
 );
 const MarketChatPanel = lazy(() =>
-  import('@/components/ai/MarketChatPanel').then(m => ({ default: m.MarketChatPanel }))
+  import('@/components/ai/MarketChatPanel').then((m) => ({ default: m.MarketChatPanel }))
 );
 
 /**
@@ -226,8 +228,8 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
         {/* GIS Agent */}
         {showGisAgent && (!showTabs || activeTab === 'agent') && (
           <div
-            role={showTabs ? "tabpanel" : undefined}
-            id={showTabs ? "right-rail-panel-agent" : undefined}
+            role={showTabs ? 'tabpanel' : undefined}
+            id={showTabs ? 'right-rail-panel-agent' : undefined}
             aria-labelledby={showTabs ? 'right-rail-tab-agent' : undefined}
             className="h-full"
           >
@@ -244,8 +246,8 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
         {/* Market Chat */}
         {showMarketChat && (!showTabs || activeTab === 'chat') && (
           <div
-            role={showTabs ? "tabpanel" : undefined}
-            id={showTabs ? "right-rail-panel-chat" : undefined}
+            role={showTabs ? 'tabpanel' : undefined}
+            id={showTabs ? 'right-rail-panel-chat' : undefined}
             aria-labelledby={showTabs ? 'right-rail-tab-chat' : undefined}
             className="h-full"
           >

@@ -39,25 +39,42 @@ interface QAReport {
   consoleWarnings: ConsoleLogEntry[];
   networkIssues: NetworkIssue[];
   interactionResults: Record<string, { success: boolean; details?: string; error?: string }>;
-  responsiveAudit: Record<string, { viewport: { width: number; height: number }; hasHorizontalScroll: boolean; mapVisible: boolean; error?: string }>;
+  responsiveAudit: Record<
+    string,
+    {
+      viewport: { width: number; height: number };
+      hasHorizontalScroll: boolean;
+      mapVisible: boolean;
+      error?: string;
+    }
+  >;
   a11ySummary: {
     violationsCount: number;
     byImpact: { critical: number; serious: number; moderate: number; minor: number };
-    violations: Array<{ id: string; impact: string; description: string; helpUrl: string; nodesCount: number }>;
+    violations: Array<{
+      id: string;
+      impact: string;
+      description: string;
+      helpUrl: string;
+      nodesCount: number;
+    }>;
   };
 }
 
 async function setupPageAuth(page: Page) {
   await page.addInitScript(() => {
     const uid = 'o2U7PpFq2ofuPvVXNtxF9foxZdw1';
-    localStorage.setItem('capewise_dev_user', JSON.stringify({
-      uid,
-      email: 'fdavids0214@gmail.com',
-      role: 'super_admin',
-      tenantId: null,
-      displayName: 'SuperAdmin',
-      hasCompletedOnboarding: true,
-    }));
+    localStorage.setItem(
+      'capewise_dev_user',
+      JSON.stringify({
+        uid,
+        email: 'fdavids0214@gmail.com',
+        role: 'super_admin',
+        tenantId: null,
+        displayName: 'SuperAdmin',
+        hasCompletedOnboarding: true,
+      })
+    );
     localStorage.setItem(`capewise_onboarded_${uid}`, 'true');
     localStorage.setItem('capewise_onboarded', 'true');
     localStorage.setItem('capewise_onboarding_completed', 'true');
@@ -74,18 +91,14 @@ async function run() {
   const consoleErrors: ConsoleLogEntry[] = [];
   const consoleWarnings: ConsoleLogEntry[] = [];
   const networkIssues: NetworkIssue[] = [];
-  const interactionResults: Record<string, { success: boolean; details?: string; error?: string }> = {};
+  const interactionResults: Record<string, { success: boolean; details?: string; error?: string }> =
+    {};
   const responsiveAudit: Record<string, any> = {};
 
   const browser = await chromium.launch({
     headless: true,
     executablePath: '/usr/bin/google-chrome',
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu',
-    ],
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context: BrowserContext = await browser.newContext({
@@ -149,7 +162,9 @@ async function run() {
     await page.goto(`${BASE_URL}/app/map`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 
     console.log('[Phase A] Waiting for MapLibre canvas or container...');
-    await page.waitForSelector('canvas, .maplibregl-canvas, [data-testid="map-container"]', { timeout: 15000 });
+    await page.waitForSelector('canvas, .maplibregl-canvas, [data-testid="map-container"]', {
+      timeout: 15000,
+    });
     // Settle time for map tiles and overlays
     await page.waitForTimeout(4000);
 
@@ -180,7 +195,7 @@ async function run() {
     // 1. Zoom In
     try {
       const zoomInBtn = page.locator('button[aria-label="Zoom in"]').first();
-      if (await zoomInBtn.count() > 0) {
+      if ((await zoomInBtn.count()) > 0) {
         await zoomInBtn.click();
         await page.waitForTimeout(600);
         interactionResults['zoom_in'] = { success: true, details: 'Zoom in clicked successfully' };
@@ -194,10 +209,13 @@ async function run() {
     // 2. Zoom Out
     try {
       const zoomOutBtn = page.locator('button[aria-label="Zoom out"]').first();
-      if (await zoomOutBtn.count() > 0) {
+      if ((await zoomOutBtn.count()) > 0) {
         await zoomOutBtn.click();
         await page.waitForTimeout(600);
-        interactionResults['zoom_out'] = { success: true, details: 'Zoom out clicked successfully' };
+        interactionResults['zoom_out'] = {
+          success: true,
+          details: 'Zoom out clicked successfully',
+        };
       } else {
         interactionResults['zoom_out'] = { success: false, error: 'Zoom out button not found' };
       }
@@ -208,7 +226,7 @@ async function run() {
     // 3. Basemap / Overlays Flyout
     try {
       const basemapBtn = page.locator('button[aria-label="Toggle Basemap and Overlays menu"]');
-      if (await basemapBtn.count() > 0) {
+      if ((await basemapBtn.count()) > 0) {
         await basemapBtn.click();
         await page.waitForTimeout(500);
         const basemapMenuScreenshot = path.join(SCREENSHOTS_DIR, '02-basemap-menu-open.png');
@@ -216,7 +234,10 @@ async function run() {
         // Close it
         await basemapBtn.click();
         await page.waitForTimeout(300);
-        interactionResults['basemap_menu'] = { success: true, details: 'Basemap menu opened and closed' };
+        interactionResults['basemap_menu'] = {
+          success: true,
+          details: 'Basemap menu opened and closed',
+        };
       } else {
         interactionResults['basemap_menu'] = { success: false, error: 'Basemap button not found' };
       }
@@ -227,16 +248,21 @@ async function run() {
     // 4. ViewportStatusBar Coordinate Copy
     try {
       const copyCoordBtn = page.locator('button[aria-label*="Copy center coordinates"]');
-      if (await copyCoordBtn.count() > 0) {
+      if ((await copyCoordBtn.count()) > 0) {
         await copyCoordBtn.click();
         await page.waitForTimeout(300);
-        const copiedState = await page.locator('button[aria-label="Coordinates copied to clipboard"]').count();
+        const copiedState = await page
+          .locator('button[aria-label="Coordinates copied to clipboard"]')
+          .count();
         interactionResults['coordinate_copy'] = {
           success: true,
           details: `Coordinate copy triggered (Feedback visible: ${copiedState > 0})`,
         };
       } else {
-        interactionResults['coordinate_copy'] = { success: false, error: 'Coordinate copy button not found' };
+        interactionResults['coordinate_copy'] = {
+          success: false,
+          error: 'Coordinate copy button not found',
+        };
       }
     } catch (e: any) {
       interactionResults['coordinate_copy'] = { success: false, error: e.message };
@@ -244,15 +270,25 @@ async function run() {
 
     // 5. Layer Panel Toggle / Category Expand
     try {
-      const layerPanelBtn = page.locator('button:has-text("Planning Intelligence Overlays"), button:has-text("Cadastre & Parcels"), [data-testid="layer-panel-toggle"]').first();
-      if (await layerPanelBtn.count() > 0) {
+      const layerPanelBtn = page
+        .locator(
+          'button:has-text("Planning Intelligence Overlays"), button:has-text("Cadastre & Parcels"), [data-testid="layer-panel-toggle"]'
+        )
+        .first();
+      if ((await layerPanelBtn.count()) > 0) {
         await layerPanelBtn.click();
         await page.waitForTimeout(600);
         const layerPanelScreenshot = path.join(SCREENSHOTS_DIR, '03-layer-panel-open.png');
         await page.screenshot({ path: layerPanelScreenshot });
-        interactionResults['layer_panel_toggle'] = { success: true, details: 'Layer panel group toggled' };
+        interactionResults['layer_panel_toggle'] = {
+          success: true,
+          details: 'Layer panel group toggled',
+        };
       } else {
-        interactionResults['layer_panel_toggle'] = { success: false, error: 'Layer panel category button not found' };
+        interactionResults['layer_panel_toggle'] = {
+          success: false,
+          error: 'Layer panel category button not found',
+        };
       }
     } catch (e: any) {
       interactionResults['layer_panel_toggle'] = { success: false, error: e.message };
@@ -260,15 +296,22 @@ async function run() {
 
     // 6. GIS Draw & Measure Tools Trigger
     try {
-      const drawToolBtn = page.locator('button[aria-label*="GIS Tools"], button[title*="Open GIS Drawing"], button:has-text("GIS Tools")').first();
-      if (await drawToolBtn.count() > 0) {
+      const drawToolBtn = page
+        .locator(
+          'button[aria-label*="GIS Tools"], button[title*="Open GIS Drawing"], button:has-text("GIS Tools")'
+        )
+        .first();
+      if ((await drawToolBtn.count()) > 0) {
         await drawToolBtn.click();
         await page.waitForTimeout(600);
         const drawToolsScreenshot = path.join(SCREENSHOTS_DIR, '04-drawing-selection-tools.png');
         await page.screenshot({ path: drawToolsScreenshot });
         interactionResults['draw_tools'] = { success: true, details: 'GIS Tools dashboard opened' };
       } else {
-        interactionResults['draw_tools'] = { success: true, details: 'GIS tools button passive / not visible' };
+        interactionResults['draw_tools'] = {
+          success: true,
+          details: 'GIS tools button passive / not visible',
+        };
       }
     } catch (e: any) {
       interactionResults['draw_tools'] = { success: false, error: e.message };
@@ -332,7 +375,7 @@ async function run() {
         .exclude('iframe') // exclude external third-party embeds
         .analyze();
 
-      const violations = results.violations.map(v => {
+      const violations = results.violations.map((v) => {
         const impact = (v.impact || 'minor') as 'critical' | 'serious' | 'moderate' | 'minor';
         a11ySummary.byImpact[impact] = (a11ySummary.byImpact[impact] || 0) + 1;
         return {
@@ -348,7 +391,9 @@ async function run() {
       a11ySummary.violationsCount = violations.length;
       a11ySummary.violations = violations;
       console.log(`[Phase D] Axe completed: ${violations.length} total violations found.`);
-      console.log(`   Critical: ${a11ySummary.byImpact.critical}, Serious: ${a11ySummary.byImpact.serious}, Moderate: ${a11ySummary.byImpact.moderate}, Minor: ${a11ySummary.byImpact.minor}`);
+      console.log(
+        `   Critical: ${a11ySummary.byImpact.critical}, Serious: ${a11ySummary.byImpact.serious}, Moderate: ${a11ySummary.byImpact.moderate}, Minor: ${a11ySummary.byImpact.minor}`
+      );
     } catch (err: any) {
       console.error('[Phase D] Axe run failed:', err.message);
     }
@@ -357,11 +402,12 @@ async function run() {
     // PHASE E: WRITE STRUCTURED QA REPORT
     // -------------------------------------------------------------
     const overallStatus: 'PASS' | 'WARN' | 'FAIL' =
-      consoleErrors.length > 0 || networkIssues.some(n => typeof n.status === 'number' && n.status >= 500)
+      consoleErrors.length > 0 ||
+      networkIssues.some((n) => typeof n.status === 'number' && n.status >= 500)
         ? 'FAIL'
         : networkIssues.length > 0 || a11ySummary.byImpact.critical > 0
-        ? 'WARN'
-        : 'PASS';
+          ? 'WARN'
+          : 'PASS';
 
     const qaReport: QAReport = {
       timestamp: new Date().toISOString(),
@@ -378,7 +424,6 @@ async function run() {
     const reportPath = path.join(ARTIFACTS_DIR, 'map-browser-qa-results.json');
     fs.writeFileSync(reportPath, JSON.stringify(qaReport, null, 2));
     console.log(`\n✅ QA Execution Completed. Structured results saved to ${reportPath}`);
-
   } catch (err: any) {
     console.error('\n❌ Fatal error in Browser QA Runner:', err);
   } finally {

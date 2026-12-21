@@ -76,32 +76,45 @@ const EXIT = { PASS: 0, FAIL: 1, BLOCKED: 2, SKIPPED: 3, NOT_APPLICABLE: 4 };
  * Each entry names what it ships.
  */
 const SCAN_ROOTS = [
-  'src',           // React app: JSX, copy, PDF/report generators, client errors
-  'server.ts',     // Express API: client-facing error + generated PDF text
+  'src', // React app: JSX, copy, PDF/report generators, client errors
+  'server.ts', // Express API: client-facing error + generated PDF text
   'functions/src', // Cloud Functions: responses returned to clients
-  'bin',           // capewise-mcp CLI output
-  'index.html',    // first-paint document shell
+  'bin', // capewise-mcp CLI output
+  'index.html', // first-paint document shell
 ];
 
 /** Directory names that are always artifacts or tooling state, at any depth. */
-const ARTIFACT_DIRS = new Set(['node_modules', 'dist', '.git', '.qa', '.playwright-mcp', 'artifacts', 'qa_artifacts', 'coverage', '.next', '.turbo', 'build', 'out']);
+const ARTIFACT_DIRS = new Set([
+  'node_modules',
+  'dist',
+  '.git',
+  '.qa',
+  '.playwright-mcp',
+  'artifacts',
+  'qa_artifacts',
+  'coverage',
+  '.next',
+  '.turbo',
+  'build',
+  'out',
+]);
 
 /** Paths that are governance prose or generated output. `§` is correct here. */
 const EXCLUDE_PREFIXES = [
-  'docs/',            // canonical prose — AGENTS.md §19 owns it
-  '.claude/',         // path-scoped adapters (compressed mirrors of §)
-  '.github/',         // instruction adapters + CI YAML
-  '.agents/',         // working config root
-  '.ai-memory/',      // gitignored session memory
-  'scripts/',         // developer-facing tooling, never rendered to users
-  'e2e-verification/',// test specs, developer-facing
-  'functions/lib/',   // compiled Cloud Functions output — never hand-edited
+  'docs/', // canonical prose — AGENTS.md §19 owns it
+  '.claude/', // path-scoped adapters (compressed mirrors of §)
+  '.github/', // instruction adapters + CI YAML
+  '.agents/', // working config root
+  '.ai-memory/', // gitignored session memory
+  'scripts/', // developer-facing tooling, never rendered to users
+  'e2e-verification/', // test specs, developer-facing
+  'functions/lib/', // compiled Cloud Functions output — never hand-edited
 ];
 
 /** Basename rules: the nested AGENTS.md files live UNDER product paths. */
 function isExcludedPath(rel) {
-  if (rel.endsWith('.md')) return true;                       // governance prose at any depth
-  if (basename(rel) === 'AGENTS.md') return true;             // src/agent-core/AGENTS.md etc.
+  if (rel.endsWith('.md')) return true; // governance prose at any depth
+  if (basename(rel) === 'AGENTS.md') return true; // src/agent-core/AGENTS.md etc.
   if (/\.(test|spec|stories)\.[cm]?[jt]sx?$/.test(rel)) return true; // never rendered to users
   if (rel.split(sep).some((d) => ARTIFACT_DIRS.has(d))) return true; // build/tool output
   return EXCLUDE_PREFIXES.some((p) => rel.startsWith(p));
@@ -113,7 +126,16 @@ function inScanRoots(rel) {
 }
 
 /** Only these extensions can carry user-reachable text. */
-const SCANNABLE = { '.ts': 'ts', '.tsx': 'ts', '.js': 'ts', '.cjs': 'ts', '.mjs': 'ts', '.jsx': 'ts', '.sql': 'sql', '.html': 'html' };
+const SCANNABLE = {
+  '.ts': 'ts',
+  '.tsx': 'ts',
+  '.js': 'ts',
+  '.cjs': 'ts',
+  '.mjs': 'ts',
+  '.jsx': 'ts',
+  '.sql': 'sql',
+  '.html': 'html',
+};
 
 /**
  * Triggers evaluated against literal text only (comments are absent by
@@ -147,12 +169,29 @@ const TRIGGERS = [
  * Each entry carries its reason; never add one to get a green run.
  */
 const STATUTORY_ALLOWLIST = [
-  { re: /§\s*13quad(?:\(\d+\))?/gi, reason: 'Income Tax Act 58/1962 s 13quad — UDC land-cost exclusion, rendered in the UDT simulator' },
-  { re: /\bNHRA\s*§\s*\d+/gi, reason: 'National Heritage Resources Act 25/1999 s 34 — heritage permit notice' },
-  { re: /\bMPBL\s*§\s*\d+/gi, reason: 'City of Cape Town Municipal Planning By-law 2015 clauses (35 primary rights, 162 height controls)' },
-  { re: /\bMPRA\s*§\s*\d+/gi, reason: 'Municipal Property Rates Act 6/2005 s 49 — valuation objection right' },
+  {
+    re: /§\s*13quad(?:\(\d+\))?/gi,
+    reason:
+      'Income Tax Act 58/1962 s 13quad — UDC land-cost exclusion, rendered in the UDT simulator',
+  },
+  {
+    re: /\bNHRA\s*§\s*\d+/gi,
+    reason: 'National Heritage Resources Act 25/1999 s 34 — heritage permit notice',
+  },
+  {
+    re: /\bMPBL\s*§\s*\d+/gi,
+    reason:
+      'City of Cape Town Municipal Planning By-law 2015 clauses (35 primary rights, 162 height controls)',
+  },
+  {
+    re: /\bMPRA\s*§\s*\d+/gi,
+    reason: 'Municipal Property Rates Act 6/2005 s 49 — valuation objection right',
+  },
   { re: /\bSRA\s*§\s*\d+/gi, reason: 'Survey Act 80/1997 — general plan register citation' },
-  { re: /\bNEMA\s*§\s*\d+/gi, reason: 'National Environmental Management Act — listed-activity citation' },
+  {
+    re: /\bNEMA\s*§\s*\d+/gi,
+    reason: 'National Environmental Management Act — listed-activity citation',
+  },
 ];
 
 let ts;
@@ -165,17 +204,31 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--staged') out.mode = 'staged';
     else if (a === '--worktree') out.mode = 'worktree';
-    else if (a === '--dir') { out.mode = 'dir'; out.target = argv[i + 1] ?? '.'; i += 1; }
-    else if (a === '--range') { out.mode = 'range'; out.target = argv[i + 1] ?? ''; i += 1; }
-    else if (a === '--strict') out.strict = true;
-    else if (a === '--help' || a === '-h') { usage(); process.exit(EXIT.PASS); }
-    else if (a.startsWith('--')) { console.log(`BLOCKED - unknown flag ${a}`); usage(); process.exit(EXIT.BLOCKED); }
+    else if (a === '--dir') {
+      out.mode = 'dir';
+      out.target = argv[i + 1] ?? '.';
+      i += 1;
+    } else if (a === '--range') {
+      out.mode = 'range';
+      out.target = argv[i + 1] ?? '';
+      i += 1;
+    } else if (a === '--strict') out.strict = true;
+    else if (a === '--help' || a === '-h') {
+      usage();
+      process.exit(EXIT.PASS);
+    } else if (a.startsWith('--')) {
+      console.log(`BLOCKED - unknown flag ${a}`);
+      usage();
+      process.exit(EXIT.BLOCKED);
+    }
   }
   return out;
 }
 
 function usage() {
-  console.log('usage: node scripts/qa/verify-user-facing-governance-leaks.mjs [--staged | --worktree | --dir PATH | --range A..B] [--strict]');
+  console.log(
+    'usage: node scripts/qa/verify-user-facing-governance-leaks.mjs [--staged | --worktree | --dir PATH | --range A..B] [--strict]'
+  );
   console.log('  exit 0 PASS / 1 FAIL / 2 BLOCKED / 3 SKIPPED / 4 NOT_APPLICABLE');
 }
 
@@ -183,7 +236,11 @@ function usage() {
 
 function git(args, optional = false) {
   try {
-    return execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    return execFileSync('git', args, {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
   } catch (e) {
     if (optional) return '';
     throw new Error(`git ${args.join(' ')} failed: ${e.stderr?.toString().trim() || e.message}`);
@@ -197,15 +254,27 @@ function nulList(s) {
 /** Read a file's content from the index (--staged), a rev (--range), or disk. */
 function readSource(rel, opts) {
   if (opts.mode === 'staged') {
-    try { return git(['show', `:${rel}`], true) || null; } catch { return null; }
+    try {
+      return git(['show', `:${rel}`], true) || null;
+    } catch {
+      return null;
+    }
   }
   if (opts.mode === 'range') {
     const rev = opts.target.split('..')[1] ?? 'HEAD';
-    try { return git(['show', `${rev}:${rel}`], true) || null; } catch { return null; }
+    try {
+      return git(['show', `${rev}:${rel}`], true) || null;
+    } catch {
+      return null;
+    }
   }
   const abs = resolve(REPO_ROOT, rel);
   if (!existsSync(abs)) return null;
-  try { return readFileSync(abs, 'utf8'); } catch { return null; }
+  try {
+    return readFileSync(abs, 'utf8');
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -213,11 +282,12 @@ function readSource(rel, opts) {
  * Returns null meaning "do not filter". Uses -U0 so context lines never count.
  */
 function addedLinesFor(rel, opts) {
-  const diffArgs = opts.mode === 'staged'
-    ? ['diff', '--cached', '-U0', '--unified=0', '--', rel]
-    : opts.mode === 'range'
-      ? ['diff', '-U0', '--unified=0', `${opts.target}`, '--', rel]
-      : null;
+  const diffArgs =
+    opts.mode === 'staged'
+      ? ['diff', '--cached', '-U0', '--unified=0', '--', rel]
+      : opts.mode === 'range'
+        ? ['diff', '-U0', '--unified=0', `${opts.target}`, '--', rel]
+        : null;
   if (!diffArgs) return null;
   const text = git(diffArgs, true);
   if (!text) return new Set();
@@ -225,7 +295,10 @@ function addedLinesFor(rel, opts) {
   let cur = 0;
   for (const line of text.split('\n')) {
     const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-    if (h) { cur = Number(h[1]); continue; }
+    if (h) {
+      cur = Number(h[1]);
+      continue;
+    }
     if (cur === 0) continue;
     if (line.startsWith('+') && !line.startsWith('+++')) lines.add(cur);
     if (!line.startsWith('-')) cur += 1;
@@ -251,7 +324,11 @@ function walkDir(absRoot, relRoot, acc) {
     const abs = join(absRoot, entry);
     const rel = relRoot ? `${relRoot}/${entry}` : entry;
     let st;
-    try { st = statSync(abs); } catch { continue; }
+    try {
+      st = statSync(abs);
+    } catch {
+      continue;
+    }
     if (st.isDirectory()) {
       if (ARTIFACT_DIRS.has(entry)) continue;
       walkDir(abs, rel, acc);
@@ -272,7 +349,10 @@ function dirFiles(target) {
   for (const root of roots) {
     const abs = resolve(REPO_ROOT, root);
     if (!existsSync(abs)) continue;
-    if (statSync(abs).isFile()) { acc.push(root); continue; }
+    if (statSync(abs).isFile()) {
+      acc.push(root);
+      continue;
+    }
     walkDir(abs, root, acc);
   }
   return acc;
@@ -287,8 +367,13 @@ function dirFiles(target) {
  */
 function literalsFromTs(rel, content) {
   const out = [];
-  const sourceFile = ts.createSourceFile(rel, content, ts.ScriptTarget.Latest, true,
-    rel.endsWith('.tsx') || rel.endsWith('.jsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sourceFile = ts.createSourceFile(
+    rel,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+    rel.endsWith('.tsx') || rel.endsWith('.jsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
 
   const lineOf = (offset) => sourceFile.getLineAndCharacterOfPosition(offset).line + 1;
   const push = (text, startOffset) => {
@@ -368,10 +453,19 @@ function evaluate(text) {
   const masked = maskStatutory(text);
   for (const t of TRIGGERS) {
     const hay = t.id === 'T3' ? masked : text;
-    const globalRe = new RegExp(t.re.source, t.re.flags.includes('g') ? t.re.flags : `${t.re.flags}g`);
+    const globalRe = new RegExp(
+      t.re.source,
+      t.re.flags.includes('g') ? t.re.flags : `${t.re.flags}g`
+    );
     for (const m of hay.matchAll(globalRe)) {
       const contextLines = text.slice(0, m.index).split('\n').length - 1;
-      findings.push({ trigger: t.id, name: t.name, match: m[0], offsetLines: contextLines, hint: t.hint });
+      findings.push({
+        trigger: t.id,
+        name: t.name,
+        match: m[0],
+        offsetLines: contextLines,
+        hint: t.hint,
+      });
     }
   }
   return findings;
@@ -413,7 +507,9 @@ if (!hasScannable) {
 try {
   ts = (await import('typescript')).default;
 } catch {
-  console.log('BLOCKED - the `typescript` module is not resolvable; AST classification is mandatory.');
+  console.log(
+    'BLOCKED - the `typescript` module is not resolvable; AST classification is mandatory.'
+  );
   console.log('Run `npm ci`. This scanner refuses to degrade to line regexes (AGENTS.md §18.6).');
   process.exit(EXIT.BLOCKED);
 }
@@ -434,7 +530,12 @@ for (const rel of paths) {
 
   let literals;
   try {
-    literals = kind === 'ts' ? literalsFromTs(rel, content) : kind === 'sql' ? literalsFromSql(rel, content) : literalsFromHtml(rel, content);
+    literals =
+      kind === 'ts'
+        ? literalsFromTs(rel, content)
+        : kind === 'sql'
+          ? literalsFromSql(rel, content)
+          : literalsFromHtml(rel, content);
   } catch (e) {
     blocked.push(`${rel}: ${e.message}`);
     continue;
@@ -481,14 +582,18 @@ for (const f of findings) {
   uniq.set(key, { ...f, triggers: [f.trigger] });
 }
 
-console.log(`\nFAIL - ${uniq.size} user-reachable line(s) carry an internal governance marker (AGENTS.md §18.10):\n`);
-for (const f of [...uniq.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)) {
+console.log(
+  `\nFAIL - ${uniq.size} user-reachable line(s) carry an internal governance marker (AGENTS.md §18.10):\n`
+);
+for (const f of [...uniq.values()].sort(
+  (a, b) => a.file.localeCompare(b.file) || a.line - b.line
+)) {
   console.log(`  LEAK ${f.triggers.join('/')} ${f.file}:${f.line} "${f.text}"`);
   console.log(`        -> ${f.hint}`);
 }
 console.log(
   '\nFix by naming the mechanism the copy already describes (statute, dataset, valuation band),' +
     '\nnot the repository file that mandates it. Do NOT delete the citation from comments,' +
-    '\nFILE: headers or docs — evidence citation is required by AGENTS.md §10.',
+    '\nFILE: headers or docs — evidence citation is required by AGENTS.md §10.'
 );
 process.exit(EXIT.FAIL);

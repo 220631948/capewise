@@ -60,12 +60,15 @@ export const DepthCard: React.FC<DepthCardProps> = ({ children, className }) => 
     const height = rect.height;
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
-    
+
     const xPct = mouseX / width - 0.5;
     const yPct = mouseY / height - 0.5;
-    
+
     // Check if it's not reduced motion or mobile
-    if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches && window.innerWidth >= 768) {
+    if (
+      window.matchMedia('(prefers-reduced-motion: no-preference)').matches &&
+      window.innerWidth >= 768
+    ) {
       x.set(xPct);
       y.set(yPct);
     }
@@ -87,14 +90,11 @@ export const DepthCard: React.FC<DepthCardProps> = ({ children, className }) => 
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       className={cn(
-        "relative rounded-xl border border-surface-200/50 bg-surface-50/80 backdrop-blur-md shadow-xl overflow-hidden",
+        'relative rounded-xl border border-surface-200/50 bg-surface-50/80 backdrop-blur-md shadow-xl overflow-hidden',
         className
       )}
     >
-      <div 
-        style={{ transform: 'translateZ(30px)' }}
-        className="w-full h-full"
-      >
+      <div style={{ transform: 'translateZ(30px)' }} className="w-full h-full">
         {children}
       </div>
     </motion.div>

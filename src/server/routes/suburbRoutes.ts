@@ -56,7 +56,12 @@ import type { SuburbListItem } from '../../types/suburb.ts';
 /** public/data/suburb-choropleth.geojson, written by `npm run data:suburbs`. */
 const CHOROPLETH_PATH = resolve(process.cwd(), 'public/data/suburb-choropleth.geojson');
 
-const CHOROPLETH_METRICS = ['medianValueZar', 'zarPerSqm', 'propertyCount', 'valueChangePct'] as const;
+const CHOROPLETH_METRICS = [
+  'medianValueZar',
+  'zarPerSqm',
+  'propertyCount',
+  'valueChangePct',
+] as const;
 type ChoroplethMetric = (typeof CHOROPLETH_METRICS)[number];
 
 function isChoroplethMetric(value: string): value is ChoroplethMetric {
@@ -104,7 +109,13 @@ const suburbLimiter = rateLimit({
 });
 
 /** Sort keys the dashboard may request. Anything else is a 400. */
-const SORT_KEYS = ['suburb', 'medianValueZar', 'zarPerSqm', 'propertyCount', 'valueChangePct'] as const;
+const SORT_KEYS = [
+  'suburb',
+  'medianValueZar',
+  'zarPerSqm',
+  'propertyCount',
+  'valueChangePct',
+] as const;
 type SortKey = (typeof SORT_KEYS)[number];
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -145,14 +156,19 @@ export function registerSuburbRoutes(app: Express): void {
       return;
     }
     if (dirParam !== 'asc' && dirParam !== 'desc') {
-      res.status(400).json({ error: 'invalid_sort_direction', detail: "dir must be 'asc' or 'desc'" });
+      res
+        .status(400)
+        .json({ error: 'invalid_sort_direction', detail: "dir must be 'asc' or 'desc'" });
       return;
     }
 
     const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
-      Math.max(1, Number.parseInt(String(req.query.pageSize ?? DEFAULT_PAGE_SIZE), 10) || DEFAULT_PAGE_SIZE),
+      Math.max(
+        1,
+        Number.parseInt(String(req.query.pageSize ?? DEFAULT_PAGE_SIZE), 10) || DEFAULT_PAGE_SIZE
+      )
     );
 
     let rows: SuburbListItem[];
@@ -208,7 +224,9 @@ export function registerSuburbRoutes(app: Express): void {
       // The polygon artifact is generated (`npm run data:suburbs`) and is not
       // part of the source tree, so a fresh checkout has none. Report it rather
       // than falling back to point geometry.
-      res.status(503).json({ error: 'CHOROPLETH_UNAVAILABLE', detail: 'Suburb polygon artifact not built' });
+      res
+        .status(503)
+        .json({ error: 'CHOROPLETH_UNAVAILABLE', detail: 'Suburb polygon artifact not built' });
       return;
     }
 
@@ -226,32 +244,42 @@ export function registerSuburbRoutes(app: Express): void {
     let matched = 0;
     let unmatched = 0;
     const features = artifact.artifact.features.flatMap((feature) => {
-      const rawName = typeof feature.properties?.suburb === 'string' ? feature.properties.suburb : '';
+      const rawName =
+        typeof feature.properties?.suburb === 'string' ? feature.properties.suburb : '';
       const row = byNormalizedName.get(normalizeSuburbName(rawName));
       if (!row) {
         unmatched += 1;
         // Keep unvalued polygons, null-valued, so the boundary still draws.
-        return [{
-          type: 'Feature' as const,
-          properties: { suburb: rawName, metric: metricParam, value: null, provenanceBadge: row?.provenanceBadge ?? null },
-          geometry: feature.geometry,
-        }];
+        return [
+          {
+            type: 'Feature' as const,
+            properties: {
+              suburb: rawName,
+              metric: metricParam,
+              value: null,
+              provenanceBadge: row?.provenanceBadge ?? null,
+            },
+            geometry: feature.geometry,
+          },
+        ];
       }
       matched += 1;
-      return [{
-        type: 'Feature' as const,
-        properties: {
-          suburb: row.suburb,
-          metric: metricParam,
-          value: row[metricParam],
-          medianValueZar: row.medianValueZar,
-          zarPerSqm: row.zarPerSqm,
-          propertyCount: row.propertyCount,
-          valueChangePct: row.valueChangePct,
-          provenanceBadge: row.provenanceBadge,
+      return [
+        {
+          type: 'Feature' as const,
+          properties: {
+            suburb: row.suburb,
+            metric: metricParam,
+            value: row[metricParam],
+            medianValueZar: row.medianValueZar,
+            zarPerSqm: row.zarPerSqm,
+            propertyCount: row.propertyCount,
+            valueChangePct: row.valueChangePct,
+            provenanceBadge: row.provenanceBadge,
+          },
+          geometry: feature.geometry,
         },
-        geometry: feature.geometry,
-      }];
+      ];
     });
 
     res.json({

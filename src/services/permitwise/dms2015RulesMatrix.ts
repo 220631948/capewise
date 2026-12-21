@@ -50,11 +50,7 @@ export type DmsZoneCategory =
   | 'OTHER';
 
 export type DmsScaleMetric =
-  | 'guest_rooms'
-  | 'bedrooms'
-  | 'floor_area_sqm'
-  | 'children'
-  | 'occupants';
+  'guest_rooms' | 'bedrooms' | 'floor_area_sqm' | 'children' | 'occupants';
 
 export interface DmsScaleCondition {
   metric: DmsScaleMetric;
@@ -96,10 +92,7 @@ export interface DmsZoneRules {
 }
 
 export type RegulatoryStatus =
-  | 'PRIMARY_RIGHT'
-  | 'ADDITIONAL_USE'
-  | 'CONSENT_REQUIRED'
-  | 'REZONING_REQUIRED';
+  'PRIMARY_RIGHT' | 'ADDITIONAL_USE' | 'CONSENT_REQUIRED' | 'REZONING_REQUIRED';
 
 export interface LandUseIntentMatch {
   query: string;
@@ -221,7 +214,8 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
           {
             metric: 'guest_rooms',
             max: 6,
-            policyNote: 'Maximum 6 guest rooms under municipal guest house practice; operations exceeding 6 rooms require rezoning or departure.',
+            policyNote:
+              'Maximum 6 guest rooms under municipal guest house practice; operations exceeding 6 rooms require rezoning or departure.',
             citation: 'CoCT MPBL Item 21(c)',
           },
         ],
@@ -301,9 +295,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Private road', sectionReference: 'CoCT MPBL Item 34(a)' },
       { useName: 'Open space', sectionReference: 'CoCT MPBL Item 34(a)' },
     ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 34(b)' },
-    ],
+    additionalUses: [{ useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 34(b)' }],
     consentUses: [
       {
         useName: 'Place of instruction',
@@ -339,9 +331,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Private road', sectionReference: 'CoCT MPBL Item 39(a)' },
       { useName: 'Open space', sectionReference: 'CoCT MPBL Item 39(a)' },
     ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 39(b)' },
-    ],
+    additionalUses: [{ useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 39(b)' }],
     consentUses: [
       {
         useName: 'Place of instruction',
@@ -380,9 +370,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Private road', sectionReference: 'CoCT MPBL Item 41(a)' },
       { useName: 'Open space', sectionReference: 'CoCT MPBL Item 41(a)' },
     ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 41(b)' },
-    ],
+    additionalUses: [{ useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 41(b)' }],
     consentUses: [
       {
         useName: 'Place of instruction',
@@ -426,9 +414,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 55(a)' },
       { useName: 'Open space', sectionReference: 'CoCT MPBL Item 55(a)' },
     ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 55(b)' },
-    ],
+    additionalUses: [{ useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 55(b)' }],
     consentUses: [
       {
         useName: 'Adult entertainment',
@@ -470,9 +456,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 58(a)' },
       { useName: 'Supermarket', sectionReference: 'CoCT MPBL Item 58(a)' },
     ],
-    additionalUses: [
-      { useName: 'Utility service', sectionReference: 'CoCT MPBL Item 58(b)' },
-    ],
+    additionalUses: [{ useName: 'Utility service', sectionReference: 'CoCT MPBL Item 58(b)' }],
     consentUses: [
       {
         useName: 'Service station',
@@ -514,9 +498,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 61(a)' },
       { useName: 'Conference facility', sectionReference: 'CoCT MPBL Item 61(a)' },
     ],
-    additionalUses: [
-      { useName: 'Utility service', sectionReference: 'CoCT MPBL Item 61(b)' },
-    ],
+    additionalUses: [{ useName: 'Utility service', sectionReference: 'CoCT MPBL Item 61(b)' }],
     consentUses: [
       {
         useName: 'Helipad',
@@ -552,9 +534,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Dwelling house', sectionReference: 'CoCT MPBL Item 67(a)' },
       { useName: 'Open space', sectionReference: 'CoCT MPBL Item 67(a)' },
     ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 67(b)' },
-    ],
+    additionalUses: [{ useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 67(b)' }],
     consentUses: [
       {
         useName: 'Service station',
@@ -590,9 +570,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Hotel', sectionReference: 'CoCT MPBL Item 70(a)' },
       { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 70(a)' },
     ],
-    additionalUses: [
-      { useName: 'Utility service', sectionReference: 'CoCT MPBL Item 70(b)' },
-    ],
+    additionalUses: [{ useName: 'Utility service', sectionReference: 'CoCT MPBL Item 70(b)' }],
     consentUses: [
       {
         useName: 'Service station',
@@ -628,9 +606,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Factory shop', sectionReference: 'CoCT MPBL Item 78(a)' },
       { useName: 'Open space', sectionReference: 'CoCT MPBL Item 78(a)' },
     ],
-    additionalUses: [
-      { useName: "Caretaker's quarters", sectionReference: 'CoCT MPBL Item 78(b)' },
-    ],
+    additionalUses: [{ useName: "Caretaker's quarters", sectionReference: 'CoCT MPBL Item 78(b)' }],
     consentUses: [
       {
         useName: 'Scrap yard',
@@ -675,9 +651,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Service station', sectionReference: 'CoCT MPBL Item 81(a)' },
       { useName: 'Motor repair garage', sectionReference: 'CoCT MPBL Item 81(a)' },
     ],
-    additionalUses: [
-      { useName: "Caretaker's quarters", sectionReference: 'CoCT MPBL Item 81(b)' },
-    ],
+    additionalUses: [{ useName: "Caretaker's quarters", sectionReference: 'CoCT MPBL Item 81(b)' }],
     consentUses: [
       {
         useName: 'Noxious industry',
@@ -796,92 +770,39 @@ const INTENT_MAPPINGS: Array<{
     statutoryUseName: 'Restaurant',
   },
   {
-    keywords: [
-      'warehouse',
-      'storage',
-      'distribution',
-      'depot',
-      'logistics centre',
-    ],
+    keywords: ['warehouse', 'storage', 'distribution', 'depot', 'logistics centre'],
     statutoryUseName: 'Warehouse',
   },
   {
-    keywords: [
-      'guest house',
-      'guesthouse',
-      'boutique hotel',
-      'lodge',
-    ],
+    keywords: ['guest house', 'guesthouse', 'boutique hotel', 'lodge'],
     statutoryUseName: 'Guest house',
   },
   {
-    keywords: [
-      'bed and breakfast',
-      'b&b',
-      'bnb',
-    ],
+    keywords: ['bed and breakfast', 'b&b', 'bnb'],
     statutoryUseName: 'Bed and breakfast establishment',
   },
   {
-    keywords: [
-      'church',
-      'mosque',
-      'temple',
-      'synagogue',
-      'worship',
-      'religious',
-      'chapel',
-    ],
+    keywords: ['church', 'mosque', 'temple', 'synagogue', 'worship', 'religious', 'chapel'],
     statutoryUseName: 'Place of worship',
   },
   {
-    keywords: [
-      'office',
-      'business',
-      'consulting rooms',
-      'coworking',
-      'agency',
-      'studio',
-    ],
+    keywords: ['office', 'business', 'consulting rooms', 'coworking', 'agency', 'studio'],
     statutoryUseName: 'Business premises',
   },
   {
-    keywords: [
-      'dwelling house',
-      'house',
-      'home',
-      'single family',
-      'residence',
-    ],
+    keywords: ['dwelling house', 'house', 'home', 'single family', 'residence'],
     statutoryUseName: 'Dwelling house',
   },
   {
-    keywords: [
-      'flats',
-      'apartment',
-      'apartments',
-      'apartment block',
-      'sectional title',
-    ],
+    keywords: ['flats', 'apartment', 'apartments', 'apartment block', 'sectional title'],
     statutoryUseName: 'Flats',
   },
   {
-    keywords: [
-      'industry',
-      'factory',
-      'manufacturing',
-      'workshop',
-      'industrial',
-    ],
+    keywords: ['industry', 'factory', 'manufacturing', 'workshop', 'industrial'],
     statutoryUseName: 'Industry',
   },
   {
-    keywords: [
-      'house shop',
-      'spaza',
-      'tuck shop',
-      'kiosk',
-    ],
+    keywords: ['house shop', 'spaza', 'tuck shop', 'kiosk'],
     statutoryUseName: 'House shop',
   },
 ];

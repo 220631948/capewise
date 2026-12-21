@@ -184,7 +184,7 @@ async function runAstronomyStage(config: AssessmentConfig, tmyData: any): Promis
   const date = new Date();
   const sunPos = calculateSunPosition(date, -33.9249, 18.4241);
 
-  const pvYieldKwh = tmyData.annualGhKwhM2 * config.systemKwp / 1850 * 0.85; // derate
+  const pvYieldKwh = ((tmyData.annualGhKwhM2 * config.systemKwp) / 1850) * 0.85; // derate
 
   return {
     stage: 'astronomy',
@@ -193,7 +193,10 @@ async function runAstronomyStage(config: AssessmentConfig, tmyData: any): Promis
   };
 }
 
-async function runDispatchStage(config: AssessmentConfig, pvYieldKwh: number): Promise<StageOutput> {
+async function runDispatchStage(
+  config: AssessmentConfig,
+  pvYieldKwh: number
+): Promise<StageOutput> {
   const start = Date.now();
   const { SolarDispatchEngine } = await import('./solarDispatchEngine.ts');
   const { resolveActiveEnergyRate } = await import('./tariffPlanStore.ts');
@@ -212,9 +215,17 @@ async function runDispatchStage(config: AssessmentConfig, pvYieldKwh: number): P
   }
 
   const pvSpec = { systemCapacityKwp: config.systemKwp, derateFactor: 0.85 };
-  const batterySpec = config.batteryKwh > 0
-    ? { capacityKwh: config.batteryKwh, maxContinuousPowerKw: config.batteryKwh / 2, minSocPercent: 20, maxSocPercent: 90, initialSocPercent: 50, roundTripEfficiency: 0.9 }
-    : undefined;
+  const batterySpec =
+    config.batteryKwh > 0
+      ? {
+          capacityKwh: config.batteryKwh,
+          maxContinuousPowerKw: config.batteryKwh / 2,
+          minSocPercent: 20,
+          maxSocPercent: 90,
+          initialSocPercent: 50,
+          roundTripEfficiency: 0.9,
+        }
+      : undefined;
 
   const tariffPlan = TARIFF_PLANS_REGISTRY['coct-residential-home-user-2024-2025'];
 
@@ -241,7 +252,8 @@ async function runFinancingStage(
   const { SolarFinancingEngine } = await import('./solarFinancingEngine.ts');
 
   const annualSavings = dispatchResult.summary.totalSavingsZar;
-  const systemCapexZar = config.systemKwp * 15000 + (config.batteryKwh > 0 ? config.batteryKwh * 8000 : 0); // R15k/kWp + R8k/kWh battery
+  const systemCapexZar =
+    config.systemKwp * 15000 + (config.batteryKwh > 0 ? config.batteryKwh * 8000 : 0); // R15k/kWp + R8k/kWh battery
 
   const financing = SolarFinancingEngine.calculateFinancingMetrics({
     systemCapexZar,
@@ -287,7 +299,12 @@ async function runManifestStage(
 ): Promise<StageOutput> {
   const start = Date.now();
   const manifest = {
-    sources: ['PVGIS TMY v6', 'CoCT tariff annexure FY2024/25', 'Astronomy core (NOAA SPA)', 'Open Buildings CC BY 4.0'],
+    sources: [
+      'PVGIS TMY v6',
+      'CoCT tariff annexure FY2024/25',
+      'Astronomy core (NOAA SPA)',
+      'Open Buildings CC BY 4.0',
+    ],
     versions: {
       pvgis: 'v6',
       tariff: 'FY2024/2025',
@@ -308,13 +325,11 @@ async function runManifestStage(
   };
 }
 
-async function runSealStage(
-  config: AssessmentConfig,
-  manifest: any
-): Promise<StageOutput> {
+async function runSealStage(config: AssessmentConfig, manifest: any): Promise<StageOutput> {
   const start = Date.now();
   // Seal engine: hashes source-snapshot BYTES, not payload (D-28, P0-B)
-  const { createReportSealRecordWithArtifact } = await import('../../services/reports/ReportSealEngine.ts');
+  const { createReportSealRecordWithArtifact } =
+    await import('../../services/reports/ReportSealEngine.ts');
 
   const payload = {
     erfNumber: config.siteId,
@@ -344,10 +359,7 @@ async function runSealStage(
   };
 }
 
-async function runPdfStage(
-  config: AssessmentConfig,
-  sealResult: any
-): Promise<StageOutput> {
+async function runPdfStage(config: AssessmentConfig, sealResult: any): Promise<StageOutput> {
   const start = Date.now();
   // PDF generation placeholder — SolarDossierPdfService generates the actual PDF
   const pdfUrl = `/api/solar/assessments/${config.siteId}/report?format=plain`;
@@ -367,7 +379,8 @@ const STAGE_RUNNERS: Record<AssessmentStage, (input: StageInput) => Promise<Stag
   pvgis: (input) => runPvgisStage(input.config),
   astronomy: (input) => runAstronomyStage(input.config, input.tmyData!),
   dispatch: (input) => runDispatchStage(input.config, input.astronomyData!.pvYieldKwh),
-  financing: (input) => runFinancingStage(input.config, input.dispatchData!.summary.totalSavingsZar),
+  financing: (input) =>
+    runFinancingStage(input.config, input.dispatchData!.summary.totalSavingsZar),
   permissions: (input) => runPermissionsStage(input.config),
   manifest: (input) => runManifestStage(input.config, new Map()),
   seal: (input) => runSealStage(input.config, input.manifestData!),
@@ -375,7 +388,14 @@ const STAGE_RUNNERS: Record<AssessmentStage, (input: StageInput) => Promise<Stag
 };
 
 const STAGE_ORDER: AssessmentStage[] = [
-  'pvgis', 'astronomy', 'dispatch', 'financing', 'permissions', 'manifest', 'seal', 'pdf',
+  'pvgis',
+  'astronomy',
+  'dispatch',
+  'financing',
+  'permissions',
+  'manifest',
+  'seal',
+  'pdf',
 ];
 
 // ---------------------------------------------------------------------------
@@ -477,7 +497,6 @@ if (!isMainThread) {
         resultUrl: `/api/solar/assessments/${result.assessmentId}`,
         sealedUrl: result.sealedReportUrl,
       } as StageEvent);
-
     } catch (err: any) {
       recordAssessmentEnd('failed', Date.now() - startTime);
       parentPort!.postMessage({
@@ -498,7 +517,11 @@ export class AssessmentPipeline {
   private activeWorkers = 0;
   private activeAssessments = 0;
   private queuedAssessments = 0;
-  private queue: Array<{ config: AssessmentConfig; resolve: (val: AssessmentResult) => void; reject: (err: any) => void }> = [];
+  private queue: Array<{
+    config: AssessmentConfig;
+    resolve: (val: AssessmentResult) => void;
+    reject: (err: any) => void;
+  }> = [];
 
   /**
    * Run an assessment pipeline. Returns a promise that resolves with the
@@ -514,7 +537,10 @@ export class AssessmentPipeline {
       if (this.activeWorkers >= this.maxConcurrent) {
         this.queuedAssessments++;
         this.queue.push(queueItem);
-        onEvent({ type: 'stage', stage: { stage: 'pvgis', progress: 0, message: 'Queued — waiting for worker slot' } } as StageEvent);
+        onEvent({
+          type: 'stage',
+          stage: { stage: 'pvgis', progress: 0, message: 'Queued — waiting for worker slot' },
+        } as StageEvent);
       } else {
         this.executeWorker(queueItem, onEvent);
       }
@@ -522,15 +548,17 @@ export class AssessmentPipeline {
   }
 
   private executeWorker(
-    item: { config: AssessmentConfig; resolve: (val: AssessmentResult) => void; reject: (err: any) => void },
+    item: {
+      config: AssessmentConfig;
+      resolve: (val: AssessmentResult) => void;
+      reject: (err: any) => void;
+    },
     onEvent: (event: StageEvent) => void
   ): void {
     this.activeWorkers++;
     this.activeAssessments++;
 
-    const worker = new Worker(
-      new URL(import.meta.url)
-    );
+    const worker = new Worker(new URL(import.meta.url));
 
     let resolved = false;
     const timeout = setTimeout(() => {
@@ -590,7 +618,13 @@ export class AssessmentPipeline {
   }
 
   private processNext(
-    completedItem: { config: AssessmentConfig; resolve: (val: AssessmentResult) => void; reject: (err: any) => void } | undefined,
+    completedItem:
+      | {
+          config: AssessmentConfig;
+          resolve: (val: AssessmentResult) => void;
+          reject: (err: any) => void;
+        }
+      | undefined,
     onEvent: (event: StageEvent) => void
   ): void {
     if (this.queue.length > 0) {

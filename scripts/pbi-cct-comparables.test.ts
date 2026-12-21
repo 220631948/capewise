@@ -43,7 +43,7 @@ const MOCK_FETCH = async (_input: RequestInfo | URL, _init?: RequestInit) => {
         },
         {
           type: 'Feature',
-          geometry: { type: 'Point', coordinates: [18.4250, -33.9255] },
+          geometry: { type: 'Point', coordinates: [18.425, -33.9255] },
           properties: {
             PRTY_NMBR: '1030',
             SG26_CODE: 'C01600000000012400000',
@@ -63,10 +63,10 @@ const MOCK_FETCH = async (_input: RequestInfo | URL, _init?: RequestInit) => {
 };
 
 const EMPTY_FETCH = async (_input: RequestInfo | URL, _init?: RequestInit) => {
-  return new Response(
-    JSON.stringify({ type: 'FeatureCollection', features: [] }),
-    { status: 200, headers: { 'content-type': 'application/geo+json' } }
-  );
+  return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+    status: 200,
+    headers: { 'content-type': 'application/geo+json' },
+  });
 };
 
 const ctx = {
@@ -80,10 +80,7 @@ const ctx = {
 describe('cct_comparables — Null-Island / range guards', () => {
   it('rejects Null-Island [0,0] center', async () => {
     const tool = createCctComparablesTool(MOCK_FETCH);
-    await assert.rejects(
-      () => tool.handler({ center: [0, 0] } as never, ctx),
-      /Null-Island/
-    );
+    await assert.rejects(() => tool.handler({ center: [0, 0] } as never, ctx), /Null-Island/);
   });
 
   it('rejects out-of-range longitude', async () => {
@@ -96,18 +93,12 @@ describe('cct_comparables — Null-Island / range guards', () => {
 
   it('rejects out-of-range latitude', async () => {
     const tool = createCctComparablesTool(MOCK_FETCH);
-    await assert.rejects(
-      () => tool.handler({ center: [18.4, 100] } as never, ctx),
-      /out of range/
-    );
+    await assert.rejects(() => tool.handler({ center: [18.4, 100] } as never, ctx), /out of range/);
   });
 
   it('rejects non-finite coordinates', async () => {
     const tool = createCctComparablesTool(MOCK_FETCH);
-    await assert.rejects(
-      () => tool.handler({ center: [NaN, -33.9] } as never, ctx),
-      /finite/
-    );
+    await assert.rejects(() => tool.handler({ center: [NaN, -33.9] } as never, ctx), /finite/);
   });
 });
 
@@ -141,10 +132,7 @@ describe('cct_comparables — successful FeatureServer response', () => {
 
   it('tags Tier-1 evidence with cct-open-data source', async () => {
     const tool = createCctComparablesTool(MOCK_FETCH);
-    const result = await tool.handler(
-      { center: [18.4241, -33.9249] },
-      ctx
-    );
+    const result = await tool.handler({ center: [18.4241, -33.9249] }, ctx);
     const ev = result.evidence[0];
     assert.equal(ev.tier, 1);
     assert.equal(ev.source, 'cct-open-data');
@@ -154,10 +142,7 @@ describe('cct_comparables — successful FeatureServer response', () => {
 
   it('handles empty feature results gracefully', async () => {
     const tool = createCctComparablesTool(EMPTY_FETCH);
-    const result = await tool.handler(
-      { center: [18.4241, -33.9249], radiusMeters: 100 },
-      ctx
-    );
+    const result = await tool.handler({ center: [18.4241, -33.9249], radiusMeters: 100 }, ctx);
     const json = result.content.find((c) => c.type === 'json');
     const data = json?.data as Record<string, unknown>;
     assert.equal(data.count, 0);
@@ -168,10 +153,7 @@ describe('cct_comparables — successful FeatureServer response', () => {
 describe('cct_comparables — input normalization', () => {
   it('clamps radiusMeters to allowed bounds', async () => {
     const tool = createCctComparablesTool(MOCK_FETCH);
-    const result = await tool.handler(
-      { center: [18.4241, -33.9249], radiusMeters: 50_000 },
-      ctx
-    );
+    const result = await tool.handler({ center: [18.4241, -33.9249], radiusMeters: 50_000 }, ctx);
     const json = result.content.find((c) => c.type === 'json');
     const data = json?.data as Record<string, unknown>;
     assert.equal(data.radiusMeters, 10_000);

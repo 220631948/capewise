@@ -77,7 +77,11 @@ describe('statutoryBlockerClient', () => {
       return new Response('{}', { status: 200 });
     }) as unknown as typeof fetch;
 
-    const missing = await fetchStatutoryBlockers(null, {}, { fetchImpl: spyFetch, getToken: async () => 'tok' });
+    const missing = await fetchStatutoryBlockers(
+      null,
+      {},
+      { fetchImpl: spyFetch, getToken: async () => 'tok' }
+    );
     assert.strictEqual(missing.kind, 'missing_sg26');
     assert.strictEqual(called, false);
 
@@ -112,7 +116,10 @@ describe('statutoryBlockerClient', () => {
 
     assert.ok(capturedUrl.endsWith('/api/permitwise/parcels/C01600070000102900000/blockers'));
     assert.strictEqual(capturedInit?.method, 'POST');
-    assert.strictEqual((capturedInit?.headers as Record<string, string>)['Authorization'], 'Bearer firebase-jwt-abc');
+    assert.strictEqual(
+      (capturedInit?.headers as Record<string, string>)['Authorization'],
+      'Bearer firebase-jwt-abc'
+    );
     assert.strictEqual(ok.kind, 'ok');
     if (ok.kind === 'ok') {
       assert.strictEqual(ok.assessment.verdict, 'INSUFFICIENT_EVIDENCE');
@@ -137,7 +144,10 @@ describe('statutoryBlockerClient', () => {
       'C01600070000102900000',
       {},
       {
-        fetchImpl: (async () => ({ status: 401, json: async () => ({ error: 'Token expired' }) })) as unknown as typeof fetch,
+        fetchImpl: (async () => ({
+          status: 401,
+          json: async () => ({ error: 'Token expired' }),
+        })) as unknown as typeof fetch,
         getToken: async () => 'tok',
         isOnline: () => true,
       }
@@ -148,7 +158,10 @@ describe('statutoryBlockerClient', () => {
       'C01600070000102900000',
       {},
       {
-        fetchImpl: (async () => ({ status: 403, json: async () => ({ error: 'Forbidden' }) })) as unknown as typeof fetch,
+        fetchImpl: (async () => ({
+          status: 403,
+          json: async () => ({ error: 'Forbidden' }),
+        })) as unknown as typeof fetch,
         getToken: async () => 'tok',
         isOnline: () => true,
       }
@@ -159,7 +172,10 @@ describe('statutoryBlockerClient', () => {
       'C01600070000102900000',
       {},
       {
-        fetchImpl: (async () => ({ status: 500, json: async () => ({ error: 'Boom' }) })) as unknown as typeof fetch,
+        fetchImpl: (async () => ({
+          status: 500,
+          json: async () => ({ error: 'Boom' }),
+        })) as unknown as typeof fetch,
         getToken: async () => 'tok',
         isOnline: () => true,
       }

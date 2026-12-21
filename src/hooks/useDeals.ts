@@ -105,12 +105,9 @@ export function useDeals() {
       let firestoreList: DealRecord[] = [];
       if (user) {
         try {
-          const q = query(
-            collection(db, 'deals'),
-            where('ownerUid', '==', user.uid)
-          );
+          const q = query(collection(db, 'deals'), where('ownerUid', '==', user.uid));
           const snap = await getDocs(q);
-          firestoreList = snap.docs.map(d => {
+          firestoreList = snap.docs.map((d) => {
             const raw = { id: d.id, ...d.data() } as DealRecord & { stage: string };
             const stage = normalizeDealStage(String(raw.stage));
             return { ...raw, stage } as DealRecord;
@@ -121,8 +118,8 @@ export function useDeals() {
           }
         }
       }
-      
-      const localList = getSessionDeals().map(d => ({
+
+      const localList = getSessionDeals().map((d) => ({
         ...d,
         stage: normalizeDealStage(String(d.stage)),
       }));
@@ -150,15 +147,23 @@ export function useDeals() {
     fetchDeals();
   }, [fetchDeals]);
 
-  const createDeal = async (deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>) => {
+  const createDeal = async (
+    deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>
+  ) => {
     const id = crypto.randomUUID();
-    const normalizedStage = deal.stage ? normalizeDealStage(String(deal.stage)) : ('lead' as DealStage);
+    const normalizedStage = deal.stage
+      ? normalizeDealStage(String(deal.stage))
+      : ('lead' as DealStage);
     const newDeal = {
       ...deal,
       stage: normalizedStage,
       id,
       ownerUid: user?.uid || 'guest-analyst',
-      tenantId: (deal as any).tenantId || (user as any)?.tenantId || activeProject?.tenantId || 'tenant_companya',
+      tenantId:
+        (deal as any).tenantId ||
+        (user as any)?.tenantId ||
+        activeProject?.tenantId ||
+        'tenant_companya',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     } as DealRecord;
@@ -173,7 +178,7 @@ export function useDeals() {
 
     // Always preserve in session deals so it immediately appears in UI and survives offline
     const currentSession = getSessionDeals();
-    saveSessionDeals([newDeal, ...currentSession.filter(d => d.id !== id)]);
+    saveSessionDeals([newDeal, ...currentSession.filter((d) => d.id !== id)]);
     await fetchDeals();
     return id;
   };
@@ -191,14 +196,16 @@ export function useDeals() {
     }
 
     const currentSession = getSessionDeals();
-    const existingIndex = currentSession.findIndex(d => d.id === id);
+    const existingIndex = currentSession.findIndex((d) => d.id === id);
     if (existingIndex >= 0) {
       currentSession[existingIndex].stage = normalized;
       currentSession[existingIndex].updatedAt = now;
       saveSessionDeals(currentSession);
     }
 
-    setDeals(prev => prev.map(d => d.id === id ? { ...d, stage: normalized, updatedAt: now } : d));
+    setDeals((prev) =>
+      prev.map((d) => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d))
+    );
   };
 
   const updateDeal = async (id: string, updates: Partial<DealRecord> & { stage?: string }) => {
@@ -215,13 +222,19 @@ export function useDeals() {
     }
 
     const currentSession = getSessionDeals();
-    const existingIndex = currentSession.findIndex(d => d.id === id);
+    const existingIndex = currentSession.findIndex((d) => d.id === id);
     if (existingIndex >= 0) {
-      currentSession[existingIndex] = { ...currentSession[existingIndex], ...normalizedUpdates, updatedAt: now };
+      currentSession[existingIndex] = {
+        ...currentSession[existingIndex],
+        ...normalizedUpdates,
+        updatedAt: now,
+      };
       saveSessionDeals(currentSession);
     }
 
-    setDeals(prev => prev.map(d => d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d));
+    setDeals((prev) =>
+      prev.map((d) => (d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d))
+    );
   };
 
   const deleteDeal = async (id: string) => {
@@ -234,9 +247,18 @@ export function useDeals() {
     }
 
     const currentSession = getSessionDeals();
-    saveSessionDeals(currentSession.filter(d => d.id !== id));
-    setDeals(prev => prev.filter(d => d.id !== id));
+    saveSessionDeals(currentSession.filter((d) => d.id !== id));
+    setDeals((prev) => prev.filter((d) => d.id !== id));
   };
 
-  return { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal, deleteDeal };
+  return {
+    deals,
+    isLoading,
+    error,
+    fetchDeals,
+    createDeal,
+    updateDealStage,
+    updateDeal,
+    deleteDeal,
+  };
 }

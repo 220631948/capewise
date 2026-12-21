@@ -97,13 +97,19 @@ function layerHierarchyScore(source: MapSourceContract): number {
 }
 
 function isSourceActive(source: MapSourceContract, activeLayerIds: string[]): boolean {
-  if (!source.mapLibreSource || !source.isRenderable || source.status === 'offline' || source.health === 'offline') return false;
+  if (
+    !source.mapLibreSource ||
+    !source.isRenderable ||
+    source.status === 'offline' ||
+    source.health === 'offline'
+  )
+    return false;
   const canonicalSourceId = resolveCanonicalId(source.id);
-  
+
   if (activeLayerIds.includes(source.id) || activeLayerIds.includes(canonicalSourceId)) {
     return true;
   }
-  
+
   for (const activeId of activeLayerIds) {
     if (resolveCanonicalId(activeId) === canonicalSourceId) {
       return true;
@@ -116,7 +122,7 @@ function isSourceActive(source: MapSourceContract, activeLayerIds: string[]): bo
       if (
         activeLayerIds.includes(layer.id) ||
         activeLayerIds.includes(canonicalLayerId) ||
-        activeLayerIds.some(id => resolveCanonicalId(id) === canonicalLayerId)
+        activeLayerIds.some((id) => resolveCanonicalId(id) === canonicalLayerId)
       ) {
         return true;
       }
@@ -130,7 +136,7 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
   sources,
   activeLayerIds,
   layerOpacities = {},
-  themeConfig
+  themeConfig,
 }) => {
   const orderedSources = useMemo(() => {
     const copy = [...sources];
@@ -140,7 +146,7 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
 
   return (
     <>
-      {orderedSources.map(source => {
+      {orderedSources.map((source) => {
         // Only render if active and we have a valid MapLibre source definition
         if (!isSourceActive(source, activeLayerIds)) return null;
 
@@ -149,50 +155,71 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
 
         return (
           <Source key={source.id} id={source.id} {...source.mapLibreSource}>
-            {source.isRenderable && source.mapLibreLayers.map(layer => {
-                 const typeOpacityKey = 
-                    layer.type === 'raster' ? 'raster-opacity' :
-                    layer.type === 'fill' ? 'fill-opacity' :
-                    layer.type === 'line' ? 'line-opacity' :
-                    layer.type === 'circle' ? 'circle-opacity' :
-                    layer.type === 'symbol' ? 'icon-opacity' : null;
+            {source.isRenderable &&
+              source.mapLibreLayers.map((layer) => {
+                const typeOpacityKey =
+                  layer.type === 'raster'
+                    ? 'raster-opacity'
+                    : layer.type === 'fill'
+                      ? 'fill-opacity'
+                      : layer.type === 'line'
+                        ? 'line-opacity'
+                        : layer.type === 'circle'
+                          ? 'circle-opacity'
+                          : layer.type === 'symbol'
+                            ? 'icon-opacity'
+                            : null;
 
-                  const updatedPaint = { ...layer.paint } as any;
+                const updatedPaint = { ...layer.paint } as any;
 
-                  // Apply theme overrides for cadastre layers with thematic caps
-                  if (source.category === 'cadastre' && themeConfig) {
-                     if (layer.id.includes('fill')) {
-                       const capped = Math.min(ZONING_OPACITY.cadastreFill, (themeConfig.cadastreOpacity || 0.08));
-                       updatedPaint['fill-opacity'] = capped * opacity;
-                     }
-                     if (layer.id.includes('line')) {
-                       updatedPaint['line-color'] = themeConfig.cadastreColor || updatedPaint['line-color'];
-                       updatedPaint['line-width'] = themeConfig.cadastreWidth || updatedPaint['line-width'];
-                       updatedPaint['line-opacity'] = opacity;
-                     }
-                  } else if (typeOpacityKey) {
-                     if (layer.type === 'fill') {
-                       const raw = (layer.paint as any)?.['fill-opacity'] ?? 1;
-                       const effective = typeof raw === 'number' ? Math.min(raw, ZONING_OPACITY.fillMaxWithSlider) : ZONING_OPACITY.fill;
-                       updatedPaint[typeOpacityKey] = effective * opacity;
-                     } else {
-                       updatedPaint[typeOpacityKey] = opacity;
-                     }
+                // Apply theme overrides for cadastre layers with thematic caps
+                if (source.category === 'cadastre' && themeConfig) {
+                  if (layer.id.includes('fill')) {
+                    const capped = Math.min(
+                      ZONING_OPACITY.cadastreFill,
+                      themeConfig.cadastreOpacity || 0.08
+                    );
+                    updatedPaint['fill-opacity'] = capped * opacity;
                   }
-                 
-                 const typeOpacityTransitionKey = 
-                    layer.type === 'raster' ? 'raster-opacity-transition' :
-                    layer.type === 'fill' ? 'fill-opacity-transition' :
-                    layer.type === 'line' ? 'line-opacity-transition' :
-                    layer.type === 'circle' ? 'circle-opacity-transition' :
-                    layer.type === 'symbol' ? 'icon-opacity-transition' : null;
+                  if (layer.id.includes('line')) {
+                    updatedPaint['line-color'] =
+                      themeConfig.cadastreColor || updatedPaint['line-color'];
+                    updatedPaint['line-width'] =
+                      themeConfig.cadastreWidth || updatedPaint['line-width'];
+                    updatedPaint['line-opacity'] = opacity;
+                  }
+                } else if (typeOpacityKey) {
+                  if (layer.type === 'fill') {
+                    const raw = (layer.paint as any)?.['fill-opacity'] ?? 1;
+                    const effective =
+                      typeof raw === 'number'
+                        ? Math.min(raw, ZONING_OPACITY.fillMaxWithSlider)
+                        : ZONING_OPACITY.fill;
+                    updatedPaint[typeOpacityKey] = effective * opacity;
+                  } else {
+                    updatedPaint[typeOpacityKey] = opacity;
+                  }
+                }
 
-                 if (typeOpacityTransitionKey) {
-                    updatedPaint[typeOpacityTransitionKey] = { duration: 300, delay: 0 };
-                 }
+                const typeOpacityTransitionKey =
+                  layer.type === 'raster'
+                    ? 'raster-opacity-transition'
+                    : layer.type === 'fill'
+                      ? 'fill-opacity-transition'
+                      : layer.type === 'line'
+                        ? 'line-opacity-transition'
+                        : layer.type === 'circle'
+                          ? 'circle-opacity-transition'
+                          : layer.type === 'symbol'
+                            ? 'icon-opacity-transition'
+                            : null;
 
-                 return <Layer key={layer.id} {...layer} paint={updatedPaint} />;
-            })}
+                if (typeOpacityTransitionKey) {
+                  updatedPaint[typeOpacityTransitionKey] = { duration: 300, delay: 0 };
+                }
+
+                return <Layer key={layer.id} {...layer} paint={updatedPaint} />;
+              })}
           </Source>
         );
       })}

@@ -130,7 +130,7 @@ export const PilotInterestPage: React.FC = () => {
       setErrorMessage(
         err?.message === 'Failed to fetch'
           ? 'We could not reach the server. Check your connection and try again.'
-          : err?.message || 'We could not record your request.',
+          : err?.message || 'We could not record your request.'
       );
     }
   };
@@ -237,7 +237,9 @@ export const PilotInterestPage: React.FC = () => {
                     className="mt-1 h-4 w-4 accent-primary-500"
                   />
                   <span className="space-y-0.5">
-                    <span className="block text-sm font-medium text-surface-50">{option.label}</span>
+                    <span className="block text-sm font-medium text-surface-50">
+                      {option.label}
+                    </span>
                     <span className="block text-xs text-surface-300">{option.hint}</span>
                   </span>
                 </label>

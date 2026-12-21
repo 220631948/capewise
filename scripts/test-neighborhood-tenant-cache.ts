@@ -40,7 +40,12 @@ function assert(condition: boolean, testName: string, detail?: string) {
   }
 }
 
-function buildCacheKey(tenantId: string, parcelId: string, radius: number, categories: string[]): string {
+function buildCacheKey(
+  tenantId: string,
+  parcelId: string,
+  radius: number,
+  categories: string[]
+): string {
   const catHash = crypto
     .createHash('sha256')
     .update([...categories].sort().join(','))
@@ -75,14 +80,29 @@ function runTenantCacheTests() {
   const keyA1_800 = buildCacheKey(tenantA, parcel1, 800, cats);
   const keyA1_3000 = buildCacheKey(tenantA, parcel1, 3000, cats);
   assert(keyA1 !== keyA1_800, 'Different search radius yields distinct cache key (1500m vs 800m)');
-  assert(keyA1 !== keyA1_3000, 'Different search radius yields distinct cache key (1500m vs 3000m)');
+  assert(
+    keyA1 !== keyA1_3000,
+    'Different search radius yields distinct cache key (1500m vs 3000m)'
+  );
 
-  const keyA1_moreCats = buildCacheKey(tenantA, parcel1, 1500, ['education', 'healthcare', 'shopping', 'parks']);
+  const keyA1_moreCats = buildCacheKey(tenantA, parcel1, 1500, [
+    'education',
+    'healthcare',
+    'shopping',
+    'parks',
+  ]);
   assert(keyA1 !== keyA1_moreCats, 'Different category selection yields distinct cache key');
 
   // 3. Category Sort Invariance
-  const keyA1_reordered = buildCacheKey(tenantA, parcel1, 1500, ['shopping', 'education', 'healthcare']);
-  assert(keyA1 === keyA1_reordered, 'Category hash is order-independent (stable cache hit regardless of input order)');
+  const keyA1_reordered = buildCacheKey(tenantA, parcel1, 1500, [
+    'shopping',
+    'education',
+    'healthcare',
+  ]);
+  assert(
+    keyA1 === keyA1_reordered,
+    'Category hash is order-independent (stable cache hit regardless of input order)'
+  );
 
   // 4. Parcel Dimension Independence
   const keyA2 = buildCacheKey(tenantA, parcel2, 1500, cats);

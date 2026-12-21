@@ -210,14 +210,14 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
             sectionNumber: 1,
             doorNumber: 'Flat 1',
             floorAreaM2: 100,
-            participationQuota: 0.5000,
+            participationQuota: 0.5,
             useType: 'residential',
           },
           {
             sectionNumber: 2,
             doorNumber: 'Flat 2',
             floorAreaM2: 100,
-            participationQuota: 0.5000,
+            participationQuota: 0.5,
             useType: 'residential',
           },
         ],
@@ -226,7 +226,7 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
 
     const res = await ingestService.ingestScheme(payload);
     assert.equal(res.success, true);
-    assert.equal(res.pqSum, 1.0000);
+    assert.equal(res.pqSum, 1.0);
     assert.equal(res.pqIntegrityStatus, 'BALANCED');
     assert.equal(res.sectionsCount, 2);
 
@@ -253,9 +253,24 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
           status: 'REGISTERED',
         },
         sections: [
-          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.3333, useType: 'residential' },
-          { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.3333, useType: 'residential' },
-          { sectionNumber: 3, floorAreaM2: 100, participationQuota: 0.3333, useType: 'residential' },
+          {
+            sectionNumber: 1,
+            floorAreaM2: 100,
+            participationQuota: 0.3333,
+            useType: 'residential',
+          },
+          {
+            sectionNumber: 2,
+            floorAreaM2: 100,
+            participationQuota: 0.3333,
+            useType: 'residential',
+          },
+          {
+            sectionNumber: 3,
+            floorAreaM2: 100,
+            participationQuota: 0.3333,
+            useType: 'residential',
+          },
         ],
       },
     };
@@ -285,8 +300,8 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
           status: 'REGISTERED',
         },
         sections: [
-          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.4000, useType: 'residential' },
-          { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.4000, useType: 'residential' },
+          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.4, useType: 'residential' },
+          { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.4, useType: 'residential' },
         ],
       },
     };
@@ -297,7 +312,7 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
       },
       (err: any) => {
         assert.equal(err.code, 'PQ_SUM_INTEGRITY_VIOLATION');
-        assert.equal(err.pqSum, 0.8000);
+        assert.equal(err.pqSum, 0.8);
         return true;
       }
     );
@@ -321,7 +336,7 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
           status: 'DRAFT',
         },
         sections: [
-          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.2500, useType: 'residential' },
+          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.25, useType: 'residential' },
         ],
       },
     };
@@ -349,8 +364,8 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
           status: 'REGISTERED',
         },
         sections: [
-          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
-          { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
+          { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
         ],
       },
     };
@@ -383,7 +398,7 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
           status: 'REGISTERED',
         },
         sections: [
-          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0000, useType: 'residential' },
+          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0, useType: 'residential' },
         ],
       },
     };
@@ -539,7 +554,7 @@ describe('PBI-015: SectionalTitleService, Pagination & Canonical Rates Computati
     const res = sectionalTitleService.getUnitsByScheme(scheme.id, { tenantId: 'system' });
     assert.ok(res);
     assert.equal(res.totalUnitsCount, 42);
-    assert.equal(res.pqSum, 1.0000);
+    assert.equal(res.pqSum, 1.0);
     assert.equal(res.pqIntegrityStatus, 'BALANCED');
     assert.equal(res.euaDisclaimer, STSMA_EUA_DISCLAIMER);
   });
@@ -572,11 +587,18 @@ describe('PBI-015: SectionalTitleService, Pagination & Canonical Rates Computati
 
   it('21. Standalone calculateUnitRates() produces identical results to coctFY2025() and clamps negatives', () => {
     const parentValuation = 50_000_000;
-    const pq = 0.0500;
+    const pq = 0.05;
     const expectedValuation = 2_500_000;
 
-    const rates = sectionalTitleService.calculateUnitRates(parentValuation, pq, 'Single Residential 1');
-    const expectedCanonical = SpatialComputationService.coctFY2025(expectedValuation, 'Single Residential 1');
+    const rates = sectionalTitleService.calculateUnitRates(
+      parentValuation,
+      pq,
+      'Single Residential 1'
+    );
+    const expectedCanonical = SpatialComputationService.coctFY2025(
+      expectedValuation,
+      'Single Residential 1'
+    );
 
     assert.equal(rates.valuationZar, expectedValuation);
     assert.equal(rates.monthlyRatesZar, expectedCanonical.monthlyPropertyRatesZar);
@@ -593,7 +615,11 @@ describe('PBI-015: SectionalTitleService, Pagination & Canonical Rates Computati
     const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system');
     assert.ok(scheme);
 
-    const page1 = sectionalTitleService.getUnitsByScheme(scheme.id, { limit: 10, offset: 0, tenantId: 'system' });
+    const page1 = sectionalTitleService.getUnitsByScheme(scheme.id, {
+      limit: 10,
+      offset: 0,
+      tenantId: 'system',
+    });
     assert.ok(page1);
     assert.equal(page1.totalUnitsCount, 42);
     assert.equal(page1.units.length, 10);
@@ -602,7 +628,11 @@ describe('PBI-015: SectionalTitleService, Pagination & Canonical Rates Computati
     assert.equal(page1.limit, 10);
     assert.equal(page1.offset, 0);
 
-    const page2 = sectionalTitleService.getUnitsByScheme(scheme.id, { limit: 10, offset: 10, tenantId: 'system' });
+    const page2 = sectionalTitleService.getUnitsByScheme(scheme.id, {
+      limit: 10,
+      offset: 10,
+      tenantId: 'system',
+    });
     assert.ok(page2);
     assert.equal(page2.totalUnitsCount, 42);
     assert.equal(page2.units.length, 10);
@@ -628,22 +658,51 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
           return { uid: 'u-pro', email: 'pro@test.com', plan: 'pro', tenantId: 'tenant-1' } as any;
         }
         if (token === 'token-standard') {
-          return { uid: 'u-std', email: 'std@test.com', plan: 'standard', tenantId: 'tenant-1' } as any;
+          return {
+            uid: 'u-std',
+            email: 'std@test.com',
+            plan: 'standard',
+            tenantId: 'tenant-1',
+          } as any;
         }
         if (token === 'token-tenant-2') {
           return { uid: 'u-t2', email: 't2@test.com', plan: 'pro', tenantId: 'tenant-2' } as any;
         }
         if (token === 'token-admin-1') {
-          return { uid: 'u-admin1', email: 'admin1@test.com', role: 'tenant_admin', plan: 'pro', tenantId: 'tenant-1' } as any;
+          return {
+            uid: 'u-admin1',
+            email: 'admin1@test.com',
+            role: 'tenant_admin',
+            plan: 'pro',
+            tenantId: 'tenant-1',
+          } as any;
         }
         if (token === 'token-admin-2') {
-          return { uid: 'u-admin2', email: 'admin2@test.com', role: 'tenant_admin', plan: 'pro', tenantId: 'tenant-2' } as any;
+          return {
+            uid: 'u-admin2',
+            email: 'admin2@test.com',
+            role: 'tenant_admin',
+            plan: 'pro',
+            tenantId: 'tenant-2',
+          } as any;
         }
         if (token === 'token-super') {
-          return { uid: 'u-super', email: 'super@test.com', role: 'super_admin', plan: 'pro', tenantId: 'tenant-1' } as any;
+          return {
+            uid: 'u-super',
+            email: 'super@test.com',
+            role: 'super_admin',
+            plan: 'pro',
+            tenantId: 'tenant-1',
+          } as any;
         }
         if (token === 'token-system') {
-          return { uid: 'u-sys', email: 'sys@test.com', role: 'super_admin', plan: 'pro', tenantId: 'system' } as any;
+          return {
+            uid: 'u-sys',
+            email: 'sys@test.com',
+            role: 'super_admin',
+            plan: 'pro',
+            tenantId: 'system',
+          } as any;
         }
         throw new Error('UNAUTHENTICATED');
       },
@@ -659,156 +718,204 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     const requireAuthMiddleware = createRequireAuth(fakeDeps, { structuredErrors: true });
 
     // Route 1: GET /api/parcels/:parcelId/sectional-scheme
-    app.get('/api/parcels/:parcelId/sectional-scheme', requireAuthMiddleware, async (req: Request, res: Response) => {
-      try {
-        const parcelId = String(req.params.parcelId);
-        const { lng, lat } = req.query;
+    app.get(
+      '/api/parcels/:parcelId/sectional-scheme',
+      requireAuthMiddleware,
+      async (req: Request, res: Response) => {
+        try {
+          const parcelId = String(req.params.parcelId);
+          const { lng, lat } = req.query;
 
-        if (lng !== undefined && lat !== undefined) {
+          if (lng !== undefined && lat !== undefined) {
+            const numLng = Number(lng);
+            const numLat = Number(lat);
+            if (!Number.isFinite(numLng) || !Number.isFinite(numLat)) {
+              return res.status(400).json({
+                error: 'Invalid coordinates: lng and lat must be valid numbers',
+                code: 'INVALID_COORDINATES',
+              });
+            }
+            if (numLng === 0 && numLat === 0) {
+              return res.status(400).json({
+                error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+                code: 'NULL_ISLAND_REJECTED',
+              });
+            }
+            if (numLng < 17.5 || numLng > 20.0 || numLat < -35.0 || numLat > -30.0) {
+              return res.status(400).json({
+                error: 'Coordinates outside Western Cape bounds',
+                code: 'OUT_OF_BOUNDS',
+              });
+            }
+          }
+
+          const auth = (req as any).auth;
+          const userTenant = auth?.identity?.tenantId;
+          const isSuperAdmin =
+            auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+          const summary = sectionalTitleService.getSchemeByParentErf(
+            parcelId,
+            isSuperAdmin ? 'system' : userTenant
+          );
+          res.json(summary);
+        } catch (err: any) {
+          res
+            .status(500)
+            .json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
+        }
+      }
+    );
+
+    // Route 2: GET /api/schemes/by-coordinate
+    app.get(
+      '/api/schemes/by-coordinate',
+      requireAuthMiddleware,
+      async (req: Request, res: Response) => {
+        try {
+          const { lng, lat } = req.query;
+          if (lng === undefined || lat === undefined) {
+            return res
+              .status(400)
+              .json({ error: 'Coordinates lng and lat are required', code: 'MISSING_COORDINATES' });
+          }
+
           const numLng = Number(lng);
           const numLat = Number(lat);
+
           if (!Number.isFinite(numLng) || !Number.isFinite(numLat)) {
             return res.status(400).json({
-              error: 'Invalid coordinates: lng and lat must be valid numbers',
+              error: 'Coordinates lng and lat must be valid numbers',
               code: 'INVALID_COORDINATES',
             });
           }
+
           if (numLng === 0 && numLat === 0) {
             return res.status(400).json({
               error: 'Spatial operations cannot be anchored on Null Island [0,0]',
               code: 'NULL_ISLAND_REJECTED',
             });
           }
+
           if (numLng < 17.5 || numLng > 20.0 || numLat < -35.0 || numLat > -30.0) {
             return res.status(400).json({
               error: 'Coordinates outside Western Cape bounds',
               code: 'OUT_OF_BOUNDS',
             });
           }
-        }
 
-        const auth = (req as any).auth;
-        const userTenant = auth?.identity?.tenantId;
-        const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-        const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? 'system' : userTenant);
-        res.json(summary);
-      } catch (err: any) {
-        res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
+          return res.status(404).json({
+            error:
+              'Sectional title spatial coordinate resolution is not yet implemented (requires cadastre polygon join)',
+            code: 'SCHEME_RESOLVER_NOT_IMPLEMENTED',
+            coordinates: [numLng, numLat],
+          });
+        } catch (err: any) {
+          res.status(500).json({ error: err.message, code: 'COORDINATE_LOOKUP_FAILED' });
+        }
       }
-    });
-
-    // Route 2: GET /api/schemes/by-coordinate
-    app.get('/api/schemes/by-coordinate', requireAuthMiddleware, async (req: Request, res: Response) => {
-      try {
-        const { lng, lat } = req.query;
-        if (lng === undefined || lat === undefined) {
-          return res.status(400).json({ error: 'Coordinates lng and lat are required', code: 'MISSING_COORDINATES' });
-        }
-
-        const numLng = Number(lng);
-        const numLat = Number(lat);
-
-        if (!Number.isFinite(numLng) || !Number.isFinite(numLat)) {
-          return res.status(400).json({
-            error: 'Coordinates lng and lat must be valid numbers',
-            code: 'INVALID_COORDINATES',
-          });
-        }
-
-        if (numLng === 0 && numLat === 0) {
-          return res.status(400).json({
-            error: 'Spatial operations cannot be anchored on Null Island [0,0]',
-            code: 'NULL_ISLAND_REJECTED',
-          });
-        }
-
-        if (numLng < 17.5 || numLng > 20.0 || numLat < -35.0 || numLat > -30.0) {
-          return res.status(400).json({
-            error: 'Coordinates outside Western Cape bounds',
-            code: 'OUT_OF_BOUNDS',
-          });
-        }
-
-        return res.status(404).json({
-          error: 'Sectional title spatial coordinate resolution is not yet implemented (requires cadastre polygon join)',
-          code: 'SCHEME_RESOLVER_NOT_IMPLEMENTED',
-          coordinates: [numLng, numLat],
-        });
-      } catch (err: any) {
-        res.status(500).json({ error: err.message, code: 'COORDINATE_LOOKUP_FAILED' });
-      }
-    });
+    );
 
     // Route 3: GET /api/schemes/:schemeId
-    app.get('/api/schemes/:schemeId', requireAuthMiddleware, async (req: Request, res: Response) => {
-      try {
-        const schemeId = String(req.params.schemeId);
-        const auth = (req as any).auth;
-        const userTenant = auth?.identity?.tenantId;
-        const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-        const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? 'system' : userTenant);
-        if (!scheme) {
-          return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
+    app.get(
+      '/api/schemes/:schemeId',
+      requireAuthMiddleware,
+      async (req: Request, res: Response) => {
+        try {
+          const schemeId = String(req.params.schemeId);
+          const auth = (req as any).auth;
+          const userTenant = auth?.identity?.tenantId;
+          const isSuperAdmin =
+            auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+          const scheme = sectionalTitleStore.getSchemeById(
+            schemeId,
+            isSuperAdmin ? 'system' : userTenant
+          );
+          if (!scheme) {
+            return res
+              .status(404)
+              .json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
+          }
+          res.json({ scheme });
+        } catch (err: any) {
+          res.status(500).json({ error: err.message, code: 'SCHEME_FETCH_FAILED' });
         }
-        res.json({ scheme });
-      } catch (err: any) {
-        res.status(500).json({ error: err.message, code: 'SCHEME_FETCH_FAILED' });
       }
-    });
+    );
 
     // Route 4: GET /api/schemes/:schemeId/units
-    app.get('/api/schemes/:schemeId/units', requireAuthMiddleware, async (req: Request, res: Response) => {
-      try {
-        const schemeId = String(req.params.schemeId);
-        const auth = (req as any).auth;
-        const userTenant = auth?.identity?.tenantId;
-        const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-        const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? 'system' : userTenant);
-        if (!scheme) {
-          return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
-        }
+    app.get(
+      '/api/schemes/:schemeId/units',
+      requireAuthMiddleware,
+      async (req: Request, res: Response) => {
+        try {
+          const schemeId = String(req.params.schemeId);
+          const auth = (req as any).auth;
+          const userTenant = auth?.identity?.tenantId;
+          const isSuperAdmin =
+            auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+          const scheme = sectionalTitleStore.getSchemeById(
+            schemeId,
+            isSuperAdmin ? 'system' : userTenant
+          );
+          if (!scheme) {
+            return res
+              .status(404)
+              .json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
+          }
 
-        const tokenPlan = auth?.decodedToken?.plan || auth?.token?.plan;
-        const isProToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
+          const tokenPlan = auth?.decodedToken?.plan || auth?.token?.plan;
+          const isProToken =
+            tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
 
-        const isEntitled = Boolean(isSuperAdmin || isProToken);
+          const isEntitled = Boolean(isSuperAdmin || isProToken);
 
-        if (!isEntitled) {
-          return res.status(402).json({
-            error: 'ENTITLEMENT_REQUIRED',
-            code: 'ENTITLEMENT_REQUIRED',
-            feature: 'sectional_title_intelligence',
-            totalSections: scheme.totalSections,
-            schemeNumber: scheme.schemeNumber,
-            message: 'Unit roster and participation quota analysis require a Pro or Team subscription.',
+          if (!isEntitled) {
+            return res.status(402).json({
+              error: 'ENTITLEMENT_REQUIRED',
+              code: 'ENTITLEMENT_REQUIRED',
+              feature: 'sectional_title_intelligence',
+              totalSections: scheme.totalSections,
+              schemeNumber: scheme.schemeNumber,
+              message:
+                'Unit roster and participation quota analysis require a Pro or Team subscription.',
+            });
+          }
+
+          const parentValuationZar =
+            req.query.parentValuationZar !== undefined
+              ? Number(req.query.parentValuationZar)
+              : undefined;
+          const zoning = req.query.zoning !== undefined ? String(req.query.zoning) : undefined;
+          const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+          const offset = req.query.offset !== undefined ? Number(req.query.offset) : undefined;
+
+          if (limit !== undefined && (Number.isNaN(limit) || limit < 1)) {
+            return res.status(400).json({
+              error: 'Invalid limit parameter: must be a positive integer',
+              code: 'INVALID_LIMIT',
+            });
+          }
+          if (offset !== undefined && (Number.isNaN(offset) || offset < 0)) {
+            return res.status(400).json({
+              error: 'Invalid offset parameter: must be non-negative',
+              code: 'INVALID_OFFSET',
+            });
+          }
+
+          const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
+            parentValuationZar,
+            zoning,
+            tenantId: isSuperAdmin ? 'system' : userTenant,
+            limit,
+            offset,
           });
+
+          res.json(detail);
+        } catch (err: any) {
+          res.status(500).json({ error: err.message, code: 'UNITS_FETCH_FAILED' });
         }
-
-        const parentValuationZar = req.query.parentValuationZar !== undefined ? Number(req.query.parentValuationZar) : undefined;
-        const zoning = req.query.zoning !== undefined ? String(req.query.zoning) : undefined;
-        const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
-        const offset = req.query.offset !== undefined ? Number(req.query.offset) : undefined;
-
-        if (limit !== undefined && (Number.isNaN(limit) || limit < 1)) {
-          return res.status(400).json({ error: 'Invalid limit parameter: must be a positive integer', code: 'INVALID_LIMIT' });
-        }
-        if (offset !== undefined && (Number.isNaN(offset) || offset < 0)) {
-          return res.status(400).json({ error: 'Invalid offset parameter: must be non-negative', code: 'INVALID_OFFSET' });
-        }
-
-        const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
-          parentValuationZar,
-          zoning,
-          tenantId: isSuperAdmin ? 'system' : userTenant,
-          limit,
-          offset,
-        });
-
-        res.json(detail);
-      } catch (err: any) {
-        res.status(500).json({ error: err.message, code: 'UNITS_FETCH_FAILED' });
       }
-    });
+    );
 
     // Route 5: POST /api/schemes/ingest
     app.post('/api/schemes/ingest', requireAuthMiddleware, async (req: Request, res: Response) => {
@@ -824,15 +931,23 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
         }
 
         const payload = req.body;
-        if (!payload || !payload.schemeNumber || !payload.dataPayload || !Array.isArray(payload.dataPayload?.sections)) {
-          return res.status(400).json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
+        if (
+          !payload ||
+          !payload.schemeNumber ||
+          !payload.dataPayload ||
+          !Array.isArray(payload.dataPayload?.sections)
+        ) {
+          return res
+            .status(400)
+            .json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
         }
 
         const userTenant = auth?.identity?.tenantId;
 
         if (!isSuperAdmin && payload.tenantId && userTenant && payload.tenantId !== userTenant) {
           return res.status(403).json({
-            error: 'Tenant isolation violation: cannot ingest sectional schemes for differing tenant',
+            error:
+              'Tenant isolation violation: cannot ingest sectional schemes for differing tenant',
             code: 'TENANT_MISMATCH',
           });
         }
@@ -856,7 +971,9 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
             code: err.code,
           });
         }
-        res.status(400).json({ error: err.message || 'Ingestion failed', code: err.code || 'INGESTION_ERROR' });
+        res
+          .status(400)
+          .json({ error: err.message || 'Ingestion failed', code: err.code || 'INGESTION_ERROR' });
       }
     });
 
@@ -893,9 +1010,12 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       assert.notEqual(idx, -1, `Route ${route} must be mounted in server.ts`);
 
       const routeSlice = src.slice(idx, idx + 400);
-      assert.ok(routeSlice.includes('planningLimiter'), `Route ${route} must compose planningLimiter`);
       assert.ok(
-        routeSlice.includes("requireAuth({ structuredErrors: true })"),
+        routeSlice.includes('planningLimiter'),
+        `Route ${route} must compose planningLimiter`
+      );
+      assert.ok(
+        routeSlice.includes('requireAuth({ structuredErrors: true })'),
         `Route ${route} must compose requireAuth({ structuredErrors: true })`
       );
     }
@@ -905,7 +1025,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     // Unauthenticated request
     const unauthRes = await fetch(`${baseUrl}/api/parcels/${SEA_POINT_DEMO_ERF}/sectional-scheme`);
     assert.equal(unauthRes.status, 401);
-    const unauthBody = await unauthRes.json() as any;
+    const unauthBody = (await unauthRes.json()) as any;
     assert.equal(unauthBody.code, 'UNAUTHENTICATED');
 
     // Authenticated tenant-1 request: the pre-seeded scheme is owned by 'system',
@@ -914,7 +1034,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(authRes.status, 200);
-    const bodyPrcl = await authRes.json() as any;
+    const bodyPrcl = (await authRes.json()) as any;
     assert.equal(bodyPrcl.hasSectionalScheme, false);
     assert.equal(bodyPrcl.scheme, undefined);
 
@@ -923,17 +1043,20 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-super' },
     });
     assert.equal(sysRes.status, 200);
-    const bodySys = await sysRes.json() as any;
+    const bodySys = (await sysRes.json()) as any;
     assert.equal(bodySys.hasSectionalScheme, true);
     assert.equal(bodySys.scheme.name, 'THE VERGE');
     assert.equal(bodySys.scheme.schemeNumber, 'SS 124/2018');
 
     // Authenticated system request with SG26 key
-    const authResSg26 = await fetch(`${baseUrl}/api/parcels/${SEA_POINT_SG26_ERF}/sectional-scheme`, {
-      headers: { Authorization: 'Bearer token-system' },
-    });
+    const authResSg26 = await fetch(
+      `${baseUrl}/api/parcels/${SEA_POINT_SG26_ERF}/sectional-scheme`,
+      {
+        headers: { Authorization: 'Bearer token-system' },
+      }
+    );
     assert.equal(authResSg26.status, 200);
-    const bodySg26 = await authResSg26.json() as any;
+    const bodySg26 = (await authResSg26.json()) as any;
     assert.equal(bodySg26.hasSectionalScheme, true);
     assert.equal(bodySg26.scheme.name, 'THE VERGE');
 
@@ -942,7 +1065,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(unknownRes.status, 200);
-    const unknownBody = await unknownRes.json() as any;
+    const unknownBody = (await unknownRes.json()) as any;
     assert.equal(unknownBody.hasSectionalScheme, false);
   });
 
@@ -953,7 +1076,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       { headers: { Authorization: 'Bearer token-standard' } }
     );
     assert.equal(nullIslandRes.status, 400);
-    const nullIslandBody = await nullIslandRes.json() as any;
+    const nullIslandBody = (await nullIslandRes.json()) as any;
     assert.equal(nullIslandBody.code, 'NULL_ISLAND_REJECTED');
 
     // NaN coords
@@ -962,7 +1085,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       { headers: { Authorization: 'Bearer token-standard' } }
     );
     assert.equal(nanRes.status, 400);
-    const nanBody = await nanRes.json() as any;
+    const nanBody = (await nanRes.json()) as any;
     assert.equal(nanBody.code, 'INVALID_COORDINATES');
 
     // Out of bounds
@@ -971,7 +1094,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       { headers: { Authorization: 'Bearer token-standard' } }
     );
     assert.equal(oobRes.status, 400);
-    const oobBody = await oobRes.json() as any;
+    const oobBody = (await oobRes.json()) as any;
     assert.equal(oobBody.code, 'OUT_OF_BOUNDS');
   });
 
@@ -981,7 +1104,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(missingRes.status, 400);
-    const missingBody = await missingRes.json() as any;
+    const missingBody = (await missingRes.json()) as any;
     assert.equal(missingBody.code, 'MISSING_COORDINATES');
 
     // Null Island
@@ -989,7 +1112,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(nullIslandRes.status, 400);
-    const nullIslandBody = await nullIslandRes.json() as any;
+    const nullIslandBody = (await nullIslandRes.json()) as any;
     assert.equal(nullIslandBody.code, 'NULL_ISLAND_REJECTED');
 
     // NaN coords
@@ -997,7 +1120,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(nanRes.status, 400);
-    const nanBody = await nanRes.json() as any;
+    const nanBody = (await nanRes.json()) as any;
     assert.equal(nanBody.code, 'INVALID_COORDINATES');
 
     // Out of bounds
@@ -1005,7 +1128,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(oobRes.status, 400);
-    const oobBody = await oobRes.json() as any;
+    const oobBody = (await oobRes.json()) as any;
     assert.equal(oobBody.code, 'OUT_OF_BOUNDS');
 
     // Valid Western Cape coordinates (fails closed: SCHEME_RESOLVER_NOT_IMPLEMENTED)
@@ -1013,9 +1136,9 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(validRes.status, 404);
-    const validBody = await validRes.json() as any;
+    const validBody = (await validRes.json()) as any;
     assert.equal(validBody.code, 'SCHEME_RESOLVER_NOT_IMPLEMENTED');
-    assert.deepEqual(validBody.coordinates, [18.3900, -33.9150]);
+    assert.deepEqual(validBody.coordinates, [18.39, -33.915]);
   });
 
   it('27. GET /api/schemes/:schemeId returns 404 for unknown scheme and 200 for valid scheme', async () => {
@@ -1026,7 +1149,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-super' },
     });
     assert.equal(okRes.status, 200);
-    const okBody = await okRes.json() as any;
+    const okBody = (await okRes.json()) as any;
     assert.equal(okBody.scheme.name, 'THE VERGE');
 
     // A non-system tenant cannot see the 'system'-owned scheme
@@ -1039,7 +1162,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-super' },
     });
     assert.equal(notFoundRes.status, 404);
-    const notFoundBody = await notFoundRes.json() as any;
+    const notFoundBody = (await notFoundRes.json()) as any;
     assert.equal(notFoundBody.code, 'SCHEME_NOT_FOUND');
   });
 
@@ -1064,14 +1187,14 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
             status: 'REGISTERED',
           },
           sections: [
-            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
-            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
+            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
           ],
         },
       }),
     });
     assert.equal(ingestRes.status, 201);
-    const ingestBody = await ingestRes.json() as any;
+    const ingestBody = (await ingestRes.json()) as any;
     const schemeId = ingestBody.schemeId;
     assert.ok(schemeId);
 
@@ -1079,7 +1202,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(res.status, 402);
-    const body = await res.json() as any;
+    const body = (await res.json()) as any;
     assert.equal(body.code, 'ENTITLEMENT_REQUIRED');
     assert.equal(body.feature, 'sectional_title_intelligence');
     assert.equal(body.totalSections, 2);
@@ -1107,14 +1230,14 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
             status: 'REGISTERED',
           },
           sections: [
-            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
-            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
+            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
           ],
         },
       }),
     });
     assert.equal(ingestRes.status, 201);
-    const ingestBody = await ingestRes.json() as any;
+    const ingestBody = (await ingestRes.json()) as any;
     const schemeId = ingestBody.schemeId;
     assert.ok(schemeId);
 
@@ -1123,7 +1246,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-pro' },
     });
     assert.equal(proRes.status, 200);
-    const proBody = await proRes.json() as any;
+    const proBody = (await proRes.json()) as any;
     assert.equal(proBody.totalUnitsCount, 2);
     assert.equal(proBody.units.length, 2);
     assert.equal(proBody.pqIntegrityStatus, 'BALANCED');
@@ -1133,7 +1256,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-pro' },
     });
     assert.equal(pageRes.status, 200);
-    const pageBody = await pageRes.json() as any;
+    const pageBody = (await pageRes.json()) as any;
     assert.equal(pageBody.totalUnitsCount, 2);
     assert.equal(pageBody.units.length, 1);
     assert.equal(pageBody.units[0].sectionNumber, 2);
@@ -1151,7 +1274,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-pro' },
     });
     assert.equal(badLimitRes.status, 400);
-    const badLimitBody = await badLimitRes.json() as any;
+    const badLimitBody = (await badLimitRes.json()) as any;
     assert.equal(badLimitBody.code, 'INVALID_LIMIT');
   });
 
@@ -1163,7 +1286,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       body: JSON.stringify({}),
     });
     assert.equal(emptyRes.status, 400);
-    const emptyBody = await emptyRes.json() as any;
+    const emptyBody = (await emptyRes.json()) as any;
     assert.equal(emptyBody.code, 'INVALID_PAYLOAD');
 
     // Standard user role rejection (C-1 security gate)
@@ -1187,14 +1310,14 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
             status: 'REGISTERED',
           },
           sections: [
-            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
-            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
+            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
           ],
         },
       }),
     });
     assert.equal(standardUserRes.status, 403);
-    const standardUserBody = await standardUserRes.json() as any;
+    const standardUserBody = (await standardUserRes.json()) as any;
     assert.equal(standardUserBody.code, 'FORBIDDEN');
 
     // Tenant mismatch: token is tenant-1, payload claims tenant-2
@@ -1218,13 +1341,13 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
             status: 'REGISTERED',
           },
           sections: [
-            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0000, useType: 'residential' },
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0, useType: 'residential' },
           ],
         },
       }),
     });
     assert.equal(tenantMismatchRes.status, 403);
-    const tenantMismatchBody = await tenantMismatchRes.json() as any;
+    const tenantMismatchBody = (await tenantMismatchRes.json()) as any;
     assert.equal(tenantMismatchBody.code, 'TENANT_MISMATCH');
 
     // Valid ingest by tenant_admin
@@ -1248,14 +1371,14 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
             status: 'REGISTERED',
           },
           sections: [
-            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
-            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
+            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
           ],
         },
       }),
     });
     assert.equal(validRes.status, 201);
-    const validBody = await validRes.json() as any;
+    const validBody = (await validRes.json()) as any;
     assert.equal(validBody.success, true);
     assert.equal(validBody.pqIntegrityStatus, 'BALANCED');
     assert.equal(validBody.sectionsCount, 2);
@@ -1283,13 +1406,13 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
             status: 'REGISTERED',
           },
           sections: [
-            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0000, useType: 'residential' },
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0, useType: 'residential' },
           ],
         },
       }),
     });
     assert.equal(ingestRes.status, 201);
-    const ingestBody = await ingestRes.json() as any;
+    const ingestBody = (await ingestRes.json()) as any;
     const schemeId = ingestBody.schemeId;
     assert.ok(schemeId);
 
@@ -1335,7 +1458,9 @@ describe('PBI-015: Sectional Title Tenant Isolation (C-2)', () => {
     ...overrides,
   });
 
-  const makePayload = (overrides: Partial<SectionalTitleIngestPayload> = {}): SectionalTitleIngestPayload => {
+  const makePayload = (
+    overrides: Partial<SectionalTitleIngestPayload> = {}
+  ): SectionalTitleIngestPayload => {
     const schemeNumber = (overrides.schemeNumber ?? 'SS 801/2025').trim();
     const parentErfId = (overrides.parentErfId ?? 'WCPTC016000000000801000000').trim();
     const payload: SectionalTitleIngestPayload = {
@@ -1346,16 +1471,18 @@ describe('PBI-015: Sectional Title Tenant Isolation (C-2)', () => {
       provenance: 'DEMO_FIXTURE_CADASTRE',
       dataPayload: {
         scheme: {
-          schemeNumber: (overrides.dataPayload?.scheme?.schemeNumber as string | undefined) ?? schemeNumber,
+          schemeNumber:
+            (overrides.dataPayload?.scheme?.schemeNumber as string | undefined) ?? schemeNumber,
           name: 'ISO SCHEME',
-          parentErfId: (overrides.dataPayload?.scheme?.parentErfId as string | undefined) ?? parentErfId,
+          parentErfId:
+            (overrides.dataPayload?.scheme?.parentErfId as string | undefined) ?? parentErfId,
           totalSections: 1,
           totalFloorAreaSqm: 100,
           registrationDate: '2025-01-01',
           status: 'REGISTERED',
         },
         sections: [
-          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0000, useType: 'residential' },
+          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0, useType: 'residential' },
         ],
       },
     };
@@ -1363,13 +1490,10 @@ describe('PBI-015: Sectional Title Tenant Isolation (C-2)', () => {
   };
 
   const assertRejectsWithCode = async (fn: () => Promise<unknown>, code: string): Promise<void> => {
-    await assert.rejects(
-      fn(),
-      (err: any) => {
-        assert.equal(err.code, code);
-        return true;
-      }
-    );
+    await assert.rejects(fn(), (err: any) => {
+      assert.equal(err.code, code);
+      return true;
+    });
   };
 
   let store: SectionalTitleStore;
@@ -1399,23 +1523,17 @@ describe('PBI-015: Sectional Title Tenant Isolation (C-2)', () => {
   });
 
   it('33. upsertScheme rejects the reserved system tenant', async () => {
-    await assertRejectsWithCode(
-      async () => {
-        store.upsertScheme(makeScheme({ tenantId: 'system' }));
-      },
-      'TENANT_REQUIRED'
-    );
+    await assertRejectsWithCode(async () => {
+      store.upsertScheme(makeScheme({ tenantId: 'system' }));
+    }, 'TENANT_REQUIRED');
     // The store must not contain the rejected scheme
     assert.equal(store.getSchemeByNumber('SS 801/2025', 'system'), null);
   });
 
   it('34. upsertScheme rejects a missing tenantId', async () => {
-    await assertRejectsWithCode(
-      async () => {
-        store.upsertScheme(makeScheme({ tenantId: undefined as unknown as string }));
-      },
-      'TENANT_REQUIRED'
-    );
+    await assertRejectsWithCode(async () => {
+      store.upsertScheme(makeScheme({ tenantId: undefined as unknown as string }));
+    }, 'TENANT_REQUIRED');
     assert.equal(store.getSchemeByNumber('SS 801/2025', 'tenant-a'), null);
   });
 
@@ -1448,7 +1566,11 @@ describe('PBI-015: Sectional Title Tenant Isolation (C-2)', () => {
 
   it('37. Ingestion rejects cross-tenant scheme-number collisions with TENANT_MISMATCH', async () => {
     const first = await ingestService.ingestScheme(
-      makePayload({ schemeNumber: 'SS 901/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-iso-a' })
+      makePayload({
+        schemeNumber: 'SS 901/2025',
+        tenantId: 'tenant-a',
+        idempotencyKey: 'sti-iso-a',
+      })
     );
     assert.equal(first.success, true);
 
@@ -1468,13 +1590,23 @@ describe('PBI-015: Sectional Title Tenant Isolation (C-2)', () => {
 
   it('38. Ingestion rejects cross-tenant parent-erf collisions with TENANT_MISMATCH', async () => {
     await ingestService.ingestScheme(
-      makePayload({ schemeNumber: 'SS 902/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-pe-a', parentErfId: 'WCPTC016000000000903000000' })
+      makePayload({
+        schemeNumber: 'SS 902/2025',
+        tenantId: 'tenant-a',
+        idempotencyKey: 'sti-pe-a',
+        parentErfId: 'WCPTC016000000000903000000',
+      })
     );
 
     await assertRejectsWithCode(
       () =>
         ingestService.ingestScheme(
-          makePayload({ schemeNumber: 'SS 903/2025', tenantId: 'tenant-b', idempotencyKey: 'sti-pe-b', parentErfId: 'WCPTC016000000000903000000' })
+          makePayload({
+            schemeNumber: 'SS 903/2025',
+            tenantId: 'tenant-b',
+            idempotencyKey: 'sti-pe-b',
+            parentErfId: 'WCPTC016000000000903000000',
+          })
         ),
       'TENANT_MISMATCH'
     );
@@ -1494,23 +1626,39 @@ describe('PBI-015: Sectional Title Tenant Isolation (C-2)', () => {
 
   it('40. Idempotency key bound to another tenant is rejected with TENANT_MISMATCH', async () => {
     await ingestService.ingestScheme(
-      makePayload({ schemeNumber: 'SS 904/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-shared-key' })
+      makePayload({
+        schemeNumber: 'SS 904/2025',
+        tenantId: 'tenant-a',
+        idempotencyKey: 'sti-shared-key',
+      })
     );
 
     await assertRejectsWithCode(
       () =>
         ingestService.ingestScheme(
-          makePayload({ schemeNumber: 'SS 905/2025', tenantId: 'tenant-b', idempotencyKey: 'sti-shared-key' })
+          makePayload({
+            schemeNumber: 'SS 905/2025',
+            tenantId: 'tenant-b',
+            idempotencyKey: 'sti-shared-key',
+          })
         ),
       'TENANT_MISMATCH'
     );
 
     // Same tenant re-ingesting the same key stays idempotent
     const res1 = await ingestService.ingestScheme(
-      makePayload({ schemeNumber: 'SS 904/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-shared-key' })
+      makePayload({
+        schemeNumber: 'SS 904/2025',
+        tenantId: 'tenant-a',
+        idempotencyKey: 'sti-shared-key',
+      })
     );
     const res2 = await ingestService.ingestScheme(
-      makePayload({ schemeNumber: 'SS 904/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-shared-key' })
+      makePayload({
+        schemeNumber: 'SS 904/2025',
+        tenantId: 'tenant-a',
+        idempotencyKey: 'sti-shared-key',
+      })
     );
     assert.equal(res1.schemeId, res2.schemeId);
     assert.equal(store.getSectionsBySchemeId(res1.schemeId).length, 1);

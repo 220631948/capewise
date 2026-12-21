@@ -110,9 +110,9 @@
  * ============================================================
  */
 
-import React, { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
-import { Link } from "react-router";
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Link } from 'react-router';
 import {
   Building2,
   Calculator,
@@ -121,17 +121,17 @@ import {
   CheckCircle,
   ArrowRight,
   ShieldCheck,
-} from "lucide-react";
-import { DataSourceChip } from "@/components/landing/DataSourceChip";
-import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
+} from 'lucide-react';
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import {
   SpatialSectionHeader,
   SpatialMetric,
   LayerChip,
   GeoBadge,
-} from "@/components/landing/spatial/SpatialPrimitives";
+} from '@/components/landing/spatial/SpatialPrimitives';
 
-const LandingMiniMap = React.lazy(() => import("./LandingMiniMap"));
+const LandingMiniMap = React.lazy(() => import('./LandingMiniMap'));
 
 interface PersonaSolution {
   id: string;
@@ -143,7 +143,7 @@ interface PersonaSolution {
   capabilities: string[];
   statMetric: string;
   statLabel: string;
-  statAccent: "primary" | "cyan" | "emerald" | "amber";
+  statAccent: 'primary' | 'cyan' | 'emerald' | 'amber';
   ctaText: string;
   ctaLink: string;
   center: [number, number];
@@ -158,124 +158,120 @@ interface PersonaSolution {
 
 const PERSONAS: PersonaSolution[] = [
   {
-    id: "developers",
-    role: "Property Developers",
-    badge: "High-Density Feasibility",
+    id: 'developers',
+    role: 'Property Developers',
+    badge: 'High-Density Feasibility',
     icon: Building2,
-    headline: "De-risk multi-parcel site acquisitions by surfacing zoning constraints early",
+    headline: 'De-risk multi-parcel site acquisitions by surfacing zoning constraints early',
     description:
       "Screen a site's development envelope against the CoCT schemes in our planning table (SR1, SR2, GB1, GB5, MU1, MU3): floor-space factor, height, coverage, setbacks and parking bays. Coverage is partial and unmapped zoning falls back to a default band — treat the output as a shortlist, not a determination.",
     capabilities: [
-      "Multi-parcel site assembly buffer & boundary merging",
-      "Zoning bulk & density screening where scheme data exists",
-      "Environmental & flood overlay flags (layer-dependent)",
-      "Nearby amenity & transit proximity readouts",
+      'Multi-parcel site assembly buffer & boundary merging',
+      'Zoning bulk & density screening where scheme data exists',
+      'Environmental & flood overlay flags (layer-dependent)',
+      'Nearby amenity & transit proximity readouts',
     ],
-    statMetric: "One workspace",
-    statLabel: "Buffer, cadastre & rates together",
-    statAccent: "primary",
-    ctaText: "Explore Developer Tools",
-    ctaLink: "/app/map",
+    statMetric: 'One workspace',
+    statLabel: 'Buffer, cadastre & rates together',
+    statAccent: 'primary',
+    ctaText: 'Explore Developer Tools',
+    ctaLink: '/app/map',
     center: [18.4721, -34.0531],
-    erfNumber: "Erf 1029",
-    zoningCode: "SR1",
-    spatialPipeline: ["Parametric Buffer", "Cadastral Intersect", "Bulk Envelope (SR1)"],
-    enginePill: "Turf.js + CoCT DMS Zoning",
-    accentClass: "border-primary-500/40 bg-primary-500/5",
-    iconBg: "bg-primary-500/10",
-    iconColor: "text-primary-400",
+    erfNumber: 'Erf 1029',
+    zoningCode: 'SR1',
+    spatialPipeline: ['Parametric Buffer', 'Cadastral Intersect', 'Bulk Envelope (SR1)'],
+    enginePill: 'Turf.js + CoCT DMS Zoning',
+    accentClass: 'border-primary-500/40 bg-primary-500/5',
+    iconBg: 'bg-primary-500/10',
+    iconColor: 'text-primary-400',
   },
   {
-    id: "valuers",
-    role: "Municipal Valuers",
-    badge: "FY2025 Rate Model",
+    id: 'valuers',
+    role: 'Municipal Valuers',
+    badge: 'FY2025 Rate Model',
     icon: Calculator,
-    headline: "Sliding-tier municipal property rates modelled from the FY2025 band table",
+    headline: 'Sliding-tier municipal property rates modelled from the FY2025 band table',
     description:
       "Run a parcel's monthly rates through this product's own FY2025 band model, then line it up against comparable sales and deed history. Those bands are a table in the code, not an enacted tariff list — confirm current rates with the City. Comparable-sales and deed inputs are demo data until a licensed feed is connected.",
     capabilities: [
-      "Sliding-tier rate model with the residential exemption",
-      "Cadastre search by erf or address, badged by source",
-      "Comparable clustering with distance weighting (demo data)",
-      "CSV and GeoJSON exports that open cleanly in Excel",
+      'Sliding-tier rate model with the residential exemption',
+      'Cadastre search by erf or address, badged by source',
+      'Comparable clustering with distance weighting (demo data)',
+      'CSV and GeoJSON exports that open cleanly in Excel',
     ],
-    statMetric: "Modelled, not determined",
-    statLabel: "Confirm current tariffs with the City",
-    statAccent: "emerald",
-    ctaText: "Valuation Analytics (sign in)",
-    ctaLink: "/app/analytics",
+    statMetric: 'Modelled, not determined',
+    statLabel: 'Confirm current tariffs with the City',
+    statAccent: 'emerald',
+    ctaText: 'Valuation Analytics (sign in)',
+    ctaLink: '/app/analytics',
     center: [18.4112, -33.931],
-    erfNumber: "Erf 4410",
-    zoningCode: "MU2",
-    spatialPipeline: ["Cadastre lookup (erf/address)", "FY2025 band model", "Comparable cluster (demo)"],
-    enginePill: "FY2025 band model · advisory",
-    accentClass: "border-accent-emerald-500/40 bg-accent-emerald-500/5",
-    iconBg: "bg-accent-emerald-500/10",
-    iconColor: "text-accent-emerald-400",
+    erfNumber: 'Erf 4410',
+    zoningCode: 'MU2',
+    spatialPipeline: [
+      'Cadastre lookup (erf/address)',
+      'FY2025 band model',
+      'Comparable cluster (demo)',
+    ],
+    enginePill: 'FY2025 band model · advisory',
+    accentClass: 'border-accent-emerald-500/40 bg-accent-emerald-500/5',
+    iconBg: 'bg-accent-emerald-500/10',
+    iconColor: 'text-accent-emerald-400',
   },
   {
-    id: "legal",
-    role: "Conveyancers & Legal",
-    badge: "Content Fingerprints",
+    id: 'legal',
+    role: 'Conveyancers & Legal',
+    badge: 'Content Fingerprints',
     icon: Scale,
-    headline: "Traceable evidence records and reviewable due diligence packages",
+    headline: 'Traceable evidence records and reviewable due diligence packages',
     description:
       "Trace each finding back to the source it came from, and see plainly where there is none. Each export is recorded with a SHA-256 fingerprint of the report data it was built from — enough to show that two reports drawn from the same record agree, not enough to certify the delivered file's bytes, its contents, or any endorsement by the City or the Surveyor-General.",
     capabilities: [
-      "Report preflight checks before you export",
-      "SHA-256 content fingerprints on exported reports",
-      "Deed history where a licensed source is connected",
-      "General plan diagram layer for reference — no automated diagram-to-cadastre comparison",
+      'Report preflight checks before you export',
+      'SHA-256 content fingerprints on exported reports',
+      'Deed history where a licensed source is connected',
+      'General plan diagram layer for reference — no automated diagram-to-cadastre comparison',
     ],
-    statMetric: "Per-export hash",
-    statLabel: "Same data, same fingerprint",
-    statAccent: "cyan",
-    ctaText: "Evidence Workbench (sign in)",
-    ctaLink: "/app/dashboard",
+    statMetric: 'Per-export hash',
+    statLabel: 'Same data, same fingerprint',
+    statAccent: 'cyan',
+    ctaText: 'Evidence Workbench (sign in)',
+    ctaLink: '/app/dashboard',
     center: [18.3792, -33.9515],
-    erfNumber: "Erf 1928",
-    zoningCode: "GR4",
-    spatialPipeline: [
-      "Cadastral Reference",
-      "Deed & Source Trail",
-      "SHA-256 Fingerprint",
-    ],
-    enginePill: "SHA-256 content fingerprint",
-    accentClass: "border-accent-cyan-500/40 bg-accent-cyan-500/5",
-    iconBg: "bg-accent-cyan-500/10",
-    iconColor: "text-accent-cyan-400",
+    erfNumber: 'Erf 1928',
+    zoningCode: 'GR4',
+    spatialPipeline: ['Cadastral Reference', 'Deed & Source Trail', 'SHA-256 Fingerprint'],
+    enginePill: 'SHA-256 content fingerprint',
+    accentClass: 'border-accent-cyan-500/40 bg-accent-cyan-500/5',
+    iconBg: 'bg-accent-cyan-500/10',
+    iconColor: 'text-accent-cyan-400',
   },
   {
-    id: "planners",
-    role: "Town Planners & GIS",
-    badge: "EPSG:4326",
+    id: 'planners',
+    role: 'Town Planners & GIS',
+    badge: 'EPSG:4326',
     icon: Compass,
-    headline: "Bring-your-own-layer spatial analysis over open geodata",
+    headline: 'Bring-your-own-layer spatial analysis over open geodata',
     description:
-      "Bring your own layers: GeoJSON imports, proxied ArcGIS REST services and CoCT open-data feeds, rendered in WGS84. We also read the local Hartebeesthoek94 (Lo19/Lo27) frame — coverage is partial, so verify a known control point before relying on a transform.",
+      'Bring your own layers: GeoJSON imports, proxied ArcGIS REST services and CoCT open-data feeds, rendered in WGS84. We also read the local Hartebeesthoek94 (Lo19/Lo27) frame — coverage is partial, so verify a known control point before relying on a transform.',
     capabilities: [
-      "Geodesic buffer computation with Turf.js offline",
-      "ArcGIS REST feature layers, proxied server-side",
-      "Custom GeoJSON layer imports with dynamic styling",
-      "Python & Jupyter code generation in the workspace",
+      'Geodesic buffer computation with Turf.js offline',
+      'ArcGIS REST feature layers, proxied server-side',
+      'Custom GeoJSON layer imports with dynamic styling',
+      'Python & Jupyter code generation in the workspace',
     ],
-    statMetric: "Client-side math",
-    statLabel: "Turf.js, no server round-trip",
-    statAccent: "amber",
-    ctaText: "Launch Spatial Map",
-    ctaLink: "/app/map",
+    statMetric: 'Client-side math',
+    statLabel: 'Turf.js, no server round-trip',
+    statAccent: 'amber',
+    ctaText: 'Launch Spatial Map',
+    ctaLink: '/app/map',
     center: [18.4241, -33.9249],
-    erfNumber: "Erf 2045",
-    zoningCode: "GB5",
-    spatialPipeline: [
-      "Hartebeesthoek94 (verify)",
-      "ArcGIS REST via proxy",
-      "Local GeoJSON Filter",
-    ],
-    enginePill: "Hartebeesthoek94 Lo19/Lo27 · partial",
-    accentClass: "border-accent-amber-500/40 bg-accent-amber-500/5",
-    iconBg: "bg-accent-amber-500/10",
-    iconColor: "text-accent-amber-400",
+    erfNumber: 'Erf 2045',
+    zoningCode: 'GB5',
+    spatialPipeline: ['Hartebeesthoek94 (verify)', 'ArcGIS REST via proxy', 'Local GeoJSON Filter'],
+    enginePill: 'Hartebeesthoek94 Lo19/Lo27 · partial',
+    accentClass: 'border-accent-amber-500/40 bg-accent-amber-500/5',
+    iconBg: 'bg-accent-amber-500/10',
+    iconColor: 'text-accent-amber-400',
   },
 ];
 
@@ -295,7 +291,7 @@ export const CustomerSolutionsSection: React.FC = () => {
           id="solutions-heading"
           title={
             <>
-              Built for four roles across the{" "}
+              Built for four roles across the{' '}
               <span className="text-primary-400">property decision chain.</span>
             </>
           }
@@ -325,8 +321,8 @@ export const CustomerSolutionsSection: React.FC = () => {
                 onClick={() => setActivePersona(p.id)}
                 className={`flex min-h-[44px] items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:px-5 sm:text-sm ${
                   isSelected
-                    ? "scale-105 border-primary-500/60 bg-primary-600 text-white shadow-xl shadow-primary-600/25"
-                    : "border-surface-800 bg-surface-900 text-surface-200 hover:bg-surface-800 hover:text-white"
+                    ? 'scale-105 border-primary-500/60 bg-primary-600 text-white shadow-xl shadow-primary-600/25'
+                    : 'border-surface-800 bg-surface-900 text-surface-200 hover:bg-surface-800 hover:text-white'
                 }`}
               >
                 <PIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -353,7 +349,9 @@ export const CustomerSolutionsSection: React.FC = () => {
             <div className="lg:col-span-7 flex flex-col">
               {/* Badges */}
               <div className="mb-4 flex flex-wrap items-center gap-2">
-                <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${current.iconBg} border border-surface-700/40`}>
+                <div
+                  className={`flex h-10 w-10 items-center justify-center rounded-xl ${current.iconBg} border border-surface-700/40`}
+                >
                   <Icon className={`h-5 w-5 ${current.iconColor}`} aria-hidden="true" />
                 </div>
                 <GeoBadge label={current.badge} variant="authority" />
@@ -370,7 +368,10 @@ export const CustomerSolutionsSection: React.FC = () => {
               {/* Capabilities */}
               <div className="mb-8 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {current.capabilities.map((cap, i) => (
-                  <div key={i} className="flex items-start gap-2 text-xs text-surface-200 sm:text-sm">
+                  <div
+                    key={i}
+                    className="flex items-start gap-2 text-xs text-surface-200 sm:text-sm"
+                  >
                     <CheckCircle
                       className="mt-0.5 h-4 w-4 shrink-0 text-state-success"
                       aria-hidden="true"
@@ -419,7 +420,8 @@ export const CustomerSolutionsSection: React.FC = () => {
                 </React.Suspense>
                 <div className="flex items-center justify-between px-3 py-2 font-mono text-[10px] text-surface-400">
                   <span>
-                    Illustrative schematic · {current.erfNumber} · {current.zoningCode} · no live data
+                    Illustrative schematic · {current.erfNumber} · {current.zoningCode} · no live
+                    data
                   </span>
                   <Link
                     to="/app/map"
@@ -457,8 +459,8 @@ export const CustomerSolutionsSection: React.FC = () => {
 
                 <div className="space-y-1.5 border-t border-surface-800/60 pt-3 text-xs text-surface-300">
                   {[
-                    { label: "Data Jurisdiction", value: "City of Cape Town" },
-                    { label: "Spatial Standard", value: "EPSG:4326 / EPSG:3857" },
+                    { label: 'Data Jurisdiction', value: 'City of Cape Town' },
+                    { label: 'Spatial Standard', value: 'EPSG:4326 / EPSG:3857' },
                   ].map(({ label, value }) => (
                     <div key={label} className="flex items-center justify-between">
                       <span>{label}:</span>

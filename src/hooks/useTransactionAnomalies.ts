@@ -49,7 +49,7 @@ interface UseTransactionAnomaliesProps {
 export function useTransactionAnomalies({
   transactionHistory,
   localComparableMedianPrice,
-  disabled
+  disabled,
 }: UseTransactionAnomaliesProps): TransactionAnomalyResult | null {
   return useMemo(() => {
     if (disabled) return null;
@@ -57,6 +57,6 @@ export function useTransactionAnomalies({
   }, [
     JSON.stringify(transactionHistory), // Use stringify for array deep compare on primitive properties
     localComparableMedianPrice,
-    disabled
+    disabled,
   ]);
 }

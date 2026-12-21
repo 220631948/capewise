@@ -58,11 +58,15 @@ export function useNotifications() {
       where('read', '==', false)
     );
 
-    return onSnapshot(q, (snap) => {
-      setUnreadCount(snap.size);
-    }, (_err) => {
-      setUnreadCount(0);
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        setUnreadCount(snap.size);
+      },
+      (_err) => {
+        setUnreadCount(0);
+      }
+    );
   }, [user?.uid]);
 
   return { unreadCount };

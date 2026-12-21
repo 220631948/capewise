@@ -125,8 +125,20 @@ describe('Scenario types and state transitions', () => {
 
   test('AC-5: Remove parcel modification by erfId + field', () => {
     const mods: ScenarioParcelModification[] = [
-      { erfId: 'erf-1029', field: 'zoningCode', originalValue: 'SR1', newValue: 'MU2', type: 'zoning_change' },
-      { erfId: 'erf-2045', field: 'zoningCode', originalValue: 'GR2', newValue: 'GR4', type: 'zoning_change' },
+      {
+        erfId: 'erf-1029',
+        field: 'zoningCode',
+        originalValue: 'SR1',
+        newValue: 'MU2',
+        type: 'zoning_change',
+      },
+      {
+        erfId: 'erf-2045',
+        field: 'zoningCode',
+        originalValue: 'GR2',
+        newValue: 'GR4',
+        type: 'zoning_change',
+      },
     ];
 
     const result = mods.filter((m) => !(m.erfId === 'erf-1029' && m.field === 'zoningCode'));

@@ -83,9 +83,7 @@ export const SAMPLE_SEA_POINT_PDF_HREF = '/samples/capewise-sample-sea-point.pdf
  * Forbids unqualified "NO PI - POPIA Safe" / "Safe to Share with Banks" claims
  * until South African legal counsel completes WD-STAT-01 sign-off.
  */
-export function getPopiaWarrantyNotice(
-  cleared: boolean = WD_STAT_01_NO_PI_CLEARED
-): string {
+export function getPopiaWarrantyNotice(cleared: boolean = WD_STAT_01_NO_PI_CLEARED): string {
   if (cleared) {
     return 'POPIA Notice: Legal counsel clearance verified for non-personal property pack distribution.';
   }
@@ -196,7 +194,10 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               <th scope="col" className="py-2 px-2.5 text-center font-bold text-surface-900">
                 Tier 1 (R199)
               </th>
-              <th scope="col" className="py-2 px-2.5 text-center font-bold text-primary-600 dark:text-primary-400">
+              <th
+                scope="col"
+                className="py-2 px-2.5 text-center font-bold text-primary-600 dark:text-primary-400"
+              >
                 Tier 2 (R450)
               </th>
             </tr>

@@ -97,8 +97,14 @@ describe('VQ-007 — production error redaction', () => {
       let status = 0;
       let body: any = null;
       const res = {
-        status(code: number) { status = code; return res; },
-        json(payload: any) { body = payload; return res; },
+        status(code: number) {
+          status = code;
+          return res;
+        },
+        json(payload: any) {
+          body = payload;
+          return res;
+        },
       } as any;
       sendSafeError(res, new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'DB_DOWN' });
       assert.equal(status, 500);
@@ -116,9 +122,10 @@ describe('VQ-007 — production error redaction', () => {
     const routesDir = 'src/server/routes';
     const files = [
       'server.ts',
-      ...fs.readdirSync(routesDir)
-        .filter(f => f.endsWith('.ts') && !f.includes('.test.'))
-        .map(f => `${routesDir}/${f}`),
+      ...fs
+        .readdirSync(routesDir)
+        .filter((f) => f.endsWith('.ts') && !f.includes('.test.'))
+        .map((f) => `${routesDir}/${f}`),
     ];
     for (const file of files) {
       const src = readRepoFile(file);

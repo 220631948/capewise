@@ -40,11 +40,11 @@ async function run() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 }
+    viewport: { width: 1440, height: 900 },
   });
 
   const page = await context.newPage();
@@ -59,8 +59,29 @@ async function run() {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'tenant_admin', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'admin');
@@ -69,14 +90,17 @@ async function run() {
     localStorage.setItem('capewise_tour_completed', 'true');
     localStorage.setItem('vite-ui-theme', 'light');
     localStorage.removeItem('capewise_map_session');
-    localStorage.setItem('capewise_map_session_state', JSON.stringify({
-      center: { lat: -33.9249, lng: 18.4241 },
-      zoom: 14.5,
-      pitch: 0,
-      bearing: 0,
-      activeLayers: ['erf_boundaries', 'zoning_dms'],
-      baseMap: 'hybrid'
-    }));
+    localStorage.setItem(
+      'capewise_map_session_state',
+      JSON.stringify({
+        center: { lat: -33.9249, lng: 18.4241 },
+        zoom: 14.5,
+        pitch: 0,
+        bearing: 0,
+        activeLayers: ['erf_boundaries', 'zoning_dms'],
+        baseMap: 'hybrid',
+      })
+    );
   });
 
   await page.goto('http://localhost:3000/app/map', { waitUntil: 'domcontentloaded' });
@@ -118,7 +142,7 @@ async function run() {
           minzoom: l.minzoom,
           maxzoom: l.maxzoom,
           paint: l.paint,
-          layout: l.layout
+          layout: l.layout,
         }));
       }
 
@@ -142,10 +166,14 @@ async function run() {
       erfFeatureCountInMemory: layersData['erf_boundaries']?.features?.length ?? 0,
       zoningFeatureCountInMemory: layersData['zoning_dms']?.features?.length ?? 0,
       styleLayersCount: styleLayers.length,
-      relevantLayers: styleLayers.filter(l => 
-        l.id.includes('erf') || l.id.includes('zoning') || l.id.includes('cadastre') || l.id.includes('vector')
+      relevantLayers: styleLayers.filter(
+        (l) =>
+          l.id.includes('erf') ||
+          l.id.includes('zoning') ||
+          l.id.includes('cadastre') ||
+          l.id.includes('vector')
       ),
-      renderedFeaturesCount
+      renderedFeaturesCount,
     };
   });
 
@@ -155,7 +183,7 @@ async function run() {
   await browser.close();
 }
 
-run().catch(err => {
+run().catch((err) => {
   console.error('❌ Diagnostic script failed:', err);
   process.exit(1);
 });

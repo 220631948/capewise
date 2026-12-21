@@ -41,10 +41,10 @@
  */
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
-import { onCall, HttpsError } from "firebase-functions/v2/https";
-import * as admin from "firebase-admin";
-import { AgentState } from "../types/agent";
-import { runPhase1, runPhase2, runPhase3, runPhase4, runPhase5 } from "./phases";
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import * as admin from 'firebase-admin';
+import { AgentState } from '../types/agent';
+import { runPhase1, runPhase2, runPhase3, runPhase4, runPhase5 } from './phases';
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -66,7 +66,7 @@ export const gisAgent = onCall(async (req) => {
 
   const db = admin.firestore();
   const stateRef = db.doc(`agentState/${userId}`);
-  
+
   try {
     const stateSnap = await stateRef.get();
     const state = stateSnap.data() as AgentState | undefined;
@@ -76,14 +76,17 @@ export const gisAgent = onCall(async (req) => {
       await stateRef.set({
         userId,
         currentPhase: 1,
-        status: "running",
+        status: 'running',
         bbox,
-        lastUpdated: Date.now()
+        lastUpdated: Date.now(),
       });
     } else {
       // Validate that we only advance if waiting or running
-      if (state.status === "failed") {
-          throw new HttpsError('failed-precondition', 'Agent is in a failed state. Needs intervention.');
+      if (state.status === 'failed') {
+        throw new HttpsError(
+          'failed-precondition',
+          'Agent is in a failed state. Needs intervention.'
+        );
       }
     }
 
@@ -105,10 +108,10 @@ export const gisAgent = onCall(async (req) => {
         throw new HttpsError('invalid-argument', 'Invalid phase requested');
     }
   } catch (err: any) {
-    console.error("GIS Agent Error:", err);
+    console.error('GIS Agent Error:', err);
     await stateRef.update({
-        status: "failed",
-        lastUpdated: Date.now()
+      status: 'failed',
+      lastUpdated: Date.now(),
     });
     throw new HttpsError('internal', err.message || 'Error executing agent phase');
   }

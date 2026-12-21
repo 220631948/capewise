@@ -73,12 +73,24 @@ interface KanbanColumnProps {
 }
 
 function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
+  return new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+    maximumFractionDigits: 0,
+  }).format(val);
 }
 
-export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, deals, children, stageValueZar = 0, onBulkMove, className }) => {
+export const KanbanColumn: React.FC<KanbanColumnProps> = ({
+  id,
+  stageConfig,
+  deals,
+  children,
+  stageValueZar = 0,
+  onBulkMove,
+  className,
+}) => {
   const { setNodeRef, isOver } = useDroppable({ id });
-  const dealIds = deals.map(d => d.id);
+  const dealIds = deals.map((d) => d.id);
   return (
     <div
       ref={setNodeRef}
@@ -90,12 +102,23 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
     >
       <div className="border-b border-surface-800 pb-3 mb-3">
         <div className="flex items-center justify-between mb-1">
-          <span className={cn('text-xs font-bold font-display uppercase tracking-wider', stageConfig.color)}>{stageConfig.label}</span>
-          <span className="text-xs font-mono font-bold bg-surface-800 px-2 py-0.5 rounded-full text-surface-300">{deals.length}</span>
+          <span
+            className={cn(
+              'text-xs font-bold font-display uppercase tracking-wider',
+              stageConfig.color
+            )}
+          >
+            {stageConfig.label}
+          </span>
+          <span className="text-xs font-mono font-bold bg-surface-800 px-2 py-0.5 rounded-full text-surface-300">
+            {deals.length}
+          </span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-mono text-surface-400">{formatZar(stageValueZar)}</span>
-          <span className="text-[10px] font-mono text-surface-500">Drop to move · use grip to drag</span>
+          <span className="text-[10px] font-mono text-surface-500">
+            Drop to move · use grip to drag
+          </span>
         </div>
         {onBulkMove && (
           <label className="mt-2 flex items-center gap-1.5 text-[11px] text-surface-400">
@@ -105,11 +128,11 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
             </span>
             <select
               value={id}
-              onChange={e => onBulkMove(e.target.value as DealStage)}
+              onChange={(e) => onBulkMove(e.target.value as DealStage)}
               className="ml-auto bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-xs text-surface-200 min-h-[44px]"
               aria-label={`Bulk move ${stageConfig.label} deals`}
             >
-              {PIPELINE_STAGES.map(s => (
+              {PIPELINE_STAGES.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.badge}
                 </option>

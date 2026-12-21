@@ -39,14 +39,14 @@
  *   - Never log ADMIN_BOOTSTRAP_SECRET in plaintext output
  * ============================================================
  */
-import { onRequest } from "firebase-functions/v2/https";
-import { initializeApp, getApps } from "firebase-admin/app";
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import { getAuth } from "firebase-admin/auth";
-import fs from "fs";
-import path from "path";
+import { onRequest } from 'firebase-functions/v2/https';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
+import fs from 'fs';
+import path from 'path';
 
-import crypto from "crypto";
+import crypto from 'crypto';
 
 if (getApps().length === 0) {
   initializeApp();
@@ -56,10 +56,10 @@ if (getApps().length === 0) {
  * Generates a cryptographically secure random password of specified length.
  */
 export function cryptoRandomPassword(length: number = 20): string {
-  const uppers = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const lowers = "abcdefghijkmnopqrstuvwxyz";
-  const numbers = "23456789";
-  const symbols = "!@#$%^&*()_+-=[]{}|;:,.<>?";
+  const uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lowers = 'abcdefghijkmnopqrstuvwxyz';
+  const numbers = '23456789';
+  const symbols = '!@#$%^&*()_+-=[]{}|;:,.<>?';
   const allChars = uppers + lowers + numbers + symbols;
 
   const getRandomChar = (charset: string): string => {
@@ -87,7 +87,7 @@ export function cryptoRandomPassword(length: number = 20): string {
     passwordChars[j] = temp;
   }
 
-  return passwordChars.join("");
+  return passwordChars.join('');
 }
 
 /**
@@ -102,7 +102,6 @@ export function resolveSeedPasswords() {
   };
 }
 
-
 /**
  * CapeWise Database Seeder Cloud Function
  * Generates secure passwords for critical roles ('super_admin', 'tenant_admin') on-the-fly,
@@ -113,74 +112,78 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
   const secretQuery = req.query.secret;
   const adminBootstrapSecret = process.env.ADMIN_BOOTSTRAP_SECRET;
   if (!adminBootstrapSecret) {
-    res.status(401).send("Seeder not configured: ADMIN_BOOTSTRAP_SECRET is required.");
+    res.status(401).send('Seeder not configured: ADMIN_BOOTSTRAP_SECRET is required.');
     return;
   }
 
   if (secretQuery !== adminBootstrapSecret && authHeader !== `Bearer ${adminBootstrapSecret}`) {
-    res.status(401).send("Unauthorized seeder trigger.");
+    res.status(401).send('Unauthorized seeder trigger.');
     return;
   }
 
   try {
     const db = getFirestore();
     const auth = getAuth();
-    const tenantId = "tenant_companya";
+    const tenantId = 'tenant_companya';
 
     // Initialize/sync tenant container
-    await db.collection("tenants").doc(tenantId).set({
-      id: tenantId,
-      name: "Company A (Enterprise GIS Tenant)",
-      status: "active",
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp()
-    }, { merge: true });
+    await db.collection('tenants').doc(tenantId).set(
+      {
+        id: tenantId,
+        name: 'Company A (Enterprise GIS Tenant)',
+        status: 'active',
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
 
     const requiredEnv = [
-      "DEV_TEST_SUPERADMIN_UID",
-      "DEV_TEST_SUPERADMIN_EMAIL",
-      "DEV_TEST_TENANT_ADMIN_UID",
-      "DEV_TEST_TENANT_ADMIN_EMAIL",
-      "DEV_TEST_USER_UID",
-      "DEV_TEST_USER_EMAIL",
+      'DEV_TEST_SUPERADMIN_UID',
+      'DEV_TEST_SUPERADMIN_EMAIL',
+      'DEV_TEST_TENANT_ADMIN_UID',
+      'DEV_TEST_TENANT_ADMIN_EMAIL',
+      'DEV_TEST_USER_UID',
+      'DEV_TEST_USER_EMAIL',
     ];
     const missing = requiredEnv.filter((k) => !process.env[k]);
     if (missing.length > 0) {
-      res.status(400).send(`Seeder not configured: missing env ${missing.join(", ")}`);
+      res.status(400).send(`Seeder not configured: missing env ${missing.join(', ')}`);
       return;
     }
 
     // Cryptographically secure password resolution (ENV with secure random fallback)
-    const { superAdminPassword, tenantAdminPassword, standardUserPassword } = resolveSeedPasswords();
+    const { superAdminPassword, tenantAdminPassword, standardUserPassword } =
+      resolveSeedPasswords();
 
     const usersToSeed = [
       {
         uid: process.env.DEV_TEST_SUPERADMIN_UID!,
         email: process.env.DEV_TEST_SUPERADMIN_EMAIL!,
         password: superAdminPassword,
-        role: "super_admin",
+        role: 'super_admin',
         isSuperAdmin: true,
         tenantId: null,
-        displayName: "CapeWise Super Administrator"
+        displayName: 'CapeWise Super Administrator',
       },
       {
         uid: process.env.DEV_TEST_TENANT_ADMIN_UID!,
         email: process.env.DEV_TEST_TENANT_ADMIN_EMAIL!,
         password: tenantAdminPassword,
-        role: "tenant_admin",
+        role: 'tenant_admin',
         isSuperAdmin: false,
         tenantId: tenantId,
-        displayName: "Company A Admin"
+        displayName: 'Company A Admin',
       },
       {
         uid: process.env.DEV_TEST_USER_UID!,
         email: process.env.DEV_TEST_USER_EMAIL!,
         password: standardUserPassword,
-        role: "standard_user",
+        role: 'standard_user',
         isSuperAdmin: false,
         tenantId: tenantId,
-        displayName: "Standard GIS Analyst"
-      }
+        displayName: 'Standard GIS Analyst',
+      },
     ];
 
     const results = [];
@@ -191,16 +194,16 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
         authUser = await auth.getUserByEmail(u.email);
         await auth.updateUser(authUser.uid, {
           password: u.password,
-          displayName: u.displayName
+          displayName: u.displayName,
         });
       } catch (err: any) {
-        if (err.code === "auth/user-not-found") {
+        if (err.code === 'auth/user-not-found') {
           authUser = await auth.createUser({
             uid: u.uid,
             email: u.email,
             password: u.password,
             displayName: u.displayName,
-            emailVerified: true
+            emailVerified: true,
           });
         } else {
           throw err;
@@ -210,7 +213,7 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
       const claims = {
         role: u.role,
         tenantId: u.tenantId,
-        isSuperAdmin: u.isSuperAdmin
+        isSuperAdmin: u.isSuperAdmin,
       };
       await auth.setCustomUserClaims(authUser.uid, claims);
 
@@ -226,30 +229,31 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
         updatedAt: FieldValue.serverTimestamp(),
         defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
         defaultZoom: 12,
-        defaultBasemap: "hybrid",
-        theme: "dark-intelligence"
+        defaultBasemap: 'hybrid',
+        theme: 'dark-intelligence',
       };
 
-      await db.collection("users").doc(authUser.uid).set(userProfile, { merge: true });
-      await db.collection("user_profiles").doc(authUser.uid).set(userProfile, { merge: true });
+      await db.collection('users').doc(authUser.uid).set(userProfile, { merge: true });
+      await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
 
       // Create alias document mappings for legacy system IDs (e.g., usr-3).
       // Keyed by uid (env-configurable via DEV_TEST_*_UID) rather than hardcoded email.
-      const superAdminUid = process.env.DEV_TEST_SUPERADMIN_UID || "o2U7PpFq2ofuPvVXNtxF9foxZdw1";
-      const tenantAdminUid = process.env.DEV_TEST_TENANT_ADMIN_UID || "eKcr8xABVOR2STqPaptsMP3nAUZ2";
-      const standardUserUid = process.env.DEV_TEST_USER_UID || "JknQAR4KwQat2hHELdVoMrUs6rk2";
+      const superAdminUid = process.env.DEV_TEST_SUPERADMIN_UID || 'o2U7PpFq2ofuPvVXNtxF9foxZdw1';
+      const tenantAdminUid =
+        process.env.DEV_TEST_TENANT_ADMIN_UID || 'eKcr8xABVOR2STqPaptsMP3nAUZ2';
+      const standardUserUid = process.env.DEV_TEST_USER_UID || 'JknQAR4KwQat2hHELdVoMrUs6rk2';
       if (u.uid === superAdminUid) {
         const aliasProfile = { ...userProfile, aliasFor: authUser.uid, mappedUid: authUser.uid };
-        await db.collection("users").doc("usr-1").set(aliasProfile, { merge: true });
-        await db.collection("user_profiles").doc("usr-1").set(aliasProfile, { merge: true });
+        await db.collection('users').doc('usr-1').set(aliasProfile, { merge: true });
+        await db.collection('user_profiles').doc('usr-1').set(aliasProfile, { merge: true });
       } else if (u.uid === tenantAdminUid) {
         const aliasProfile = { ...userProfile, aliasFor: authUser.uid, mappedUid: authUser.uid };
-        await db.collection("users").doc("usr-3").set(aliasProfile, { merge: true });
-        await db.collection("user_profiles").doc("usr-3").set(aliasProfile, { merge: true });
+        await db.collection('users').doc('usr-3').set(aliasProfile, { merge: true });
+        await db.collection('user_profiles').doc('usr-3').set(aliasProfile, { merge: true });
       } else if (u.uid === standardUserUid) {
         const aliasProfile = { ...userProfile, aliasFor: authUser.uid, mappedUid: authUser.uid };
-        await db.collection("users").doc("usr-2").set(aliasProfile, { merge: true });
-        await db.collection("user_profiles").doc("usr-2").set(aliasProfile, { merge: true });
+        await db.collection('users').doc('usr-2').set(aliasProfile, { merge: true });
+        await db.collection('user_profiles').doc('usr-2').set(aliasProfile, { merge: true });
       }
 
       results.push({
@@ -257,15 +261,15 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
         password: u.password,
         uid: authUser.uid,
         role: u.role,
-        tenantId: u.tenantId
+        tenantId: u.tenantId,
       });
     }
 
     // Export generated credentials to secure local files
-    const jsonExportPath = path.join(process.cwd(), "seeded_credentials.json");
-    const mdExportPath = path.join(process.cwd(), "credentials_export.md");
+    const jsonExportPath = path.join(process.cwd(), 'seeded_credentials.json');
+    const mdExportPath = path.join(process.cwd(), 'credentials_export.md');
 
-    fs.writeFileSync(jsonExportPath, JSON.stringify(results, null, 2), "utf8");
+    fs.writeFileSync(jsonExportPath, JSON.stringify(results, null, 2), 'utf8');
 
     const mdContent = `
 # CapeWise GIS — Generated Seeder Credentials
@@ -281,22 +285,27 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
 *Security Clearance: High*
 *These credentials have been exported and logged programmatically.*
 `;
-    fs.writeFileSync(mdExportPath, mdContent.trim(), "utf8");
+    fs.writeFileSync(mdExportPath, mdContent.trim(), 'utf8');
 
-    console.log("[SEED] Successfully seeded database collections, authenticated records, and claims.");
-    console.log("[SEED] Exported credentials saved to: seeded_credentials.json and credentials_export.md");
+    console.log(
+      '[SEED] Successfully seeded database collections, authenticated records, and claims.'
+    );
+    console.log(
+      '[SEED] Exported credentials saved to: seeded_credentials.json and credentials_export.md'
+    );
     results.forEach((r) => {
       console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | Pass: ${r.password}`);
     });
 
     res.json({
       success: true,
-      message: "CapeWise database seeded correctly using cryptographically secure auto-generated parameters.",
-      exportedFiles: ["seeded_credentials.json", "credentials_export.md"],
-      users: results.map((r) => ({ email: r.email, role: r.role, uid: r.uid }))
+      message:
+        'CapeWise database seeded correctly using cryptographically secure auto-generated parameters.',
+      exportedFiles: ['seeded_credentials.json', 'credentials_export.md'],
+      users: results.map((r) => ({ email: r.email, role: r.role, uid: r.uid })),
     });
   } catch (error: any) {
-    console.error("[SEED] Cloud Function Failure:", error);
+    console.error('[SEED] Cloud Function Failure:', error);
     res.status(500).json({ success: false, error: error.message });
   }
 });

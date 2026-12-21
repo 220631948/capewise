@@ -32,12 +32,12 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useCallback } from "react";
-import Map, { AttributionControl } from "react-map-gl/maplibre";
-import "maplibre-gl/dist/maplibre-gl.css";
-import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
-import { cn } from "@/lib/utils";
-import type { MapRefBridge } from "./mapRefBridge";
+import React, { useCallback } from 'react';
+import Map, { AttributionControl } from 'react-map-gl/maplibre';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from '@/utils/maplibreConfig';
+import { cn } from '@/lib/utils';
+import type { MapRefBridge } from './mapRefBridge';
 
 type MapViewportModuleProps = {
   bridge: MapRefBridge;
@@ -88,48 +88,51 @@ function MapViewportModule({
   style,
   children,
 }: MapViewportModuleProps) {
-  const handleMapRef = useCallback((mapRef: unknown | null) => {
-    bridge.attach(mapRef);
-  }, [bridge]);
+  const handleMapRef = useCallback(
+    (mapRef: unknown | null) => {
+      bridge.attach(mapRef);
+    },
+    [bridge]
+  );
 
   return (
-    <div className={cn("w-full h-full relative", className)}>
+    <div className={cn('w-full h-full relative', className)}>
       <Map
-          ref={handleMapRef}
-          id={id}
-          mapLib={maplibregl}
-          workerUrl={maplibreWorkerUrl}
-          transformRequest={defaultTransformRequest}
-          attributionControl={false}
-          padding={padding as never}
-          {...(preserveDrawingBuffer ? { preserveDrawingBuffer: true } : {})}
-          initialViewState={initialViewState as never}
-          onMove={onMove}
-          onMoveEnd={onMoveEnd}
-          onMouseMove={onMouseMove}
-          onMouseLeave={onMouseLeave}
-          onMouseOut={onMouseOut}
-          onClick={onClick}
-          onContextMenu={onContextMenu}
-          onLoad={(event) => {
-            bridge.markReady();
-            onLoad?.(event);
-          }}
-          onIdle={onIdle}
-          onError={onError}
-          mapStyle={mapStyle as never}
-          interactiveLayerIds={interactiveLayerIds}
-          terrain={terrain as never}
-          style={style ?? { width: "100%", height: "100%" }}
-        >
-          {children}
-          {attributionControl && (
-            <AttributionControl
-              position="bottom-right"
-              compact={false}
-              style={{ marginRight: "8px", marginBottom: "8px" }}
-            />
-          )}
+        ref={handleMapRef}
+        id={id}
+        mapLib={maplibregl}
+        workerUrl={maplibreWorkerUrl}
+        transformRequest={defaultTransformRequest}
+        attributionControl={false}
+        padding={padding as never}
+        {...(preserveDrawingBuffer ? { preserveDrawingBuffer: true } : {})}
+        initialViewState={initialViewState as never}
+        onMove={onMove}
+        onMoveEnd={onMoveEnd}
+        onMouseMove={onMouseMove}
+        onMouseLeave={onMouseLeave}
+        onMouseOut={onMouseOut}
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+        onLoad={(event) => {
+          bridge.markReady();
+          onLoad?.(event);
+        }}
+        onIdle={onIdle}
+        onError={onError}
+        mapStyle={mapStyle as never}
+        interactiveLayerIds={interactiveLayerIds}
+        terrain={terrain as never}
+        style={style ?? { width: '100%', height: '100%' }}
+      >
+        {children}
+        {attributionControl && (
+          <AttributionControl
+            position="bottom-right"
+            compact={false}
+            style={{ marginRight: '8px', marginBottom: '8px' }}
+          />
+        )}
       </Map>
     </div>
   );

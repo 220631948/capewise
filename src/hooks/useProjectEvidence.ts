@@ -40,7 +40,15 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, orderBy, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  where,
+  orderBy,
+  doc,
+  deleteDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
 import { setDoc, getDocs } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -79,7 +87,7 @@ export function useProjectEvidence(projectId?: string) {
         orderBy('createdAt', 'desc')
       );
       const snap = await getDocs(q);
-      setEvidence(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ProjectEvidence)));
+      setEvidence(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as ProjectEvidence));
     } catch (err: any) {
       console.error('Failed to fetch evidence:', err);
       // Fallback for missing index
@@ -90,7 +98,7 @@ export function useProjectEvidence(projectId?: string) {
           where('ownerUid', '==', user.uid)
         );
         const snap = await getDocs(q2);
-        const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ProjectEvidence));
+        const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as ProjectEvidence);
         data.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
         setEvidence(data);
       } else {
@@ -105,8 +113,10 @@ export function useProjectEvidence(projectId?: string) {
     fetchEvidence();
   }, [fetchEvidence]);
 
-  const addEvidence = async (data: Omit<ProjectEvidence, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId'>) => {
-    if (!user || !projectId) throw new Error("Missing context.");
+  const addEvidence = async (
+    data: Omit<ProjectEvidence, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId'>
+  ) => {
+    if (!user || !projectId) throw new Error('Missing context.');
     const id = crypto.randomUUID();
     const newEvidence: ProjectEvidence = {
       ...data,
@@ -116,7 +126,7 @@ export function useProjectEvidence(projectId?: string) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    
+
     await setDoc(doc(db, 'project_evidence', id), newEvidence);
     await fetchEvidence();
     return id;

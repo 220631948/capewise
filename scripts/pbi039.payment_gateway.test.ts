@@ -29,7 +29,8 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
 
   // Lightweight mock Firestore DB for transactional idempotency testing
   const createQuery = (colName: string, filters: Array<[string, string, any]> = []) => ({
-    where: (field: string, op: string, val: any) => createQuery(colName, [...filters, [field, op, val]]),
+    where: (field: string, op: string, val: any) =>
+      createQuery(colName, [...filters, [field, op, val]]),
     get: async () => {
       const docs = Object.keys(mockDbState)
         .filter((k) => k.startsWith(`${colName}/`))
@@ -345,7 +346,11 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       });
 
       assert.ok(session.sessionId.startsWith('cs_'), 'sessionId should start with cs_');
-      assert.match(session.checkoutUrl, /^https:\/\/checkout\.stripe\.com\/c\//, 'checkoutUrl should be a Stripe Checkout URL');
+      assert.match(
+        session.checkoutUrl,
+        /^https:\/\/checkout\.stripe\.com\/c\//,
+        'checkoutUrl should be a Stripe Checkout URL'
+      );
       assert.equal(session.checkoutUrl.includes('checkout.stripe.com'), true);
     });
 
@@ -366,7 +371,10 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       });
 
       const signedPayload = `${timestamp}.${payload}`;
-      const expectedSignature = crypto.createHmac('sha256', stripeSecretKey).update(signedPayload).digest('hex');
+      const expectedSignature = crypto
+        .createHmac('sha256', stripeSecretKey)
+        .update(signedPayload)
+        .digest('hex');
       const headers = { 'stripe-signature': `t=${timestamp},v1=${expectedSignature}` };
 
       const isValid = await stripeProvider.verifyWebhook(headers, payload);
@@ -381,7 +389,9 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         type: 'checkout.session.completed',
       });
 
-      const headers = { 'stripe-signature': `t=${timestamp},v1=invalidsignature00000000000000000000` };
+      const headers = {
+        'stripe-signature': `t=${timestamp},v1=invalidsignature00000000000000000000`,
+      };
 
       const isValid = await stripeProvider.verifyWebhook(headers, payload);
       assert.equal(isValid, false, 'Invalid Stripe webhook signature should be rejected');
@@ -428,13 +438,18 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       };
       const provider = resolvePaymentProvider(env);
 
-      assert.ok(provider instanceof PayFastPaymentProvider, 'Should return PayFastPaymentProvider when both configured');
+      assert.ok(
+        provider instanceof PayFastPaymentProvider,
+        'Should return PayFastPaymentProvider when both configured'
+      );
       assert.equal(provider.name, 'payfast', 'Provider name should be payfast');
     });
 
     test('19. Stripe createSession: throws when Stripe API returns error', async () => {
       // Use an invalid secret key to trigger an API error
-      const invalidProvider = new StripePaymentProvider({ secretKey: 'fake_invalid_key_for_testing' });
+      const invalidProvider = new StripePaymentProvider({
+        secretKey: 'fake_invalid_key_for_testing',
+      });
 
       await assert.rejects(
         async () => {
@@ -448,7 +463,10 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
           });
         },
         (err) => {
-          assert.ok(err.message.includes('Stripe checkout session creation failed'), 'Should throw Stripe error');
+          assert.ok(
+            err.message.includes('Stripe checkout session creation failed'),
+            'Should throw Stripe error'
+          );
           return true;
         }
       );

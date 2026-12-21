@@ -84,15 +84,15 @@ export const TenantRolesPage: React.FC = () => {
       const r = await getTenantRoles(profile.tenantId);
       setRoles(r);
       toast({
-        title: "Role deleted",
+        title: 'Role deleted',
         description: `Custom role "${roleToDelete.name}" has been successfully deleted.`,
-        variant: "success",
+        variant: 'success',
       });
     } catch (err: any) {
       toast({
-        title: "Failed to delete role",
+        title: 'Failed to delete role',
         description: err.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setRoleToDelete(null);
@@ -100,23 +100,24 @@ export const TenantRolesPage: React.FC = () => {
   };
 
   const getUserCount = (roleId: string) => {
-    return users.filter(u => u.role === roleId).length;
+    return users.filter((u) => u.role === roleId).length;
   };
 
   // Miller's Law: Helper to cluster/chunk permission strings visually
   const renderPermissionBadge = (perm: string) => {
     const isMap = perm.includes('map') || perm.includes('geojson') || perm.includes('drawing');
-    const isAnalysis = perm.includes('analysis') || perm.includes('verify') || perm.includes('osint');
+    const isAnalysis =
+      perm.includes('analysis') || perm.includes('verify') || perm.includes('osint');
     const isAdmin = perm.includes('user') || perm.includes('billing') || perm.includes('setting');
 
-    let categoryColor = "bg-surface-50 text-surface-700 border-surface-200";
-    if (isMap) categoryColor = "bg-sky-50 text-sky-700 border-sky-100";
-    if (isAnalysis) categoryColor = "bg-emerald-50 text-emerald-700 border-emerald-100";
-    if (isAdmin) categoryColor = "bg-violet-50 text-violet-700 border-violet-100";
+    let categoryColor = 'bg-surface-50 text-surface-700 border-surface-200';
+    if (isMap) categoryColor = 'bg-sky-50 text-sky-700 border-sky-100';
+    if (isAnalysis) categoryColor = 'bg-emerald-50 text-emerald-700 border-emerald-100';
+    if (isAdmin) categoryColor = 'bg-violet-50 text-violet-700 border-violet-100';
 
     return (
-      <div 
-        key={perm} 
+      <div
+        key={perm}
         className={`flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold ${categoryColor} select-none`}
       >
         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -127,9 +128,14 @@ export const TenantRolesPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div id="roles-loading" className="p-8 flex flex-col justify-center items-center py-24 space-y-4">
+      <div
+        id="roles-loading"
+        className="p-8 flex flex-col justify-center items-center py-24 space-y-4"
+      >
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-        <p className="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse">Querying Access Schema Matrix...</p>
+        <p className="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse">
+          Querying Access Schema Matrix...
+        </p>
       </div>
     );
   }
@@ -151,27 +157,30 @@ export const TenantRolesPage: React.FC = () => {
             <span className="font-mono bg-surface-50 px-1.5 py-0.5 rounded border border-surface-300 font-bold uppercase text-[10px] text-primary-700">
               {profile?.role || 'user'}
             </span>
-            {isSuperAdmin && <span className="text-[10px] bg-red-100 text-red-800 px-1 border border-red-200 rounded uppercase font-extrabold ml-1">Admin Override</span>}
+            {isSuperAdmin && (
+              <span className="text-[10px] bg-red-100 text-red-800 px-1 border border-red-200 rounded uppercase font-extrabold ml-1">
+                Admin Override
+              </span>
+            )}
           </div>
         </div>
         {canManage && (
-          <Button 
-            onClick={() => navigate('/app/roles/new')} 
+          <Button
+            onClick={() => navigate('/app/roles/new')}
             className="bg-primary-600 hover:bg-primary-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm shadow-md flex items-center gap-2 cursor-pointer min-h-[44px]"
           >
-            <Plus className="w-4.5 h-4.5" /> 
+            <Plus className="w-4.5 h-4.5" />
             Create Custom Role
           </Button>
         )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-        
         {/* Roles Details Column (Gestalt Principles: Common Region) */}
         <div className="lg:col-span-3 space-y-6">
-          {roles.map(role => (
-            <div 
-              key={role.id} 
+          {roles.map((role) => (
+            <div
+              key={role.id}
               className="bg-surface-50 p-6 rounded-2xl border border-surface-200 shadow-xs hover:shadow-md transition-shadow group relative overflow-hidden flex flex-col justify-between"
             >
               {/* Decorative background element for system roles */}
@@ -180,14 +189,16 @@ export const TenantRolesPage: React.FC = () => {
                   <ShieldCheck className="w-24 h-24 text-primary-900" />
                 </div>
               )}
-               
+
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-lg font-bold text-surface-900 capitalize tracking-tight">{role.name}</h2>
+                      <h2 className="text-lg font-bold text-surface-900 capitalize tracking-tight">
+                        {role.name}
+                      </h2>
                       <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-surface-100 text-surface-600 font-mono">
-                         {getUserCount(role.id)} assigned
+                        {getUserCount(role.id)} assigned
                       </span>
                       {role.isSystem && (
                         <span className="text-[10px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded-full bg-primary-50 text-primary-700 border border-primary-100 font-mono">
@@ -195,24 +206,26 @@ export const TenantRolesPage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-surface-500 leading-relaxed max-w-2xl">{role.description}</p>
+                    <p className="text-xs text-surface-500 leading-relaxed max-w-2xl">
+                      {role.description}
+                    </p>
                   </div>
 
                   {/* Desktop view actions block (Fitts's Law: Accessible targets) */}
                   {canManage && !role.isSystem && (
                     <div className="flex gap-1.5 shrink-0 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button 
-                        onClick={() => navigate(`/app/roles/${role.id}/edit`)} 
+                      <button
+                        onClick={() => navigate(`/app/roles/${role.id}/edit`)}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold text-xs cursor-pointer border border-primary-100"
                       >
-                        <Edit2 className="w-3.5 h-3.5" /> 
+                        <Edit2 className="w-3.5 h-3.5" />
                         <span>Edit</span>
                       </button>
-                      <button 
-                        onClick={() => handleDeleteRole(role)} 
+                      <button
+                        onClick={() => handleDeleteRole(role)}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 font-bold text-xs cursor-pointer border border-rose-100"
                       >
-                        <Trash2 className="w-3.5 h-3.5" /> 
+                        <Trash2 className="w-3.5 h-3.5" />
                         <span>Delete</span>
                       </button>
                     </div>
@@ -221,13 +234,15 @@ export const TenantRolesPage: React.FC = () => {
 
                 <div className="pt-4 border-t border-surface-100">
                   <h3 className="text-[10px] font-bold uppercase tracking-widest text-surface-400 mb-3 font-mono">
-                     Assigned Capabilities & Scopes
+                    Assigned Capabilities & Scopes
                   </h3>
                   <div className="flex flex-wrap gap-2">
-                     {role.permissions.map(perm => renderPermissionBadge(perm))}
-                     {role.permissions.length === 0 && (
-                       <span className="text-xs text-surface-400 italic">No specific privileges mapped to this role.</span>
-                     )}
+                    {role.permissions.map((perm) => renderPermissionBadge(perm))}
+                    {role.permissions.length === 0 && (
+                      <span className="text-xs text-surface-400 italic">
+                        No specific privileges mapped to this role.
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -243,7 +258,9 @@ export const TenantRolesPage: React.FC = () => {
             </div>
             <h2 className="font-bold text-sm tracking-tight">Enterprise ABAC Enforcement</h2>
             <p className="text-xs text-primary-100 leading-relaxed">
-              Permissions are actively asserted across standard client routing and deep inside secure server API proxy layers. Multi-tenant segmentation ensures strict data boundaries.
+              Permissions are actively asserted across standard client routing and deep inside
+              secure server API proxy layers. Multi-tenant segmentation ensures strict data
+              boundaries.
             </p>
           </div>
 
@@ -254,21 +271,26 @@ export const TenantRolesPage: React.FC = () => {
             </h2>
             <div className="space-y-4">
               <div className="flex gap-3">
-                <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">1</div>
+                <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">
+                  1
+                </div>
                 <p className="text-[11px] text-surface-600 leading-normal">
-                  <strong>Standard Analysts</strong> should be assigned the general analysis and spatial draw permissions.
+                  <strong>Standard Analysts</strong> should be assigned the general analysis and
+                  spatial draw permissions.
                 </p>
               </div>
               <div className="flex gap-3">
-                <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">2</div>
+                <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">
+                  2
+                </div>
                 <p className="text-[11px] text-surface-600 leading-normal">
-                  Avoid giving <strong>Viewer</strong> accounts import and write privileges to safeguard original CoCT statutory valuation registries.
+                  Avoid giving <strong>Viewer</strong> accounts import and write privileges to
+                  safeguard original CoCT statutory valuation registries.
                 </p>
               </div>
             </div>
           </div>
         </div>
-
       </div>
 
       <ConfirmDialog

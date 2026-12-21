@@ -59,22 +59,37 @@ async function runFeasibilityDossierTests() {
   assert(dossierSR1.property.erfNumber === '1029', 'Property erf number is preserved');
   assert(dossierSR1.property.suburb === 'Claremont', 'Property suburb is Claremont');
   assert(dossierSR1.property.extentM2 === 540, 'Property extent is 540m²');
-  assert(dossierSR1.property.municipality === 'City of Cape Town', 'Municipality is City of Cape Town');
+  assert(
+    dossierSR1.property.municipality === 'City of Cape Town',
+    'Municipality is City of Cape Town'
+  );
   assert(dossierSR1.zoning.code === 'SR1', 'Zoning code is SR1');
-  assert(dossierSR1.zoning.primaryRights.includes('Dwelling house'), 'SR1 primary rights include Dwelling house');
-  assert(dossierSR1.statutoryEnvelope.permissibleHeightM === 10.0, 'SR1 permissible height is 10.0m');
+  assert(
+    dossierSR1.zoning.primaryRights.includes('Dwelling house'),
+    'SR1 primary rights include Dwelling house'
+  );
+  assert(
+    dossierSR1.statutoryEnvelope.permissibleHeightM === 10.0,
+    'SR1 permissible height is 10.0m'
+  );
   assert(dossierSR1.statutoryEnvelope.permissibleGfaM2 === 540, 'SR1 permissible GFA is 540m²');
-  assert(dossierSR1.statutoryEnvelope.isFloorSpaceCapped === false, 'SR1 540m² is not floor-space capped');
+  assert(
+    dossierSR1.statutoryEnvelope.isFloorSpaceCapped === false,
+    'SR1 540m² is not floor-space capped'
+  );
   assert(dossierSR1.opportunityScoring.score === 82, 'Opportunity score is 82');
   assert(dossierSR1.opportunityScoring.tier.includes('Tier 1'), 'Score 82 qualifies as Tier 1');
   assert(dossierSR1.departures.hasDepartures === false, 'No departures required');
   assert(dossierSR1.departures.hardBlockersDetected === false, 'No hard blockers detected');
 
   console.log('\n[2] Cryptographic SHA-256 Seal Invariant');
-  assert(typeof dossierSR1.legalAndProvenance.cryptographicSealSha256 === 'string', 'Cryptographic seal is string');
+  assert(
+    typeof dossierSR1.legalAndProvenance.cryptographicSealSha256 === 'string',
+    'Cryptographic seal is string'
+  );
   assert(
     dossierSR1.legalAndProvenance.cryptographicSealSha256.length === 64 ||
-    dossierSR1.legalAndProvenance.cryptographicSealSha256.startsWith('sim-sha256-'),
+      dossierSR1.legalAndProvenance.cryptographicSealSha256.startsWith('sim-sha256-'),
     'Cryptographic seal is a valid 64-char hex string or simulation seal'
   );
 
@@ -86,10 +101,7 @@ async function runFeasibilityDossierTests() {
     disclaimer.includes('Planning Profession Act 36 of 2002'),
     'Statutory disclaimer cites Planning Profession Act 36 of 2002'
   );
-  assert(
-    disclaimer.includes('City of Cape Town'),
-    'Statutory disclaimer cites City of Cape Town'
-  );
+  assert(disclaimer.includes('City of Cape Town'), 'Statutory disclaimer cites City of Cape Town');
   assert(
     attribution.includes('Policy 27781'),
     'License attribution cites CoCT Open Data Policy 27781'
@@ -109,8 +121,14 @@ async function runFeasibilityDossierTests() {
   };
 
   const dossierMegaSR1 = await FeasibilityDossierService.generateDossier(sampleMegaSR1);
-  assert(dossierMegaSR1.statutoryEnvelope.isFloorSpaceCapped === true, 'SR1 2400m² triggers statutory 1500m² capping');
-  assert(dossierMegaSR1.statutoryEnvelope.permissibleGfaM2 === 1500, 'SR1 2400m² GFA is clamped to 1500m²');
+  assert(
+    dossierMegaSR1.statutoryEnvelope.isFloorSpaceCapped === true,
+    'SR1 2400m² triggers statutory 1500m² capping'
+  );
+  assert(
+    dossierMegaSR1.statutoryEnvelope.permissibleGfaM2 === 1500,
+    'SR1 2400m² GFA is clamped to 1500m²'
+  );
 
   const sampleGB1: ErfRecord = {
     id: 'ERF-5000',
@@ -128,7 +146,10 @@ async function runFeasibilityDossierTests() {
 
   assert(dossierGB1.zoning.code === 'GB1', 'Zoning code is GB1');
   assert(dossierGB1.statutoryEnvelope.floorFactor === 1.5, 'GB1 floor factor is 1.5');
-  assert(dossierGB1.statutoryEnvelope.permissibleGfaM2 === 1800, 'GB1 1200m² * 1.5 = 1800m² permissible GFA');
+  assert(
+    dossierGB1.statutoryEnvelope.permissibleGfaM2 === 1800,
+    'GB1 1200m² * 1.5 = 1800m² permissible GFA'
+  );
   assert(dossierGB1.statutoryEnvelope.maxCoveragePercent === 100, 'GB1 coverage is 100%');
   assert(dossierGB1.departures.hasDepartures === true, 'Departures flag is true');
   assert(dossierGB1.departures.requiredDeparturesCount === 2, '2 departures counted');

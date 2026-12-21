@@ -63,13 +63,15 @@ export function QuotaMonitor() {
   }, []);
 
   const percentage = quotaUsed / DAILY_QUOTA_LIMIT;
-  
+
   if (percentage < QUOTA_WARNING_THRESHOLD) return null;
 
   const isCritical = percentage >= 0.95;
 
   return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium border shadow-sm backdrop-blur-md ${isCritical ? 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-400' : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400'}`}>
+    <div
+      className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium border shadow-sm backdrop-blur-md ${isCritical ? 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-400' : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400'}`}
+    >
       <AlertCircle className="w-4 h-4" />
       <span>GMP Quota: {Math.round(percentage * 100)}% Used</span>
     </div>

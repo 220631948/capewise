@@ -66,7 +66,7 @@ export const CAPE_TOWN_RECORDED_PLACES: RawGooglePlaceFixture[] = [
   },
   {
     id: 'places/ChIJQ6e3_ElnzB0RE5K9aYc7w4g',
-    displayName: { text: 'St George\'s Grammar School', languageCode: 'en' },
+    displayName: { text: "St George's Grammar School", languageCode: 'en' },
     formattedAddress: 'Richmond Rd, Mowbray, Cape Town, 7700, South Africa',
     location: { latitude: -33.9482, longitude: 18.4821 },
     types: ['school', 'primary_school', 'point_of_interest', 'establishment'],
@@ -120,7 +120,7 @@ export const CAPE_TOWN_RECORDED_PLACES: RawGooglePlaceFixture[] = [
   // Parks & Green Spaces
   {
     id: 'places/ChIJt1mX7kdnzB0R5F8y4P4Gk3o',
-    displayName: { text: 'The Company\'s Garden', languageCode: 'en' },
+    displayName: { text: "The Company's Garden", languageCode: 'en' },
     formattedAddress: '19 Queen Victoria St, Cape Town City Centre, Cape Town, 8001, South Africa',
     location: { latitude: -33.9268, longitude: 18.4178 },
     types: ['park', 'tourist_attraction', 'point_of_interest', 'establishment'],
@@ -216,10 +216,10 @@ export function getRecordedPlacesForCategory(
   const allowedTypes = CATEGORY_PLACE_TYPES[category] as readonly string[];
   const [lon, lat] = center;
 
-  return CAPE_TOWN_RECORDED_PLACES.filter(place => {
+  return CAPE_TOWN_RECORDED_PLACES.filter((place) => {
     // Type match
-    const hasMatchingType = place.types.some(t => allowedTypes.includes(t)) ||
-      allowedTypes.includes(place.primaryType);
+    const hasMatchingType =
+      place.types.some((t) => allowedTypes.includes(t)) || allowedTypes.includes(place.primaryType);
     if (!hasMatchingType) return false;
 
     // Approximate distance check in degrees (~111km per degree)

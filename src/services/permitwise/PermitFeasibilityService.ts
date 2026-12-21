@@ -46,11 +46,7 @@
  * ============================================================
  */
 
-import {
-  getDmsZoningRules,
-  type DmsZoneRules,
-  type DmsUseEntry,
-} from './dms2015RulesMatrix';
+import { getDmsZoningRules, type DmsZoneRules, type DmsUseEntry } from './dms2015RulesMatrix';
 
 export interface EvaluateZoningFeasibilityOptions {
   sg26: string;
@@ -188,9 +184,8 @@ export async function handleZoningFeasibilityRequest(
 
     // Check authentication
     const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-    const bearerToken = typeof authHeader === 'string'
-      ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-      : undefined;
+    const bearerToken =
+      typeof authHeader === 'string' ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1] : undefined;
 
     const middlewareUid = req.auth?.decodedToken?.uid;
     let isAuthenticated = typeof middlewareUid === 'string' && !!middlewareUid.trim();
@@ -198,11 +193,13 @@ export async function handleZoningFeasibilityRequest(
       try {
         if (deps?.verifyToken) {
           const user = await deps.verifyToken(bearerToken);
-          if (typeof user?.uid !== 'string' || !user.uid.trim()) throw new Error('Invalid principal');
+          if (typeof user?.uid !== 'string' || !user.uid.trim())
+            throw new Error('Invalid principal');
           isAuthenticated = true;
         } else if (deps?.adminApp) {
           const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
-          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) throw new Error('Invalid principal');
+          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim())
+            throw new Error('Invalid principal');
           isAuthenticated = true;
         } else {
           console.warn(
@@ -233,9 +230,7 @@ export async function handleZoningFeasibilityRequest(
     if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
       const match = deps.parcelsStore.find(
         (p: any) =>
-          p.id === cleanSg26 ||
-          p.sg26Code === cleanSg26 ||
-          cleanSg26.includes(String(p.erfNumber))
+          p.id === cleanSg26 || p.sg26Code === cleanSg26 || cleanSg26.includes(String(p.erfNumber))
       );
       if (match) {
         if (!zoningCode) {

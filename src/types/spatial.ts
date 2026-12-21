@@ -95,7 +95,7 @@ export const isValidWgs84Coord = (coord: Wgs84Coord): boolean =>
 export const nullIslandGuard = (coord: Wgs84Coord): void => {
   if (coord[0] === 0 && coord[1] === 0) {
     throw new Error(
-      "Geographic threshold failure: spatial calculation centred on Null Island [0,0], which is not a valid location.",
+      'Geographic threshold failure: spatial calculation centred on Null Island [0,0], which is not a valid location.'
     );
   }
 };
@@ -106,13 +106,13 @@ export const validateCoordinate = (coord: unknown): coord is Wgs84Coord => {
 };
 
 export enum ZoningCode {
-  Residential = "RES",
-  Commercial = "COM",
-  MixedUse = "MU",
-  Industrial = "IND",
-  Government = "GB1",
-  ServiceCommercial = "SR2-Commercial",
-  LightIndustrial = "LI",
+  Residential = 'RES',
+  Commercial = 'COM',
+  MixedUse = 'MU',
+  Industrial = 'IND',
+  Government = 'GB1',
+  ServiceCommercial = 'SR2-Commercial',
+  LightIndustrial = 'LI',
 }
 
 export const isCommercialZoning = (code: ZoningCode): boolean => {
@@ -126,9 +126,9 @@ export const isCommercialZoning = (code: ZoningCode): boolean => {
 };
 
 export enum RiskRating {
-  Low = "low",
-  Medium = "medium",
-  High = "high",
+  Low = 'low',
+  Medium = 'medium',
+  High = 'high',
 }
 
 export interface MunicipalValuationBand {
@@ -147,13 +147,20 @@ export interface MunicipalValuationBand {
 }
 
 export interface GeoJSONFeature {
-  type: "Feature";
+  type: 'Feature';
   geometry: GeoJSONGeometry;
   properties: Record<string, unknown>;
 }
 
 export interface GeoJSONGeometry {
-  type: "Point" | "MultiPoint" | "LineString" | "MultiLineString" | "Polygon" | "MultiPolygon" | "GeometryCollection";
+  type:
+    | 'Point'
+    | 'MultiPoint'
+    | 'LineString'
+    | 'MultiLineString'
+    | 'Polygon'
+    | 'MultiPolygon'
+    | 'GeometryCollection';
   coordinates: unknown;
 }
 
@@ -342,7 +349,18 @@ export interface CmaAnalysisResult<T extends CmaCandidate = CmaCandidate> {
 // Map basemap style
 // ============================================================
 
-export type UnifiedBaseStyle = 'satellite' | 'roadmap' | 'hybrid' | 'terrain' | 'none' | 'dark' | 'streets' | 'outdoor' | 'navigation' | 'mapbox' | string;
+export type UnifiedBaseStyle =
+  | 'satellite'
+  | 'roadmap'
+  | 'hybrid'
+  | 'terrain'
+  | 'none'
+  | 'dark'
+  | 'streets'
+  | 'outdoor'
+  | 'navigation'
+  | 'mapbox'
+  | string;
 
 // ============================================================
 // Heatmap overlay mode

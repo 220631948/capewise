@@ -187,11 +187,7 @@ describe('D-16: Astronomy Core — Cape Town Solstice Sunrise/Sunset', () => {
   for (const ref of CAPE_TOWN_SOLSTICE_REFERENCE) {
     it(`matches published solstice times: ${ref.name}`, () => {
       const date = new Date(`${ref.date}T10:00:00Z`);
-      const times = getCapeTownSunTimes(
-        date,
-        CAPE_TOWN_COORDINATES.lat,
-        CAPE_TOWN_COORDINATES.lng
-      );
+      const times = getCapeTownSunTimes(date, CAPE_TOWN_COORDINATES.lat, CAPE_TOWN_COORDINATES.lng);
 
       const sunriseMin = minutesSinceMidnight(times.sunrise);
       const sunsetMin = minutesSinceMidnight(times.sunset);
@@ -239,11 +235,9 @@ describe('D-16: Astronomy Core — Cape Town Solstice Sunrise/Sunset', () => {
     );
 
     const winterLength =
-      minutesSinceMidnight(winterTimes.sunset) -
-      minutesSinceMidnight(winterTimes.sunrise);
+      minutesSinceMidnight(winterTimes.sunset) - minutesSinceMidnight(winterTimes.sunrise);
     const summerLength =
-      minutesSinceMidnight(summerTimes.sunset) -
-      minutesSinceMidnight(summerTimes.sunrise);
+      minutesSinceMidnight(summerTimes.sunset) - minutesSinceMidnight(summerTimes.sunrise);
 
     assert.ok(
       winterLength < summerLength,
@@ -262,20 +256,14 @@ describe('D-16: Astronomy Core — Cape Town Solstice Sunrise/Sunset', () => {
 
 describe('D-16: Astronomy Core — Winter Solstice Compliance', () => {
   it('Cape Town passes statutory winter solstice compliance (min 2.0h direct light)', () => {
-    const result = evaluateWinterSolsticeCompliance(
-      new Date('2024-06-21T09:00:00Z')
-    );
+    const result = evaluateWinterSolsticeCompliance(new Date('2024-06-21T09:00:00Z'));
 
     assert.ok(result.isCompliant, 'Cape Town should be winter solstice compliant');
     assert.ok(
       result.achievedSunHours >= result.minimumSunHoursRequired,
       `Achieved ${result.achievedSunHours}h should meet minimum ${result.minimumSunHoursRequired}h`
     );
-    assert.equal(
-      result.minimumSunHoursRequired,
-      2.0,
-      'Statutory minimum should be 2.0 hours'
-    );
+    assert.equal(result.minimumSunHoursRequired, 2.0, 'Statutory minimum should be 2.0 hours');
     assert.ok(
       result.statutoryCitation.includes('CoCT'),
       'Statutory citation should reference CoCT'

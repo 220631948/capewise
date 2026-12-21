@@ -50,7 +50,7 @@ import { addMemberToTenant, getTenantRoles, TenantRole } from '@/lib/tenancy';
 export const TenantAddUserPage: React.FC = () => {
   const navigate = useNavigate();
   const { profile } = useProfile();
-  
+
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('standard_user');
   const [roles, setRoles] = useState<TenantRole[]>([]);
@@ -70,7 +70,7 @@ export const TenantAddUserPage: React.FC = () => {
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteEmail) return;
-    
+
     if (!canManageTeamMembers(profile?.role)) {
       setError('You do not have permission to invite users.');
       return;
@@ -93,7 +93,7 @@ export const TenantAddUserPage: React.FC = () => {
   return (
     <div className="p-8 max-w-2xl mx-auto space-y-8 font-sans">
       <div>
-        <button 
+        <button
           onClick={() => navigate('/app/team')}
           className="flex items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
         >
@@ -111,30 +111,35 @@ export const TenantAddUserPage: React.FC = () => {
               {error}
             </div>
           )}
-          
+
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-surface-700 mb-1">Email address</label>
+              <label className="block text-sm font-medium text-surface-700 mb-1">
+                Email address
+              </label>
               <div className="relative">
                 <Mail className="w-5 h-5 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   type="email"
                   placeholder="user@organization.co.za"
                   value={inviteEmail}
-                  onChange={e => setInviteEmail(e.target.value)}
+                  onChange={(e) => setInviteEmail(e.target.value)}
                   className="pl-10"
                   required
                 />
               </div>
               <p className="text-xs text-surface-500 mt-2">
-                Users must sign in with Google or Email once to create a platform profile before they can be assigned a role.
+                Users must sign in with Google or Email once to create a platform profile before
+                they can be assigned a role.
               </p>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-surface-700 mb-2">Initial Role</label>
+              <label className="block text-sm font-medium text-surface-700 mb-2">
+                Initial Role
+              </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {roles.map(role => (
+                {roles.map((role) => (
                   <label
                     key={role.id}
                     className={`
@@ -151,10 +156,14 @@ export const TenantAddUserPage: React.FC = () => {
                       onChange={() => setInviteRole(role.id)}
                     />
                     <div className="flex flex-col">
-                      <span className={`block text-sm font-medium ${inviteRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}>
+                      <span
+                        className={`block text-sm font-medium ${inviteRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}
+                      >
                         {role.name}
                       </span>
-                      <span className={`mt-1 flex items-center text-xs ${inviteRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}>
+                      <span
+                        className={`mt-1 flex items-center text-xs ${inviteRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}
+                      >
                         {role.description}
                       </span>
                       {role.permissions && role.permissions.length > 0 && (
@@ -184,7 +193,10 @@ export const TenantAddUserPage: React.FC = () => {
         <Info className="w-5 h-5 text-blue-600 mt-0.5 shrink-0" />
         <div className="text-sm text-blue-800">
           <p className="font-medium">About User Invitations</p>
-          <p className="mt-1">When you invite a user, they will have access immediately upon signing in with the matching email address. You can change their role at any time from the Team page.</p>
+          <p className="mt-1">
+            When you invite a user, they will have access immediately upon signing in with the
+            matching email address. You can change their role at any time from the Team page.
+          </p>
         </div>
       </div>
     </div>

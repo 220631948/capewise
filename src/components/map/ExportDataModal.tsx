@@ -69,13 +69,28 @@
  * ============================================================
  */
 import React, { useState } from 'react';
-import { Download, FileJson, FileSpreadsheet, FileCode, Layers, Info, CheckCircle2, MapPin } from 'lucide-react';
+import {
+  Download,
+  FileJson,
+  FileSpreadsheet,
+  FileCode,
+  Layers,
+  Info,
+  CheckCircle2,
+  MapPin,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { Drawing } from '@/hooks/useDrawings';
 import { Annotation } from '@/hooks/useAnnotations';
 import { convertGeoJsonToCsv, convertGeoJsonToKml } from '@/utils/geoExport';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
 
 interface ExportDataModalProps {
@@ -93,9 +108,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   selectedErf,
   drawings,
   annotations,
-  activeLayers
+  activeLayers,
 }) => {
-  const [exportScope, setExportScope] = useState<'drawings' | 'selected-parcel' | 'active-layers'>('drawings');
+  const [exportScope, setExportScope] = useState<'drawings' | 'selected-parcel' | 'active-layers'>(
+    'drawings'
+  );
   const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv'>('geojson');
   const [isExporting, setIsExporting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -116,37 +133,43 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           // Compile all custom user draw designs (polygons, line, etc) or annotations
           filename = 'map_drawings_annotations';
           const features = [
-            ...drawings.map(d => ({
+            ...drawings.map((d) => ({
               type: 'Feature',
               id: d.id,
               properties: {
                 title: d.title || 'Untitled Drawing',
                 type: d.geometryType,
                 color: d.style?.fillColor || d.style?.strokeColor || '#3b82f6',
-                exportedAt: new Date().toISOString()
+                exportedAt: new Date().toISOString(),
               },
-              geometry: typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry
+              geometry: typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry,
             })),
             // Null-Island guard (AGENTS.md §2): annotations without geometry are
             // skipped — never synthesize a [0,0] fallback coordinate.
-            ...annotations.filter(a => Boolean(a.geometry)).map(a => ({
-              type: 'Feature',
-              id: a.id,
-              properties: {
-                title: a.title || 'Annotation Marker',
-                text: a.body || '',
-                color: '#ec4899'
-              },
-              geometry: a.geometry
-            }))
+            ...annotations
+              .filter((a) => Boolean(a.geometry))
+              .map((a) => ({
+                type: 'Feature',
+                id: a.id,
+                properties: {
+                  title: a.title || 'Annotation Marker',
+                  text: a.body || '',
+                  color: '#ec4899',
+                },
+                geometry: a.geometry,
+              })),
           ];
           exportData = {
             type: 'FeatureCollection',
-            features
+            features,
           };
         } else if (exportScope === 'selected-parcel') {
           if (!selectedErf) {
-            toast({ title: 'No Parcel Selected', description: 'Please click an Erf on the map first.', variant: 'warning' });
+            toast({
+              title: 'No Parcel Selected',
+              description: 'Please click an Erf on the map first.',
+              variant: 'warning',
+            });
             setIsExporting(false);
             return;
           }
@@ -162,46 +185,66 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               municipalValuation: selectedErf.valuationZar || selectedErf.municipalValuation || 0,
               ratesEstimateMonthly: selectedErf.ratesEstimateMonthly || 0,
               marketValuation: selectedErf.marketValuation || 0,
-              coordinates: selectedErf.coordinates || []
+              coordinates: selectedErf.coordinates || [],
             },
             geometry: selectedErf.geometry || {
               type: 'Point',
-              coordinates: selectedErf.coordinates || [18.4241, -33.9249]
-            }
+              coordinates: selectedErf.coordinates || [18.4241, -33.9249],
+            },
           };
           // Wrap single feature in collection for compatibility
           if (exportData.type === 'Feature') {
             exportData = {
               type: 'FeatureCollection',
-              features: [exportData]
+              features: [exportData],
             };
           }
         } else if (exportScope === 'active-layers') {
           filename = `active_map_layers`;
           const features: any[] = [];
-          
+
           // Assemble simulated spatial records based on active filters
           if (activeLayers.includes('land_use_overlay')) {
             features.push(
               {
                 type: 'Feature',
-                properties: { layer: 'Land Use', class: 'High Density Residential', color: '#13a18a' },
+                properties: {
+                  layer: 'Land Use',
+                  class: 'High Density Residential',
+                  color: '#13a18a',
+                },
                 geometry: {
                   type: 'Polygon',
-                  coordinates: [[
-                    [18.455, -33.985], [18.475, -33.985], [18.475, -33.975], [18.455, -33.975], [18.455, -33.985]
-                  ]]
-                }
+                  coordinates: [
+                    [
+                      [18.455, -33.985],
+                      [18.475, -33.985],
+                      [18.475, -33.975],
+                      [18.455, -33.975],
+                      [18.455, -33.985],
+                    ],
+                  ],
+                },
               },
               {
                 type: 'Feature',
-                properties: { layer: 'Land Use', class: 'Green Point Commercial', color: '#ec4899' },
+                properties: {
+                  layer: 'Land Use',
+                  class: 'Green Point Commercial',
+                  color: '#ec4899',
+                },
                 geometry: {
                   type: 'Polygon',
-                  coordinates: [[
-                    [18.395, -33.912], [18.415, -33.912], [18.415, -33.902], [18.395, -33.902], [18.395, -33.912]
-                  ]]
-                }
+                  coordinates: [
+                    [
+                      [18.395, -33.912],
+                      [18.415, -33.912],
+                      [18.415, -33.902],
+                      [18.395, -33.902],
+                      [18.395, -33.912],
+                    ],
+                  ],
+                },
               }
             );
           }
@@ -212,24 +255,36 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 properties: { layer: 'Infrastructure', assetClass: 'Transmission Line' },
                 geometry: {
                   type: 'LineString',
-                  coordinates: [[18.4231, -33.9184], [18.4410, -33.9350], [18.4682, -33.9812]]
-                }
+                  coordinates: [
+                    [18.4231, -33.9184],
+                    [18.441, -33.935],
+                    [18.4682, -33.9812],
+                  ],
+                },
               },
               {
                 type: 'Feature',
-                properties: { layer: 'Infrastructure', assetClass: 'Substation Gate', name: 'Roggebaai Station' },
-                geometry: { type: 'Point', coordinates: [18.4231, -33.9184] }
+                properties: {
+                  layer: 'Infrastructure',
+                  assetClass: 'Substation Gate',
+                  name: 'Roggebaai Station',
+                },
+                geometry: { type: 'Point', coordinates: [18.4231, -33.9184] },
               }
             );
           }
           if (features.length === 0) {
-            toast({ title: 'No Active Layers', description: 'No active statutory GIS layers toggled on. Overlay is empty.', variant: 'warning' });
+            toast({
+              title: 'No Active Layers',
+              description: 'No active statutory GIS layers toggled on. Overlay is empty.',
+              variant: 'warning',
+            });
             setIsExporting(false);
             return;
           }
           exportData = {
             type: 'FeatureCollection',
-            features
+            features,
           };
         }
 
@@ -261,10 +316,16 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
 
-        setSuccessMsg(`Successfully exported ${exportScope.replace('-', ' ')} as ${exportFormat.toUpperCase()}`);
+        setSuccessMsg(
+          `Successfully exported ${exportScope.replace('-', ' ')} as ${exportFormat.toUpperCase()}`
+        );
       } catch (err: any) {
         console.error('Export Error:', err);
-        toast({ title: 'Export Failed', description: `Failed to complete compilation of file: ${err.message}`, variant: 'destructive' });
+        toast({
+          title: 'Export Failed',
+          description: `Failed to complete compilation of file: ${err.message}`,
+          variant: 'destructive',
+        });
       } finally {
         setIsExporting(false);
       }
@@ -272,7 +333,12 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <DialogContent className="max-w-[440px] p-0 gap-0 overflow-hidden">
         {/* Header */}
         <DialogHeader className="p-5 border-b border-surface-100 bg-surface-50">
@@ -280,7 +346,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             <Download className="h-5 w-5 text-emerald-600" />
             <div>
               <span className="font-bold text-surface-900 text-sm">Spatial Data Export</span>
-              <span className="block text-[10px] text-surface-500 font-normal">CapeWise GIS intelligence package generator</span>
+              <span className="block text-[10px] text-surface-500 font-normal">
+                CapeWise GIS intelligence package generator
+              </span>
             </div>
           </DialogTitle>
         </DialogHeader>
@@ -299,55 +367,72 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
           {/* Step 1: Select Scope */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 block">1. Select Target scope</label>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 block">
+              1. Select Target scope
+            </label>
             <div className="grid grid-cols-1 gap-2">
               <button
-                onClick={() => { setExportScope('drawings'); setSuccessMsg(null); }}
+                onClick={() => {
+                  setExportScope('drawings');
+                  setSuccessMsg(null);
+                }}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
+                  'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]',
                   exportScope === 'drawings'
-                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-emerald-400"
+                    ? 'border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-emerald-400'
                 )}
               >
                 <Layers className="h-5 w-5 text-surface-400" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-[11px]">Map Drawings & Annotations</p>
-                  <p className="text-[9px] text-surface-500 mt-0.5">Exports all customized polygons, pins, and label cards currently created.</p>
+                  <p className="text-[9px] text-surface-500 mt-0.5">
+                    Exports all customized polygons, pins, and label cards currently created.
+                  </p>
                 </div>
               </button>
 
               <button
-                onClick={() => { setExportScope('selected-parcel'); setSuccessMsg(null); }}
+                onClick={() => {
+                  setExportScope('selected-parcel');
+                  setSuccessMsg(null);
+                }}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
+                  'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]',
                   exportScope === 'selected-parcel'
-                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-emerald-400"
+                    ? 'border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-emerald-400'
                 )}
               >
                 <MapPin className="h-5 w-5 text-surface-400" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-[11px]">Selected Property Parcel</p>
                   <p className="text-[9px] text-surface-500 mt-0.5">
-                    {selectedErf ? `Export Erf Number ${selectedErf.erfNumber || selectedErf.id}` : 'No active parcel selected on the map.'}
+                    {selectedErf
+                      ? `Export Erf Number ${selectedErf.erfNumber || selectedErf.id}`
+                      : 'No active parcel selected on the map.'}
                   </p>
                 </div>
               </button>
 
               <button
-                onClick={() => { setExportScope('active-layers'); setSuccessMsg(null); }}
+                onClick={() => {
+                  setExportScope('active-layers');
+                  setSuccessMsg(null);
+                }}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
+                  'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]',
                   exportScope === 'active-layers'
-                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-emerald-400"
+                    ? 'border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-emerald-400'
                 )}
               >
                 <Layers className="h-5 w-5 text-surface-400" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-[11px]">Statutory GIS Layers</p>
-                  <p className="text-[9px] text-surface-500 mt-0.5">Exports active Land Use elements or Power sub-grid pipelines on screen.</p>
+                  <p className="text-[9px] text-surface-500 mt-0.5">
+                    Exports active Land Use elements or Power sub-grid pipelines on screen.
+                  </p>
                 </div>
               </button>
             </div>
@@ -355,15 +440,20 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
           {/* Step 2: Format Choice */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 block">2. Select file format</label>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 block">
+              2. Select file format
+            </label>
             <div className="grid grid-cols-3 gap-2">
               <button
-                onClick={() => { setExportFormat('geojson'); setSuccessMsg(null); }}
+                onClick={() => {
+                  setExportFormat('geojson');
+                  setSuccessMsg(null);
+                }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
+                  'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
                   exportFormat === 'geojson'
-                    ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
-                    : "border-surface-200 hover:border-emerald-400 text-surface-500"
+                    ? 'border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold'
+                    : 'border-surface-200 hover:border-emerald-400 text-surface-500'
                 )}
               >
                 <FileJson className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -371,12 +461,15 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               </button>
 
               <button
-                onClick={() => { setExportFormat('kml'); setSuccessMsg(null); }}
+                onClick={() => {
+                  setExportFormat('kml');
+                  setSuccessMsg(null);
+                }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
+                  'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
                   exportFormat === 'kml'
-                    ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
-                    : "border-surface-200 hover:border-emerald-400 text-surface-500"
+                    ? 'border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold'
+                    : 'border-surface-200 hover:border-emerald-400 text-surface-500'
                 )}
               >
                 <FileCode className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -384,12 +477,15 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               </button>
 
               <button
-                onClick={() => { setExportFormat('csv'); setSuccessMsg(null); }}
+                onClick={() => {
+                  setExportFormat('csv');
+                  setSuccessMsg(null);
+                }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
+                  'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
                   exportFormat === 'csv'
-                    ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
-                    : "border-surface-200 hover:border-emerald-400 text-surface-500"
+                    ? 'border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold'
+                    : 'border-surface-200 hover:border-emerald-400 text-surface-500'
                 )}
               >
                 <FileSpreadsheet className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -401,7 +497,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           <div className="bg-surface-50 border border-surface-100 p-3.5 rounded-2xl flex gap-2.5 items-start">
             <Info className="h-3.5 w-3.5 text-surface-400 shrink-0 mt-0.5" />
             <p className="text-[9px] text-surface-500 leading-normal">
-              Exports run client-side to preserve corporate spatial secrecy. Values conform precisely to <strong>WGS84 (EPSG:4326)</strong> coordinate projection specifications.
+              Exports run client-side to preserve corporate spatial secrecy. Values conform
+              precisely to <strong>WGS84 (EPSG:4326)</strong> coordinate projection specifications.
             </p>
           </div>
         </div>

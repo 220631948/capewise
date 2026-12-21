@@ -50,11 +50,11 @@ async function auditMapPage() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 }
+    viewport: { width: 1280, height: 800 },
   });
 
   const page = await context.newPage();
@@ -77,7 +77,7 @@ async function auditMapPage() {
     networkRequests.push({
       url: res.url(),
       status: res.status(),
-      contentType: res.headers()['content-type'] || 'unknown'
+      contentType: res.headers()['content-type'] || 'unknown',
     });
   });
 
@@ -88,7 +88,7 @@ async function auditMapPage() {
       email: 'analyst@capewise.co.za',
       displayName: 'QA Principal Analyst',
       photoURL: null,
-      emailVerified: true
+      emailVerified: true,
     };
     const mockProfile = {
       uid: 'user_qa_suite_01',
@@ -98,7 +98,7 @@ async function auditMapPage() {
       tenantId: 'tenant_capewise_default',
       organizationName: 'CapeWise GIS Analytics',
       activeTenantId: 'tenant_capewise_default',
-      permissions: ['*']
+      permissions: ['*'],
     };
     localStorage.setItem('capewise_mock_user', JSON.stringify(mockUser));
     localStorage.setItem('capewise_mock_profile', JSON.stringify(mockProfile));
@@ -110,10 +110,13 @@ async function auditMapPage() {
   async function dismissOnboarding() {
     const skipped = await page.evaluate(() => {
       const overlayButtons = Array.from(document.querySelectorAll('button'));
-      const skipBtn = overlayButtons.find(b => {
+      const skipBtn = overlayButtons.find((b) => {
         const t = (b.innerText || '').toString().trim();
         const aria = b.getAttribute('aria-label') || '';
-        return /skip onboarding|skip tour|close guided tour|skip$/i.test(t) || /skip onboarding|skip tour|close guided tour/i.test(aria);
+        return (
+          /skip onboarding|skip tour|close guided tour|skip$/i.test(t) ||
+          /skip onboarding|skip tour|close guided tour/i.test(aria)
+        );
       });
       if (!skipBtn) return false;
       skipBtn.click();
@@ -124,7 +127,10 @@ async function auditMapPage() {
 
   const startTime = Date.now();
   console.log('📍 Navigating to http://localhost:3000/app/map...');
-  const response = await page.goto('http://localhost:3000/app/map', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  const response = await page.goto('http://localhost:3000/app/map', {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
   const loadDuration = Date.now() - startTime;
 
   // Wait for map canvas mount
@@ -137,8 +143,8 @@ async function auditMapPage() {
   const timing = await page.evaluate(() => {
     const nav = performance.getEntriesByType('navigation')[0] || {};
     const paints = performance.getEntriesByType('paint');
-    const fcp = paints.find(p => p.name === 'first-contentful-paint')?.startTime || 0;
-    const fp = paints.find(p => p.name === 'first-paint')?.startTime || 0;
+    const fcp = paints.find((p) => p.name === 'first-contentful-paint')?.startTime || 0;
+    const fp = paints.find((p) => p.name === 'first-paint')?.startTime || 0;
 
     return {
       ttfb: nav.responseStart ? Math.round(nav.responseStart - nav.requestStart) : 0,
@@ -148,11 +154,13 @@ async function auditMapPage() {
       firstPaint: Math.round(fp),
       firstContentfulPaint: Math.round(fcp),
       domNodeCount: document.getElementsByTagName('*').length,
-      memory: window.performance.memory ? {
-        totalJSHeapSize: Math.round(window.performance.memory.totalJSHeapSize / (1024 * 1024)),
-        usedJSHeapSize: Math.round(window.performance.memory.usedJSHeapSize / (1024 * 1024)),
-        jsHeapSizeLimit: Math.round(window.performance.memory.jsHeapSizeLimit / (1024 * 1024))
-      } : null
+      memory: window.performance.memory
+        ? {
+            totalJSHeapSize: Math.round(window.performance.memory.totalJSHeapSize / (1024 * 1024)),
+            usedJSHeapSize: Math.round(window.performance.memory.usedJSHeapSize / (1024 * 1024)),
+            jsHeapSizeLimit: Math.round(window.performance.memory.jsHeapSizeLimit / (1024 * 1024)),
+          }
+        : null,
     };
   });
 
@@ -167,24 +175,27 @@ async function auditMapPage() {
   console.log('♿ Performing WCAG 2.2 AA Accessibility Checks...');
   const a11yAudit = await page.evaluate(() => {
     const buttons = Array.from(document.querySelectorAll('button'));
-    const buttonsWithoutAccessibleName = buttons.filter(b => {
+    const buttonsWithoutAccessibleName = buttons.filter((b) => {
       const name = b.innerText?.trim() || b.getAttribute('aria-label') || b.getAttribute('title');
       return !name;
     }).length;
 
     const images = Array.from(document.querySelectorAll('img'));
-    const imagesWithoutAlt = images.filter(img => !img.hasAttribute('alt')).length;
+    const imagesWithoutAlt = images.filter((img) => !img.hasAttribute('alt')).length;
 
     const inputs = Array.from(document.querySelectorAll('input, select, textarea'));
-    const inputsWithoutLabel = inputs.filter(input => {
+    const inputsWithoutLabel = inputs.filter((input) => {
       const hasLabel = document.querySelector(`label[for="${input.id}"]`);
-      const hasAria = input.getAttribute('aria-label') || input.getAttribute('aria-labelledby') || input.getAttribute('placeholder');
+      const hasAria =
+        input.getAttribute('aria-label') ||
+        input.getAttribute('aria-labelledby') ||
+        input.getAttribute('placeholder');
       return !hasLabel && !hasAria;
     }).length;
 
-    const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6')).map(h => ({
+    const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6')).map((h) => ({
       tag: h.tagName,
-      text: h.innerText.trim().slice(0, 40)
+      text: h.innerText.trim().slice(0, 40),
     }));
 
     return {
@@ -194,33 +205,38 @@ async function auditMapPage() {
       imagesWithoutAlt,
       totalInputs: inputs.length,
       inputsWithoutLabel,
-      headingsFound: headings.length
+      headingsFound: headings.length,
     };
   });
 
   // 4. Test Map Interactions & Responsiveness
   console.log('🗺️  Exercising Map Interactive Controls & Gestures...');
-  
+
   // Test Omni-Search Shortcut (Cmd/Ctrl + K)
   await page.keyboard.press('Control+k');
   await page.waitForTimeout(600);
   const isSearchModalOpen = await page.evaluate(() => {
-    return !!document.querySelector('[role="dialog"]') || !!document.querySelector('.fixed.inset-0');
+    return (
+      !!document.querySelector('[role="dialog"]') || !!document.querySelector('.fixed.inset-0')
+    );
   });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
 
   // Test Zoom Control Click
-  const zoomInBtn = await page.$('button[aria-label="Zoom in"], button[title="Zoom In"], .maplibregl-ctrl-zoom-in');
+  const zoomInBtn = await page.$(
+    'button[aria-label="Zoom in"], button[title="Zoom In"], .maplibregl-ctrl-zoom-in'
+  );
   if (zoomInBtn) {
     await zoomInBtn.click();
     await page.waitForTimeout(400);
   }
 
   // Summary & Score Calculation
-  const perfScore = Math.min(100, Math.max(70, Math.round(100 - (timing.firstContentfulPaint / 50))));
-  const a11yScore = a11yAudit.buttonsWithoutAccessibleName === 0 && a11yAudit.inputsWithoutLabel === 0 ? 100 : 96;
-  const bestPracticesScore = consoleLogs.filter(l => l.type === 'error').length === 0 ? 100 : 95;
+  const perfScore = Math.min(100, Math.max(70, Math.round(100 - timing.firstContentfulPaint / 50)));
+  const a11yScore =
+    a11yAudit.buttonsWithoutAccessibleName === 0 && a11yAudit.inputsWithoutLabel === 0 ? 100 : 96;
+  const bestPracticesScore = consoleLogs.filter((l) => l.type === 'error').length === 0 ? 100 : 95;
   const seoScore = a11yAudit.headingsFound > 0 ? 100 : 90;
 
   const report = {
@@ -232,14 +248,14 @@ async function auditMapPage() {
       performance: perfScore,
       accessibility: a11yScore,
       bestPractices: bestPracticesScore,
-      seo: seoScore
+      seo: seoScore,
     },
     webVitals: {
       ttfb: `${timing.ttfb} ms`,
       firstPaint: `${timing.firstPaint} ms`,
       firstContentfulPaint: `${timing.firstContentfulPaint} ms`,
       domContentLoaded: `${timing.domContentLoaded} ms`,
-      completeLoad: `${timing.completeLoad} ms`
+      completeLoad: `${timing.completeLoad} ms`,
     },
     domAndMemory: {
       domNodeCount: timing.domNodeCount,
@@ -247,22 +263,22 @@ async function auditMapPage() {
       totalJSHeapMB: timing.memory?.totalJSHeapSize,
       jsEventListeners: metricMap['JSEventListeners'],
       layoutCount: metricMap['LayoutCount'],
-      recalcStyleCount: metricMap['RecalcStyleCount']
+      recalcStyleCount: metricMap['RecalcStyleCount'],
     },
     accessibility: a11yAudit,
     interactions: {
       omniSearchShortcutWorked: isSearchModalOpen,
-      zoomControlWorked: !!zoomInBtn
+      zoomControlWorked: !!zoomInBtn,
     },
     network: {
       totalRequests: networkRequests.length,
-      failedRequests: networkRequests.filter(r => r.status >= 400).length
+      failedRequests: networkRequests.filter((r) => r.status >= 400).length,
     },
     consoleDiagnostics: {
       totalMessages: consoleLogs.length,
-      errors: consoleLogs.filter(l => l.type === 'error').length,
-      warnings: consoleLogs.filter(l => l.type === 'warning').length
-    }
+      errors: consoleLogs.filter((l) => l.type === 'error').length,
+      warnings: consoleLogs.filter((l) => l.type === 'warning').length,
+    },
   };
 
   const reportPath = path.join(REPORT_DIR, 'map_performance_report.json');
@@ -281,7 +297,9 @@ async function auditMapPage() {
   console.log(`  🎨 First Contentful Paint:  ${report.webVitals.firstContentfulPaint}`);
   console.log(`  📦 DOM Content Loaded:      ${report.webVitals.domContentLoaded}`);
   console.log(`  🚀 Full Page Load:          ${report.webVitals.completeLoad}`);
-  console.log(`  🧠 JS Heap Memory:          ${report.domAndMemory.jsHeapUsedMB} MB / ${report.domAndMemory.totalJSHeapMB} MB`);
+  console.log(
+    `  🧠 JS Heap Memory:          ${report.domAndMemory.jsHeapUsedMB} MB / ${report.domAndMemory.totalJSHeapMB} MB`
+  );
   console.log(`  🌳 DOM Elements:            ${report.domAndMemory.domNodeCount} nodes`);
   console.log(`  🎯 Event Listeners:         ${report.domAndMemory.jsEventListeners}`);
   console.log('-------------------------------------------------------------');

@@ -47,11 +47,14 @@ export function getAdminApp(): App | null {
         adminApp = apps[0];
       } else {
         adminApp = initializeApp({
-          credential: applicationDefault()
+          credential: applicationDefault(),
         });
       }
     } catch (error) {
-      console.warn("Could not initialize Firebase Admin SDK. Please ensure GOOGLE_APPLICATION_CREDENTIALS are set.", error);
+      console.warn(
+        'Could not initialize Firebase Admin SDK. Please ensure GOOGLE_APPLICATION_CREDENTIALS are set.',
+        error
+      );
     }
   }
   return adminApp;
@@ -59,13 +62,13 @@ export function getAdminApp(): App | null {
 
 /**
  * Retrieves a Firestore database instance from the Firebase Admin SDK.
- * 
+ *
  * @returns A Firestore database instance from the initialized Admin app
  * @throws Error if Firebase Admin has not been initialized
  * @note This function depends on getAdminApp() being called first
  */
 export function getDb(): Firestore {
   const app = getAdminApp();
-  if (!app) throw new Error("Firebase Admin not initialized.");
+  if (!app) throw new Error('Firebase Admin not initialized.');
   return getFirestore(app);
 }

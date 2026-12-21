@@ -42,34 +42,33 @@
  *     the visual content from drifting apart).
  * ============================================================
  */
-import * as React from "react";
-import { Slot } from "@radix-ui/react-slot";
-import { cn } from "@/lib/utils";
+import * as React from 'react';
+import { Slot } from '@radix-ui/react-slot';
+import { cn } from '@/lib/utils';
 
-export interface IconButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   /** Rendered as the sole visual content, aria-hidden — the name comes from `label`. */
   icon: React.ComponentType<{ className?: string }>;
   /** Required accessible name, e.g. "Close dialog" or "Dismiss notification". */
   label: string;
-  size?: "sm" | "md" | "lg";
-  variant?: "ghost" | "surface";
+  size?: 'sm' | 'md' | 'lg';
+  variant?: 'ghost' | 'surface';
   asChild?: boolean;
 }
 
 const sizes = {
-  sm: "h-11 w-11", // 44px — never below the 2.5.8 floor even at the smallest step
-  md: "h-11 w-11",
-  lg: "h-12 w-12",
+  sm: 'h-11 w-11', // 44px — never below the 2.5.8 floor even at the smallest step
+  md: 'h-11 w-11',
+  lg: 'h-12 w-12',
 } as const;
 
-const iconSizes = { sm: "h-4 w-4", md: "h-5 w-5", lg: "h-6 w-6" } as const;
+const iconSizes = { sm: 'h-4 w-4', md: 'h-5 w-5', lg: 'h-6 w-6' } as const;
 
 const variants = {
   ghost:
-    "text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800",
+    'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800',
   surface:
-    "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700 dark:hover:text-surface-50",
+    'bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700 dark:hover:text-surface-50',
 } as const;
 
 const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
@@ -77,24 +76,24 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
     {
       icon: Icon,
       label,
-      size = "md",
-      variant = "ghost",
+      size = 'md',
+      variant = 'ghost',
       asChild = false,
-      className = "",
+      className = '',
       children,
       ...props
     },
     ref
   ) => {
-    const Comp = asChild ? Slot : "button";
+    const Comp = asChild ? Slot : 'button';
     return (
       <Comp
         ref={ref}
         aria-label={label}
         className={cn(
-          "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50",
-          "disabled:pointer-events-none disabled:opacity-50 active:scale-[0.97]",
+          'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50',
+          'disabled:pointer-events-none disabled:opacity-50 active:scale-[0.97]',
           sizes[size],
           variants[variant],
           className
@@ -104,12 +103,12 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         {asChild ? (
           children
         ) : (
-          <Icon className={cn(iconSizes[size], "pointer-events-none")} aria-hidden="true" />
+          <Icon className={cn(iconSizes[size], 'pointer-events-none')} aria-hidden="true" />
         )}
       </Comp>
     );
   }
 );
-IconButton.displayName = "IconButton";
+IconButton.displayName = 'IconButton';
 
 export { IconButton };

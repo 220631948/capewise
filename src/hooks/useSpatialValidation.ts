@@ -62,16 +62,16 @@ export function useSpatialValidation() {
     coordinateCount: 0,
     hasSelfIntersection: false,
     boundingBox: null,
-    isValidating: false
+    isValidating: false,
   });
 
   const validateGeometry = useCallback(async (geometry: any) => {
-    setValidationState(prev => ({ ...prev, isValidating: true }));
-    
+    setValidationState((prev) => ({ ...prev, isValidating: true }));
+
     try {
       // Simulate/Handle dynamic async safety checks
       const result = SpatialComputationService.validateGeometry(geometry);
-      
+
       setValidationState({
         isValid: result.isValid,
         errorReason: result.errorReason as string | null,
@@ -79,9 +79,9 @@ export function useSpatialValidation() {
         coordinateCount: result.coordinateCount as number,
         hasSelfIntersection: result.hasSelfIntersection,
         boundingBox: result.boundingBox as [number, number, number, number] | null,
-        isValidating: false
+        isValidating: false,
       });
-      
+
       return result;
     } catch (err: any) {
       const errorResult = {
@@ -90,14 +90,14 @@ export function useSpatialValidation() {
         geometryType: null,
         coordinateCount: 0,
         hasSelfIntersection: false,
-        boundingBox: null
+        boundingBox: null,
       };
-      
+
       setValidationState({
         ...errorResult,
-        isValidating: false
+        isValidating: false,
       });
-      
+
       return errorResult;
     }
   }, []);
@@ -110,13 +110,13 @@ export function useSpatialValidation() {
       coordinateCount: 0,
       hasSelfIntersection: false,
       boundingBox: null,
-      isValidating: false
+      isValidating: false,
     });
   }, []);
 
   return {
     ...validationState,
     validateGeometry,
-    resetValidation
+    resetValidation,
   };
 }

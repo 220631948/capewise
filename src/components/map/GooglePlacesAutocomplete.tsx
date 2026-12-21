@@ -57,11 +57,13 @@ interface GooglePlacesAutocompleteProps {
 export const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> = ({
   onSelect,
   className,
-  placeholder
+  placeholder,
 }) => {
   if (!warned && typeof window !== 'undefined') {
     warned = true;
-    console.warn('[DEPRECATED] GooglePlacesAutocomplete standalone is deprecated. Use OmniSearchPalette (mode:places) instead.');
+    console.warn(
+      '[DEPRECATED] GooglePlacesAutocomplete standalone is deprecated. Use OmniSearchPalette (mode:places) instead.'
+    );
   }
   // Delegate selection: OmniSearchPalette already handles Google Places with sessionToken + bias
   const handleSelectResult = (hit: any) => {

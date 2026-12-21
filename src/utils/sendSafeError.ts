@@ -18,8 +18,7 @@ import * as Sentry from '@sentry/react';
 
 /** Redact 5xx detail in production; 4xx messages are client-facing and pass through. */
 export function safeErrorMessage(err: unknown, status = 500): string {
-  const detail =
-    err instanceof Error ? err.message : String(err ?? '');
+  const detail = err instanceof Error ? err.message : String(err ?? '');
   if (status < 500) return detail || 'Request failed';
   if (typeof process !== 'undefined' && process.env.NODE_ENV === 'production') {
     return 'An internal server error occurred.';
@@ -32,13 +31,8 @@ export function safeErrorMessage(err: unknown, status = 500): string {
  * with a redacted, non-revealing body. Never lets raw err.message reach the
  * client in production.
  */
-export function sendSafeError(
-  res: Response,
-  err: unknown,
-  status = 500,
-): void {
-  const detail =
-    err instanceof Error ? err.message : String(err ?? '');
+export function sendSafeError(res: Response, err: unknown, status = 500): void {
+  const detail = err instanceof Error ? err.message : String(err ?? '');
   // eslint-disable-next-line no-console
   console.error('[SAFE_ERROR]', { status, detail });
   try {

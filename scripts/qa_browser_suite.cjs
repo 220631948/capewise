@@ -69,7 +69,7 @@ const ROUTES = [
   { path: '/sign-in', name: 'sign-in', role: 'public' },
   { path: '/sign-up', name: 'sign-up', role: 'public' },
   { path: '/sources', name: 'sources', role: 'public' },
-  
+
   // Standard User
   { path: '/app/map', name: 'map', role: 'standard_user' },
   { path: '/app/map3d', name: 'map3d', role: 'standard_user' },
@@ -85,7 +85,7 @@ const ROUTES = [
   { path: '/app/bookmarks', name: 'bookmarks', role: 'standard_user' },
   { path: '/app/watchlists', name: 'watchlists', role: 'standard_user' },
   { path: '/app/saved-maps', name: 'saved-maps', role: 'standard_user' },
-  
+
   // Tenant Admin
   { path: '/app/tenant-dashboard', name: 'tenant-dashboard', role: 'tenant_admin' },
   { path: '/app/team', name: 'team', role: 'tenant_admin' },
@@ -93,20 +93,20 @@ const ROUTES = [
   { path: '/app/permissions', name: 'permissions', role: 'tenant_admin' },
   { path: '/app/settings', name: 'settings', role: 'tenant_admin' },
   { path: '/app/data-status', name: 'data-status', role: 'tenant_admin' },
-  
+
   // Super Admin
   { path: '/admin-dashboard', name: 'admin-dashboard', role: 'super_admin' },
   { path: '/admin-tenants', name: 'admin-tenants', role: 'super_admin' },
   { path: '/admin-users', name: 'admin-users', role: 'super_admin' },
   { path: '/admin-roles', name: 'admin-roles', role: 'super_admin' },
-  { path: '/admin-impersonation-logs', name: 'admin-impersonation-logs', role: 'super_admin' }
+  { path: '/admin-impersonation-logs', name: 'admin-impersonation-logs', role: 'super_admin' },
 ];
 
 async function launchBrowser() {
   return await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 }
 
@@ -117,7 +117,7 @@ async function injectAuth(page, role = 'super_admin') {
       email: 'analyst@capewise.co.za',
       displayName: 'QA Principal Analyst',
       photoURL: null,
-      emailVerified: true
+      emailVerified: true,
     };
     const mockProfile = {
       uid: 'user_qa_suite_01',
@@ -127,7 +127,7 @@ async function injectAuth(page, role = 'super_admin') {
       tenantId: 'tenant_capewise_default',
       organizationName: 'CapeWise GIS Analytics',
       activeTenantId: 'tenant_capewise_default',
-      permissions: ['*']
+      permissions: ['*'],
     };
     localStorage.setItem('capewise_mock_user', JSON.stringify(mockUser));
     localStorage.setItem('capewise_mock_profile', JSON.stringify(mockProfile));
@@ -143,12 +143,12 @@ async function runSuite() {
     routesChecked: [],
     errorsFound: [],
     propertyJourneyPassed: false,
-    screenshots: []
+    screenshots: [],
   };
 
   try {
     const context = await browser.newContext({
-      viewport: VIEWPORTS.desktopStandard
+      viewport: VIEWPORTS.desktopStandard,
     });
     const page = await context.newPage();
 
@@ -168,7 +168,12 @@ async function runSuite() {
     });
 
     page.on('response', (res) => {
-      if (res.status() >= 400 && !res.url().includes('favicon') && !res.url().includes('.png') && !res.url().includes('.svg')) {
+      if (
+        res.status() >= 400 &&
+        !res.url().includes('favicon') &&
+        !res.url().includes('.png') &&
+        !res.url().includes('.svg')
+      ) {
         console.warn(`[Network HTTP ${res.status()}]`, res.url());
       }
     });
@@ -196,7 +201,7 @@ async function runSuite() {
           status: resp ? resp.status() : 200,
           title,
           screenshot: screenshotName,
-          passed: true
+          passed: true,
         });
         report.screenshots.push(screenshotName);
       } catch (err) {
@@ -206,7 +211,7 @@ async function runSuite() {
           name: r.name,
           status: 'error',
           error: err.message,
-          passed: false
+          passed: false,
         });
       }
     }
@@ -223,9 +228,11 @@ async function runSuite() {
 
     // Test Cmd+K / OmniSearch or Search Bar
     console.log('Testing OmniSearch / Property Search for "5 Retreat Road"...');
-    
+
     // Look for OmniSearch input or search button
-    const searchInputs = await page.$$('input[placeholder*="Search"], input[placeholder*="search"], input[type="search"]');
+    const searchInputs = await page.$$(
+      'input[placeholder*="Search"], input[placeholder*="search"], input[type="search"]'
+    );
     if (searchInputs.length > 0) {
       const searchInput = searchInputs[0];
       await searchInput.click();
@@ -237,7 +244,9 @@ async function runSuite() {
       report.screenshots.push('02_search_dropdown.png');
 
       // Click the first matching result if available
-      const results = await page.$$('[role="option"], button:has-text("Retreat"), div:has-text("5 Retreat Road")');
+      const results = await page.$$(
+        '[role="option"], button:has-text("Retreat"), div:has-text("5 Retreat Road")'
+      );
       if (results.length > 0) {
         await results[0].click();
         await page.waitForTimeout(2000);
@@ -253,7 +262,9 @@ async function runSuite() {
     console.log('Testing Right Detail Drawer tabs (Market, Zoning, Municipal Rates)...');
     const tabs = ['Market', 'Zoning', 'Municipal Rates', 'Analytics', 'Environmental'];
     for (const tabName of tabs) {
-      const tabButton = await page.$(`button:has-text("${tabName}"), [role="tab"]:has-text("${tabName}")`);
+      const tabButton = await page.$(
+        `button:has-text("${tabName}"), [role="tab"]:has-text("${tabName}")`
+      );
       if (tabButton) {
         try {
           await tabButton.click();
@@ -279,14 +290,13 @@ async function runSuite() {
 
     report.propertyJourneyPassed = true;
     console.log('\n✅ Primary Property Journey & Route Sweep Completed Successfully!');
-
   } catch (err) {
     console.error('❌ QA Suite encountered an error:', err);
     report.propertyJourneyPassed = false;
     report.fatalError = err.message;
   } finally {
     await browser.close();
-    
+
     // Save report artifact
     const reportPath = path.join(REPORTS_DIR, 'qa_run_report.json');
     fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));

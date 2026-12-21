@@ -109,7 +109,9 @@ export function isValidSealIdentifier(query: string): boolean {
  * - Shortcodes -> uppercase 'CW-XXXXXXXX'
  * - SHA-256 digests -> lowercase 64-char hex
  */
-export function normalizeSealIdentifier(query: string): { type: 'SHORT_CODE' | 'SHA256'; value: string } | null {
+export function normalizeSealIdentifier(
+  query: string
+): { type: 'SHORT_CODE' | 'SHA256'; value: string } | null {
   if (!isValidSealIdentifier(query)) return null;
   const clean = query.trim();
 
@@ -143,7 +145,8 @@ export function evaluateStatutoryCurrency(generatedAtIso?: string): StatutoryCur
     return {
       schemeCurrent: false,
       statutoryEffectiveDate: effectiveDate,
-      advisoryNotice: 'City of Cape Town Municipal Planning By-Law amended since report generation. Cryptographic byte integrity intact; verify current statutory provisions against latest scheme.',
+      advisoryNotice:
+        'City of Cape Town Municipal Planning By-Law amended since report generation. Cryptographic byte integrity intact; verify current statutory provisions against latest scheme.',
     };
   }
 
@@ -182,8 +185,7 @@ export function sanitizePublicVerification(
   if (options?.artifactSha256) {
     const cleanArtifactSha = options.artifactSha256.toLowerCase().trim();
     artifactVerified = Boolean(
-      record.pdfBinarySha256 &&
-      record.pdfBinarySha256.toLowerCase() === cleanArtifactSha
+      record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === cleanArtifactSha
     );
   } else if (verification.status === 'tampered') {
     artifactVerified = false;
@@ -192,12 +194,19 @@ export function sanitizePublicVerification(
   // stays undefined unless bytes were actually compared against pdfBinarySha256.
 
   const claims: DecoupledClaims = {
-    integrityClaim: verification.integrityClaim || (record.pdfBinarySha256
-      ? `SHA-256 of artefact digest (${record.pdfBinarySha256.slice(0, 16)}…) registered in CapeWise trust ledger`
-      : 'Metadata only: artifact bytes not registered'),
-    issuerAuthenticityClaim: verification.issuerAuthenticityClaim || 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
-    sourceTruthClaim: verification.sourceTruthClaim || 'Data sourced from City of Cape Town DMS 2015 and GV2025 General Valuation Roll',
-    professionalApprovalClaim: verification.professionalApprovalClaim || 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).',
+    integrityClaim:
+      verification.integrityClaim ||
+      (record.pdfBinarySha256
+        ? `SHA-256 of artefact digest (${record.pdfBinarySha256.slice(0, 16)}…) registered in CapeWise trust ledger`
+        : 'Metadata only: artifact bytes not registered'),
+    issuerAuthenticityClaim:
+      verification.issuerAuthenticityClaim || 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+    sourceTruthClaim:
+      verification.sourceTruthClaim ||
+      'Data sourced from City of Cape Town DMS 2015 and GV2025 General Valuation Roll',
+    professionalApprovalClaim:
+      verification.professionalApprovalClaim ||
+      'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).',
   };
 
   return {
@@ -212,7 +221,9 @@ export function sanitizePublicVerification(
     coordinates: record.coordinates,
     generatedAt: record.generatedAt,
     verifiedAt: verification.verifiedAt || new Date().toISOString(),
-    attestationText: verification.attestationText || 'Cryptographically verified against the CapeWise immutable trust ledger',
+    attestationText:
+      verification.attestationText ||
+      'Cryptographically verified against the CapeWise immutable trust ledger',
     profileType,
     artifactVerified,
     claims,
@@ -262,19 +273,24 @@ export async function handleReportVerification(
         verifiedAt: new Date().toISOString(),
         attestationText: 'Digest or shortcode not registered in CapeWise cryptographic registry.',
         code: 'SEAL_NOT_FOUND',
-        guidance: 'Check that the shortcode matches the document footer or request an authoritative export from the issuer.',
+        guidance:
+          'Check that the shortcode matches the document footer or request an authoritative export from the issuer.',
       });
       return;
     }
 
     // Check if client provided artifactSha256 query parameter
-    const queryArtifactSha = req.query.artifactSha256 ? String(req.query.artifactSha256).trim() : undefined;
+    const queryArtifactSha = req.query.artifactSha256
+      ? String(req.query.artifactSha256).trim()
+      : undefined;
     let verification: PublicVerificationResult;
 
     if (queryArtifactSha && queryArtifactSha.length === 64) {
       // Evaluate artifact SHA query directly
       const cleanSha = queryArtifactSha.toLowerCase();
-      const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === cleanSha);
+      const matches = Boolean(
+        record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === cleanSha
+      );
       verification = {
         status: matches ? 'verified' : 'tampered',
         sealId: record.id,
@@ -411,7 +427,9 @@ export async function handleArtifactVerification(
       return;
     }
 
-    const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === artifactDigest);
+    const matches = Boolean(
+      record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === artifactDigest
+    );
 
     const verification: PublicVerificationResult = {
       status: matches ? 'verified' : 'tampered',

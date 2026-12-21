@@ -67,20 +67,20 @@ export type {
   LngLatTuple,
   LatLng,
   ProjectedXY,
-  
+
   // Parcel data structures
   ParcelProperties,
   ParcelData,
-  
+
   // Valuation structures
   MunicipalValuationBand,
   ValuationMatrixResult,
   ComparablePropertySale,
   ComparableMatch,
-  
+
   // Validation
   SpatialValidationResult,
-  
+
   // Basemap
   UnifiedBaseStyle,
 } from './spatial';
@@ -89,24 +89,24 @@ export type {
   // Branded IDs
   ParcelId,
   ErfId,
-  
+
   // GeoPoint
   GeoPoint,
-  
+
   // Parcel records
   ParcelRecord,
   ParcelRecordProvenance,
-  
+
   // Map state
   MapViewState,
   MapViewViewport,
   FlatMapViewState,
-  
+
   // Selection and buffer
   FeatureSelection,
   BufferState,
   SelectionSource,
-  
+
   // Layer definitions
   LayerDefinition,
   LayerCategory,
@@ -135,25 +135,25 @@ export type {
   MapLayerVisibility,
   MapLayerType,
   MapLayer,
-  
+
   // Feature and geometry
   FeatureGeometry,
   FeatureProperties,
   Feature,
   Parcel,
-  
+
   // Spatial selection
   SpatialSelectionSource,
   SpatialSelection,
-  
+
   // Buffer analysis
   BufferUnit,
   BufferParams,
-  
+
   // Spatial operations
   SpatialOperation,
   SpatialQuery,
-  
+
   // Attribute table
   AttributeColumnType,
   AttributeTableColumn,
@@ -163,19 +163,11 @@ export type {
 // PROPERTY TYPES — Re-exports and extensions
 // ============================================================
 
-export type {
-  PropertyDetail,
-} from './capewise';
+export type { PropertyDetail } from './capewise';
 
-export type {
-  PropertyData,
-} from './property';
+export type { PropertyData } from './property';
 
-export type {
-  ValuationResult,
-  ComparableSale,
-  ConfidenceCategory,
-} from './valuation';
+export type { ValuationResult, ComparableSale, ConfidenceCategory } from './valuation';
 
 // Import ConfidenceCategory for use in PropertyValuation
 import type { ConfidenceCategory } from './valuation';
@@ -187,24 +179,24 @@ import type { ConfidenceCategory } from './valuation';
 export interface PropertyValuation {
   /** Input valuation amount (ZAR) */
   valuationZar: number;
-  
+
   /** Calculated valuation score (0-100) */
   score: number;
-  
+
   /** Scoring factors breakdown */
   factors: {
-    comparableSales: number;       // Weight from comparable sales
-    marketTrends: number;          // Weight from market trends
-    propertyCondition: number;     // Weight from property condition
-    locationQuality: number;       // Weight from location factors
+    comparableSales: number; // Weight from comparable sales
+    marketTrends: number; // Weight from market trends
+    propertyCondition: number; // Weight from property condition
+    locationQuality: number; // Weight from location factors
   };
-  
+
   /** Confidence level */
   confidence: ConfidenceCategory;
-  
+
   /** Valuation date */
   valuationDate: string;
-  
+
   /** Valuation method */
   method: 'AVM' | 'ComparableSales' | 'Municipal' | 'Manual';
 }
@@ -216,21 +208,21 @@ export interface PropertyValuation {
 export interface Zoning {
   /** Zoning code (e.g., 'SR1', 'GB1', 'MU') */
   code: string;
-  
+
   /** Zoning name (e.g., 'Single Residential 1') */
   name: string;
-  
+
   /** Zoning description */
   description: string;
-  
+
   /** Zoning constraints and allowances */
   constraints: {
-    maxCoverage?: number;          // Maximum coverage ratio (0-1)
-    maxHeight?: number;            // Maximum building height (meters)
-    maxFAR?: number;               // Maximum Floor Area Ratio
-    minSetback?: number;           // Minimum setback distance (meters)
-    allowedUses?: string[];        // Permitted land uses
-    restrictedUses?: string[];     // Prohibited land uses
+    maxCoverage?: number; // Maximum coverage ratio (0-1)
+    maxHeight?: number; // Maximum building height (meters)
+    maxFAR?: number; // Maximum Floor Area Ratio
+    minSetback?: number; // Minimum setback distance (meters)
+    allowedUses?: string[]; // Permitted land uses
+    restrictedUses?: string[]; // Prohibited land uses
   };
 }
 
@@ -240,11 +232,7 @@ export interface Zoning {
 
 import type { DealStage, DealRecord, DealPriority } from './domain';
 
-export type {
-  DealStage,
-  DealRecord,
-  DealPriority,
-};
+export type { DealStage, DealRecord, DealPriority };
 
 export {
   DEAL_STAGES_ORDERED,
@@ -270,7 +258,7 @@ export interface DealPipeline {
     averageValue: number;
     averageDuration?: number;
   }>;
-  
+
   /** Total pipeline metrics */
   totals: {
     count: number;
@@ -278,9 +266,9 @@ export interface DealPipeline {
     averageValue: number;
     closedCount: number;
     closedValue: number;
-    winRate: number;               // Percentage (0-100)
+    winRate: number; // Percentage (0-100)
   };
-  
+
   /** Last updated timestamp */
   lastUpdated: string;
 }
@@ -289,11 +277,6 @@ export interface DealPipeline {
 // SEARCH TYPES — Re-exports from capewise.ts
 // ============================================================
 
-export type {
-  SearchResultType,
-  SearchResult,
-} from './capewise';
+export type { SearchResultType, SearchResult } from './capewise';
 
-export {
-  SearchProvider,
-} from './capewise';
+export { SearchProvider } from './capewise';

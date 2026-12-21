@@ -29,13 +29,15 @@ import type { SuburbListItem } from '@/types/suburb';
 function cbdPolygon(): GeoJSON.Polygon {
   return {
     type: 'Polygon',
-    coordinates: [[
-      [18.41, -33.93],
-      [18.42, -33.93],
-      [18.42, -33.92],
-      [18.41, -33.92],
-      [18.41, -33.93],
-    ]],
+    coordinates: [
+      [
+        [18.41, -33.93],
+        [18.42, -33.93],
+        [18.42, -33.92],
+        [18.41, -33.92],
+        [18.41, -33.93],
+      ],
+    ],
   };
 }
 
@@ -74,7 +76,7 @@ describe('SuburbChoroplethLayer geometry guard', () => {
   test('renders a suburb that carries polygon geometry', () => {
     const features = renderableFeatures(
       [row({ suburb: 'Cape Town CBD', geometry: cbdPolygon() })],
-      metric,
+      metric
     );
     assert.strictEqual(features.length, 1);
     assert.strictEqual(features[0].properties.suburb, 'Cape Town CBD');
@@ -82,11 +84,8 @@ describe('SuburbChoroplethLayer geometry guard', () => {
 
   test('no emitted feature sits at [0, 0]', () => {
     const features = renderableFeatures(
-      [
-        row({ suburb: 'With Polygon', geometry: cbdPolygon() }),
-        row({ suburb: 'Without Polygon' }),
-      ],
-      metric,
+      [row({ suburb: 'With Polygon', geometry: cbdPolygon() }), row({ suburb: 'Without Polygon' })],
+      metric
     );
     for (const f of features) {
       const [lng, lat] = f.geometry.coordinates[0][0];
@@ -97,7 +96,7 @@ describe('SuburbChoroplethLayer geometry guard', () => {
   test('a suburb whose metric is null is not rendered', () => {
     const features = renderableFeatures(
       [row({ suburb: 'No Data', medianValueZar: null, geometry: cbdPolygon() })],
-      metric,
+      metric
     );
     assert.strictEqual(features.length, 0);
   });

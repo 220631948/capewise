@@ -78,9 +78,15 @@ export const CAPE_TOWN_BBOX = {
 };
 
 export function isValidLngLat(lng: number, lat: number): boolean {
-  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) return false;
+  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat))
+    return false;
   if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) return false;
-  return lng >= CAPE_TOWN_BBOX.minLng && lng <= CAPE_TOWN_BBOX.maxLng && lat >= CAPE_TOWN_BBOX.minLat && lat <= CAPE_TOWN_BBOX.maxLat;
+  return (
+    lng >= CAPE_TOWN_BBOX.minLng &&
+    lng <= CAPE_TOWN_BBOX.maxLng &&
+    lat >= CAPE_TOWN_BBOX.minLat &&
+    lat <= CAPE_TOWN_BBOX.maxLat
+  );
 }
 
 export function arePolygonCoordinatesValid(coords: unknown): boolean {
@@ -119,7 +125,8 @@ export function handleWorkerMessage(
           const lng = rec.center?.lng ?? rec.lng;
           const lat = rec.center?.lat ?? rec.lat;
 
-          const centerValid = typeof lng === 'number' && typeof lat === 'number' && isValidLngLat(lng, lat);
+          const centerValid =
+            typeof lng === 'number' && typeof lat === 'number' && isValidLngLat(lng, lat);
           const geomValid = arePolygonCoordinatesValid(rec.coordinates);
 
           if (centerValid && geomValid) {
@@ -152,10 +159,15 @@ export function handleWorkerMessage(
 
       case 'VALIDATE_RECORDS': {
         const { records } = data.payload;
-        const validated = records.filter(r => {
+        const validated = records.filter((r) => {
           const lng = r.center?.lng ?? r.lng;
           const lat = r.center?.lat ?? r.lat;
-          return typeof lng === 'number' && typeof lat === 'number' && isValidLngLat(lng, lat) && arePolygonCoordinatesValid(r.coordinates);
+          return (
+            typeof lng === 'number' &&
+            typeof lat === 'number' &&
+            isValidLngLat(lng, lat) &&
+            arePolygonCoordinatesValid(r.coordinates)
+          );
         });
 
         post({
@@ -174,7 +186,8 @@ export function handleWorkerMessage(
         });
     }
   } catch (error: unknown) {
-    const errorMsg = error instanceof Error ? error.message : 'Worker error occurred during cadastre hydration';
+    const errorMsg =
+      error instanceof Error ? error.message : 'Worker error occurred during cadastre hydration';
     post({
       type: 'ERROR',
       error: errorMsg,

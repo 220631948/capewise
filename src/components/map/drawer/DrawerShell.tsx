@@ -91,7 +91,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
     <div
       className={cn(
         'relative w-full min-w-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl flex flex-col h-full outline-none overflow-hidden',
-        className,
+        className
       )}
     >
       {/* Mobile Top Drag Indicator */}

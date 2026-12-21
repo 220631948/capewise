@@ -25,43 +25,46 @@
  *   - Verify renderToString compatibility (no window/document).
  * ============================================================
  */
-import React from "react";
-import { renderToString } from "react-dom/server";
-import assert from "node:assert/strict";
-import test from "node:test";
-import MapShell from "../MapShell";
+import React from 'react';
+import { renderToString } from 'react-dom/server';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import MapShell from '../MapShell';
 
-test("MapShell renders page title (sr-only)", () => {
+test('MapShell renders page title (sr-only)', () => {
   const html = renderToString(React.createElement(MapShell));
-  assert.ok(html.includes("sr-only"), "should render sr-only title class");
-  assert.ok(html.includes("CapeWise Interactive Spatial Intelligence Map"), "should render page title");
+  assert.ok(html.includes('sr-only'), 'should render sr-only title class');
+  assert.ok(
+    html.includes('CapeWise Interactive Spatial Intelligence Map'),
+    'should render page title'
+  );
 });
 
-test("MapShell renders map placeholder div", () => {
+test('MapShell renders map placeholder div', () => {
   const html = renderToString(React.createElement(MapShell));
-  assert.ok(html.includes("map-canvas-placeholder"), "should render map placeholder");
-  assert.ok(html.includes("Initializing GIS canvas"), "should render initializing text");
+  assert.ok(html.includes('map-canvas-placeholder'), 'should render map placeholder');
+  assert.ok(html.includes('Initializing GIS canvas'), 'should render initializing text');
 });
 
-test("MapShell renders LCP-critical text content", () => {
+test('MapShell renders LCP-critical text content', () => {
   const html = renderToString(React.createElement(MapShell));
-  assert.ok(html.includes("15-minute accessibility isochrones"), "should render LCP text");
-  assert.ok(html.includes("statutory catchment floodlines"), "should render floodlines text");
-  assert.ok(html.includes("municipal C3 maintenance hotspots"), "should render hotspots text");
+  assert.ok(html.includes('15-minute accessibility isochrones'), 'should render LCP text');
+  assert.ok(html.includes('statutory catchment floodlines'), 'should render floodlines text');
+  assert.ok(html.includes('municipal C3 maintenance hotspots'), 'should render hotspots text');
 });
 
-test("MapShell does not reference browser globals or maplibre", () => {
+test('MapShell does not reference browser globals or maplibre', () => {
   const source = React.createElement(MapShell).type.toString();
-  assert.ok(!source.includes("window"), "should not reference window");
-  assert.ok(!source.includes("document"), "should not reference document");
-  assert.ok(!source.includes("localStorage"), "should not reference localStorage");
-  assert.ok(!source.includes("maplibre"), "should not reference maplibre");
-  assert.ok(!source.includes("react-map-gl"), "should not reference react-map-gl");
+  assert.ok(!source.includes('window'), 'should not reference window');
+  assert.ok(!source.includes('document'), 'should not reference document');
+  assert.ok(!source.includes('localStorage'), 'should not reference localStorage');
+  assert.ok(!source.includes('maplibre'), 'should not reference maplibre');
+  assert.ok(!source.includes('react-map-gl'), 'should not reference react-map-gl');
 });
 
-test("MapShell renderToString produces valid HTML structure", () => {
+test('MapShell renderToString produces valid HTML structure', () => {
   const html = renderToString(React.createElement(MapShell));
-  assert.ok(html.startsWith("<div"), "should start with div element");
-  assert.ok(html.includes("id=\"app-root-container\""), "should have root container id");
-  assert.ok(html.includes("role=\"region\""), "should have region role");
+  assert.ok(html.startsWith('<div'), 'should start with div element');
+  assert.ok(html.includes('id="app-root-container"'), 'should have root container id');
+  assert.ok(html.includes('role="region"'), 'should have region role');
 });

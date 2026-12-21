@@ -63,7 +63,12 @@ export interface IdTokenSupplier {
 
 export interface StorageProvider {
   readonly id: StorageProviderId;
-  upload(uid: string, file: File, namespace: string, opts?: IdTokenSupplier): Promise<StorageUploadResult>;
+  upload(
+    uid: string,
+    file: File,
+    namespace: string,
+    opts?: IdTokenSupplier
+  ): Promise<StorageUploadResult>;
   getDownloadUrl(pathOrUrl: string, opts?: IdTokenSupplier): Promise<string | null>;
   delete(pathOrUrl: string, opts?: IdTokenSupplier): Promise<void>;
 }
@@ -84,6 +89,7 @@ export function buildUserBlobPath(uid: string, namespace: string, fileName: stri
 }
 
 export function resolveStorageProviderId(): StorageProviderId {
-  const raw = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_STORAGE_PROVIDER;
+  const raw = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    ?.VITE_STORAGE_PROVIDER;
   return raw === 'azure' ? 'azure' : 'firebase';
 }

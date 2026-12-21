@@ -96,7 +96,10 @@ test('gemini parseQuery requires a query string', async () => {
 });
 
 test('gemini parseQuery rejects a query longer than 2000 chars', async () => {
-  const res = await post('/api/gemini', { action: 'parseQuery', payload: { query: 'x'.repeat(2001) } });
+  const res = await post('/api/gemini', {
+    action: 'parseQuery',
+    payload: { query: 'x'.repeat(2001) },
+  });
   assert.equal(res.status, 400);
   assert.deepEqual(await res.json(), { error: 'Query required as string <= 2000 chars.' });
 });
@@ -104,17 +107,27 @@ test('gemini parseQuery rejects a query longer than 2000 chars', async () => {
 test('gemini chat requires an ID token', async () => {
   const res = await post('/api/gemini', { action: 'chat', payload: { message: 'hello' } });
   assert.equal(res.status, 401);
-  assert.deepEqual(await res.json(), { error: 'Unauthorized: Missing ID token for Gemini chat/insights.' });
+  assert.deepEqual(await res.json(), {
+    error: 'Unauthorized: Missing ID token for Gemini chat/insights.',
+  });
 });
 
 test('gemini chat rejects an invalid ID token', async () => {
-  const res = await post('/api/gemini', { action: 'chat', payload: { message: 'hello' } }, 'bad-token');
+  const res = await post(
+    '/api/gemini',
+    { action: 'chat', payload: { message: 'hello' } },
+    'bad-token'
+  );
   assert.equal(res.status, 401);
   assert.deepEqual(await res.json(), { error: 'Invalid or expired ID token.' });
 });
 
 test('gemini chat falls back when the server key is absent', async () => {
-  const res = await post('/api/gemini', { action: 'chat', payload: { message: 'hello' } }, 'valid-token');
+  const res = await post(
+    '/api/gemini',
+    { action: 'chat', payload: { message: 'hello' } },
+    'valid-token'
+  );
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), {
     text: null,
@@ -126,7 +139,13 @@ test('gemini chat falls back when the server key is absent', async () => {
 test('gemini areaSummary uses the deterministic template without a key', async () => {
   const res = await post('/api/gemini', {
     action: 'areaSummary',
-    payload: { evidencePacket: { parcel: { erfNumber: '1042', suburb: 'Retreat' }, zoning: { code: 'SR1' }, evidenceHash: 'abc123' } },
+    payload: {
+      evidencePacket: {
+        parcel: { erfNumber: '1042', suburb: 'Retreat' },
+        zoning: { code: 'SR1' },
+        evidenceHash: 'abc123',
+      },
+    },
   });
   assert.equal(res.status, 200);
   const json: any = await res.json();
@@ -168,7 +187,9 @@ test('spatial-analyze validates userPrompt before any model call', async () => {
   try {
     const res = await post('/api/spatial-analyze', { userPrompt: '   ' });
     assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), { error: 'Invalid payload: userPrompt is required as a non-empty string' });
+    assert.deepEqual(await res.json(), {
+      error: 'Invalid payload: userPrompt is required as a non-empty string',
+    });
   } finally {
     delete process.env.GEMINI_API_KEY;
   }

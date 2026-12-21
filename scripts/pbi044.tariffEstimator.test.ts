@@ -47,7 +47,10 @@ describe('PBI-044 AC-044-01: Property rates equal coctFY2025() exactly', () => {
 
   it('coctFY2025(1000000, "Single Residential 1") returns positive monthly rates', () => {
     assert.ok(expected.monthlyPropertyRatesZar > 0, 'monthlyPropertyRatesZar must be positive');
-    assert.ok(Number.isFinite(expected.monthlyPropertyRatesZar), 'monthlyPropertyRatesZar must be finite');
+    assert.ok(
+      Number.isFinite(expected.monthlyPropertyRatesZar),
+      'monthlyPropertyRatesZar must be finite'
+    );
   });
 
   it('monthlyPropertyRatesZar follows computeValuationMatrix: R300k exclusion, then band rebate', () => {
@@ -124,10 +127,7 @@ describe('PBI-044 AC-044-03: Rebate derived canonically', () => {
 
   it('expected exemptValueZar for R1 000 000 residential is positive', () => {
     assert.ok(expected.exemptValueZar > 0, 'exemptValueZar must be positive for R1M residential');
-    assert.ok(
-      Number.isFinite(expected.exemptValueZar),
-      'exemptValueZar must be finite'
-    );
+    assert.ok(Number.isFinite(expected.exemptValueZar), 'exemptValueZar must be finite');
   });
 });
 
@@ -138,14 +138,18 @@ describe('PBI-044 AC-044-03: Rebate derived canonically', () => {
 describe('PBI-044 AC-044-04: VAT reconciliation display', () => {
   it('component renders ex-VAT municipal bill component', () => {
     assert.ok(
-      COMPONENT_SRC.includes('ex-VAT') || COMPONENT_SRC.includes('exVAT') || COMPONENT_SRC.includes('ex_vat'),
+      COMPONENT_SRC.includes('ex-VAT') ||
+        COMPONENT_SRC.includes('exVAT') ||
+        COMPONENT_SRC.includes('ex_vat'),
       'component must render ex-VAT component'
     );
   });
 
   it('component renders incl-VAT municipal bill component', () => {
     assert.ok(
-      COMPONENT_SRC.includes('incl-VAT') || COMPONENT_SRC.includes('inclVAT') || COMPONENT_SRC.includes('incl_vat'),
+      COMPONENT_SRC.includes('incl-VAT') ||
+        COMPONENT_SRC.includes('inclVAT') ||
+        COMPONENT_SRC.includes('incl_vat'),
       'component must render incl-VAT component'
     );
   });
@@ -167,7 +171,11 @@ describe('PBI-044 AC-044-05: VAT discrepancy flagged', () => {
     const r = reconcileVat(1000);
     assert.strictEqual(r.computedInclVatZar, 1150);
     assert.strictEqual(r.publishedInclVatZar, null);
-    assert.strictEqual(r.hasDiscrepancy, false, 'no published bill means nothing to reconcile against');
+    assert.strictEqual(
+      r.hasDiscrepancy,
+      false,
+      'no published bill means nothing to reconcile against'
+    );
   });
 
   it('flags a discrepancy when a published bill differs from ex-VAT × 1.15', () => {
@@ -208,7 +216,9 @@ describe('PBI-044 AC-044-06: Electricity constants in dated tariff source', () =
 
   it('COCT_TARIFF_CONFIG still contains non-electricity utilities (water, sanitation, refuse)', () => {
     assert.ok(
-      COMPONENT_SRC.includes('water') && COMPONENT_SRC.includes('sanitation') && COMPONENT_SRC.includes('refuse'),
+      COMPONENT_SRC.includes('water') &&
+        COMPONENT_SRC.includes('sanitation') &&
+        COMPONENT_SRC.includes('refuse'),
       'component must retain water, sanitation, refuse constants'
     );
   });

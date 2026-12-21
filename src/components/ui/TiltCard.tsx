@@ -36,9 +36,16 @@
  *   - Never animate tilt for reduced-motion users; render static card instead
  * ============================================================
  */
-import React, { useRef } from "react";
-import { motion, useMotionValue, useSpring, useTransform, useMotionTemplate, useReducedMotion } from "motion/react";
-import { cn } from "@/lib/utils";
+import React, { useRef } from 'react';
+import {
+  motion,
+  useMotionValue,
+  useSpring,
+  useTransform,
+  useMotionTemplate,
+  useReducedMotion,
+} from 'motion/react';
+import { cn } from '@/lib/utils';
 
 interface TiltCardProps {
   children: React.ReactNode;
@@ -58,12 +65,12 @@ export const TiltCard = ({ children, className, depth = 1000, glare = true }: Ti
   const mouseXSpring = useSpring(x, { stiffness: 300, damping: 30 });
   const mouseYSpring = useSpring(y, { stiffness: 300, damping: 30 });
 
-  const rotateX = useTransform(mouseYSpring, [-0.5, 0.5], ["10deg", "-10deg"]);
-  const rotateY = useTransform(mouseXSpring, [-0.5, 0.5], ["-10deg", "10deg"]);
+  const rotateX = useTransform(mouseYSpring, [-0.5, 0.5], ['10deg', '-10deg']);
+  const rotateY = useTransform(mouseXSpring, [-0.5, 0.5], ['-10deg', '10deg']);
 
   const glareX = useTransform(mouseXSpring, [-0.5, 0.5], [0, 100]);
   const glareY = useTransform(mouseYSpring, [-0.5, 0.5], [0, 100]);
-  
+
   const bgGradient = useMotionTemplate`radial-gradient(circle at ${glareX}% ${glareY}%, rgba(255,255,255,0.15) 0%, transparent 60%)`;
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -72,13 +79,13 @@ export const TiltCard = ({ children, className, depth = 1000, glare = true }: Ti
     const rect = ref.current.getBoundingClientRect();
     const width = rect.width;
     const height = rect.height;
-    
+
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
 
     const xPct = mouseX / width - 0.5;
     const yPct = mouseY / height - 0.5;
-    
+
     x.set(xPct);
     y.set(yPct);
   };
@@ -101,13 +108,13 @@ export const TiltCard = ({ children, className, depth = 1000, glare = true }: Ti
       style={{
         perspective: depth,
       }}
-      className={cn("relative group", className)}
+      className={cn('relative group', className)}
     >
       <motion.div
         style={{
-          rotateX: shouldReduceMotion ? "0deg" : rotateX,
-          rotateY: shouldReduceMotion ? "0deg" : rotateY,
-          transformStyle: "preserve-3d",
+          rotateX: shouldReduceMotion ? '0deg' : rotateX,
+          rotateY: shouldReduceMotion ? '0deg' : rotateY,
+          transformStyle: 'preserve-3d',
         }}
         className="w-full h-full relative rounded-[inherit]"
       >

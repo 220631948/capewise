@@ -63,30 +63,25 @@
 
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { 
-  Layers, 
-  Search, 
-  SlidersHorizontal, 
-  Bookmark, 
-  FolderKanban, 
-  LayoutDashboard, 
-  Building2, 
-  Scale, 
-  Library, 
-  ChevronLeft, 
+import {
+  Layers,
+  Search,
+  SlidersHorizontal,
+  Bookmark,
+  FolderKanban,
+  LayoutDashboard,
+  Building2,
+  Scale,
+  Library,
+  ChevronLeft,
   ChevronRight,
   Compass,
-  X
+  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type LeftDiscoveryTool = 
-  | 'layers' 
-  | 'search' 
-  | 'filters' 
-  | 'bookmarks' 
-  | 'projects' 
-  | 'history';
+export type LeftDiscoveryTool =
+  'layers' | 'search' | 'filters' | 'bookmarks' | 'projects' | 'history';
 
 export interface LeftDiscoveryRailProps {
   /** Content for the layers panel (Property Intelligence / active layers) */
@@ -164,8 +159,8 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                 Universal search lives in the command palette.
               </p>
               <p className="text-xs text-surface-600 dark:text-surface-400">
-                Press ⌘K (Ctrl+K) or use the top search bar for addresses,
-                erven, places, AI queries, and layer filtering.
+                Press ⌘K (Ctrl+K) or use the top search bar for addresses, erven, places, AI
+                queries, and layer filtering.
               </p>
             </div>
           )
@@ -182,8 +177,8 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                 No project drawings yet.
               </p>
               <p className="text-xs text-surface-600 dark:text-surface-400">
-                Use the Draw tools on the map toolbar to create parcels,
-                buffers, and annotations for your projects.
+                Use the Draw tools on the map toolbar to create parcels, buffers, and annotations
+                for your projects.
               </p>
             </div>
           )
@@ -213,7 +208,12 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   };
 
   return (
-    <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900 select-none', className)}>
+    <div
+      className={cn(
+        'flex h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900 select-none',
+        className
+      )}
+    >
       {/* 48px Ultra-Slim Discovery Rail */}
       <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shrink-0 z-[var(--z-rail,30)] text-surface-900 dark:text-surface-100">
         {/* Top: Logo & Tool Switchers */}
@@ -393,7 +393,11 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label={isExpanded ? 'Collapse Discovery Panel' : 'Expand Discovery Panel'}
             className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
           >
-            {isExpanded ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
+            {isExpanded ? (
+              <ChevronLeft className="w-5 h-5" />
+            ) : (
+              <ChevronRight className="w-5 h-5" />
+            )}
           </button>
         </div>
       </div>

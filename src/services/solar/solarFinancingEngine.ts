@@ -69,9 +69,14 @@ export class SolarFinancingEngine {
       30,
       Math.max(1, input.systemLifespanYears ?? SolarFinancingEngine.DEFAULT_LIFESPAN_YEARS)
     );
-    const discountRate = (input.discountRatePercent ?? SolarFinancingEngine.DEFAULT_DISCOUNT_RATE_PERCENT) / 100;
-    const escalationRate = (input.annualTariffEscalationPercent ?? SolarFinancingEngine.DEFAULT_TARIFF_ESCALATION_PERCENT) / 100;
-    const degradationRate = (input.annualPvDegradationPercent ?? SolarFinancingEngine.DEFAULT_PV_DEGRADATION_PERCENT) / 100;
+    const discountRate =
+      (input.discountRatePercent ?? SolarFinancingEngine.DEFAULT_DISCOUNT_RATE_PERCENT) / 100;
+    const escalationRate =
+      (input.annualTariffEscalationPercent ??
+        SolarFinancingEngine.DEFAULT_TARIFF_ESCALATION_PERCENT) / 100;
+    const degradationRate =
+      (input.annualPvDegradationPercent ?? SolarFinancingEngine.DEFAULT_PV_DEGRADATION_PERCENT) /
+      100;
     const annualOpex =
       input.annualOpexZar !== undefined
         ? Math.max(0, input.annualOpexZar)
@@ -117,8 +122,15 @@ export class SolarFinancingEngine {
 
     const netPresentValueZar = Number(cumulativeDiscountedCashFlow.toFixed(2));
     const simplePaybackYears = SolarFinancingEngine.calculatePaybackPeriod(capex, cashFlows, false);
-    const discountedPaybackYears = SolarFinancingEngine.calculatePaybackPeriod(capex, cashFlows, true);
-    const internalRateOfReturnPercent = SolarFinancingEngine.calculateInternalRateOfReturn(capex, cashFlows);
+    const discountedPaybackYears = SolarFinancingEngine.calculatePaybackPeriod(
+      capex,
+      cashFlows,
+      true
+    );
+    const internalRateOfReturnPercent = SolarFinancingEngine.calculateInternalRateOfReturn(
+      capex,
+      cashFlows
+    );
 
     const totalLifetimeNetBenefitZar = Number(
       (cashFlows.reduce((acc, c) => acc + c.netCashFlowZar, 0) - capex).toFixed(2)
@@ -170,7 +182,7 @@ export class SolarFinancingEngine {
         }
         // Fraction of current year required to reach break-even
         const fraction = -priorCumulative / flow;
-        const payback = (item.year - 1) + Math.min(1, Math.max(0, fraction));
+        const payback = item.year - 1 + Math.min(1, Math.max(0, fraction));
         return Number(payback.toFixed(2));
       }
     }
@@ -197,7 +209,7 @@ export class SolarFinancingEngine {
       return null;
     }
 
-    let rate = 0.10; // Initial guess 10%
+    let rate = 0.1; // Initial guess 10%
     const maxIterations = 100;
     const tolerance = 1e-5;
 
@@ -243,7 +255,8 @@ export class SolarFinancingEngine {
   public static runSensitivityAnalysis(input: SolarFinancingInput): FinancingSensitivityAnalysis {
     const baseMetrics = SolarFinancingEngine.calculateFinancingMetrics(input);
 
-    const baseEscalation = input.annualTariffEscalationPercent ?? SolarFinancingEngine.DEFAULT_TARIFF_ESCALATION_PERCENT;
+    const baseEscalation =
+      input.annualTariffEscalationPercent ?? SolarFinancingEngine.DEFAULT_TARIFF_ESCALATION_PERCENT;
     const escalationVariations = [
       Math.max(0, baseEscalation - 2.0),
       baseEscalation,

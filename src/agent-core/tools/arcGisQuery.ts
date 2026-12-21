@@ -64,17 +64,13 @@ export const COCT_FEATURE_ENDPOINTS = {
 function assertValidCenter(lngLat: LngLat): void {
   const [lng, lat] = lngLat;
   if (lng === 0 && lat === 0) {
-    throw new Error(
-      'Null-Island guardrail: refusing to run spatial analysis centered on [0,0]'
-    );
+    throw new Error('Null-Island guardrail: refusing to run spatial analysis centered on [0,0]');
   }
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
     throw new Error('center must contain finite numbers');
   }
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    throw new Error(
-      `center out of range: lng ${lng} ([-180,180]), lat ${lat} ([-90,90])`
-    );
+    throw new Error(`center out of range: lng ${lng} ([-180,180]), lat ${lat} ([-90,90])`);
   }
 }
 
@@ -111,10 +107,7 @@ export async function queryFeatureServer(
   query.set('outSR', '4326');
   query.set('inSR', '4326');
   query.set('outFields', params.outFields?.join(',') ?? '*');
-  query.set(
-    'resultRecordCount',
-    String(Math.min(params.maxFeatures ?? 50, 200))
-  );
+  query.set('resultRecordCount', String(Math.min(params.maxFeatures ?? 50, 200)));
 
   if (params.polygonJson !== undefined) {
     query.set('geometryType', 'esriGeometryPolygon');
@@ -130,9 +123,7 @@ export async function queryFeatureServer(
     headers: { Accept: 'application/geo+json, application/json' },
   });
   if (!response.ok) {
-    throw new Error(
-      `FeatureServer query failed (${response.status}): ${response.statusText}`
-    );
+    throw new Error(`FeatureServer query failed (${response.status}): ${response.statusText}`);
   }
   return (await response.json()) as FeatureCollection;
 }

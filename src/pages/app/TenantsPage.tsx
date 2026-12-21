@@ -50,10 +50,23 @@
 import React, { useState, useEffect } from 'react';
 import { Building2, Search, Plus, Mail, RefreshCw, Edit2, Trash2 } from 'lucide-react';
 import { db } from '@/lib/firebase';
-import { collection, getDocs, serverTimestamp, doc, deleteDoc as firestoreDeleteDoc } from 'firebase/firestore';
+import {
+  collection,
+  getDocs,
+  serverTimestamp,
+  doc,
+  deleteDoc as firestoreDeleteDoc,
+} from 'firebase/firestore';
 import { addDoc, updateDoc as firestoreUpdateDoc } from '@/lib/safeFirestore';
 import { useAuth } from '@/contexts/AuthContext';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogClose,
+} from '@/components/ui/Dialog';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 
@@ -69,7 +82,7 @@ export const TenantsPage: React.FC = () => {
   const [tenants, setTenants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  
+
   // Create state
   const [showModal, setShowModal] = useState(false);
   const [newOrgName, setNewOrgName] = useState('');
@@ -92,18 +105,36 @@ export const TenantsPage: React.FC = () => {
     setLoading(true);
     try {
       const snap = await getDocs(collection(db, 'tenants'));
-      const items = snap.docs.map(doc => ({
+      const items = snap.docs.map((doc) => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data(),
       }));
       setTenants(items);
     } catch (e: any) {
-      console.warn("Failed to fetch tenants from Firestore:", e);
+      console.warn('Failed to fetch tenants from Firestore:', e);
       // Fallback structured tenants data
       setTenants([
-        { id: 'cct-metro', name: 'City of Cape Town (Metro GIS Services)', adminEmail: 'cct-gis@capetown.gov.za', tier: 'enterprise', createdAt: new Date(2025, 4, 12).toISOString() },
-        { id: 'cl-surveyors', name: 'Cape Land Surveyors & Planners', adminEmail: 'contact@capelandsurveyors.co.za', tier: 'professional', createdAt: new Date(2026, 0, 8).toISOString() },
-        { id: 'ct-valuations', name: 'Cape Town Properties & Valuations PLC', adminEmail: 'rates@capetownvaluations.com', tier: 'enterprise', createdAt: new Date(2026, 2, 19).toISOString() }
+        {
+          id: 'cct-metro',
+          name: 'City of Cape Town (Metro GIS Services)',
+          adminEmail: 'cct-gis@capetown.gov.za',
+          tier: 'enterprise',
+          createdAt: new Date(2025, 4, 12).toISOString(),
+        },
+        {
+          id: 'cl-surveyors',
+          name: 'Cape Land Surveyors & Planners',
+          adminEmail: 'contact@capelandsurveyors.co.za',
+          tier: 'professional',
+          createdAt: new Date(2026, 0, 8).toISOString(),
+        },
+        {
+          id: 'ct-valuations',
+          name: 'Cape Town Properties & Valuations PLC',
+          adminEmail: 'rates@capetownvaluations.com',
+          tier: 'enterprise',
+          createdAt: new Date(2026, 2, 19).toISOString(),
+        },
       ]);
     } finally {
       setLoading(false);
@@ -119,26 +150,30 @@ export const TenantsPage: React.FC = () => {
         name: newOrgName,
         adminEmail: newOrgEmail || 'admin@' + newOrgName.toLowerCase().replace(/\s+/g, '') + '.com',
         tier: newOrgTier,
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
       });
-      
+
       // Update state locally
-      setTenants(prev => [...prev, {
-        id: docRef.id,
-        name: newOrgName,
-        adminEmail: newOrgEmail || 'admin@' + newOrgName.toLowerCase().replace(/\s+/g, '') + '.com',
-        tier: newOrgTier,
-        createdAt: new Date().toISOString()
-      }]);
+      setTenants((prev) => [
+        ...prev,
+        {
+          id: docRef.id,
+          name: newOrgName,
+          adminEmail:
+            newOrgEmail || 'admin@' + newOrgName.toLowerCase().replace(/\s+/g, '') + '.com',
+          tier: newOrgTier,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
 
       setNewOrgName('');
       setNewOrgEmail('');
       setShowModal(false);
     } catch (err: any) {
       toast({
-        title: "Registration Failed",
+        title: 'Registration Failed',
         description: err.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setSaving(false);
@@ -162,22 +197,28 @@ export const TenantsPage: React.FC = () => {
         name: editName,
         adminEmail: editEmail,
         tier: editTier,
-        updatedAt: serverTimestamp()
+        updatedAt: serverTimestamp(),
       });
-      
-      setTenants(prev => prev.map(t => t.id === editTenant.id ? {
-        ...t,
-        name: editName,
-        adminEmail: editEmail,
-        tier: editTier
-      } : t));
-      
+
+      setTenants((prev) =>
+        prev.map((t) =>
+          t.id === editTenant.id
+            ? {
+                ...t,
+                name: editName,
+                adminEmail: editEmail,
+                tier: editTier,
+              }
+            : t
+        )
+      );
+
       setEditTenant(null);
     } catch (err: any) {
       toast({
-        title: "Update Failed",
+        title: 'Update Failed',
         description: err.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setUpdating(false);
@@ -193,17 +234,17 @@ export const TenantsPage: React.FC = () => {
     try {
       const tenantRef = doc(db, 'tenants', tenantToDelete.id);
       await firestoreDeleteDoc(tenantRef);
-      setTenants(prev => prev.filter(t => t.id !== tenantToDelete.id));
+      setTenants((prev) => prev.filter((t) => t.id !== tenantToDelete.id));
       toast({
-        title: "Organization Deleted",
+        title: 'Organization Deleted',
         description: `Successfully deleted organization "${tenantToDelete.name}".`,
-        variant: "success",
+        variant: 'success',
       });
     } catch (err: any) {
       toast({
-        title: "Deletion Failed",
+        title: 'Deletion Failed',
         description: err.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setTenantToDelete(null);
@@ -214,10 +255,11 @@ export const TenantsPage: React.FC = () => {
     fetchTenants();
   }, []);
 
-  const filteredTenants = tenants.filter(t => 
-    t.name?.toLowerCase().includes(search.toLowerCase()) || 
-    t.id?.toLowerCase().includes(search.toLowerCase()) ||
-    t.adminEmail?.toLowerCase().includes(search.toLowerCase())
+  const filteredTenants = tenants.filter(
+    (t) =>
+      t.name?.toLowerCase().includes(search.toLowerCase()) ||
+      t.id?.toLowerCase().includes(search.toLowerCase()) ||
+      t.adminEmail?.toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -231,7 +273,7 @@ export const TenantsPage: React.FC = () => {
             Registered organization workspaces, configuration scopes, and service accounts.
           </p>
         </div>
-        
+
         <div className="flex items-center gap-2">
           <button
             onClick={fetchTenants}
@@ -241,7 +283,7 @@ export const TenantsPage: React.FC = () => {
           >
             <RefreshCw className="w-4 h-4" />
           </button>
-          
+
           <button
             onClick={() => setShowModal(true)}
             className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
@@ -254,7 +296,9 @@ export const TenantsPage: React.FC = () => {
 
       {/* Control bar */}
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
-        <label htmlFor="tenants-search-input" className="sr-only">Filter tenants by name, ID or primary email</label>
+        <label htmlFor="tenants-search-input" className="sr-only">
+          Filter tenants by name, ID or primary email
+        </label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
           id="tenants-search-input"
@@ -262,7 +306,7 @@ export const TenantsPage: React.FC = () => {
           type="text"
           placeholder="Filter tenants by name, ID or primary email..."
           value={search}
-          onChange={e => setSearch(e.target.value)}
+          onChange={(e) => setSearch(e.target.value)}
           aria-label="Filter tenants by name, ID or primary email"
           className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
@@ -272,15 +316,30 @@ export const TenantsPage: React.FC = () => {
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
-            <caption className="sr-only">Registered tenant organizations with workspace, admin contact, license tier and creation date.</caption>
+            <caption className="sr-only">
+              Registered tenant organizations with workspace, admin contact, license tier and
+              creation date.
+            </caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
-                <th scope="col" className="py-3 px-4">Organization Name</th>
-                <th scope="col" className="py-3 px-4">Workspace ID</th>
-                <th scope="col" className="py-3 px-4">Contact Admin</th>
-                <th scope="col" className="py-3 px-4">Tier License</th>
-                <th scope="col" className="py-3 px-4 text-right">Created</th>
-                <th scope="col" className="py-3 px-4 text-right">Actions</th>
+                <th scope="col" className="py-3 px-4">
+                  Organization Name
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Workspace ID
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Contact Admin
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Tier License
+                </th>
+                <th scope="col" className="py-3 px-4 text-right">
+                  Created
+                </th>
+                <th scope="col" className="py-3 px-4 text-right">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
@@ -298,7 +357,10 @@ export const TenantsPage: React.FC = () => {
                 </tr>
               ) : (
                 filteredTenants.map((tenant) => (
-                  <tr key={tenant.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
+                  <tr
+                    key={tenant.id}
+                    className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors"
+                  >
                     <td className="py-4 px-4 font-semibold text-surface-900 dark:text-surface-300 flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
                         <Building2 className="w-4 h-4" />
@@ -311,15 +373,19 @@ export const TenantsPage: React.FC = () => {
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-1.5">
                         <Mail className="w-3.5 h-3.5 text-surface-400 dark:text-surface-600" />
-                        <span className="text-surface-700 dark:text-surface-300 font-medium">{tenant.adminEmail}</span>
+                        <span className="text-surface-700 dark:text-surface-300 font-medium">
+                          {tenant.adminEmail}
+                        </span>
                       </div>
                     </td>
                     <td className="py-4 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
-                        tenant.tier === 'enterprise'
-                          ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20"
-                          : "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-100 dark:border-cyan-500/20"
-                      }`}>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
+                          tenant.tier === 'enterprise'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20'
+                            : 'bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-100 dark:border-cyan-500/20'
+                        }`}
+                      >
                         {tenant.tier?.toUpperCase()}
                       </span>
                     </td>
@@ -364,7 +430,10 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleCreateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="new-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label
+                htmlFor="new-tenant-org-name"
+                className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block"
+              >
                 Organization Name
               </label>
               <input
@@ -374,14 +443,17 @@ export const TenantsPage: React.FC = () => {
                 required
                 placeholder="e.g. Cape Town Valuations Office"
                 value={newOrgName}
-                onChange={e => setNewOrgName(e.target.value)}
+                onChange={(e) => setNewOrgName(e.target.value)}
                 aria-label="Organization Name"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label
+                htmlFor="new-tenant-admin-email"
+                className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block"
+              >
                 Admin Email (Optional)
               </label>
               <input
@@ -390,21 +462,24 @@ export const TenantsPage: React.FC = () => {
                 type="email"
                 placeholder="e.g. admin@ct-valuations.com"
                 value={newOrgEmail}
-                onChange={e => setNewOrgEmail(e.target.value)}
+                onChange={(e) => setNewOrgEmail(e.target.value)}
                 aria-label="Admin Email (Optional)"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label
+                htmlFor="new-tenant-tier"
+                className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block"
+              >
                 Licence Subscription Tier
               </label>
               <select
                 id="new-tenant-tier"
                 name="newTenantTier"
                 value={newOrgTier}
-                onChange={e => setNewOrgTier(e.target.value)}
+                onChange={(e) => setNewOrgTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500"
               >
@@ -436,7 +511,12 @@ export const TenantsPage: React.FC = () => {
       </Dialog>
 
       {/* Edit organization modal */}
-      <Dialog open={Boolean(editTenant)} onOpenChange={(open) => { if (!open) setEditTenant(null); }}>
+      <Dialog
+        open={Boolean(editTenant)}
+        onOpenChange={(open) => {
+          if (!open) setEditTenant(null);
+        }}
+      >
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -447,7 +527,10 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleUpdateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label
+                htmlFor="edit-tenant-org-name"
+                className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block"
+              >
                 Organization Name
               </label>
               <input
@@ -457,14 +540,17 @@ export const TenantsPage: React.FC = () => {
                 required
                 placeholder="e.g. Cape Town Valuations Office"
                 value={editName}
-                onChange={e => setEditName(e.target.value)}
+                onChange={(e) => setEditName(e.target.value)}
                 aria-label="Organization Name"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label
+                htmlFor="edit-tenant-admin-email"
+                className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block"
+              >
                 Admin Email
               </label>
               <input
@@ -474,21 +560,24 @@ export const TenantsPage: React.FC = () => {
                 required
                 placeholder="e.g. admin@ct-valuations.com"
                 value={editEmail}
-                onChange={e => setEditEmail(e.target.value)}
+                onChange={(e) => setEditEmail(e.target.value)}
                 aria-label="Admin Email"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label
+                htmlFor="edit-tenant-tier"
+                className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block"
+              >
                 Licence Subscription Tier
               </label>
               <select
                 id="edit-tenant-tier"
                 name="editTenantTier"
                 value={editTier}
-                onChange={e => setEditTier(e.target.value)}
+                onChange={(e) => setEditTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500"
               >

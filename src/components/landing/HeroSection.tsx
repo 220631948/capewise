@@ -108,8 +108,8 @@
  * ============================================================
  */
 
-import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   Globe,
   Building2,
@@ -120,47 +120,47 @@ import {
   Layers,
   Compass,
   Activity,
-} from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
-import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
-import { LayerToggles } from "@/components/landing/LayerToggles";
-import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
-import { HeroCopy } from "@/components/landing/HeroCopy";
-import { HERO_INSPECT_POINTS } from "@/components/landing/heroInspectPoints";
+} from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+import { MapErrorBoundary } from '@/components/map/MapErrorBoundary';
+import { LayerToggles } from '@/components/landing/LayerToggles';
+import { ReducedMotionFallback } from '@/components/landing/ReducedMotionFallback';
+import { HeroCopy } from '@/components/landing/HeroCopy';
+import { HERO_INSPECT_POINTS } from '@/components/landing/heroInspectPoints';
 import type {
   HeroCanvasBridge,
   LayerToggleId,
   LayerVisibility,
   SpatialStageMode,
-} from "@/components/landing/heroCanvasTypes";
+} from '@/components/landing/heroCanvasTypes';
 
 // ── Lazy-loaded heavy canvas (MapLibre GL, ~400 kB) ─────────────────────────
 const TerrainHeroMap = React.lazy(() =>
-  import("@/components/landing/TerrainHeroMap").then((m) => ({
+  import('@/components/landing/TerrainHeroMap').then((m) => ({
     default: m.TerrainHeroMap,
   }))
 );
 
 // ── Lazy-loaded full interactive sandbox card ────────────────────────────────
 const LiveMvpGisCard = React.lazy(() =>
-  import("@/components/landing/LiveMvpGisCard").then((m) => ({
+  import('@/components/landing/LiveMvpGisCard').then((m) => ({
     default: m.LiveMvpGisCard,
   }))
 );
 
 // ── Scene decision gate ──────────────────────────────────────────────────────
-type SceneKind = "map" | "fallback";
+type SceneKind = 'map' | 'fallback';
 
 // The static SVG scene is the default at EVERY viewport. Auto-mounting the WebGL hero starved the rest
 // of the page: on the deployed origin the six lazy sections below the fold appeared 19.6–43.1 s after
 // load with the canvas mounted, versus 1.75 s with it suppressed (same width, same build —
 // .ai-memory/evidence/2026-10-09-landing-discovery/lazy-body-report.txt). Interactivity is opt-in.
 function hasWebgl(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === 'undefined') return false;
   try {
-    const c = document.createElement("canvas");
-    return Boolean(c.getContext("webgl") || c.getContext("experimental-webgl"));
+    const c = document.createElement('canvas');
+    return Boolean(c.getContext('webgl') || c.getContext('experimental-webgl'));
   } catch {
     return false;
   }
@@ -175,41 +175,41 @@ const LAYER_META: Array<{
   inactiveClass: string;
 }> = [
   {
-    id: "buildings",
-    label: "Buildings",
+    id: 'buildings',
+    label: 'Buildings',
     icon: Building2,
-    activeClass: "border-primary-500/60 bg-primary-500/15 text-primary-200",
-    inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
+    activeClass: 'border-primary-500/60 bg-primary-500/15 text-primary-200',
+    inactiveClass: 'border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200',
   },
   {
-    id: "parcels",
-    label: "Parcels",
+    id: 'parcels',
+    label: 'Parcels',
     icon: Layers,
-    activeClass: "border-accent-cyan-500/60 bg-accent-cyan-500/15 text-accent-cyan-200",
-    inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
+    activeClass: 'border-accent-cyan-500/60 bg-accent-cyan-500/15 text-accent-cyan-200',
+    inactiveClass: 'border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200',
   },
   {
-    id: "analysis",
-    label: "Analysis",
+    id: 'analysis',
+    label: 'Analysis',
     icon: Compass,
-    activeClass: "border-accent-emerald-500/60 bg-accent-emerald-500/15 text-accent-emerald-200",
-    inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
+    activeClass: 'border-accent-emerald-500/60 bg-accent-emerald-500/15 text-accent-emerald-200',
+    inactiveClass: 'border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200',
   },
   {
-    id: "flows",
-    label: "Data Flows",
+    id: 'flows',
+    label: 'Data Flows',
     icon: Activity,
-    activeClass: "border-accent-amber-500/60 bg-accent-amber-500/15 text-accent-amber-200",
-    inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
+    activeClass: 'border-accent-amber-500/60 bg-accent-amber-500/15 text-accent-amber-200',
+    inactiveClass: 'border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200',
   },
 ];
 
 // ── Main Component ───────────────────────────────────────────────────────────
 export const HeroSection: React.FC = () => {
-  const [scene, setScene] = React.useState<SceneKind>("fallback");
+  const [scene, setScene] = React.useState<SceneKind>('fallback');
   const [webglAvailable] = React.useState(hasWebgl);
   const [activePointId, setActivePointId] = React.useState<string | null>(null);
-  const [spatialMode, setSpatialMode] = React.useState<SpatialStageMode>("district");
+  const [spatialMode, setSpatialMode] = React.useState<SpatialStageMode>('district');
   const [mapReady, setMapReady] = React.useState(false);
   const [layers, setLayers] = React.useState<LayerVisibility>({
     buildings: true,
@@ -227,7 +227,7 @@ export const HeroSection: React.FC = () => {
 
   React.useEffect(() => {
     const el = sandboxRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
+    if (!el || typeof IntersectionObserver === 'undefined') {
       setSandboxNear(true);
       return;
     }
@@ -238,7 +238,7 @@ export const HeroSection: React.FC = () => {
           observer.disconnect();
         }
       },
-      { rootMargin: "400px 0px" }
+      { rootMargin: '400px 0px' }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -249,13 +249,10 @@ export const HeroSection: React.FC = () => {
     [activePointId]
   );
 
-  const handleModeToggle = React.useCallback(
-    (newMode: SpatialStageMode) => {
-      setSpatialMode(newMode);
-      canvasRef.current?.setSpatialMode(newMode);
-    },
-    []
-  );
+  const handleModeToggle = React.useCallback((newMode: SpatialStageMode) => {
+    setSpatialMode(newMode);
+    canvasRef.current?.setSpatialMode(newMode);
+  }, []);
 
   const handleLayerToggle = React.useCallback((id: LayerToggleId) => {
     setLayers((prev) => {
@@ -290,7 +287,7 @@ export const HeroSection: React.FC = () => {
       aria-label="CapeWise spatial intelligence hero"
     >
       {/* ── Full-bleed 3D canvas backdrop ──────────────────────────────── */}
-      {scene === "map" && (
+      {scene === 'map' && (
         <React.Suspense fallback={null}>
           <MapErrorBoundary fallbackTitle="Interactive map unavailable">
             <TerrainHeroMap
@@ -305,17 +302,14 @@ export const HeroSection: React.FC = () => {
           </MapErrorBoundary>
         </React.Suspense>
       )}
-      {scene === "fallback" && (
+      {scene === 'fallback' && (
         <div className="absolute inset-0">
           <ReducedMotionFallback points={HERO_INSPECT_POINTS} />
         </div>
       )}
 
       {/* ── Atmosphere gradient overlays ───────────────────────────────── */}
-      <div
-        className="pointer-events-none absolute inset-0 z-[1]"
-        aria-hidden="true"
-      >
+      <div className="pointer-events-none absolute inset-0 z-[1]" aria-hidden="true">
         {/* Left edge fade — makes text panel readable over the map */}
         <div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-surface-950/95 via-surface-950/60 to-transparent" />
         {/* Bottom vignette — grounds the HUD */}
@@ -328,7 +322,6 @@ export const HeroSection: React.FC = () => {
       <div className="relative z-[2] flex min-h-screen flex-col">
         {/* ── Left narrative panel (desktop 42%, mobile full) ──── */}
         <div className="flex flex-1 flex-col justify-center px-6 pt-28 pb-28 sm:pb-8 sm:px-10 md:px-14 lg:px-20 max-w-2xl xl:max-w-[46rem]">
-
           {/* Data provenance badges — claim only what the hero actually does (AGENTS.md §10/§14) */}
           <motion.div
             initial={reduceMotion ? false : { opacity: 0, y: -12 }}
@@ -361,12 +354,12 @@ export const HeroSection: React.FC = () => {
               <Button
                 size="lg"
                 variant="ghost"
-                aria-pressed={scene === "map"}
-                onClick={() => setScene(scene === "map" ? "fallback" : "map")}
+                aria-pressed={scene === 'map'}
+                onClick={() => setScene(scene === 'map' ? 'fallback' : 'map')}
                 className="min-h-[48px] w-full rounded-xl px-5 text-sm font-semibold text-surface-300 hover:bg-surface-800/60 hover:text-surface-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:w-auto"
               >
                 <Layers className="mr-2 h-4 w-4" aria-hidden="true" />
-                {scene === "map" ? "Use static view" : "Load interactive map"}
+                {scene === 'map' ? 'Use static view' : 'Load interactive map'}
               </Button>
             </motion.div>
           )}
@@ -374,9 +367,9 @@ export const HeroSection: React.FC = () => {
           {/* Honest cost disclosure for the opt-in, and the reason it is not automatic (§4e) */}
           {webglAvailable && (
             <p className="mt-3 max-w-md text-xs leading-relaxed text-surface-400">
-              {scene === "map"
-                ? "The interactive map streams tiles from third-party providers — attribution shown on the map."
-                : "Optional: loads the 3D map engine and streams live tiles. Skipped by default to keep this page fast on a phone."}
+              {scene === 'map'
+                ? 'The interactive map streams tiles from third-party providers — attribution shown on the map.'
+                : 'Optional: loads the 3D map engine and streams live tiles. Skipped by default to keep this page fast on a phone.'}
             </p>
           )}
 
@@ -393,14 +386,12 @@ export const HeroSection: React.FC = () => {
               <button
                 key={p.id}
                 type="button"
-                onClick={() =>
-                  setActivePointId((prev) => (prev === p.id ? null : p.id))
-                }
+                onClick={() => setActivePointId((prev) => (prev === p.id ? null : p.id))}
                 aria-pressed={activePointId === p.id}
                 className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider backdrop-blur-sm transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   activePointId === p.id
-                    ? "border-primary-500/60 bg-primary-500/20 text-primary-100"
-                    : "border-surface-50/15 bg-surface-950/50 text-surface-300 hover:border-surface-50/30 hover:text-surface-100"
+                    ? 'border-primary-500/60 bg-primary-500/20 text-primary-100'
+                    : 'border-surface-50/15 bg-surface-950/50 text-surface-300 hover:border-surface-50/30 hover:text-surface-100'
                 }`}
               >
                 <MapPin className="h-3 w-3" aria-hidden="true" />
@@ -440,9 +431,7 @@ export const HeroSection: React.FC = () => {
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <p className="mt-2 text-sm leading-relaxed text-surface-200">
-              {activePoint.body}
-            </p>
+            <p className="mt-2 text-sm leading-relaxed text-surface-200">{activePoint.body}</p>
             <div className="mt-3 rounded-xl border border-surface-50/10 bg-surface-900/70 px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-wider text-primary-300">
                 {activePoint.stat}
@@ -460,101 +449,97 @@ export const HeroSection: React.FC = () => {
         {/* ── Bottom Spatial Command HUD ─────────────────────────── */}
         {/* Only rendered with the canvas mounted: every control here writes to the map bridge, so
             showing them over the static scene would advertise actions that do nothing. */}
-        {scene === "map" && (
-        <div className="relative z-[3] mx-4 mb-6 mt-auto sm:mx-6">
-          <div className="rounded-2xl border border-surface-50/10 bg-surface-950/88 p-3 shadow-2xl backdrop-blur-md sm:p-4">
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              {/* Spatial mode switcher */}
-              <div
-                className="flex items-center gap-1 rounded-xl border border-surface-50/10 bg-surface-900/80 p-1"
-                role="group"
-                aria-label="Spatial view mode"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleModeToggle("orbit")}
-                  aria-pressed={spatialMode === "orbit"}
-                  className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                    spatialMode === "orbit"
-                      ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
-                      : "text-surface-300 hover:bg-surface-800/60 hover:text-white"
-                  }`}
+        {scene === 'map' && (
+          <div className="relative z-[3] mx-4 mb-6 mt-auto sm:mx-6">
+            <div className="rounded-2xl border border-surface-50/10 bg-surface-950/88 p-3 shadow-2xl backdrop-blur-md sm:p-4">
+              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                {/* Spatial mode switcher */}
+                <div
+                  className="flex items-center gap-1 rounded-xl border border-surface-50/10 bg-surface-900/80 p-1"
+                  role="group"
+                  aria-label="Spatial view mode"
                 >
-                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                  Macro Orbit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleModeToggle("district")}
-                  aria-pressed={spatialMode === "district"}
-                  className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                    spatialMode === "district"
-                      ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
-                      : "text-surface-300 hover:bg-surface-800/60 hover:text-white"
-                  }`}
-                >
-                  <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  District Massing
-                </button>
-              </div>
-
-              {/* Layer toggle chips */}
-              <div
-                className="flex flex-wrap items-center gap-1.5"
-                role="group"
-                aria-label="Map layer filters"
-              >
-                {LAYER_META.map(({ id, label, icon: Icon, activeClass, inactiveClass }) => (
                   <button
-                    key={id}
                     type="button"
-                    onClick={() => handleLayerToggle(id)}
-                    aria-pressed={layers[id]}
-                    className={`flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                      layers[id] ? activeClass : inactiveClass
+                    onClick={() => handleModeToggle('orbit')}
+                    aria-pressed={spatialMode === 'orbit'}
+                    className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      spatialMode === 'orbit'
+                        ? 'bg-primary-600 text-white shadow-md shadow-primary-600/30'
+                        : 'text-surface-300 hover:bg-surface-800/60 hover:text-white'
                     }`}
                   >
-                    <Icon className="h-3 w-3" aria-hidden="true" />
-                    {label}
+                    <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                    Macro Orbit
                   </button>
-                ))}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => handleModeToggle('district')}
+                    aria-pressed={spatialMode === 'district'}
+                    className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      spatialMode === 'district'
+                        ? 'bg-primary-600 text-white shadow-md shadow-primary-600/30'
+                        : 'text-surface-300 hover:bg-surface-800/60 hover:text-white'
+                    }`}
+                  >
+                    <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    District Massing
+                  </button>
+                </div>
 
-              {/* Spatial telemetry readout */}
-              <div className="flex items-center gap-4 border-t border-surface-50/10 pt-3 md:border-t-0 md:border-l md:pl-4 md:pt-0">
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                    Spatial Anchor
-                  </div>
-                  <div className="font-mono text-xs font-semibold text-primary-300">
-                    18.4241°&thinsp;E · 33.9249°&thinsp;S
-                  </div>
+                {/* Layer toggle chips */}
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="Map layer filters"
+                >
+                  {LAYER_META.map(({ id, label, icon: Icon, activeClass, inactiveClass }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleLayerToggle(id)}
+                      aria-pressed={layers[id]}
+                      className={`flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                        layers[id] ? activeClass : inactiveClass
+                      }`}
+                    >
+                      <Icon className="h-3 w-3" aria-hidden="true" />
+                      {label}
+                    </button>
+                  ))}
                 </div>
-                <div className="hidden sm:block">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                    CRS
+
+                {/* Spatial telemetry readout */}
+                <div className="flex items-center gap-4 border-t border-surface-50/10 pt-3 md:border-t-0 md:border-l md:pl-4 md:pt-0">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                      Spatial Anchor
+                    </div>
+                    <div className="font-mono text-xs font-semibold text-primary-300">
+                      18.4241°&thinsp;E · 33.9249°&thinsp;S
+                    </div>
                   </div>
-                  <div className="font-mono text-xs text-surface-200">
-                    EPSG:4326 · [lng, lat]
+                  <div className="hidden sm:block">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                      CRS
+                    </div>
+                    <div className="font-mono text-xs text-surface-200">EPSG:4326 · [lng, lat]</div>
                   </div>
-                </div>
-                <div className="hidden lg:block">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                    Engine
-                  </div>
-                  <div className="font-mono text-xs text-surface-200">
-                    MapLibre GL
+                  <div className="hidden lg:block">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                      Engine
+                    </div>
+                    <div className="font-mono text-xs text-surface-200">MapLibre GL</div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
         )}
       </div>
 
       {/* ── Floating layer toggles panel (desktop, top-right) ──────────── */}
-      {scene === "map" && activeBridge && (
+      {scene === 'map' && activeBridge && (
         <div className="absolute right-6 top-28 z-[3] hidden lg:block">
           <motion.div
             initial={{ opacity: 0, x: 16 }}
@@ -576,8 +561,8 @@ export const HeroSection: React.FC = () => {
             Pick a spot, draw a ring, see what the city thinks
           </h2>
           <p className="mx-auto mt-1 max-w-xl text-sm text-surface-300">
-            Drive a 500 m ring around any spot, check zoning, model rates —
-            sample data, not a live municipal query.
+            Drive a 500 m ring around any spot, check zoning, model rates — sample data, not a live
+            municipal query.
           </p>
         </div>
 
@@ -622,32 +607,32 @@ export const HeroSection: React.FC = () => {
 // ── LiveFiguresButton ────────────────────────────────────────────────────────
 const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
   const [state, setState] = React.useState<
-    | { kind: "idle" }
-    | { kind: "loading" }
-    | { kind: "ok"; layerCount: number; ms: number }
-    | { kind: "error" }
-  >({ kind: "idle" });
+    | { kind: 'idle' }
+    | { kind: 'loading' }
+    | { kind: 'ok'; layerCount: number; ms: number }
+    | { kind: 'error' }
+  >({ kind: 'idle' });
 
   const loadLive = React.useCallback(async () => {
-    setState({ kind: "loading" });
+    setState({ kind: 'loading' });
     const t0 = performance.now();
     try {
-      const url = new URL("/api/proxy", window.location.origin);
+      const url = new URL('/api/proxy', window.location.origin);
       url.searchParams.set(
-        "url",
-        "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services?f=json"
+        'url',
+        'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services?f=json'
       );
       const res = await fetch(url.toString());
       if (!res.ok) throw new Error(`proxy ${res.status}`);
       const data = (await res.json()) as { services?: unknown[] };
       const layerCount = Array.isArray(data.services) ? data.services.length : 0;
-      setState({ kind: "ok", layerCount, ms: Math.round(performance.now() - t0) });
+      setState({ kind: 'ok', layerCount, ms: Math.round(performance.now() - t0) });
     } catch {
-      setState({ kind: "error" });
+      setState({ kind: 'error' });
     }
   }, []);
 
-  if (state.kind === "idle") {
+  if (state.kind === 'idle') {
     return (
       <button
         type="button"
@@ -659,7 +644,7 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
       </button>
     );
   }
-  if (state.kind === "loading") {
+  if (state.kind === 'loading') {
     return (
       <div className="mt-3 flex items-center gap-2 rounded-xl border border-surface-50/10 bg-surface-900/60 px-4 py-3 text-sm text-surface-200">
         <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-500/30 border-t-primary-500" />
@@ -667,25 +652,21 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
       </div>
     );
   }
-  if (state.kind === "error") {
+  if (state.kind === 'error') {
     return (
       <div className="mt-3 flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-surface-200">
-        <AlertTriangle
-          className="mt-0.5 h-4 w-4 shrink-0 text-state-warning"
-          aria-hidden="true"
-        />
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-state-warning" aria-hidden="true" />
         <span>
-          Live figures temporarily unavailable (CoCT ODP proxy). Illustrative
-          figures remain shown above.
+          Live figures temporarily unavailable (CoCT ODP proxy). Illustrative figures remain shown
+          above.
         </span>
       </div>
     );
   }
   return (
     <div className="mt-3 rounded-xl border border-state-success/40 bg-state-success/10 px-4 py-3 text-sm text-surface-200">
-      <span className="font-semibold text-state-success">Live check OK.</span>{" "}
-      CoCT ArcGIS catalog reachable: {state.layerCount} FeatureServers discoverable (
-      {state.ms} ms via /api/proxy).
+      <span className="font-semibold text-state-success">Live check OK.</span> CoCT ArcGIS catalog
+      reachable: {state.layerCount} FeatureServers discoverable ({state.ms} ms via /api/proxy).
     </div>
   );
 };

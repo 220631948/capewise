@@ -77,8 +77,19 @@
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { User, onIdTokenChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { auth, signInWithGoogle as firebaseSignInWithGoogle, signOutUser, ensureUserDocuments, getCachedGoogleAccessToken } from '@/lib/firebase';
+import {
+  User,
+  onIdTokenChanged,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
+import {
+  auth,
+  signInWithGoogle as firebaseSignInWithGoogle,
+  signOutUser,
+  ensureUserDocuments,
+  getCachedGoogleAccessToken,
+} from '@/lib/firebase';
 import { useAppStore } from '@/store/appStore';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -110,7 +121,14 @@ interface AuthContextType {
 // falls through to an empty permission set (ADM-006).
 const ROLE_PERMISSIONS: Record<string, string[]> = {
   standard_user: ['maps:read:tenant', 'maps:write:tenant', 'audit:read:tenant'],
-  tenant_admin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant'],
+  tenant_admin: [
+    'maps:read:tenant',
+    'maps:write:tenant',
+    'users:read:tenant',
+    'users:write:tenant',
+    'audit:read:tenant',
+    'audit:write:tenant',
+  ],
   super_admin: ['*:*:*'],
 };
 
@@ -153,7 +171,9 @@ export const isAuthInitializedPromise = isAuthReady;
  * Helper for callers that strictly need a user: await authReadyPromise then check auth.currentUser.
  * True auth readiness means first onIdTokenChanged has fired (authInitialized=true).
  */
-export function isAuthInitialized() { return authInitialized; }
+export function isAuthInitialized() {
+  return authInitialized;
+}
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -229,7 +249,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, [claims?.tenantId]);
 
-const isProtectedRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
+  const isProtectedRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
 
   // Defer Firebase auth initialization to avoid blocking landing page LCP
   // Initialize immediately for protected routes, defer for public routes
@@ -240,8 +261,11 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     } else {
       // For public routes, defer initialization using requestIdleCallback
       // Similar to pattern in TerrainHeroMap.tsx
-      const requestIdleCallback = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
-        .requestIdleCallback;
+      const requestIdleCallback = (
+        window as Window & {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        }
+      ).requestIdleCallback;
       if (requestIdleCallback) {
         requestIdleCallback(initializeAuthListener, { timeout: 2000 });
       } else {
@@ -278,26 +302,26 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       authInitialized = true;
       let currentToken: string | null = null;
       let tokenClaims: Record<string, any> | null = null;
-      
+
       if (currentUser) {
         let attempts = 0;
         const maxAttempts = 30; // 30 attempts * 200ms = 6 seconds max wait time for claims
         let hasCustomClaims = false;
-        
+
         while (!hasCustomClaims && attempts < maxAttempts) {
           try {
             // Use cached token on initial attempt; force refresh only on subsequent retry attempts if claims are missing
             const forceRefresh = attempts > 0;
             const tokenResult = await currentUser.getIdTokenResult(forceRefresh);
             tokenClaims = tokenResult.claims;
-            
+
             // A user's custom tenant claims are considered available if role and/or tenantId is defined
             if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
               hasCustomClaims = true;
               (currentUser as any).tenantId = tokenClaims.tenantId || null;
               (currentUser as any).role = tokenClaims.role || null;
               (currentUser as any).superadmin = tokenClaims.superadmin || false;
-              
+
               localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
               localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
               break;
@@ -305,7 +329,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
           } catch (err) {
             console.warn(`[AuthContext] Error fetching claims on attempt ${attempts + 1}:`, err);
           }
-          
+
           // Fallback: Check if we can find the profile in Firestore right away to bypass waiting
           try {
             const profileRef = doc(db, 'user_profiles', currentUser.uid);
@@ -317,15 +341,15 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
                 (currentUser as any).tenantId = profileData.tenantId;
                 (currentUser as any).role = profileData.role || 'viewer';
                 (currentUser as any).superadmin = profileData.role === 'super_admin' || false;
-                
+
                 // Merge claims for context propagation
                 tokenClaims = {
                   ...tokenClaims,
                   tenantId: profileData.tenantId,
                   role: profileData.role || 'viewer',
-                  superadmin: profileData.role === 'super_admin' || false
+                  superadmin: profileData.role === 'super_admin' || false,
                 };
-                
+
                 localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
                 localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
                 break;
@@ -339,29 +363,43 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
                 // navigation. Clearing the flag means a later token change (an invite
                 // claim mint) resumes the normal full loop and still waits for its claims.
                 justSignedUpUidRef.current = null;
-                console.log('[AuthContext] Signup without workspace detected, skipping claims wait loop.');
+                console.log(
+                  '[AuthContext] Signup without workspace detected, skipping claims wait loop.'
+                );
                 break;
               }
             } else {
               // The profile document does not exist! This is a brand new user onboarding.
               // We should not block them with a 6-second delay waiting for claims they don't have yet.
-              console.log('[AuthContext] No Firestore profile found. Brand new user detected, skipping claims wait loop.');
+              console.log(
+                '[AuthContext] No Firestore profile found. Brand new user detected, skipping claims wait loop.'
+              );
               break;
             }
           } catch (e: any) {
-            if (e && (e.code === 'permission-denied' || String(e).includes('permission-denied') || String(e).includes('permissions'))) {
-              console.warn('[AuthContext] Permission denied accessing user profile during auth setup. Proceeding...');
+            if (
+              e &&
+              (e.code === 'permission-denied' ||
+                String(e).includes('permission-denied') ||
+                String(e).includes('permissions'))
+            ) {
+              console.warn(
+                '[AuthContext] Permission denied accessing user profile during auth setup. Proceeding...'
+              );
             } else {
-              console.warn(`[AuthContext] Fallback Firestore read on attempt ${attempts + 1} failed:`, e);
+              console.warn(
+                `[AuthContext] Fallback Firestore read on attempt ${attempts + 1} failed:`,
+                e
+              );
             }
           }
-          
+
           attempts++;
           if (!hasCustomClaims && attempts < maxAttempts) {
-            await new Promise(resolve => setTimeout(resolve, 200));
+            await new Promise((resolve) => setTimeout(resolve, 200));
           }
         }
-        
+
         // Fallback: If we exceeded maxAttempts without claims, fetch cached claims or use non-refreshed ones
         if (!hasCustomClaims) {
           try {
@@ -374,13 +412,13 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
             console.error('[AuthContext] Critical failure retrieving custom claims:', e);
           }
         }
-        
+
         currentToken = getCachedGoogleAccessToken();
         setGoogleAccessToken(currentToken);
       } else {
         setGoogleAccessToken(null);
       }
-      
+
       if (!isMountedRef.current) return;
       setUser(currentUser);
       setClaims(tokenClaims);
@@ -388,16 +426,16 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       // so downstream waitForAuthToBeReady polling sees hydrated tenantId/role when available.
       setLoading(false);
       setIsAuthReady(true);
-      
+
       // Update global Zustand store
       useAppStore.getState().setAuth(currentUser, currentToken);
       useAppStore.getState().setAuthLoading(false);
-      
+
       if (resolveAuthReady) {
         resolveAuthReady();
       }
     });
-    
+
     // Not a hook: this assignment runs inside the onIdTokenChanged listener
     // callback, so useCallback here would throw "Invalid hook call" and crash
     // AuthProvider on every token change.
@@ -409,7 +447,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         // are re-issued by Firebase Auth and reflect any mid-session grant.
         const tokenResult = await currentUser.getIdTokenResult(true);
         const tokenClaims: Record<string, any> | null = tokenResult.claims || {};
-        
+
         if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
           (currentUser as any).tenantId = tokenClaims.tenantId || null;
           (currentUser as any).role = tokenClaims.role || null;
@@ -417,7 +455,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
           localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
           localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
         }
-        
+
         if (!isMountedRef.current) return;
         setClaims(tokenClaims);
         setUser(currentUser);
@@ -426,7 +464,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         console.error('[AuthContext] Critical failure refreshing custom claims:', e);
       }
     };
-    
+
     unsubscribeRef.current = unsubscribe;
     return () => unsubscribe();
   }, [auth, db, resolveAuthReady, useAppStore]);
@@ -474,7 +512,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       }
     }
   }, []);
-  
+
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
@@ -544,66 +582,114 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       Boolean(import.meta.env) &&
       import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' &&
       isAdminEmail(user.email);
-    return userRole.toLowerCase() === 'superadmin' || 
-           userRole.toLowerCase() === 'super_admin' || 
-           devEmailAdmin;
+    return (
+      userRole.toLowerCase() === 'superadmin' ||
+      userRole.toLowerCase() === 'super_admin' ||
+      devEmailAdmin
+    );
   }, [user, claims]);
 
-  const logPermissionDeniedError = useCallback((error: any, contextInfo: string) => {
-    if (process.env.NODE_ENV !== 'production' || (typeof window !== 'undefined' && window.location.hostname === 'localhost')) {
-      const errorCode = error?.code || 'unknown-code';
-      const errorMessage = error?.message || String(error);
-      const timestamp = new Date().toISOString();
-      console.group(`%c[CapeWise Security Diagnostic] Permission Denied Detected!`, 'color: #ef4444; font-weight: bold; font-size: 12px;');
-      console.log(`%cTimestamp: %c${timestamp}`, 'color: #94a3b8; font-weight: bold;', 'color: #f1f5f9;');
-      console.log(`%cError Code: %c${errorCode}`, 'color: #94a3b8; font-weight: bold;', 'color: #ef4444; font-family: monospace;');
-      console.log(`%cMessage:    %c${errorMessage}`, 'color: #94a3b8; font-weight: bold;', 'color: #fca5a5;');
-      console.log(`%cContext:    %c${contextInfo}`, 'color: #94a3b8; font-weight: bold;', 'color: #38bdf8;');
-      console.log(`%cCurrent User UID: %c${user?.uid || 'Not Authenticated'}`, 'color: #94a3b8; font-weight: bold;', 'color: #fb7185;');
-      console.log(`%cCurrent User Claims:`, 'color: #94a3b8; font-weight: bold;', claims);
-      console.groupEnd();
-    }
-  }, [user, claims]);
-
-  const hasPermission = useCallback((permission: string) => {
-    const userRole = normalizeRole(claims?.role || (user as any)?.role);
-    if (userRole === 'super_admin') return true;
-
-    const allowed = ROLE_PERMISSIONS[userRole] || [];
-    if (allowed.includes(permission) || allowed.includes('*:*:*')) return true;
-
-    const [reqResource, reqAction, reqScope] = permission.split(':');
-    return allowed.some(pattern => {
-      const [pRes, pAct, pScope] = pattern.split(':');
-      const resMatch = pRes === '*' || pRes === reqResource;
-      const actMatch = pAct === '*' || pAct === reqAction;
-      const scopeMatch = pScope === '*' || pScope === reqScope;
-      return resMatch && actMatch && scopeMatch;
-    });
-  }, [user, claims]);
-
-  const value = useMemo(() => ({
-    user,
-    claims,
-    loading,
-    isAuthReady,
-    googleAccessToken,
-    signInWithGoogle,
-    signUpWithEmail,
-    signInWithEmail,
-    logout,
-    isSuperAdmin,
-    hasPermission,
-    role,
-    refreshCustomClaims,
-    logPermissionDeniedError,
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, refreshCustomClaims, logPermissionDeniedError]);
-
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
+  const logPermissionDeniedError = useCallback(
+    (error: any, contextInfo: string) => {
+      if (
+        process.env.NODE_ENV !== 'production' ||
+        (typeof window !== 'undefined' && window.location.hostname === 'localhost')
+      ) {
+        const errorCode = error?.code || 'unknown-code';
+        const errorMessage = error?.message || String(error);
+        const timestamp = new Date().toISOString();
+        console.group(
+          `%c[CapeWise Security Diagnostic] Permission Denied Detected!`,
+          'color: #ef4444; font-weight: bold; font-size: 12px;'
+        );
+        console.log(
+          `%cTimestamp: %c${timestamp}`,
+          'color: #94a3b8; font-weight: bold;',
+          'color: #f1f5f9;'
+        );
+        console.log(
+          `%cError Code: %c${errorCode}`,
+          'color: #94a3b8; font-weight: bold;',
+          'color: #ef4444; font-family: monospace;'
+        );
+        console.log(
+          `%cMessage:    %c${errorMessage}`,
+          'color: #94a3b8; font-weight: bold;',
+          'color: #fca5a5;'
+        );
+        console.log(
+          `%cContext:    %c${contextInfo}`,
+          'color: #94a3b8; font-weight: bold;',
+          'color: #38bdf8;'
+        );
+        console.log(
+          `%cCurrent User UID: %c${user?.uid || 'Not Authenticated'}`,
+          'color: #94a3b8; font-weight: bold;',
+          'color: #fb7185;'
+        );
+        console.log(`%cCurrent User Claims:`, 'color: #94a3b8; font-weight: bold;', claims);
+        console.groupEnd();
+      }
+    },
+    [user, claims]
   );
+
+  const hasPermission = useCallback(
+    (permission: string) => {
+      const userRole = normalizeRole(claims?.role || (user as any)?.role);
+      if (userRole === 'super_admin') return true;
+
+      const allowed = ROLE_PERMISSIONS[userRole] || [];
+      if (allowed.includes(permission) || allowed.includes('*:*:*')) return true;
+
+      const [reqResource, reqAction, reqScope] = permission.split(':');
+      return allowed.some((pattern) => {
+        const [pRes, pAct, pScope] = pattern.split(':');
+        const resMatch = pRes === '*' || pRes === reqResource;
+        const actMatch = pAct === '*' || pAct === reqAction;
+        const scopeMatch = pScope === '*' || pScope === reqScope;
+        return resMatch && actMatch && scopeMatch;
+      });
+    },
+    [user, claims]
+  );
+
+  const value = useMemo(
+    () => ({
+      user,
+      claims,
+      loading,
+      isAuthReady,
+      googleAccessToken,
+      signInWithGoogle,
+      signUpWithEmail,
+      signInWithEmail,
+      logout,
+      isSuperAdmin,
+      hasPermission,
+      role,
+      refreshCustomClaims,
+      logPermissionDeniedError,
+    }),
+    [
+      user,
+      claims,
+      loading,
+      isAuthReady,
+      googleAccessToken,
+      signInWithGoogle,
+      signUpWithEmail,
+      signInWithEmail,
+      logout,
+      isSuperAdmin,
+      hasPermission,
+      role,
+      refreshCustomClaims,
+      logPermissionDeniedError,
+    ]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {

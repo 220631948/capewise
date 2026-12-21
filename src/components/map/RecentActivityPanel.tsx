@@ -75,27 +75,31 @@ export interface RecentActivity {
 }
 
 // Global recording utility that updates localStorage and dispatches a window event
-export function recordMapActivity(type: 'parcel' | 'annotation' | 'snapshot', title: string, metadata: any) {
+export function recordMapActivity(
+  type: 'parcel' | 'annotation' | 'snapshot',
+  title: string,
+  metadata: any
+) {
   const activity: RecentActivity = {
     id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
     type,
     title,
     timestamp: new Date().toISOString(),
-    metadata
+    metadata,
   };
 
   try {
     const raw = localStorage.getItem('capewise_recent_activities');
     const existing: RecentActivity[] = raw ? JSON.parse(raw) : [];
-    
+
     // Deduplicate similar activities
     const updated = [
       activity,
-      ...existing.filter(a => {
+      ...existing.filter((a) => {
         if (type === 'parcel' && a.type === 'parcel' && a.metadata.id === metadata.id) return false;
         if (type === 'snapshot' && a.type === 'snapshot' && a.title === title) return false;
         return true;
-      })
+      }),
     ].slice(0, 15); // limit to 15 items in history
 
     localStorage.setItem('capewise_recent_activities', JSON.stringify(updated));
@@ -111,7 +115,11 @@ interface RecentActivityPanelProps {
   style?: React.CSSProperties;
 }
 
-export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRestoreActivity, className, style }) => {
+export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({
+  onRestoreActivity,
+  className,
+  style,
+}) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activities, setActivities] = useState<RecentActivity[]>([]);
 
@@ -174,8 +182,8 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         onClick={() => setIsOpen(true)}
         style={style}
         className={cn(
-          "flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-50 dark:hover:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-surface-900 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
-          className ? className : "absolute bottom-1 left-44 z-[var(--z-dock,40)]"
+          'flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-50 dark:hover:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-surface-900 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto',
+          className ? className : 'absolute bottom-1 left-44 z-[var(--z-dock,40)]'
         )}
         title="View Recent Map Interaction History"
       >
@@ -191,8 +199,8 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       style={style}
       className={cn(
         // max-w cap: fixed w-80 panel must not overflow 320px viewports.
-        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md animate-fade-in pointer-events-auto",
-        className ? className : "absolute bottom-10 left-44 z-[var(--z-drawer,50)]"
+        'w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md animate-fade-in pointer-events-auto',
+        className ? className : 'absolute bottom-10 left-44 z-[var(--z-drawer,50)]'
       )}
     >
       {/* Header */}
@@ -227,7 +235,9 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         {activities.length === 0 ? (
           <div className="text-center py-10 text-surface-500 italic flex flex-col items-center justify-center gap-2">
             <Clock className="w-8 h-8 text-surface-800" />
-            <span>Telemetry ledger empty. Browse the GIS Map viewport to log active interactions.</span>
+            <span>
+              Telemetry ledger empty. Browse the GIS Map viewport to log active interactions.
+            </span>
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -254,7 +264,8 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                   </p>
                   {act.type === 'parcel' && act.metadata?.suburb && (
                     <p className="text-[10px] text-surface-400 truncate">
-                      {act.metadata.suburb} {act.metadata.zoning ? `• Zoning: ${act.metadata.zoning}` : ''}
+                      {act.metadata.suburb}{' '}
+                      {act.metadata.zoning ? `• Zoning: ${act.metadata.zoning}` : ''}
                     </p>
                   )}
                   {act.type === 'annotation' && act.metadata?.body && (
@@ -264,7 +275,8 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                   )}
                   {act.type === 'snapshot' && act.metadata?.zoom && (
                     <p className="text-[10px] text-surface-400 font-mono">
-                      Zoom: {Math.round(act.metadata.zoom)} • [{act.metadata.latitude.toFixed(4)}, {act.metadata.longitude.toFixed(4)}]
+                      Zoom: {Math.round(act.metadata.zoom)} • [{act.metadata.latitude.toFixed(4)},{' '}
+                      {act.metadata.longitude.toFixed(4)}]
                     </p>
                   )}
                 </div>

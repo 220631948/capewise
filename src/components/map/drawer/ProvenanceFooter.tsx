@@ -82,8 +82,8 @@ export const ProvenanceFooter: React.FC<ProvenanceFooterProps> = ({
   return (
     <div
       className={cn(
-        "flex items-center justify-between gap-2 p-2 px-3 rounded-md border text-xs leading-relaxed min-h-[44px]",
-        "bg-provenance-footer-bg border-provenance-footer-border text-provenance-footer-text",
+        'flex items-center justify-between gap-2 p-2 px-3 rounded-md border text-xs leading-relaxed min-h-[44px]',
+        'bg-provenance-footer-bg border-provenance-footer-border text-provenance-footer-text',
         className
       )}
       role="status"
@@ -92,8 +92,8 @@ export const ProvenanceFooter: React.FC<ProvenanceFooterProps> = ({
       <div className="flex items-center gap-1.5 min-w-0 flex-1">
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-surface-500 dark:text-surface-400" />
         <span className="truncate text-[11px] leading-none font-mono tabular-nums">
-          Source · Roll {roll} (effective {effectiveDate}) ·
-          n = {classifiedCount} of {totalCount} parcels · {limitation}
+          Source · Roll {roll} (effective {effectiveDate}) · n = {classifiedCount} of {totalCount}{' '}
+          parcels · {limitation}
         </span>
       </div>
       {copyableValue && (

@@ -72,17 +72,17 @@
 // with light/dark readability at 0.35 fill opacity + white outline.
 export const ZONING_PALETTE: Record<string, { color: string; label: string; family: string }> = {
   // Agriculture / Rural
-  AG:  { color: '#84cc16', label: 'Agriculture (AG)', family: 'rural' },
+  AG: { color: '#84cc16', label: 'Agriculture (AG)', family: 'rural' },
   AGR: { color: '#84cc16', label: 'Agriculture (AG)', family: 'rural' },
 
   // Single Residential (SR1/SR2, RE)
-  SR:  { color: '#eab308', label: 'Single Residential (SR)', family: 'residential' },
+  SR: { color: '#eab308', label: 'Single Residential (SR)', family: 'residential' },
   SR1: { color: '#eab308', label: 'Single Residential 1 (SR1)', family: 'residential' },
   SR2: { color: '#eab308', label: 'Single Residential 2 (SR2)', family: 'residential' },
-  RE:  { color: '#eab308', label: 'Single Residential (RE)', family: 'residential' },
+  RE: { color: '#eab308', label: 'Single Residential (RE)', family: 'residential' },
 
   // General Residential (GR1–GR6)
-  GR:  { color: '#f97316', label: 'General Residential (GR)', family: 'residential' },
+  GR: { color: '#f97316', label: 'General Residential (GR)', family: 'residential' },
   GR1: { color: '#f97316', label: 'General Residential 1 (GR1)', family: 'residential' },
   GR2: { color: '#f97316', label: 'General Residential 2 (GR2)', family: 'residential' },
   GR3: { color: '#f97316', label: 'General Residential 3 (GR3)', family: 'residential' },
@@ -91,7 +91,7 @@ export const ZONING_PALETTE: Record<string, { color: string; label: string; fami
   GR6: { color: '#f97316', label: 'General Residential 6 (GR6)', family: 'residential' },
 
   // General Business (GB1–GB7) — ocean primary blues per design tokens
-  GB:  { color: '#0284c7', label: 'General Business (GB)', family: 'business' },
+  GB: { color: '#0284c7', label: 'General Business (GB)', family: 'business' },
   GB1: { color: '#0284c7', label: 'General Business 1 (GB1)', family: 'business' },
   GB2: { color: '#0284c7', label: 'General Business 2 (GB2)', family: 'business' },
   GB3: { color: '#0e98d9', label: 'General Business 3 (GB3)', family: 'business' },
@@ -101,45 +101,45 @@ export const ZONING_PALETTE: Record<string, { color: string; label: string; fami
   GB7: { color: '#0369a1', label: 'General Business 7 (GB7)', family: 'business' },
 
   // Commercial / Educational (CO/ED alias for GB)
-  CO:  { color: '#ef4444', label: 'Commercial (CO)', family: 'business' },
-  ED:  { color: '#ec4899', label: 'Educational (ED)', family: 'business' },
+  CO: { color: '#ef4444', label: 'Commercial (CO)', family: 'business' },
+  ED: { color: '#ec4899', label: 'Educational (ED)', family: 'business' },
 
   // Industrial (IN, GI, LI, HI)
-  IN:  { color: '#a855f7', label: 'Industrial (IN)', family: 'industrial' },
-  GI:  { color: '#a855f7', label: 'General Industrial (GI)', family: 'industrial' },
-  LI:  { color: '#9333ea', label: 'Light Industrial (LI)', family: 'industrial' },
-  HI:  { color: '#7e22ce', label: 'Heavy Industrial (HI)', family: 'industrial' },
+  IN: { color: '#a855f7', label: 'Industrial (IN)', family: 'industrial' },
+  GI: { color: '#a855f7', label: 'General Industrial (GI)', family: 'industrial' },
+  LI: { color: '#9333ea', label: 'Light Industrial (LI)', family: 'industrial' },
+  HI: { color: '#7e22ce', label: 'Heavy Industrial (HI)', family: 'industrial' },
 
   // Mixed Use (MU1–MU3)
-  MU:  { color: '#8b5cf6', label: 'Mixed Use (MU)', family: 'mixed' },
+  MU: { color: '#8b5cf6', label: 'Mixed Use (MU)', family: 'mixed' },
   MU1: { color: '#8b5cf6', label: 'Mixed Use 1 (MU1)', family: 'mixed' },
   MU2: { color: '#7c3aed', label: 'Mixed Use 2 (MU2)', family: 'mixed' },
   MU3: { color: '#6d28d9', label: 'Mixed Use 3 (MU3)', family: 'mixed' },
 
   // Open Space / Public Open Space / Utility & Transport
-  OS:  { color: '#22c55e', label: 'Open Space (OS)', family: 'open' },
+  OS: { color: '#22c55e', label: 'Open Space (OS)', family: 'open' },
   OS1: { color: '#22c55e', label: 'Open Space 1 (OS1)', family: 'open' },
   OS2: { color: '#16a34a', label: 'Open Space 2 (OS2)', family: 'open' },
   OS3: { color: '#15803d', label: 'Open Space 3 (OS3)', family: 'open' },
   POS: { color: '#22c55e', label: 'Public Open Space (POS)', family: 'open' },
 
-  TR:  { color: '#64748b', label: 'Transport (TR)', family: 'utility' },
+  TR: { color: '#64748b', label: 'Transport (TR)', family: 'utility' },
   TR1: { color: '#64748b', label: 'Transport 1 (TR1)', family: 'utility' },
   TR2: { color: '#64748b', label: 'Transport 2 (TR2)', family: 'utility' },
-  UT:  { color: '#9ca3af', label: 'Utility Reserve (UT)', family: 'utility' },
-  UR:  { color: '#64748b', label: 'Utility Reserve (UR)', family: 'utility' },
+  UT: { color: '#9ca3af', label: 'Utility Reserve (UT)', family: 'utility' },
+  UR: { color: '#64748b', label: 'Utility Reserve (UR)', family: 'utility' },
   Utility: { color: '#9ca3af', label: 'Utility Reserve', family: 'utility' },
 };
 
 // Opacity tiers — caps prevent visually muddy stacks when zoning + land-use overlap
 export const ZONING_OPACITY = {
-  fill: 0.42,           // default fill when opacity slider at 1.0 — keeps basemap readable
+  fill: 0.42, // default fill when opacity slider at 1.0 — keeps basemap readable
   fillMaxWithSlider: 0.52, // hard cap even when slider is 1.0 (avoid 1.0 opaque walls)
   outline: 1.0,
-  cadastreFill: 0.12,   // erf boundaries: subtle fill so the parcel visually 'owns' its area
-                         // over underlying zoning; 0.12 is the design decision (2026-09-07).
-                         // At this opacity the zoning color remains readable underneath while
-                         // the cadastral boundary area is clearly distinguished in dense zones.
+  cadastreFill: 0.12, // erf boundaries: subtle fill so the parcel visually 'owns' its area
+  // over underlying zoning; 0.12 is the design decision (2026-09-07).
+  // At this opacity the zoning color remains readable underneath while
+  // the cadastral boundary area is clearly distinguished in dense zones.
   cadastreLine: 1.0,
   // When two themed polygon layers overlap, effective combined fill ≈ 0.54 at most (zoning 0.42 + cadastre 0.12)
 } as const;
@@ -149,7 +149,7 @@ export const ERF_BOUNDARY_STYLE = {
   fillColor: 'transparent',
   fillOpacity: 0.12,
   lineColorLight: '#e11d48', // rose-600 for light basemap
-  lineColorDark: '#38bdf8',  // sky-400 for dark-intelligence
+  lineColorDark: '#38bdf8', // sky-400 for dark-intelligence
   lineWidth: 1.4,
 } as const;
 
@@ -165,8 +165,18 @@ export function normalizeZoneCode(raw: unknown): string {
 
 /** All property keys the CoCT DMS has used for the zone code across exports. */
 export const ZONE_CODE_COALESCE = [
-  'INT_ZONE_CODE', 'INT_ZONE_C', 'INT_ZONE', 'ZONING_CODE', 'ZONINGCODE', 'ZONING',
-  'CODE_DESC', 'CODE', 'INT_ZONE_D', 'ZONE_CODE', 'zoningCode', 'zoning',
+  'INT_ZONE_CODE',
+  'INT_ZONE_C',
+  'INT_ZONE',
+  'ZONING_CODE',
+  'ZONINGCODE',
+  'ZONING',
+  'CODE_DESC',
+  'CODE',
+  'INT_ZONE_D',
+  'ZONE_CODE',
+  'zoningCode',
+  'zoning',
 ] as const;
 
 /**
@@ -174,7 +184,11 @@ export const ZONE_CODE_COALESCE = [
  * Usage: paint: { 'fill-color': buildZoningFillExpression('#3b82f6') }
  */
 export function buildZoningFillExpression(fallbackColor = '#3b82f6'): unknown[] {
-  const coalesceGet = ['coalesce', ...ZONE_CODE_COALESCE.map(k => ['get', k]), 'UNKNOWN'] as unknown[];
+  const coalesceGet = [
+    'coalesce',
+    ...ZONE_CODE_COALESCE.map((k) => ['get', k]),
+    'UNKNOWN',
+  ] as unknown[];
   // Use `upcase` so case drift (e.g., "sr1") still matches palette
   const zoneExpr = ['upcase', ['to-string', coalesceGet]] as unknown[];
   const match: unknown[] = ['match', zoneExpr];
@@ -208,7 +222,11 @@ export function getZoningLegendItems(): ThematicLegendItem[] {
   const seen = new Map<string, ThematicLegendItem>();
   for (const entry of Object.values(ZONING_PALETTE)) {
     if (!seen.has(entry.family)) {
-      seen.set(entry.family, { label: familyLabel(entry.family), color: entry.color, family: entry.family });
+      seen.set(entry.family, {
+        label: familyLabel(entry.family),
+        color: entry.color,
+        family: entry.family,
+      });
     }
   }
   // Deterministic order for snapshot stability
@@ -218,14 +236,22 @@ export function getZoningLegendItems(): ThematicLegendItem[] {
 
 function familyLabel(family: string): string {
   switch (family) {
-    case 'residential': return 'Residential (SR / GR)';
-    case 'business': return 'General Business (GB / CO)';
-    case 'mixed': return 'Mixed Use (MU)';
-    case 'industrial': return 'Industrial (GI / IN)';
-    case 'open': return 'Open Space (OS / POS)';
-    case 'rural': return 'Agriculture (AG)';
-    case 'utility': return 'Transport / Utility (TR / UT)';
-    default: return family;
+    case 'residential':
+      return 'Residential (SR / GR)';
+    case 'business':
+      return 'General Business (GB / CO)';
+    case 'mixed':
+      return 'Mixed Use (MU)';
+    case 'industrial':
+      return 'Industrial (GI / IN)';
+    case 'open':
+      return 'Open Space (OS / POS)';
+    case 'rural':
+      return 'Agriculture (AG)';
+    case 'utility':
+      return 'Transport / Utility (TR / UT)';
+    default:
+      return family;
   }
 }
 

@@ -95,21 +95,21 @@
  */
 
 export enum EvidenceOrigin {
-  SpatialService = "spatialService",
-  ValuationService = "valuationService",
-  ZoningService = "zoningService",
-  Admin = "admin",
-  User = "user",
-  Api = "api",
+  SpatialService = 'spatialService',
+  ValuationService = 'valuationService',
+  ZoningService = 'zoningService',
+  Admin = 'admin',
+  User = 'user',
+  Api = 'api',
 }
 
 export enum EvidenceResultType {
-  Rate = "rate",
-  Buffer = "buffer",
-  Suitability = "suitability",
-  Risk = "risk",
-  Zoning = "zoning",
-  Classification = "classification",
+  Rate = 'rate',
+  Buffer = 'buffer',
+  Suitability = 'suitability',
+  Risk = 'risk',
+  Zoning = 'zoning',
+  Classification = 'classification',
 }
 
 export interface EvidenceInput {
@@ -132,24 +132,22 @@ export interface Evidence {
   outputs: EvidenceOutput;
   origin: EvidenceOrigin;
   resultType: EvidenceResultType;
-  provenance: "firestore" | "postgres" | "turf" | "google-geocode" | "coct-api" | "custom";
+  provenance: 'firestore' | 'postgres' | 'turf' | 'google-geocode' | 'coct-api' | 'custom';
   version: string; // "1.0.0" — increment on schema change
   tenantId: string; // Firebase custom claim — enforces AGENTS.md §3 isolation
   createdAt: string; // ISO 8601 timestamp
   updatedAt: string; // ISO 8601 timestamp (same as createdAt on insert)
 }
 
-export const createEvidence = (
-  params: {
-    query: string;
-    inputs: EvidenceInput;
-    outputs: EvidenceOutput;
-    origin: EvidenceOrigin;
-    resultType: EvidenceResultType;
-    provenance: Evidence["provenance"];
-    tenantId: string;
-  }
-): Evidence => {
+export const createEvidence = (params: {
+  query: string;
+  inputs: EvidenceInput;
+  outputs: EvidenceOutput;
+  origin: EvidenceOrigin;
+  resultType: EvidenceResultType;
+  provenance: Evidence['provenance'];
+  tenantId: string;
+}): Evidence => {
   const now = new Date().toISOString();
   return {
     id: `${params.origin}-${params.resultType}-${Date.now()}`,
@@ -159,7 +157,7 @@ export const createEvidence = (
     origin: params.origin,
     resultType: params.resultType,
     provenance: params.provenance,
-    version: "1.0.0",
+    version: '1.0.0',
     tenantId: params.tenantId,
     createdAt: now,
     updatedAt: now,

@@ -48,7 +48,7 @@ import {
 export async function handleDevelopmentPrecedentRequest(
   req: Request,
   res: Response,
-  deps: DevelopmentPrecedentDependencies = {},
+  deps: DevelopmentPrecedentDependencies = {}
 ): Promise<Response> {
   const authedRequest = req as AuthedRequest;
   if (!authedRequest.auth && !(req as Request & { user?: unknown }).user) {
@@ -69,7 +69,7 @@ export async function handleDevelopmentPrecedentRequest(
         erfNumber: typeof erfNumber === 'string' ? erfNumber : null,
         suburb: typeof suburb === 'string' ? suburb : null,
       },
-      deps,
+      deps
     );
 
     if (result.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
@@ -99,7 +99,7 @@ export async function handleDevelopmentPrecedentRequest(
 
 export function createDevelopmentPrecedentRouter(
   requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown,
-  deps: DevelopmentPrecedentDependencies = {},
+  deps: DevelopmentPrecedentDependencies = {}
 ): Router {
   const router = Router();
   router.get(
@@ -107,7 +107,7 @@ export function createDevelopmentPrecedentRouter(
     requireAuthMiddleware,
     (req, res) => {
       void handleDevelopmentPrecedentRequest(req, res, deps);
-    },
+    }
   );
   return router;
 }

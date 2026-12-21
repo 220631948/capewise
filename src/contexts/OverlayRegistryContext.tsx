@@ -41,13 +41,8 @@
 import React, { createContext, useContext, useMemo, ReactNode } from 'react';
 import { useOverlayRegistry as useOverlayStore } from '@/store/overlayRegistryStore';
 
-export type OverlayId = 
-  | 'detail_drawer' 
-  | 'agent_studio' 
-  | 'similar_parcels' 
-  | 'time_series' 
-  | 'legend' 
-  | 'draw_tools';
+export type OverlayId =
+  'detail_drawer' | 'agent_studio' | 'similar_parcels' | 'time_series' | 'legend' | 'draw_tools';
 
 interface OverlayRegistryContextType {
   activeOverlayId: OverlayId | null;
@@ -123,24 +118,27 @@ export const OverlayRegistryProvider: React.FC<{ children: ReactNode }> = ({ chi
   };
 
   const hasLargeOverlayOpen = useMemo(() => {
-    return activeMajor === 'right-drawer' || 
-           activeMajor === 'gis-agent' || 
-           activeMajor === 'similar-parcels';
+    return (
+      activeMajor === 'right-drawer' ||
+      activeMajor === 'gis-agent' ||
+      activeMajor === 'similar-parcels'
+    );
   }, [activeMajor]);
 
-  const value = useMemo(() => ({
-    activeOverlayId,
-    openOverlay,
-    closeOverlay,
-    toggleOverlay,
-    isOverlayActive,
-    hasLargeOverlayOpen
-  }), [activeOverlayId, hasLargeOverlayOpen]);
+  const value = useMemo(
+    () => ({
+      activeOverlayId,
+      openOverlay,
+      closeOverlay,
+      toggleOverlay,
+      isOverlayActive,
+      hasLargeOverlayOpen,
+    }),
+    [activeOverlayId, hasLargeOverlayOpen]
+  );
 
   return (
-    <OverlayRegistryContext.Provider value={value}>
-      {children}
-    </OverlayRegistryContext.Provider>
+    <OverlayRegistryContext.Provider value={value}>{children}</OverlayRegistryContext.Provider>
   );
 };
 

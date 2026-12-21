@@ -34,7 +34,8 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeParameterHash, type PvgisCache } from './pvgisCache.ts';
 
-export const PVGIS_TMY_ENDPOINT = 'https://re.jrc.ec.europa.eu/api/v6/meteorological/typical-meteorological-year';
+export const PVGIS_TMY_ENDPOINT =
+  'https://re.jrc.ec.europa.eu/api/v6/meteorological/typical-meteorological-year';
 
 export const CAPE_TOWN_BOUNDS = {
   minLat: -34.5,
@@ -50,11 +51,20 @@ export const PROVENANCE_TAG = 'PVGIS_TMY_V6' as const;
  * Rejects invalid, non-finite, or out-of-bounds coordinates.
  */
 export function validateCapeTownCoordinates(lat: number, lon: number): void {
-  if (typeof lat !== 'number' || typeof lon !== 'number' || Number.isNaN(lat) || Number.isNaN(lon)) {
-    throw new Error(`INVALID_COORDINATES: Latitude and longitude must be valid numbers (received lat=${lat}, lon=${lon})`);
+  if (
+    typeof lat !== 'number' ||
+    typeof lon !== 'number' ||
+    Number.isNaN(lat) ||
+    Number.isNaN(lon)
+  ) {
+    throw new Error(
+      `INVALID_COORDINATES: Latitude and longitude must be valid numbers (received lat=${lat}, lon=${lon})`
+    );
   }
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    throw new Error(`INVALID_COORDINATES: Coordinates must be finite numbers (received lat=${lat}, lon=${lon})`);
+    throw new Error(
+      `INVALID_COORDINATES: Coordinates must be finite numbers (received lat=${lat}, lon=${lon})`
+    );
   }
   if (
     lat < CAPE_TOWN_BOUNDS.minLat ||
@@ -64,7 +74,7 @@ export function validateCapeTownCoordinates(lat: number, lon: number): void {
   ) {
     throw new Error(
       `OUT_OF_BOUNDS: Coordinates (${lat}, ${lon}) lie outside Cape Town bounding box ` +
-      `[${CAPE_TOWN_BOUNDS.minLat}..${CAPE_TOWN_BOUNDS.maxLat} lat, ${CAPE_TOWN_BOUNDS.minLon}..${CAPE_TOWN_BOUNDS.maxLon} lon]`
+        `[${CAPE_TOWN_BOUNDS.minLat}..${CAPE_TOWN_BOUNDS.maxLat} lat, ${CAPE_TOWN_BOUNDS.minLon}..${CAPE_TOWN_BOUNDS.maxLon} lon]`
     );
   }
 }
@@ -198,18 +208,22 @@ export function parsePvgisTmyResponse(
   const location = {
     latitude: Number(inputs.location?.latitude ?? meta.lat),
     longitude: Number(inputs.location?.longitude ?? meta.lon),
-    elevation: inputs.location?.elevation !== undefined ? Number(inputs.location.elevation) : undefined,
+    elevation:
+      inputs.location?.elevation !== undefined ? Number(inputs.location.elevation) : undefined,
   };
 
   const hourlyData: HourlyRecord[] = [];
-  const monthlyBuckets = new Map<number, {
-    ghSumWh: number;
-    dhSumWh: number;
-    bnSumWh: number;
-    t2mSum: number;
-    ws10mSum: number;
-    count: number;
-  }>();
+  const monthlyBuckets = new Map<
+    number,
+    {
+      ghSumWh: number;
+      dhSumWh: number;
+      bnSumWh: number;
+      t2mSum: number;
+      ws10mSum: number;
+      count: number;
+    }
+  >();
 
   for (let m = 1; m <= 12; m++) {
     monthlyBuckets.set(m, {
@@ -336,7 +350,9 @@ const GOLDEN_COORDINATES = [
 ];
 
 function resolveGoldenFixture(lat: number, lon: number, customFixturesDir?: string): any | null {
-  const baseDir = customFixturesDir ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../../fixtures/pvgis');
+  const baseDir =
+    customFixturesDir ??
+    resolve(dirname(fileURLToPath(import.meta.url)), '../../../fixtures/pvgis');
   for (const item of GOLDEN_COORDINATES) {
     const latDiff = Math.abs(lat - item.lat);
     const lonDiff = Math.abs(lon - item.lon);

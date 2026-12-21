@@ -45,7 +45,7 @@ interface ObservedChartContainerProps {
 export const ObservedChartContainer: React.FC<ObservedChartContainerProps> = ({
   children,
   defaultHeight = 250,
-  className = ""
+  className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -58,11 +58,15 @@ export const ObservedChartContainer: React.FC<ObservedChartContainerProps> = ({
       if (!entries || entries.length === 0) return;
       const entry = entries[0];
       const { width, height } = entry.contentRect;
-      
+
       // Fallback if contentRect is zero but element has layout bounds
-      const observedWidth = width > 0 ? width : (element.getBoundingClientRect().width || element.clientWidth);
-      const observedHeight = height > 0 ? height : (element.getBoundingClientRect().height || element.clientHeight || defaultHeight);
-      
+      const observedWidth =
+        width > 0 ? width : element.getBoundingClientRect().width || element.clientWidth;
+      const observedHeight =
+        height > 0
+          ? height
+          : element.getBoundingClientRect().height || element.clientHeight || defaultHeight;
+
       if (observedWidth > 0 && observedHeight > 0) {
         setDimensions({ width: Math.floor(observedWidth), height: Math.floor(observedHeight) });
       }

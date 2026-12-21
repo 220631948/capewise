@@ -8,7 +8,11 @@
  */
 
 import type { FeatureCollection, Feature } from 'geojson';
-import type { BuildingEnvelopeResult, ExtrusionFeatureProperties, Map3DMassingLayerConfig } from './types';
+import type {
+  BuildingEnvelopeResult,
+  ExtrusionFeatureProperties,
+  Map3DMassingLayerConfig,
+} from './types';
 
 export class Map3DMassingLayer {
   static readonly DEFAULT_SOURCE_ID = 'capewise-3d-massing-source';

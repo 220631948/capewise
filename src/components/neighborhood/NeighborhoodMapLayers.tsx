@@ -56,16 +56,25 @@ interface NeighborhoodMapLayersProps {
 const CATEGORY_COLOR_MATCH_EXPRESSION: any = [
   'match',
   ['get', 'category'],
-  'education', '#0e98d9',          // primary-500 (Cape Town ocean blue)
-  'healthcare', '#ef4444',         // red-500
-  'public_transport', '#0ea5e9',   // sky-500
-  'parks', '#10b981',              // emerald-500
-  'shopping', '#f59e0b',           // amber-500
-  'food', '#f97316',               // orange-500
-  'government', '#8b5cf6',         // violet-500
-  'recreation', '#06b6d4',         // cyan-500
-  'emergency_services', '#ec4899', // pink-500
-  '#64748b'                        // slate-500 fallback
+  'education',
+  '#0e98d9', // primary-500 (Cape Town ocean blue)
+  'healthcare',
+  '#ef4444', // red-500
+  'public_transport',
+  '#0ea5e9', // sky-500
+  'parks',
+  '#10b981', // emerald-500
+  'shopping',
+  '#f59e0b', // amber-500
+  'food',
+  '#f97316', // orange-500
+  'government',
+  '#8b5cf6', // violet-500
+  'recreation',
+  '#06b6d4', // cyan-500
+  'emergency_services',
+  '#ec4899', // pink-500
+  '#64748b', // slate-500 fallback
 ];
 
 export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({

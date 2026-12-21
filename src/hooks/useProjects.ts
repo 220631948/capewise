@@ -76,51 +76,60 @@ export function useProjects() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchProjects = useCallback(async (isMounted = true) => {
-    if (!user) return;
-    await waitForAuthToBeReady();
-    if (isMounted) {
-      setIsLoading(true);
-      setError(null);
-    }
-    try {
-      const q = query(
-        collection(db, 'saved_projects'),
-        where('tenantId', '==', user.tenantId || user.uid),
-        orderBy('updatedAt', 'desc'),
-        limit(50)
-      );
-      const snap = await withFirestoreRetry(() => getDocs(q));
-      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as SavedProject));
-      // Deduplicate by document id as a safety net against duplicate Firestore rows
-      const deduped = Array.from(
-        new Map(data.map(p => [p.id, p])).values()
-      );
-      deduped.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
-        return timeB - timeA;
-      });
+  const fetchProjects = useCallback(
+    async (isMounted = true) => {
+      if (!user) return;
+      await waitForAuthToBeReady();
       if (isMounted) {
-        // Must be `deduped`, not `data`: this array is deduped by document id AND
-        // sorted by updatedAt (desc) above. Setting `data` discarded both, leaving
-        // the sort/no-op safety net documented at :92 as dead code and making list
-        // order whatever Firestore returned.
-        setProjects(deduped);
+        setIsLoading(true);
+        setError(null);
       }
-    } catch (err: any) {
-      if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
-        console.warn('Projects load error (handled gracefully):', err);
+      try {
+        const q = query(
+          collection(db, 'saved_projects'),
+          where('tenantId', '==', user.tenantId || user.uid),
+          orderBy('updatedAt', 'desc'),
+          limit(50)
+        );
+        const snap = await withFirestoreRetry(() => getDocs(q));
+        const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as SavedProject);
+        // Deduplicate by document id as a safety net against duplicate Firestore rows
+        const deduped = Array.from(new Map(data.map((p) => [p.id, p])).values());
+        deduped.sort((a, b) => {
+          const timeA = a.updatedAt?.toMillis
+            ? a.updatedAt.toMillis()
+            : a.updatedAt?.seconds
+              ? a.updatedAt.seconds * 1000
+              : 0;
+          const timeB = b.updatedAt?.toMillis
+            ? b.updatedAt.toMillis()
+            : b.updatedAt?.seconds
+              ? b.updatedAt.seconds * 1000
+              : 0;
+          return timeB - timeA;
+        });
+        if (isMounted) {
+          // Must be `deduped`, not `data`: this array is deduped by document id AND
+          // sorted by updatedAt (desc) above. Setting `data` discarded both, leaving
+          // the sort/no-op safety net documented at :92 as dead code and making list
+          // order whatever Firestore returned.
+          setProjects(deduped);
+        }
+      } catch (err: any) {
+        if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
+          console.warn('Projects load error (handled gracefully):', err);
+        }
+        if (isMounted) {
+          setError(err.message || 'Failed to load projects.');
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
-      if (isMounted) {
-        setError(err.message || 'Failed to load projects.');
-      }
-    } finally {
-      if (isMounted) {
-        setIsLoading(false);
-      }
-    }
-  }, [user?.uid, user?.tenantId]);
+    },
+    [user?.uid, user?.tenantId]
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -136,73 +145,105 @@ export function useProjects() {
     };
   }, [user, fetchProjects]);
 
-  const createProject = useCallback(async (title: string, description: string = '') => {
-    if (!user) throw new Error("Must be logged in.");
-    await waitForAuthToBeReady();
-    const id = crypto.randomUUID();
-    const newProject: SavedProject = {
-      id,
-      ownerUid: user.uid,
-      tenantId: user.tenantId || user.uid,
-      title,
-      description,
-      privacy: 'private',
-      status: 'active',
-      tags: [],
-      linkedSavedMapIds: [],
-      bookmarkIds: [],
-      sourceRefs: [],
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    
-    try {
-      await setDoc(doc(db, 'saved_projects', id), newProject);
-      await fetchProjects();
-    } catch {
-      setProjects(prev => [newProject, ...prev]);
-    }
-    return id;
-  }, [user, fetchProjects]);
+  const createProject = useCallback(
+    async (title: string, description: string = '') => {
+      if (!user) throw new Error('Must be logged in.');
+      await waitForAuthToBeReady();
+      const id = crypto.randomUUID();
+      const newProject: SavedProject = {
+        id,
+        ownerUid: user.uid,
+        tenantId: user.tenantId || user.uid,
+        title,
+        description,
+        privacy: 'private',
+        status: 'active',
+        tags: [],
+        linkedSavedMapIds: [],
+        bookmarkIds: [],
+        sourceRefs: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
 
-  const updateProject = useCallback(async (id: string, updates: Partial<SavedProject>) => {
-    if (!user || !id || id.startsWith('proj-default-') || id === 'default-workspace') return;
-    await waitForAuthToBeReady();
-    try {
-      await updateDoc(doc(db, 'saved_projects', id), {
-        ...updates,
-        updatedAt: serverTimestamp()
-      });
-      await fetchProjects();
-    } catch (err: any) {
-      console.warn(`[useProjects] updateProject handled gracefully for id ${id}:`, err?.message || err);
-    }
-  }, [user, fetchProjects]);
+      try {
+        await setDoc(doc(db, 'saved_projects', id), newProject);
+        await fetchProjects();
+      } catch {
+        setProjects((prev) => [newProject, ...prev]);
+      }
+      return id;
+    },
+    [user, fetchProjects]
+  );
 
-  const deleteProject = useCallback(async (id: string) => {
-    if (!user) return;
-    await waitForAuthToBeReady();
-    await deleteDoc(doc(db, 'saved_projects', id));
-    await fetchProjects();
-  }, [user, fetchProjects]);
+  const updateProject = useCallback(
+    async (id: string, updates: Partial<SavedProject>) => {
+      if (!user || !id || id.startsWith('proj-default-') || id === 'default-workspace') return;
+      await waitForAuthToBeReady();
+      try {
+        await updateDoc(doc(db, 'saved_projects', id), {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+        await fetchProjects();
+      } catch (err: any) {
+        console.warn(
+          `[useProjects] updateProject handled gracefully for id ${id}:`,
+          err?.message || err
+        );
+      }
+    },
+    [user, fetchProjects]
+  );
 
-  const linkSavedMap = useCallback(async (projectId: string, mapId: string) => {
+  const deleteProject = useCallback(
+    async (id: string) => {
       if (!user) return;
       await waitForAuthToBeReady();
-      const project = projects.find(p => p.id === projectId);
-     if (project && !project.linkedSavedMapIds.includes(mapId)) {
-        await updateProject(projectId, { linkedSavedMapIds: [...project.linkedSavedMapIds, mapId]});
-     }
-  }, [user, projects, updateProject]);
+      await deleteDoc(doc(db, 'saved_projects', id));
+      await fetchProjects();
+    },
+    [user, fetchProjects]
+  );
 
-  const unlinkSavedMap = useCallback(async (projectId: string, mapId: string) => {
+  const linkSavedMap = useCallback(
+    async (projectId: string, mapId: string) => {
       if (!user) return;
       await waitForAuthToBeReady();
-      const project = projects.find(p => p.id === projectId);
-     if (project && project.linkedSavedMapIds.includes(mapId)) {
-        await updateProject(projectId, { linkedSavedMapIds: project.linkedSavedMapIds.filter(id => id !== mapId)});
-     }
-  }, [user, projects, updateProject]);
+      const project = projects.find((p) => p.id === projectId);
+      if (project && !project.linkedSavedMapIds.includes(mapId)) {
+        await updateProject(projectId, {
+          linkedSavedMapIds: [...project.linkedSavedMapIds, mapId],
+        });
+      }
+    },
+    [user, projects, updateProject]
+  );
 
-  return { projects, isLoading, error, fetchProjects, createProject, updateProject, deleteProject, linkSavedMap, unlinkSavedMap };
+  const unlinkSavedMap = useCallback(
+    async (projectId: string, mapId: string) => {
+      if (!user) return;
+      await waitForAuthToBeReady();
+      const project = projects.find((p) => p.id === projectId);
+      if (project && project.linkedSavedMapIds.includes(mapId)) {
+        await updateProject(projectId, {
+          linkedSavedMapIds: project.linkedSavedMapIds.filter((id) => id !== mapId),
+        });
+      }
+    },
+    [user, projects, updateProject]
+  );
+
+  return {
+    projects,
+    isLoading,
+    error,
+    fetchProjects,
+    createProject,
+    updateProject,
+    deleteProject,
+    linkSavedMap,
+    unlinkSavedMap,
+  };
 }

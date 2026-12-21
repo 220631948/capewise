@@ -63,14 +63,54 @@ const CAPE_TOWN_SUBURB_CENTROIDS: Array<{
   centroid: [number, number];
   estimatedRoofAreaM2: number; // placeholder until Open Buildings integration
 }> = [
-  { suburbId: 'cape_town_cbd', suburbName: 'Cape Town CBD', centroid: [18.4182, -33.9234], estimatedRoofAreaM2: 15000 },
-  { suburbId: 'sea_point', suburbName: 'Sea Point', centroid: [18.3897, -33.9150], estimatedRoofAreaM2: 8000 },
-  { suburbId: 'observatory', suburbName: 'Observatory', centroid: [18.4572, -33.9396], estimatedRoofAreaM2: 6000 },
-  { suburbId: 'woodstock', suburbName: 'Woodstock', centroid: [18.4432, -33.9162], estimatedRoofAreaM2: 5500 },
-  { suburbId: 'salt_river', suburbName: 'Salt River', centroid: [18.4556, -33.9281], estimatedRoofAreaM2: 7000 },
-  { suburbId: 'claremont', suburbName: 'Claremont', centroid: [18.4619, -33.9819], estimatedRoofAreaM2: 12000 },
-  { suburbId: 'wynberg', suburbName: 'Wynberg', centroid: [18.4595, -34.0129], estimatedRoofAreaM2: 9000 },
-  { suburbId: ' Stellenbosch', suburbName: 'Stellenbosch', centroid: [18.8602, -33.9361], estimatedRoofAreaM2: 11000 },
+  {
+    suburbId: 'cape_town_cbd',
+    suburbName: 'Cape Town CBD',
+    centroid: [18.4182, -33.9234],
+    estimatedRoofAreaM2: 15000,
+  },
+  {
+    suburbId: 'sea_point',
+    suburbName: 'Sea Point',
+    centroid: [18.3897, -33.915],
+    estimatedRoofAreaM2: 8000,
+  },
+  {
+    suburbId: 'observatory',
+    suburbName: 'Observatory',
+    centroid: [18.4572, -33.9396],
+    estimatedRoofAreaM2: 6000,
+  },
+  {
+    suburbId: 'woodstock',
+    suburbName: 'Woodstock',
+    centroid: [18.4432, -33.9162],
+    estimatedRoofAreaM2: 5500,
+  },
+  {
+    suburbId: 'salt_river',
+    suburbName: 'Salt River',
+    centroid: [18.4556, -33.9281],
+    estimatedRoofAreaM2: 7000,
+  },
+  {
+    suburbId: 'claremont',
+    suburbName: 'Claremont',
+    centroid: [18.4619, -33.9819],
+    estimatedRoofAreaM2: 12000,
+  },
+  {
+    suburbId: 'wynberg',
+    suburbName: 'Wynberg',
+    centroid: [18.4595, -34.0129],
+    estimatedRoofAreaM2: 9000,
+  },
+  {
+    suburbId: ' Stellenbosch',
+    suburbName: 'Stellenbosch',
+    centroid: [18.8602, -33.9361],
+    estimatedRoofAreaM2: 11000,
+  },
 ] as const;
 
 const ACTIVE_TARIFF = TARIFF_PLANS_REGISTRY['coct-residential-home-user-2024-2025'];
@@ -109,7 +149,7 @@ function computeSuburbOpportunityScore(
   const annualRoiZar = annualYieldKwh * activeRateZarPerKwh;
   const systemKwp = annualYieldKwh / 1500; // ~1500 kWh/kWp/yr for Cape Town
   const paybackYears = systemKwp * 15000 > 0 ? (systemKwp * 15000) / annualRoiZar : 0; // R15k/kWp capex estimate
-  const co2OffsetT = annualYieldKwh * 0.93 / 1000; // ~0.93 kg CO2/kWh for SA grid
+  const co2OffsetT = (annualYieldKwh * 0.93) / 1000; // ~0.93 kg CO2/kWh for SA grid
 
   return [
     {
@@ -204,17 +244,25 @@ export async function generateScreeningTiles(): Promise<{
     } else {
       // PVGIS unavailable — emit Unavailable metrics
       const unavailableMetrics = (['roi', 'capacity', 'payback', 'co2'] as const).map(
-        (metric) => ({
-          suburbId: suburb.suburbId,
-          suburbName: suburb.suburbName,
-          centroid: suburb.centroid,
-          metric,
-          value: 0,
-          unit: metric === 'co2' ? 't/yr' : metric === 'capacity' ? 'kWp' : metric === 'payback' ? 'years' : 'ZAR/yr',
-          provenance: 'Unavailable',
-          sourceCitation: 'PVGIS TMY unavailable — no modelled data',
-          tileVersion: TILE_VERSION,
-        }) as SuburbSolarMetric
+        (metric) =>
+          ({
+            suburbId: suburb.suburbId,
+            suburbName: suburb.suburbName,
+            centroid: suburb.centroid,
+            metric,
+            value: 0,
+            unit:
+              metric === 'co2'
+                ? 't/yr'
+                : metric === 'capacity'
+                  ? 'kWp'
+                  : metric === 'payback'
+                    ? 'years'
+                    : 'ZAR/yr',
+            provenance: 'Unavailable',
+            sourceCitation: 'PVGIS TMY unavailable — no modelled data',
+            tileVersion: TILE_VERSION,
+          }) as SuburbSolarMetric
       );
       metrics.push(...unavailableMetrics);
     }

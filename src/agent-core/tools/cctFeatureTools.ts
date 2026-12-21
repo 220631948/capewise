@@ -55,17 +55,8 @@
  */
 import bbox from '@turf/bbox';
 import type { FeatureCollection } from 'geojson';
-import type {
-  AgentToolContext,
-  CapeWiseTool,
-  EvidenceItem,
-  LngLat,
-  ToolResult,
-} from '../types';
-import {
-  COCT_FEATURE_ENDPOINTS,
-  queryFeatureServer,
-} from './arcGisQuery';
+import type { AgentToolContext, CapeWiseTool, EvidenceItem, LngLat, ToolResult } from '../types';
+import { COCT_FEATURE_ENDPOINTS, queryFeatureServer } from './arcGisQuery';
 
 function makeEvidence(
   traceId: string,
@@ -89,10 +80,7 @@ function makeEvidence(
 function summarize(fc: FeatureCollection): Record<string, unknown> {
   return {
     featureCount: fc.features.length,
-    bbox:
-      fc.features.length > 0
-        ? (bbox(fc) as [number, number, number, number])
-        : null,
+    bbox: fc.features.length > 0 ? (bbox(fc) as [number, number, number, number]) : null,
   };
 }
 
@@ -124,9 +112,7 @@ export interface CctValuationsInput {
   maxFeatures?: number;
 }
 
-export function createCctFeatureTools(
-  fetcher: typeof fetch
-): CapeWiseTool[] {
+export function createCctFeatureTools(fetcher: typeof fetch): CapeWiseTool[] {
   const parcels: CapeWiseTool<CctParcelsInput> = {
     name: 'cct_parcels',
     description:
@@ -143,10 +129,7 @@ export function createCctFeatureTools(
     costEstimateCent: 0,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
-    handler: async (
-      input,
-      ctx: AgentToolContext
-    ): Promise<ToolResult> => {
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
       const fc = await queryFeatureServer(
         COCT_FEATURE_ENDPOINTS.parcels,
         {
@@ -164,12 +147,9 @@ export function createCctFeatureTools(
           { type: 'text', text: `Found ${summary.featureCount} parcels` },
         ],
         evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_parcels',
-            COCT_FEATURE_ENDPOINTS.parcels,
-            [`Returned ${summary.featureCount} parcels from CoCT Property layer`]
-          ),
+          makeEvidence(ctx.traceId, 'cct_parcels', COCT_FEATURE_ENDPOINTS.parcels, [
+            `Returned ${summary.featureCount} parcels from CoCT Property layer`,
+          ]),
         ],
       };
     },
@@ -177,8 +157,7 @@ export function createCctFeatureTools(
 
   const zoning: CapeWiseTool<CctZoningInput> = {
     name: 'cct_zoning',
-    description:
-      'Get City of Cape Town zoning scheme code for a [lng, lat] point.',
+    description: 'Get City of Cape Town zoning scheme code for a [lng, lat] point.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -190,10 +169,7 @@ export function createCctFeatureTools(
     costEstimateCent: 0,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
-    handler: async (
-      input,
-      ctx: AgentToolContext
-    ): Promise<ToolResult> => {
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
       const fc = await queryFeatureServer(
         COCT_FEATURE_ENDPOINTS.zoning,
         { center: input.lngLat, maxFeatures: 5 },
@@ -210,12 +186,9 @@ export function createCctFeatureTools(
           { type: 'text', text: `Zoning code at point: ${String(zoneCode)}` },
         ],
         evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_zoning',
-            COCT_FEATURE_ENDPOINTS.zoning,
-            [`Zone code resolved: ${String(zoneCode)}`]
-          ),
+          makeEvidence(ctx.traceId, 'cct_zoning', COCT_FEATURE_ENDPOINTS.zoning, [
+            `Zone code resolved: ${String(zoneCode)}`,
+          ]),
         ],
       };
     },
@@ -236,10 +209,7 @@ export function createCctFeatureTools(
     costEstimateCent: 0,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
-    handler: async (
-      input,
-      ctx: AgentToolContext
-    ): Promise<ToolResult> => {
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
       const fc = await queryFeatureServer(
         COCT_FEATURE_ENDPOINTS.parcels,
         {
@@ -258,22 +228,13 @@ export function createCctFeatureTools(
           },
         ],
         evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_valuations',
-            COCT_FEATURE_ENDPOINTS.parcels,
-            [
-              `Resolved ${fc.features.length} CoCT parcel registry record(s); market/statutory valuation not published on Property FeatureServer`,
-            ]
-          ),
+          makeEvidence(ctx.traceId, 'cct_valuations', COCT_FEATURE_ENDPOINTS.parcels, [
+            `Resolved ${fc.features.length} CoCT parcel registry record(s); market/statutory valuation not published on Property FeatureServer`,
+          ]),
         ],
       };
     },
   };
 
-  return [
-    parcels,
-    zoning,
-    valuations,
-  ] as unknown as CapeWiseTool[];
+  return [parcels, zoning, valuations] as unknown as CapeWiseTool[];
 }

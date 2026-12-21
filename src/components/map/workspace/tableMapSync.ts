@@ -131,7 +131,8 @@ function centerOfRow(row: TableParcelRow): { lng: number; lat: number } | null {
  */
 export function fallbackFeatureForRow(row: TableParcelRow): GeoJSON.Feature | null {
   const center = centerOfRow(row);
-  const coordinates = row.coordinates as { type?: string; coordinates?: unknown } | unknown[][][] | undefined;
+  const coordinates = row.coordinates as
+    { type?: string; coordinates?: unknown } | unknown[][][] | undefined;
   let geometry: GeoJSON.Geometry | null = null;
   if (Array.isArray(coordinates) && coordinates.length > 0) {
     geometry = { type: 'Polygon', coordinates } as unknown as GeoJSON.Geometry;
@@ -142,7 +143,10 @@ export function fallbackFeatureForRow(row: TableParcelRow): GeoJSON.Feature | nu
   ) {
     geometry = coordinates as unknown as GeoJSON.Geometry;
   } else if (center) {
-    geometry = { type: 'Point', coordinates: [center.lng, center.lat] } as unknown as GeoJSON.Geometry;
+    geometry = {
+      type: 'Point',
+      coordinates: [center.lng, center.lat],
+    } as unknown as GeoJSON.Geometry;
   }
   if (!geometry || !center) return null;
   return {

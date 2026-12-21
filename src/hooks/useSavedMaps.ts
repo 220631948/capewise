@@ -41,8 +41,16 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  deleteDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
@@ -102,10 +110,18 @@ export function useSavedMaps(projectId?: string) {
         baseQ = query(baseQ, where('projectId', '==', projectId));
       }
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as SavedMap));
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as SavedMap);
       data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        const timeA = a.updatedAt?.toMillis
+          ? a.updatedAt.toMillis()
+          : a.updatedAt?.seconds
+            ? a.updatedAt.seconds * 1000
+            : 0;
+        const timeB = b.updatedAt?.toMillis
+          ? b.updatedAt.toMillis()
+          : b.updatedAt?.seconds
+            ? b.updatedAt.seconds * 1000
+            : 0;
         return timeB - timeA;
       });
       setSavedMaps(data);
@@ -126,16 +142,18 @@ export function useSavedMaps(projectId?: string) {
     }
   }, [user, projectId, fetchSavedMaps]);
 
-  const q = user ? (() => {
-    let baseQ = query(
-      collection(db, 'saved_views'),
-      where('tenantId', '==', user.tenantId || user.uid)
-    );
-    if (projectId) {
-      baseQ = query(baseQ, where('projectId', '==', projectId));
-    }
-    return baseQ;
-  })() : null;
+  const q = user
+    ? (() => {
+        let baseQ = query(
+          collection(db, 'saved_views'),
+          where('tenantId', '==', user.tenantId || user.uid)
+        );
+        if (projectId) {
+          baseQ = query(baseQ, where('projectId', '==', projectId));
+        }
+        return baseQ;
+      })()
+    : null;
 
   const listenerId = user ? `saved-views-${user.tenantId || user.uid}-${projectId || 'all'}` : '';
 
@@ -143,10 +161,18 @@ export function useSavedMaps(projectId?: string) {
     listenerId,
     q,
     (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as SavedMap));
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as SavedMap);
       data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        const timeA = a.updatedAt?.toMillis
+          ? a.updatedAt.toMillis()
+          : a.updatedAt?.seconds
+            ? a.updatedAt.seconds * 1000
+            : 0;
+        const timeB = b.updatedAt?.toMillis
+          ? b.updatedAt.toMillis()
+          : b.updatedAt?.seconds
+            ? b.updatedAt.seconds * 1000
+            : 0;
         return timeB - timeA;
       });
       setSavedMaps(data);
@@ -159,8 +185,10 @@ export function useSavedMaps(projectId?: string) {
     [user?.uid, user?.tenantId, projectId]
   );
 
-  const createSavedMap = async (savedMap: Omit<SavedMap, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>) => {
-    if (!user) throw new Error("Must be logged in.");
+  const createSavedMap = async (
+    savedMap: Omit<SavedMap, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    if (!user) throw new Error('Must be logged in.');
     const id = crypto.randomUUID();
     const newSavedMap = {
       ...savedMap,
@@ -170,7 +198,7 @@ export function useSavedMaps(projectId?: string) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    
+
     await setDoc(doc(db, 'saved_views', id), sanitizeForFirestore(newSavedMap));
     await fetchSavedMaps();
     return id;
@@ -180,7 +208,7 @@ export function useSavedMaps(projectId?: string) {
     if (!user) return;
     const payload: any = {
       ...updates,
-      updatedAt: serverTimestamp()
+      updatedAt: serverTimestamp(),
     };
     await updateDoc(doc(db, 'saved_views', id), payload);
     await fetchSavedMaps();
@@ -192,5 +220,13 @@ export function useSavedMaps(projectId?: string) {
     await fetchSavedMaps();
   };
 
-  return { savedMaps, isLoading, error, fetchSavedMaps, createSavedMap, updateSavedMap, deleteSavedMap };
+  return {
+    savedMaps,
+    isLoading,
+    error,
+    fetchSavedMaps,
+    createSavedMap,
+    updateSavedMap,
+    deleteSavedMap,
+  };
 }

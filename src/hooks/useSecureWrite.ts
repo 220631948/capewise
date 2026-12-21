@@ -41,12 +41,12 @@
  */
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
-import { 
-  DocumentReference, 
+import {
+  DocumentReference,
   CollectionReference,
   WithFieldValue,
   UpdateData,
-  serverTimestamp
+  serverTimestamp,
 } from 'firebase/firestore';
 import { addDoc, setDoc, updateDoc } from '@/lib/safeFirestore';
 
@@ -68,7 +68,7 @@ export function useSecureWrite() {
     data: WithFieldValue<T>
   ) => {
     if (!user) {
-      throw new Error("Unauthenticated write attempt. Secure pipeline aborted.");
+      throw new Error('Unauthenticated write attempt. Secure pipeline aborted.');
     }
     const tenantId = getActiveTenantId();
     const payload = {
@@ -87,7 +87,7 @@ export function useSecureWrite() {
     options: { merge?: boolean } = { merge: true }
   ) => {
     if (!user) {
-      throw new Error("Unauthenticated write attempt. Secure pipeline aborted.");
+      throw new Error('Unauthenticated write attempt. Secure pipeline aborted.');
     }
     const tenantId = getActiveTenantId();
     const payload = {
@@ -105,7 +105,7 @@ export function useSecureWrite() {
     data: UpdateData<T>
   ) => {
     if (!user) {
-      throw new Error("Unauthenticated write attempt. Secure pipeline aborted.");
+      throw new Error('Unauthenticated write attempt. Secure pipeline aborted.');
     }
     const tenantId = getActiveTenantId();
     const payload = {
@@ -121,6 +121,6 @@ export function useSecureWrite() {
     addDoc: secureAddDoc,
     setDoc: secureSetDoc,
     updateDoc: secureUpdateDoc,
-    tenantId: getActiveTenantId()
+    tenantId: getActiveTenantId(),
   };
 }

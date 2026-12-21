@@ -33,20 +33,17 @@
  * ============================================================
  */
 import React from 'react';
-import { cn } from "@/lib/utils"
+import { cn } from '@/lib/utils';
 
-function Skeleton({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
+function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       role="status"
       aria-label="Loading"
-      className={cn("animate-pulse rounded-md bg-surface-200 dark:bg-surface-800", className)}
+      className={cn('animate-pulse rounded-md bg-surface-200 dark:bg-surface-800', className)}
       {...props}
     />
-  )
+  );
 }
 
-export { Skeleton }
+export { Skeleton };

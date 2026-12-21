@@ -60,14 +60,12 @@ export const OpenAerialMapSource: AerialImageryContract = {
   category: 'open-contextual',
   status: 'failed',
   health: 'offline',
-  
+
   mapLibreSource: {
     type: 'raster',
-    tiles: [
-      'https://tiles.openaerialmap.org/mosaic/{z}/{x}/{y}.png'
-    ],
+    tiles: ['https://tiles.openaerialmap.org/mosaic/{z}/{x}/{y}.png'],
     tileSize: 256,
-    attribution: '© OpenAerialMap contributors'
+    attribution: '© OpenAerialMap contributors',
   },
   mapLibreLayers: [
     {
@@ -75,19 +73,19 @@ export const OpenAerialMapSource: AerialImageryContract = {
       type: 'raster',
       source: 'openaerialmap',
       paint: {
-        'raster-opacity': 1
-      }
-    }
+        'raster-opacity': 1,
+      },
+    },
   ],
-  
+
   license: 'CC-BY 4.0',
   attribution: '© OpenAerialMap contributors',
   coverage: 'Global (Patchy)',
-  
+
   isRenderable: false,
   isQueryable: false,
-  
-  userMessages: []
+
+  userMessages: [],
 };
 
 export const NasaGibsSource: AerialImageryContract = {
@@ -96,14 +94,14 @@ export const NasaGibsSource: AerialImageryContract = {
   category: 'analytical-imagery',
   status: 'live',
   health: 'healthy',
-  
+
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/2022-04-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg'
+      'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/2022-04-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg',
     ],
     tileSize: 256,
-    attribution: '© NASA Global Imagery Browse Services (GIBS)'
+    attribution: '© NASA Global Imagery Browse Services (GIBS)',
   },
   mapLibreLayers: [
     {
@@ -111,17 +109,17 @@ export const NasaGibsSource: AerialImageryContract = {
       type: 'raster',
       source: 'nasa-gibs',
       paint: {
-        'raster-opacity': 1
-      }
-    }
+        'raster-opacity': 1,
+      },
+    },
   ],
-  
+
   license: 'Public Domain',
   attribution: 'NASA GIBS',
   coverage: 'Global',
-  
+
   isRenderable: true,
   isQueryable: false,
-  
-  userMessages: []
+
+  userMessages: [],
 };

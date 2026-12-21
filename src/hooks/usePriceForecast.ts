@@ -55,7 +55,7 @@ export function usePriceForecast({
   marketSegment,
   municipality,
   propertyRiskScore,
-  disabled
+  disabled,
 }: UsePriceForecastProps): PriceForecastResult | null {
   return useMemo(() => {
     if (disabled || !currentValuation) return null;

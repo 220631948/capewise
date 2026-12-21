@@ -60,7 +60,7 @@ export const RBACDiagnosticView: React.FC = () => {
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
-  
+
   const { isImpersonating, impersonatingAdminUid, stopImpersonation } = useImpersonation();
   const { profile } = useProfile();
 
@@ -68,14 +68,12 @@ export const RBACDiagnosticView: React.FC = () => {
     setLoadingLogs(true);
     try {
       // Look for failed tasks / RBAC events in diagnostics
-      const q = query(
-        collection(db, 'diagnostics'), 
-        orderBy('timestamp', 'desc'), 
-        limit(20)
-      );
+      const q = query(collection(db, 'diagnostics'), orderBy('timestamp', 'desc'), limit(20));
       const snap = await getDocs(q);
-      const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      const failedLogs = items.filter((d: any) => typeof d.status === 'number' && d.status >= 400).slice(0, 5);
+      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const failedLogs = items
+        .filter((d: any) => typeof d.status === 'number' && d.status >= 400)
+        .slice(0, 5);
       setLogs(failedLogs);
     } catch {
       setLogs([]);
@@ -96,8 +94,8 @@ export const RBACDiagnosticView: React.FC = () => {
       }
       const res = await fetch('/api/admin/audit-logs?limit=50', {
         headers: {
-          Authorization: `Bearer ${token}`
-        }
+          Authorization: `Bearer ${token}`,
+        },
       });
       if (!res.ok) {
         setSessionError(`Audit log service returned HTTP ${res.status}`);
@@ -111,7 +109,7 @@ export const RBACDiagnosticView: React.FC = () => {
         targetId: d.resourceId || d.actor?.email || d.tenantId || 'N/A',
         action: d.action,
         timestamp: d.timestamp,
-        status: d.outcome === 'success' ? 'Logged' : d.outcome
+        status: d.outcome === 'success' ? 'Logged' : d.outcome,
       }));
       setActiveSessions(sessions);
     } catch (err: any) {
@@ -134,10 +132,12 @@ export const RBACDiagnosticView: React.FC = () => {
         <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
             <Users className="w-4.5 h-4.5 text-blue-500" />
-            <h2 className="font-semibold text-sm text-surface-900 dark:text-white">Active Sessions & Impersonation States</h2>
+            <h2 className="font-semibold text-sm text-surface-900 dark:text-white">
+              Active Sessions & Impersonation States
+            </h2>
           </div>
           {isImpersonating && (
-            <button 
+            <button
               onClick={stopImpersonation}
               className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase text-rose-600 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 transition-colors"
             >
@@ -145,16 +145,21 @@ export const RBACDiagnosticView: React.FC = () => {
             </button>
           )}
         </div>
-        
+
         <div className="mt-4 space-y-3">
           {loadingSessions ? (
             <p className="text-xs text-surface-400">Loading sessions...</p>
           ) : sessionError ? (
-            <div data-testid="audit-log-error" className="p-3 rounded-lg border border-red-200 dark:border-red-900/30 bg-red-50/50 dark:bg-red-900/10 text-xs text-red-600 dark:text-red-400">
+            <div
+              data-testid="audit-log-error"
+              className="p-3 rounded-lg border border-red-200 dark:border-red-900/30 bg-red-50/50 dark:bg-red-900/10 text-xs text-red-600 dark:text-red-400"
+            >
               {sessionError}
             </div>
           ) : activeSessions.length === 0 && !isImpersonating ? (
-            <p data-testid="audit-log-empty" className="text-xs text-surface-400">No active audit log records tracked.</p>
+            <p data-testid="audit-log-empty" className="text-xs text-surface-400">
+              No active audit log records tracked.
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
@@ -172,9 +177,7 @@ export const RBACDiagnosticView: React.FC = () => {
                       <td className="py-3 px-3 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
                         {impersonatingAdminUid || 'You'}
                       </td>
-                      <td className="py-3 px-3 font-mono text-[11px]">
-                        {profile?.uid}
-                      </td>
+                      <td className="py-3 px-3 font-mono text-[11px]">{profile?.uid}</td>
                       <td className="py-3 px-3">
                         <span className="flex items-center gap-1 text-[10px]">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -188,14 +191,20 @@ export const RBACDiagnosticView: React.FC = () => {
                       </td>
                     </tr>
                   )}
-                  {activeSessions.map(session => (
-                    <tr key={session.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
+                  {activeSessions.map((session) => (
+                    <tr
+                      key={session.id}
+                      className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors"
+                    >
                       <td className="py-3 px-3 max-w-[120px] truncate" title={session.actorUid}>
                         <span className="font-mono text-[11px] text-surface-800 dark:text-surface-300">
                           {session.actorUid}
                         </span>
                       </td>
-                      <td className="py-3 px-3 max-w-[120px] truncate font-mono text-[11px]" title={session.targetId}>
+                      <td
+                        className="py-3 px-3 max-w-[120px] truncate font-mono text-[11px]"
+                        title={session.targetId}
+                      >
                         {session.targetId}
                       </td>
                       <td className="py-3 px-3 text-[11px] text-surface-500 flex items-center gap-1.5">
@@ -221,22 +230,29 @@ export const RBACDiagnosticView: React.FC = () => {
         <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4.5 h-4.5 text-amber-500" />
-            <h2 className="font-semibold text-sm text-surface-900 dark:text-white">RBAC Diagnostic Logs & Failures</h2>
+            <h2 className="font-semibold text-sm text-surface-900 dark:text-white">
+              RBAC Diagnostic Logs & Failures
+            </h2>
           </div>
           <span className="text-[9px] font-mono bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 px-2 py-0.5 rounded text-amber-600 dark:text-amber-400 uppercase tracking-widest font-bold">
             events-tracker
           </span>
         </div>
-        
+
         <div className="mt-4 space-y-3">
           {loadingLogs ? (
             <p className="text-xs text-surface-400">Loading diagnostics...</p>
           ) : logs.length === 0 ? (
-            <p className="text-xs text-surface-400">No failed events found. System RBAC is healthy.</p>
+            <p className="text-xs text-surface-400">
+              No failed events found. System RBAC is healthy.
+            </p>
           ) : (
             <div className="space-y-3">
-              {logs.map(log => (
-                <div key={log.id} className="p-3 rounded-lg border border-red-200 dark:border-red-900/30 bg-red-50/50 dark:bg-red-900/10 flex gap-3">
+              {logs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-3 rounded-lg border border-red-200 dark:border-red-900/30 bg-red-50/50 dark:bg-red-900/10 flex gap-3"
+                >
                   <div className="shrink-0 mt-0.5">
                     <FileWarning className="w-4 h-4 text-red-500 dark:text-red-400" />
                   </div>
@@ -250,11 +266,14 @@ export const RBACDiagnosticView: React.FC = () => {
                         {new Date(log.timestamp).toLocaleTimeString()}
                       </span>
                     </div>
-                    <p className="text-xs font-medium text-surface-900 dark:text-surface-200 truncate mb-1" title={log.url}>
+                    <p
+                      className="text-xs font-medium text-surface-900 dark:text-surface-200 truncate mb-1"
+                      title={log.url}
+                    >
                       {log.url}
                     </p>
                     <p className="text-[11px] text-red-600 dark:text-red-300 italic font-mono bg-surface-50 dark:bg-surface-900 p-1.5 rounded border border-red-100 dark:border-red-900/20 max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
-                      {log.error || "Unknown authentication/authorization error"}
+                      {log.error || 'Unknown authentication/authorization error'}
                     </p>
                   </div>
                 </div>

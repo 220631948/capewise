@@ -45,7 +45,9 @@ import { createImportRouter } from './importRoutes.ts';
 
 const stubDeps = {
   getDb: () => null,
-  adminApp: { auth: () => ({ verifyIdToken: async () => ({ tenantId: 'tenant-1', uid: 'user-1' }) }) },
+  adminApp: {
+    auth: () => ({ verifyIdToken: async () => ({ tenantId: 'tenant-1', uid: 'user-1' }) }),
+  },
 };
 
 function mountApp() {
@@ -75,7 +77,11 @@ async function startServer(): Promise<string> {
   return baseUrl;
 }
 
-async function req(method: string, url: string, body?: unknown): Promise<{ status: number; json: unknown }> {
+async function req(
+  method: string,
+  url: string,
+  body?: unknown
+): Promise<{ status: number; json: unknown }> {
   const res = await fetch(`${baseUrl}${url}`, {
     method,
     headers: { 'content-type': 'application/json' },
@@ -84,7 +90,11 @@ async function req(method: string, url: string, body?: unknown): Promise<{ statu
   const text = await res.text();
   let json: unknown = null;
   if (text) {
-    try { json = JSON.parse(text); } catch { /* non-json body */ }
+    try {
+      json = JSON.parse(text);
+    } catch {
+      /* non-json body */
+    }
   }
   return { status: res.status, json };
 }
@@ -126,9 +136,7 @@ test('POST /api/import/csv validates missing erfNumber per row', async () => {
 
 test('POST /api/import/csv rejects null-island [0,0]', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
-    rows: [
-      { erfNumber: '1', wkt: 'POINT (0 0)' },
-    ],
+    rows: [{ erfNumber: '1', wkt: 'POINT (0 0)' }],
   });
   assert.strictEqual(status, 200);
   const body = json as { errorRows: Array<{ row: number }> };
@@ -162,12 +170,15 @@ test('POST /api/import/csv validates valid point row (persistence needs live db)
   // Row validation runs before the persistence check, so a valid row is
   // accepted even though persistence returns no resultLayerId (db stubbed).
   const { status, json } = await req('post', '/api/import/csv', {
-    rows: [
-      { erfNumber: '1029', wkt: 'POINT (18.4241 -33.9249)', suburb: 'Cafda Village' },
-    ],
+    rows: [{ erfNumber: '1029', wkt: 'POINT (18.4241 -33.9249)', suburb: 'Cafda Village' }],
   });
   assert.strictEqual(status, 200);
-  const body = json as { jobId: string; processedRows: number; errorRows: unknown[]; resultLayerId: string | null };
+  const body = json as {
+    jobId: string;
+    processedRows: number;
+    errorRows: unknown[];
+    resultLayerId: string | null;
+  };
   assert.ok(typeof body.jobId === 'string' && body.jobId.length > 0);
   assert.strictEqual(body.processedRows, 1);
   assert.strictEqual(body.errorRows.length, 0);

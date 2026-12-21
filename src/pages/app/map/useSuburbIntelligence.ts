@@ -68,7 +68,8 @@ export function useSuburbIntelligence() {
   // artifact (`npm run data:suburbs`) and a valuation-roll fetch, so turning it
   // on by default would cost both on every map load for a layer most sessions
   // never look at.
-  const [suburbChoroplethMetric, setSuburbChoroplethMetric] = useState<SuburbMapMetric>('medianValueZar');
+  const [suburbChoroplethMetric, setSuburbChoroplethMetric] =
+    useState<SuburbMapMetric>('medianValueZar');
   const [suburbChoroplethFeatures, setSuburbChoroplethFeatures] = useState<any[]>([]);
   const [suburbChoroplethError, setSuburbChoroplethError] = useState<string | null>(null);
   const [suburbChoroplethLoading, setSuburbChoroplethLoading] = useState(false);
@@ -79,20 +80,35 @@ export function useSuburbIntelligence() {
   const [crimeCategory, setCrimeCategory] = useState<CrimeCategory>('burglary');
 
   return {
-    suburbs, setSuburbs,
-    isSuburbsLoading, setIsSuburbsLoading,
-    suburbsError, setSuburbsError,
-    suburbMapMetric, setSuburbMapMetric,
-    showSuburbChoropleth, setShowSuburbChoropleth,
-    showPriceHeatmap, setShowPriceHeatmap,
-    showProjectPulse, setShowProjectPulse,
-    showSuburbScan, setShowSuburbScan,
-    suburbChoroplethMetric, setSuburbChoroplethMetric,
-    suburbChoroplethFeatures, setSuburbChoroplethFeatures,
-    suburbChoroplethError, setSuburbChoroplethError,
-    suburbChoroplethLoading, setSuburbChoroplethLoading,
-    showMarketChat, setShowMarketChat,
-    webglAvailable, setWebglAvailable,
-    crimeCategory, setCrimeCategory,
+    suburbs,
+    setSuburbs,
+    isSuburbsLoading,
+    setIsSuburbsLoading,
+    suburbsError,
+    setSuburbsError,
+    suburbMapMetric,
+    setSuburbMapMetric,
+    showSuburbChoropleth,
+    setShowSuburbChoropleth,
+    showPriceHeatmap,
+    setShowPriceHeatmap,
+    showProjectPulse,
+    setShowProjectPulse,
+    showSuburbScan,
+    setShowSuburbScan,
+    suburbChoroplethMetric,
+    setSuburbChoroplethMetric,
+    suburbChoroplethFeatures,
+    setSuburbChoroplethFeatures,
+    suburbChoroplethError,
+    setSuburbChoroplethError,
+    suburbChoroplethLoading,
+    setSuburbChoroplethLoading,
+    showMarketChat,
+    setShowMarketChat,
+    webglAvailable,
+    setWebglAvailable,
+    crimeCategory,
+    setCrimeCategory,
   };
 }

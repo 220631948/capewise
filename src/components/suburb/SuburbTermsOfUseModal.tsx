@@ -38,8 +38,8 @@
  * ============================================================
  */
 
-import * as React from "react";
-import { Info } from "lucide-react";
+import * as React from 'react';
+import { Info } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -50,8 +50,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
   AlertDialogFooter,
-} from "@/components/ui/AlertDialog";
-import { Button } from "@/components/ui/Button";
+} from '@/components/ui/AlertDialog';
+import { Button } from '@/components/ui/Button';
 
 export interface SuburbTermsOfUseBannerProps {
   isOpen: boolean;
@@ -64,8 +64,8 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
 }) => {
   const handleAccept = () => {
     localStorage.setItem(
-      "suburb-terms-acknowledged",
-      JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() }),
+      'suburb-terms-acknowledged',
+      JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() })
     );
     onAcknowledge();
   };
@@ -84,7 +84,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
         <AlertDialogDescription>
           <div className="flex flex-col gap-4 text-sm text-surface-700 dark:text-surface-300">
             <p>
-              CapeWise displays property valuation data sourced from the{" "}
+              CapeWise displays property valuation data sourced from the{' '}
               <a
                 href="https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer"
                 target="_blank"
@@ -93,24 +93,24 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
               >
                 City of Cape Town Open Data Portal
               </a>
-              . All statistics are derived from the official General Valuation 2025 (GV2025)
-              roll published by the City of Cape Town.
+              . All statistics are derived from the official General Valuation 2025 (GV2025) roll
+              published by the City of Cape Town.
             </p>
             <div className="bg-surface-50 dark:bg-surface-800 rounded-lg p-4 space-y-3 text-sm text-surface-600 dark:text-surface-400">
               <div className="flex items-start gap-3">
                 <Info className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
                 <span>
-                  Data is provided "as-is" without warranty of any kind. The City of Cape Town
-                  does not guarantee the accuracy or completeness of the data, and CapeWise
-                  does not independently verify each parcel record.
+                  Data is provided "as-is" without warranty of any kind. The City of Cape Town does
+                  not guarantee the accuracy or completeness of the data, and CapeWise does not
+                  independently verify each parcel record.
                 </span>
               </div>
               <div className="flex items-start gap-3">
                 <Info className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
                 <span>
                   Data is updated according to the municipal valuation roll publication schedule.
-                  Values reflect the most recent published roll and may not reflect current
-                  market conditions or recent transactions.
+                  Values reflect the most recent published roll and may not reflect current market
+                  conditions or recent transactions.
                 </span>
               </div>
               <div className="flex items-start gap-3">
@@ -121,9 +121,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
                 </span>
               </div>
               <div className="flex items-start gap-2">
-                <span className="text-surface-500 dark:text-surface-400">
-                  View full terms:
-                </span>{" "}
+                <span className="text-surface-500 dark:text-surface-400">View full terms:</span>{' '}
                 <a
                   href="https://www.capetown.gov.za/General/Terms-of-use-open-data"
                   target="_blank"
@@ -137,12 +135,8 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
           </div>
         </AlertDialogDescription>
         <AlertDialogFooter>
-          <AlertDialogCancel>
-            Not now
-          </AlertDialogCancel>
-          <AlertDialogAction onClick={handleAccept}>
-            I understand &amp; accept
-          </AlertDialogAction>
+          <AlertDialogCancel>Not now</AlertDialogCancel>
+          <AlertDialogAction onClick={handleAccept}>I understand &amp; accept</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

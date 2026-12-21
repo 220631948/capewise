@@ -98,13 +98,19 @@ const OUT = arg('out', '.ai-memory/evidence/perf');
 const TAG = arg('tag', 'baseline');
 const REPEATS = Number(arg('repeats', '3'));
 const CACHE = arg('cache', 'cold');
-const IDS = arg('ids', '').split(',').map((s) => s.trim()).filter(Boolean);
+const IDS = arg('ids', '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 // Acceptance is stated per form factor (mobile never mounts the map), so a desktop-only
 // median should not require five throwaway mobile runs.
 const FORM_FACTOR = arg('form-factor', 'both');
-const FORM_FACTORS = FORM_FACTOR === 'both'
-  ? ['mobile', 'desktop']
-  : FORM_FACTOR.split(',').map((s) => s.trim()).filter((f) => f === 'mobile' || f === 'desktop');
+const FORM_FACTORS =
+  FORM_FACTOR === 'both'
+    ? ['mobile', 'desktop']
+    : FORM_FACTOR.split(',')
+        .map((s) => s.trim())
+        .filter((f) => f === 'mobile' || f === 'desktop');
 if (!FORM_FACTORS.length) {
   console.error('ERROR: --form-factor must be mobile, desktop, or both.');
   process.exit(2);
@@ -115,7 +121,9 @@ const MAX_LOAD_RATIO = Number(arg('max-load-ratio', 0.5));
 const QUIET_TIMEOUT_MS = Number(arg('quiet-timeout-ms', 300000));
 // OPT-004: generous on purpose — 25s is the navigation budget, not the whole audit.
 const RUN_TIMEOUT_MS = Number(arg('run-timeout-ms', 180000));
-const CRITICAL = new Set(JSON.parse(await fs.readFile(arg('critical', 'docs/performance/artifacts/critical.json'), 'utf8')));
+const CRITICAL = new Set(
+  JSON.parse(await fs.readFile(arg('critical', 'docs/performance/artifacts/critical.json'), 'utf8'))
+);
 
 const num = (x) => (typeof x === 'number' ? x : Number.NaN);
 
@@ -137,7 +145,9 @@ process.on('unhandledRejection', (reason) => {
     stack: (e.stack || '').split('\n').slice(0, 6).join('\n'),
   };
   detachedErrors.push(record);
-  process.stderr.write(`  ~ unhandled rejection recorded (${detachedErrors.length}): ${record.message.slice(0, 100)}\n`);
+  process.stderr.write(
+    `  ~ unhandled rejection recorded (${detachedErrors.length}): ${record.message.slice(0, 100)}\n`
+  );
 });
 
 /**
@@ -150,8 +160,13 @@ function load1() {
 }
 function coreCount() {
   if (process.env.NPROC_OVERRIDE) return Number(process.env.NPROC_OVERRIDE);
-  try { return readFileSync('/proc/cpuinfo', 'utf8').split('\n').filter((l) => /^processor\s*:/.test(l)).length; }
-  catch { return 1; }
+  try {
+    return readFileSync('/proc/cpuinfo', 'utf8')
+      .split('\n')
+      .filter((l) => /^processor\s*:/.test(l)).length;
+  } catch {
+    return 1;
+  }
 }
 const CORES = coreCount();
 
@@ -162,8 +177,10 @@ async function waitForQuietHost(tag) {
     const l = load1();
     if (l <= max) return { load1: l, cores: CORES, waitedMs: Date.now() - start };
     if (Date.now() - start > QUIET_TIMEOUT_MS) {
-      throw new Error(`HOST BUSY: load1 ${l.toFixed(2)} > ${max.toFixed(2)} (${CORES} cores x ${MAX_LOAD_RATIO}) `
-        + `after ${QUIET_TIMEOUT_MS}ms — tag ${tag}. Aborted: a contended run is not comparable with a quiet one.`);
+      throw new Error(
+        `HOST BUSY: load1 ${l.toFixed(2)} > ${max.toFixed(2)} (${CORES} cores x ${MAX_LOAD_RATIO}) ` +
+          `after ${QUIET_TIMEOUT_MS}ms — tag ${tag}. Aborted: a contended run is not comparable with a quiet one.`
+      );
     }
     process.stderr.write(`  host busy (load1 ${l.toFixed(2)} > ${max.toFixed(2)}), waiting 15s\n`);
     await new Promise((r) => setTimeout(r, 15000));
@@ -195,14 +212,38 @@ function median(xs) {
  * because "0 ± 0" is an absence of the thing measured, not a reliable measurement of it.
  */
 function reliabilityOf(row) {
-  const keys = ['perf', 'fcp', 'lcp', 'tbt', 'cls', 'si', 'tti', 'ttfb', 'mainThread', 'bootup', 'unusedJs', 'requests', 'transfer', 'domNodes'];
+  const keys = [
+    'perf',
+    'fcp',
+    'lcp',
+    'tbt',
+    'cls',
+    'si',
+    'tti',
+    'ttfb',
+    'mainThread',
+    'bootup',
+    'unusedJs',
+    'requests',
+    'transfer',
+    'domNodes',
+  ];
   const out = {};
   for (const k of keys) {
     const m = row[k];
-    if (!m || !Number.isFinite(m.value)) { out[k] = { verdict: 'na', spreadPct: null }; continue; }
-    if (m.value === 0) { out[k] = { verdict: 'na', spreadPct: null }; continue; }
+    if (!m || !Number.isFinite(m.value)) {
+      out[k] = { verdict: 'na', spreadPct: null };
+      continue;
+    }
+    if (m.value === 0) {
+      out[k] = { verdict: 'na', spreadPct: null };
+      continue;
+    }
     const pct = (m.max - m.min) / Math.abs(m.value);
-    out[k] = { verdict: pct <= 0.25 ? 'stable' : 'rejected', spreadPct: Math.round(pct * 1000) / 10 };
+    out[k] = {
+      verdict: pct <= 0.25 ? 'stable' : 'rejected',
+      spreadPct: Math.round(pct * 1000) / 10,
+    };
   }
   return out;
 }
@@ -228,7 +269,12 @@ function requestsByHost(items, pageUrl) {
       host = null;
     }
     const key = host || '(non-host)';
-    const row = byHost.get(key) || { host: key, count: 0, kb: 0, firstParty: pageHost !== null && host === pageHost };
+    const row = byHost.get(key) || {
+      host: key,
+      count: 0,
+      kb: 0,
+      firstParty: pageHost !== null && host === pageHost,
+    };
     row.count += 1;
     row.kb += (r.transferSize || 0) / 1024;
     byHost.set(key, row);
@@ -250,20 +296,35 @@ async function readGpuRenderer(port) {
     const page = targets.find((t) => t.type === 'page');
     if (!page?.webSocketDebuggerUrl) return null;
     const ws = new WS(page.webSocketDebuggerUrl);
-    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
-    const expression = "(()=>{const c=document.createElement('canvas');"
-      + "const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return null;"
-      + "const e=gl.getExtension('WEBGL_debug_renderer_info');"
-      + 'return e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);})()';
+    await new Promise((res, rej) => {
+      ws.onopen = res;
+      ws.onerror = rej;
+    });
+    const expression =
+      "(()=>{const c=document.createElement('canvas');" +
+      "const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return null;" +
+      "const e=gl.getExtension('WEBGL_debug_renderer_info');" +
+      'return e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);})()';
     const value = await new Promise((res) => {
       const timer = setTimeout(() => res(null), 5000);
       ws.onmessage = (ev) => {
         try {
           const m = JSON.parse(ev.data);
-          if (m.id === 1) { clearTimeout(timer); res(m.result?.result?.value ?? null); }
-        } catch { /* non-JSON frame */ }
+          if (m.id === 1) {
+            clearTimeout(timer);
+            res(m.result?.result?.value ?? null);
+          }
+        } catch {
+          /* non-JSON frame */
+        }
       };
-      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+      ws.send(
+        JSON.stringify({
+          id: 1,
+          method: 'Runtime.evaluate',
+          params: { expression, returnByValue: true },
+        })
+      );
     });
     ws.close();
     return value;
@@ -290,29 +351,39 @@ async function runOne(url, formFactor, { warm = false, profile = '' } = {}, hand
       // warm rows into a cold median.
       const WS = globalThis.WebSocket;
       if (!WS) process.stderr.write('     warm mode needs a global WebSocket; running cold\n');
-      else await fetch(`http://127.0.0.1:${chrome.port}/json/list`).then((r) => r.json())
-        .then(async ([page]) => {
-          if (!page?.webSocketDebuggerUrl) return;
-          const ws = new WS(page.webSocketDebuggerUrl);
-          await new Promise((res) => { ws.onopen = res; ws.onerror = res; });
-          ws.send(JSON.stringify({ id: 1, method: 'Page.enable' }));
-          ws.send(JSON.stringify({ id: 2, method: 'Page.navigate', params: { url } }));
-          await new Promise((res) => setTimeout(res, 9000));
-          ws.close();
-        })
-        .catch(() => {});
+      else
+        await fetch(`http://127.0.0.1:${chrome.port}/json/list`)
+          .then((r) => r.json())
+          .then(async ([page]) => {
+            if (!page?.webSocketDebuggerUrl) return;
+            const ws = new WS(page.webSocketDebuggerUrl);
+            await new Promise((res) => {
+              ws.onopen = res;
+              ws.onerror = res;
+            });
+            ws.send(JSON.stringify({ id: 1, method: 'Page.enable' }));
+            ws.send(JSON.stringify({ id: 2, method: 'Page.navigate', params: { url } }));
+            await new Promise((res) => setTimeout(res, 9000));
+            ws.close();
+          })
+          .catch(() => {});
     }
-    const result = await lighthouse(url, {
-      port: chrome.port,
-      output: 'json',
-      onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'],
-      formFactor,
-      screenEmulation: formFactor === 'mobile'
-        ? { width: 412, height: 915, deviceScaleFactor: 1.75, mobile: true, scale: 1 }
-        : { width: 1350, height: 900, deviceScaleFactor: 1, mobile: false, scale: 1 },
-      throttlingMethod: 'simulate',
-      disableStorageReset: warm || Boolean(profile),
-    }, formFactor === 'desktop' ? desktopConfig : undefined);
+    const result = await lighthouse(
+      url,
+      {
+        port: chrome.port,
+        output: 'json',
+        onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'],
+        formFactor,
+        screenEmulation:
+          formFactor === 'mobile'
+            ? { width: 412, height: 915, deviceScaleFactor: 1.75, mobile: true, scale: 1 }
+            : { width: 1350, height: 900, deviceScaleFactor: 1, mobile: false, scale: 1 },
+        throttlingMethod: 'simulate',
+        disableStorageReset: warm || Boolean(profile),
+      },
+      formFactor === 'desktop' ? desktopConfig : undefined
+    );
     const lhr = result.lhr;
     const a = lhr.audits;
     const pick = (id) => ({
@@ -321,11 +392,15 @@ async function runOne(url, formFactor, { warm = false, profile = '' } = {}, hand
       display: a[id]?.displayValue,
     });
     // CPU ownership: which script URLs actually burn main-thread time (Phase 5 TBT ask).
-    const byUrl = (id) => (a[id]?.details?.items || [])
-      .map((i) => ({ url: i.url ?? i.group ?? i.entity, ms: num(i.total ?? i.numericValue ?? 0) }))
-      .filter((i) => Number.isFinite(i.ms))
-      .sort((x, y) => y.ms - x.ms)
-      .slice(0, 14);
+    const byUrl = (id) =>
+      (a[id]?.details?.items || [])
+        .map((i) => ({
+          url: i.url ?? i.group ?? i.entity,
+          ms: num(i.total ?? i.numericValue ?? 0),
+        }))
+        .filter((i) => Number.isFinite(i.ms))
+        .sort((x, y) => y.ms - x.ms)
+        .slice(0, 14);
     return {
       finalUrl: lhr.finalDisplayedUrl,
       fetcherTime: lhr.fetchTime,
@@ -368,54 +443,113 @@ async function runOne(url, formFactor, { warm = false, profile = '' } = {}, hand
       // Attribution, not just scores.
       mainThreadByCategory: byUrl('mainthread-work-breakdown'),
       cpuByFile: byUrl('bootup-time'),
-      unusedJsByFile: (a['unused-javascript']?.details?.overallSavingsBytes
-        ? [{ bytes: a['unused-javascript'].details.overallSavingsBytes }] : []),
+      unusedJsByFile: a['unused-javascript']?.details?.overallSavingsBytes
+        ? [{ bytes: a['unused-javascript'].details.overallSavingsBytes }]
+        : [],
       longTasksTop: (a['long-tasks']?.details?.items || [])
         .map((i) => ({ url: i.url, ms: num(i.duration), selector: i.eventHandler }))
-        .sort((x, y) => y.ms - x.ms).slice(0, 10),
+        .sort((x, y) => y.ms - x.ms)
+        .slice(0, 10),
       thirdParty: (a['third-party-summary']?.details?.items || [])
         .map((i) => ({ entity: i.entity, ms: num(i.blockingTime), bytes: num(i.transferSize) }))
-        .sort((x, y) => y.ms - x.ms).slice(0, 10),
-      lcpElement: a['lcp-network-request']?.details?.items?.[0]?.url
-        ?? a['largest-contentful-paint-element']?.details?.items?.[1]?.items?.[0]?.node?.nodeLabel
-        ?? a['largest-contentful-paint-element']?.details?.items?.[0]?.node?.nodeLabel
-        ?? a['largest-contentful-paint-element']?.displayValue ?? null,
-      lcpPhases: (a['lcp-lazy-loaded']?.details?.items?.[0]) ?? null,
-      timings: Object.fromEntries(Object.entries(a['metrics']?.details?.items?.[0] || {})
-        .filter(([k]) => ['observedTimeToFirstByte','observedFirstContentfulPaint','observedLargestContentfulPaint',
-          'observedLoad','observedDomContentLoaded','observedTraceEnd','mainThreadTask','scriptDuration']
-          .includes(k)).map(([k, v]) => [k, v])),
+        .sort((x, y) => y.ms - x.ms)
+        .slice(0, 10),
+      lcpElement:
+        a['lcp-network-request']?.details?.items?.[0]?.url ??
+        a['largest-contentful-paint-element']?.details?.items?.[1]?.items?.[0]?.node?.nodeLabel ??
+        a['largest-contentful-paint-element']?.details?.items?.[0]?.node?.nodeLabel ??
+        a['largest-contentful-paint-element']?.displayValue ??
+        null,
+      lcpPhases: a['lcp-lazy-loaded']?.details?.items?.[0] ?? null,
+      timings: Object.fromEntries(
+        Object.entries(a['metrics']?.details?.items?.[0] || {})
+          .filter(([k]) =>
+            [
+              'observedTimeToFirstByte',
+              'observedFirstContentfulPaint',
+              'observedLargestContentfulPaint',
+              'observedLoad',
+              'observedDomContentLoaded',
+              'observedTraceEnd',
+              'mainThreadTask',
+              'scriptDuration',
+            ].includes(k)
+          )
+          .map(([k, v]) => [k, v])
+      ),
       // Lighthouse 13.x renamed this audit to `layout-shifts`; the old id returns nothing, which
       // is why PAGE-007 reported an empty shift list despite CLS 0.096 (docs/performance/08 §7.4).
-      shiftElements: (a['layout-shifts']?.details?.items ?? a['layout-shift-elements']?.details?.items ?? [])
-        .map((i) => ({ node: i.node?.nodeLabel ?? i.node?.selector ?? i.selector, score: num(i.score ?? i.value) }))
+      shiftElements: (
+        a['layout-shifts']?.details?.items ??
+        a['layout-shift-elements']?.details?.items ??
+        []
+      )
+        .map((i) => ({
+          node: i.node?.nodeLabel ?? i.node?.selector ?? i.selector,
+          score: num(i.score ?? i.value),
+        }))
         .filter((i) => i.node != null)
         .slice(0, 10),
       a11yViolations: (a['accessibility']?.details?.items || []).length
         ? undefined
         : Object.entries(a)
-            .filter(([k, v]) => v?.score !== null && v?.score < 1 && /aria|color-contrast|label|heading|link|button|table|meta|focus|nested-interactive|list|image-alt|document-title/.test(k))
+            .filter(
+              ([k, v]) =>
+                v?.score !== null &&
+                v?.score < 1 &&
+                /aria|color-contrast|label|heading|link|button|table|meta|focus|nested-interactive|list|image-alt|document-title/.test(
+                  k
+                )
+            )
             .map(([k, v]) => `${k}(${v.score})`)
             .slice(0, 40),
       allFailedAudits: Object.entries(a)
-        .filter(([, v]) => v && v.score !== null && v.score < 0.9 && v.scoreDisplayMode !== 'notApplicable' && v.scoreDisplayMode !== 'informative')
+        .filter(
+          ([, v]) =>
+            v &&
+            v.score !== null &&
+            v.score < 0.9 &&
+            v.scoreDisplayMode !== 'notApplicable' &&
+            v.scoreDisplayMode !== 'informative'
+        )
         .map(([k, v]) => ({ id: k, score: v.score, details: v.displayValue || null }))
         .sort((x, y) => x.score - y.score)
         .slice(0, 60),
       // 'errors' does not exist in LH13; the Best Practices audit is errors-in-console.
       consoleErrors: [
-        ...(a['errors-in-console']?.details?.items || []).map((i) => i.sourceLocation
-          ? `${i.description} @ ${i.sourceUrl}:${i.sourceLocation?.line}` : (i.description || String(i.message || ''))),
+        ...(a['errors-in-console']?.details?.items || []).map((i) =>
+          i.sourceLocation
+            ? `${i.description} @ ${i.sourceUrl}:${i.sourceLocation?.line}`
+            : i.description || String(i.message || '')
+        ),
         ...(a['csp-xss']?.details?.items || []).map((i) => i.description || ''),
-      ].filter(Boolean).slice(0, 25),
+      ]
+        .filter(Boolean)
+        .slice(0, 25),
       network: (lhr.audits['network-requests']?.details?.items || []).length,
-      transferBytes: (lhr.audits['network-requests']?.details?.items || [])
-        .reduce((s, r) => s + (r.transferSize || 0), 0),
+      transferBytes: (lhr.audits['network-requests']?.details?.items || []).reduce(
+        (s, r) => s + (r.transferSize || 0),
+        0
+      ),
       biggestRequests: (lhr.audits['network-requests']?.details?.items || [])
-        .map((r) => ({ url: (r.url || '').replace(/^https?:\/\/[^/]+/, '').slice(0, 90), kb: Math.round((r.transferSize || 0) / 1024), type: r.resourceType, cacheTtl: r.cacheLifetimeMs ?? null }))
-        .sort((a2, b2) => b2.kb - a2.kb).slice(0, 15),
-      originSummary: lhr.audits['resource-summary']?.details?.items?.map((i) => ({ kind: i.label, count: i.requestCount, kb: Math.round(i.size / 1024) })) || [],
-      requestsByHost: requestsByHost(lhr.audits['network-requests']?.details?.items || [], lhr.finalDisplayedUrl),
+        .map((r) => ({
+          url: (r.url || '').replace(/^https?:\/\/[^/]+/, '').slice(0, 90),
+          kb: Math.round((r.transferSize || 0) / 1024),
+          type: r.resourceType,
+          cacheTtl: r.cacheLifetimeMs ?? null,
+        }))
+        .sort((a2, b2) => b2.kb - a2.kb)
+        .slice(0, 15),
+      originSummary:
+        lhr.audits['resource-summary']?.details?.items?.map((i) => ({
+          kind: i.label,
+          count: i.requestCount,
+          kb: Math.round(i.size / 1024),
+        })) || [],
+      requestsByHost: requestsByHost(
+        lhr.audits['network-requests']?.details?.items || [],
+        lhr.finalDisplayedUrl
+      ),
     };
   } finally {
     await chrome.kill();
@@ -432,9 +566,15 @@ async function runWithRetry(url, formFactor, opts, tries = 2) {
       // poll promise rejected out-of-band) would otherwise hang the matrix forever.
       // Losing the race does not cancel the work, so `handles` is killed explicitly here.
       const guard = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(
-          `RUN TIMEOUT after ${RUN_TIMEOUT_MS}ms — page never settled; recorded as errored, NOT as slow`)),
-        RUN_TIMEOUT_MS);
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `RUN TIMEOUT after ${RUN_TIMEOUT_MS}ms — page never settled; recorded as errored, NOT as slow`
+              )
+            ),
+          RUN_TIMEOUT_MS
+        );
       });
       return await Promise.race([runOne(url, formFactor, opts, handles), guard]);
     } catch (e) {
@@ -445,7 +585,9 @@ async function runWithRetry(url, formFactor, opts, tries = 2) {
       await new Promise((r) => setTimeout(r, 2500));
     } finally {
       clearTimeout(timer);
-      for (const c of handles) { await Promise.resolve(c.kill()).catch(() => {}); }
+      for (const c of handles) {
+        await Promise.resolve(c.kill()).catch(() => {});
+      }
     }
   }
   throw last;
@@ -454,13 +596,17 @@ async function runWithRetry(url, formFactor, opts, tries = 2) {
 const allRoutes = JSON.parse(await fs.readFile(ROUTES_FILE, 'utf8'));
 const routes = IDS.length ? allRoutes.filter((r) => IDS.includes(r.id)) : allRoutes;
 if (!routes.length) {
-  console.error(`ERROR: --ids ${IDS.join(',')} matched no rows in ${ROUTES_FILE}. ` +
-    `Available: ${allRoutes.map((r) => r.id).join(', ')}`);
+  console.error(
+    `ERROR: --ids ${IDS.join(',')} matched no rows in ${ROUTES_FILE}. ` +
+      `Available: ${allRoutes.map((r) => r.id).join(', ')}`
+  );
   process.exit(2);
 }
 if (PROFILE && !fs.existsSync(PROFILE)) {
-  console.error(`ERROR: --profile ${PROFILE} does not exist. Run scripts/qa/auth-session.mjs first; ` +
-    'measuring without it produces redirected pages, not authenticated pages.');
+  console.error(
+    `ERROR: --profile ${PROFILE} does not exist. Run scripts/qa/auth-session.mjs first; ` +
+      'measuring without it produces redirected pages, not authenticated pages.'
+  );
   process.exit(2);
 }
 const fullDir = path.join(OUT, 'full', TAG);
@@ -489,11 +635,14 @@ for (const route of routes) {
         continue;
       }
       try {
-        const r = await runWithRetry(route.url, formFactor, { warm: CACHE === 'warm', profile: PROFILE });
+        const r = await runWithRetry(route.url, formFactor, {
+          warm: CACHE === 'warm',
+          profile: PROFILE,
+        });
         runs.push({ ...r, host });
         await fs.writeFile(
           path.join(fullDir, `${route.id}-${formFactor}-${i}.json`),
-          JSON.stringify({ ...r, host, requestedUrl: route.url }),
+          JSON.stringify({ ...r, host, requestedUrl: route.url })
         );
       } catch (e) {
         process.stderr.write(`  !! ${route.id} ${formFactor} run ${i} failed: ${e.message}\n`);
@@ -501,14 +650,24 @@ for (const route of routes) {
       }
     }
     if (!runs.length) {
-      rows.push({ ...route, formFactor, wantedRuns: wanted, runs: 0, failedRuns,
-        error: 'all runs failed or host never went quiet' });
+      rows.push({
+        ...route,
+        formFactor,
+        wantedRuns: wanted,
+        runs: 0,
+        failedRuns,
+        error: 'all runs failed or host never went quiet',
+      });
       continue;
     }
     const landed = [...new Set(runs.map((r) => bounceOf(route.url, r.finalUrl)).filter(Boolean))];
     const med = (get) => median(runs.map(get));
     rows.push({
-      id: route.id, route: route.route, label: route.label, auth: route.auth, formFactor,
+      id: route.id,
+      route: route.route,
+      label: route.label,
+      auth: route.auth,
+      formFactor,
       runs: runs.length,
       wantedRuns: wanted,
       failedRuns,
@@ -519,11 +678,13 @@ for (const route of routes) {
       landed: landed.length ? landed.join(',') : new URL(runs[0].finalUrl).pathname,
       bounced: landed.length > 0,
       // Same-throttle-and-renderer evidence at row level; the per-run files carry the full record.
-      preset: runs[0].measurement ? {
-        formFactor: runs[0].measurement.formFactor,
-        cpuSlowdownMultiplier: runs[0].measurement.throttling?.cpuSlowdownMultiplier ?? null,
-        gpuRenderer: runs[0].measurement.gpuRenderer ?? null,
-      } : null,
+      preset: runs[0].measurement
+        ? {
+            formFactor: runs[0].measurement.formFactor,
+            cpuSlowdownMultiplier: runs[0].measurement.throttling?.cpuSlowdownMultiplier ?? null,
+            gpuRenderer: runs[0].measurement.gpuRenderer ?? null,
+          }
+        : null,
       hostLoad1: Math.max(...runs.map((r) => r.host.load1)),
       hostCores: runs[0].host.cores,
       hostWaitedMs: Math.max(...runs.map((r) => r.host.waitedMs)),
@@ -546,7 +707,9 @@ for (const route of routes) {
       domNodes: med((r) => r.diagnostics.domSize.numeric),
       lcpElement: runs[0].lcpElement,
       consoleErrors: [...new Set(runs.flatMap((r) => r.consoleErrors))].slice(0, 12),
-      failingAudits: [...new Set(runs.flatMap((r) => (r.allFailedAudits || []).map((a) => a.id)))].slice(0, 30),
+      failingAudits: [
+        ...new Set(runs.flatMap((r) => (r.allFailedAudits || []).map((a) => a.id))),
+      ].slice(0, 30),
       // A deliberate non-landing probe (the unmatched-route row) can never satisfy --require-landed;
       // record the expectation in the row so the guard exempts it instead of failing the whole matrix.
       expectLanding: route.expectLanding !== false,
@@ -555,14 +718,19 @@ for (const route of routes) {
     last.reliability = reliabilityOf(last);
     // Carry the per-host split into the summary, from the run whose request count is closest to the
     // median. Without this the summary silently dropped the field and `02` §4's host census stayed open.
-    const repRun = runs.reduce((a, b) => (
-      Math.abs((a.network ?? 0) - (last.requests?.value ?? 0)) <= Math.abs((b.network ?? 0) - (last.requests?.value ?? 0)) ? a : b
-    ));
+    const repRun = runs.reduce((a, b) =>
+      Math.abs((a.network ?? 0) - (last.requests?.value ?? 0)) <=
+      Math.abs((b.network ?? 0) - (last.requests?.value ?? 0))
+        ? a
+        : b
+    );
     last.requestsByHost = repRun.requestsByHost ?? [];
-    console.log(`${route.id} ${formFactor}: perf=${last.perf?.value ?? '-'} lcp=${Math.round(last.lcp?.value ?? 0)}ms `
-      + `tbt=${Math.round(last.tbt?.value ?? 0)}ms cls=${last.cls?.value ?? '-'}`
-      + `${last.bounced ? ` BOUNCED→${last.landed}` : ''} load1=${last.hostLoad1.toFixed(1)}`
-      + `${last.short ? ` [SHORT ${last.runs}/${last.wantedRuns}]` : ''}`);
+    console.log(
+      `${route.id} ${formFactor}: perf=${last.perf?.value ?? '-'} lcp=${Math.round(last.lcp?.value ?? 0)}ms ` +
+        `tbt=${Math.round(last.tbt?.value ?? 0)}ms cls=${last.cls?.value ?? '-'}` +
+        `${last.bounced ? ` BOUNCED→${last.landed}` : ''} load1=${last.hostLoad1.toFixed(1)}` +
+        `${last.short ? ` [SHORT ${last.runs}/${last.wantedRuns}]` : ''}`
+    );
   }
 }
 
@@ -586,26 +754,38 @@ const summary = {
   detachedErrors,
   rows,
 };
-await fs.writeFile(path.join(summaryDir, `lighthouse-${TAG}.json`), JSON.stringify(summary, null, 1));
+await fs.writeFile(
+  path.join(summaryDir, `lighthouse-${TAG}.json`),
+  JSON.stringify(summary, null, 1)
+);
 console.log(`\nwrote ${summaryDir}/lighthouse-${TAG}.json (${rows.length} route/device rows)`);
-if (skipped.length) console.log(`skipped ${skipped.length} row(s): auth=session routes need --profile`);
-if (errored.length) console.warn(`ERRORED ${errored.length} row(s) have zero usable runs — never table these`);
+if (skipped.length)
+  console.log(`skipped ${skipped.length} row(s): auth=session routes need --profile`);
+if (errored.length)
+  console.warn(`ERRORED ${errored.length} row(s) have zero usable runs — never table these`);
 if (shortRows.length) {
-  console.warn(`SHORT ${shortRows.length} row(s) mediate fewer runs than wanted: ` +
-    shortRows.map((r) => `${r.id}/${r.formFactor} ${r.runs}/${r.wantedRuns}`).join(', '));
+  console.warn(
+    `SHORT ${shortRows.length} row(s) mediate fewer runs than wanted: ` +
+      shortRows.map((r) => `${r.id}/${r.formFactor} ${r.runs}/${r.wantedRuns}`).join(', ')
+  );
 }
 if (detachedErrors.length) {
-  console.warn(`DETACHED ${detachedErrors.length} unhandled rejection(s) survived without aborting the matrix`);
+  console.warn(
+    `DETACHED ${detachedErrors.length} unhandled rejection(s) survived without aborting the matrix`
+  );
 }
 if (bouncedRows.length) {
-  console.warn(`WARN ${bouncedRows.length} row(s) landed elsewhere: ` +
-    bouncedRows.map((r) => `${r.id}/${r.formFactor} ${r.requested} → ${r.landed}`).join(', '));
+  console.warn(
+    `WARN ${bouncedRows.length} row(s) landed elsewhere: ` +
+      bouncedRows.map((r) => `${r.id}/${r.formFactor} ${r.requested} → ${r.landed}`).join(', ')
+  );
 }
 if (REQUIRE_LANDED && bouncedRows.filter((r) => r.expectLanding !== false).length) {
   const offenders = bouncedRows.filter((r) => r.expectLanding !== false);
-  console.error(`EXIT 2: --require-landed 1 and ${offenders.length} row(s) measured a different route `
-    + `(${offenders.map((r) => `${r.id}/${r.formFactor}`).join(', ')}). These numbers cannot go in any table.`);
+  console.error(
+    `EXIT 2: --require-landed 1 and ${offenders.length} row(s) measured a different route ` +
+      `(${offenders.map((r) => `${r.id}/${r.formFactor}`).join(', ')}). These numbers cannot go in any table.`
+  );
   process.exit(2);
 }
 if (errored.length) process.exitCode = 3;
-

@@ -48,7 +48,9 @@ function warn(msg) {
 }
 
 function loadRegistry(relPath) {
-  const absPath = relPath.startsWith('/') ? relPath : new URL(relPath, `file://${REPO_ROOT}/`).pathname;
+  const absPath = relPath.startsWith('/')
+    ? relPath
+    : new URL(relPath, `file://${REPO_ROOT}/`).pathname;
   try {
     const raw = readFileSync(absPath, 'utf8');
     return JSON.parse(raw);
@@ -145,7 +147,7 @@ function extractMapLayerBlocks(src) {
       i++;
       continue;
     }
-    if (ch === '\'' || ch === '"' || ch === '`') {
+    if (ch === "'" || ch === '"' || ch === '`') {
       inString = true;
       quoteChar = ch;
       continue;
@@ -210,7 +212,11 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
     }
     const statusNorm = typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : '';
     const licenceNorm = typeof entry.licence === 'string' ? entry.licence.trim().toLowerCase() : '';
-    if (FAIL_STATUSES.has(statusNorm) || licenceNorm === 'unknown' || licenceNorm === 'blocked-pending-review') {
+    if (
+      FAIL_STATUSES.has(statusNorm) ||
+      licenceNorm === 'unknown' ||
+      licenceNorm === 'blocked-pending-review'
+    ) {
       fail(`mapLayerRegistry layer "${layerId}" references blocked dataset "${dsId}"`);
     }
   }
@@ -223,7 +229,9 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
 function main() {
   const args = process.argv.slice(2);
   const fixtureArg = args.includes('--fixture') ? args[args.indexOf('--fixture') + 1] : null;
-  const mapRegArg = args.includes('--map-registry') ? args[args.indexOf('--map-registry') + 1] : null;
+  const mapRegArg = args.includes('--map-registry')
+    ? args[args.indexOf('--map-registry') + 1]
+    : null;
   const skipMapLayers = args.includes('--skip-map-layers');
   const registryPath = fixtureArg || DEFAULT_REGISTRY;
 
@@ -272,7 +280,9 @@ function main() {
         fail(`positive control fixture ${positiveControlFixture} did not trigger a gate failure`);
       }
       if (!expected && fixtureFailures > 0) {
-        fail(`positive control fixture ${positiveControlFixture} triggered an unexpected gate failure`);
+        fail(
+          `positive control fixture ${positiveControlFixture} triggered an unexpected gate failure`
+        );
       }
       // Restore the main counters — positive control is a self-check only
       failures = mainFailuresBefore;

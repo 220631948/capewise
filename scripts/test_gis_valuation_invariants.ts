@@ -104,7 +104,8 @@ async function runAllGisTests() {
 
   const unprojected = SpatialComputationService.toEPSG4326(projected[0], projected[1]);
   assert(
-    Math.abs(unprojected[0] - cctLngLat[0]) < 0.0001 && Math.abs(unprojected[1] - cctLngLat[1]) < 0.0001,
+    Math.abs(unprojected[0] - cctLngLat[0]) < 0.0001 &&
+      Math.abs(unprojected[1] - cctLngLat[1]) < 0.0001,
     'EPSG:4326 inverse projection round-trip accuracy < 0.0001 degrees',
     `Got [${unprojected[0]}, ${unprojected[1]}]`
   );
@@ -132,17 +133,39 @@ async function runAllGisTests() {
   console.log('\n[3] Geometry Topology & Kinks Validation');
   const validSquareGeoJson = {
     type: 'Polygon',
-    coordinates: [[[18.42, -33.92], [18.43, -33.92], [18.43, -33.93], [18.42, -33.93], [18.42, -33.92]]]
+    coordinates: [
+      [
+        [18.42, -33.92],
+        [18.43, -33.92],
+        [18.43, -33.93],
+        [18.42, -33.93],
+        [18.42, -33.92],
+      ],
+    ],
   };
   const validCheck = SpatialComputationService.validateGeometry(validSquareGeoJson);
-  assert(validCheck.isValid && !validCheck.hasSelfIntersection, 'Clean square polygon passes topology validation');
+  assert(
+    validCheck.isValid && !validCheck.hasSelfIntersection,
+    'Clean square polygon passes topology validation'
+  );
 
   const bowtieGeoJson = {
     type: 'Polygon',
-    coordinates: [[[18.42, -33.92], [18.43, -33.93], [18.43, -33.92], [18.42, -33.93], [18.42, -33.92]]]
+    coordinates: [
+      [
+        [18.42, -33.92],
+        [18.43, -33.93],
+        [18.43, -33.92],
+        [18.42, -33.93],
+        [18.42, -33.92],
+      ],
+    ],
   };
   const bowtieCheck = SpatialComputationService.validateGeometry(bowtieGeoJson);
-  assert(!bowtieCheck.isValid && bowtieCheck.hasSelfIntersection, 'Self-intersecting bowtie polygon correctly flagged as invalid');
+  assert(
+    !bowtieCheck.isValid && bowtieCheck.hasSelfIntersection,
+    'Self-intersecting bowtie polygon correctly flagged as invalid'
+  );
 
   // --- Test Group 4: CoCT Statutory Valuation Rates Calculation ---
   console.log('\n[4] City of Cape Town Statutory Valuation & Rates Engine');
@@ -159,7 +182,8 @@ async function runAllGisTests() {
     `Taxable: ${fy2025Rates.taxableValueZar}`
   );
   assert(
-    fy2025Rates.monthlyPropertyRatesZar > 0 && fy2025Rates.totalMonthlyUtilityEstimateZar > fy2025Rates.monthlyPropertyRatesZar,
+    fy2025Rates.monthlyPropertyRatesZar > 0 &&
+      fy2025Rates.totalMonthlyUtilityEstimateZar > fy2025Rates.monthlyPropertyRatesZar,
     'Monthly property rates and total utility estimates calculated with positive values',
     `Monthly rates: ${fy2025Rates.monthlyPropertyRatesZar}, Total utility: ${fy2025Rates.totalMonthlyUtilityEstimateZar}`
   );
@@ -188,7 +212,7 @@ async function runAllGisTests() {
     lat: -33.9249,
     zoning: 'SR1 Single Residential',
     areaSqm: 500,
-    valuationZar: 3000000
+    valuationZar: 3000000,
   };
 
   const comps = [
@@ -200,7 +224,7 @@ async function runAllGisTests() {
       areaSqm: 510,
       valuationZar: 3100000,
       lng: 18.4245,
-      lat: -33.9251
+      lat: -33.9251,
     },
     {
       id: 'comp-diff',
@@ -209,9 +233,9 @@ async function runAllGisTests() {
       zoning: 'GB1 General Business',
       areaSqm: 2000,
       valuationZar: 8000000,
-      lng: 18.4500,
-      lat: -33.9500
-    }
+      lng: 18.45,
+      lat: -33.95,
+    },
   ];
 
   const ranked = SpatialComputationService.computeComparableRanking(anchorParcel, comps);

@@ -74,17 +74,21 @@ function setupCollectors(page: Page): Collector {
     pageErrors: [],
   };
 
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     if (msg.type() === 'error') {
       const text = msg.text();
-      if (!text.includes('ERR_CONNECTION_REFUSED') && !text.includes('favicon') && !text.includes('404')) {
+      if (
+        !text.includes('ERR_CONNECTION_REFUSED') &&
+        !text.includes('favicon') &&
+        !text.includes('404')
+      ) {
         console.log('[BROWSER CONSOLE ERROR]:', text);
         c.consoleErrors.push(text);
       }
     }
   });
 
-  page.on('pageerror', err => {
+  page.on('pageerror', (err) => {
     console.log('[BROWSER PAGE ERROR]:', err.message, err.stack);
     c.pageErrors.push(err.message);
   });
@@ -107,9 +111,14 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     await page.goto(`${BASE}/app/planning`, { waitUntil: 'domcontentloaded' });
 
     // Ensure any leftover modal backdrop is dismissed
-    const onboardingDismiss = page.locator('button[aria-label="Close"], button:has-text("Get Started"), button:has-text("Skip")');
+    const onboardingDismiss = page.locator(
+      'button[aria-label="Close"], button:has-text("Get Started"), button:has-text("Skip")'
+    );
     if (await onboardingDismiss.isVisible({ timeout: 1500 }).catch(() => false)) {
-      await onboardingDismiss.first().click().catch(() => {});
+      await onboardingDismiss
+        .first()
+        .click()
+        .catch(() => {});
     }
 
     await expect(page.locator('h1')).toContainText('Urban Planning Intelligence');
@@ -136,7 +145,9 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     // 3. STUDIO 2: Housing Suitability MCDA (Feature 4)
     // =========================================================================
     await page.click('button:has-text("2. Housing MCDA")');
-    await expect(page.locator('text=Affordable Housing Land Suitability Studio (MCDA)')).toBeVisible();
+    await expect(
+      page.locator('text=Affordable Housing Land Suitability Studio (MCDA)')
+    ).toBeVisible();
     await expect(page.locator('text=Criteria Weights & Optimization Parameters')).toBeVisible();
     // Verify candidate parcels are listed
     await expect(page.locator('table')).toBeVisible();
@@ -168,7 +179,9 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     // 6. STUDIO 5: Urban Change Detection (Feature 2)
     // =========================================================================
     await page.click('button:has-text("5. Urban Change")');
-    await expect(page.locator('text=Automated Urban Growth & Settlement Change Detection')).toBeVisible();
+    await expect(
+      page.locator('text=Automated Urban Growth & Settlement Change Detection')
+    ).toBeVisible();
     await expect(page.locator('text=Confidence:').first()).toBeVisible();
 
     // =========================================================================
@@ -182,7 +195,9 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     // 8. STUDIO 7: Climate Resilience (Feature 6)
     // =========================================================================
     await page.click('button:has-text("7. Climate Resilience")');
-    await expect(page.locator('text=Multi-Hazard Climate & Environmental Resilience')).toBeVisible();
+    await expect(
+      page.locator('text=Multi-Hazard Climate & Environmental Resilience')
+    ).toBeVisible();
     await expect(page.locator('text=RATING:').first()).toBeVisible();
     await expect(page.locator('text=riverine flood').first()).toBeVisible();
 
@@ -201,14 +216,18 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     // 10. STUDIO 9: Statutory Pre-Screening (Feature 1)
     // =========================================================================
     await page.click('button:has-text("9. Pre-Screening")');
-    await expect(page.locator('text=AI-Assisted Development Application Pre-Screening')).toBeVisible();
+    await expect(
+      page.locator('text=AI-Assisted Development Application Pre-Screening')
+    ).toBeVisible();
     await expect(page.locator('text=Floor Space Ratio (FAR)').first()).toBeVisible();
 
     // =========================================================================
     // 11. STUDIO 10: Automated Reports (Feature 10)
     // =========================================================================
     await page.click('button:has-text("10. Automated Reports")');
-    await expect(page.locator('text=Automated Planning Briefings & Statutory Reports')).toBeVisible();
+    await expect(
+      page.locator('text=Automated Planning Briefings & Statutory Reports')
+    ).toBeVisible();
     const compileBtn = page.locator('button:has-text("Compile New Report")');
     await expect(compileBtn).toBeVisible();
     await compileBtn.click();
@@ -225,9 +244,14 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     await page.waitForURL('**/app/map**', { timeout: 15000 });
 
     // Ensure any tour or modal backdrop is dismissed
-    const tourDismiss = page.locator('button[aria-label="Close tour"], button:has-text("Skip Tour"), button:has-text("Got it"), button:has-text("Get Started")');
+    const tourDismiss = page.locator(
+      'button[aria-label="Close tour"], button:has-text("Skip Tour"), button:has-text("Got it"), button:has-text("Get Started")'
+    );
     if (await tourDismiss.isVisible({ timeout: 1500 }).catch(() => false)) {
-      await tourDismiss.first().click().catch(() => {});
+      await tourDismiss
+        .first()
+        .click()
+        .catch(() => {});
     }
 
     // Click the Planning tab in RightDetailDrawer
@@ -251,7 +275,9 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
 
     // If still on map, we can also click Planning Observatory from left sidebar or navigate
     if (!page.url().includes('/app/planning')) {
-      const sidebarPlanning = page.locator('a[href*="/app/planning"], button:has-text("Planning Observatory")');
+      const sidebarPlanning = page.locator(
+        'a[href*="/app/planning"], button:has-text("Planning Observatory")'
+      );
       if (await sidebarPlanning.isVisible()) {
         await sidebarPlanning.click();
       } else {
@@ -260,7 +286,9 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     }
 
     await page.waitForURL('**/app/planning**', { timeout: 15000 });
-    await expect(page.locator('h1:has-text("Urban Planning Intelligence")')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('h1:has-text("Urban Planning Intelligence")')).toBeVisible({
+      timeout: 15000,
+    });
 
     // Assert zero uncaught fatal page errors
     expect(collectors.pageErrors).toEqual([]);

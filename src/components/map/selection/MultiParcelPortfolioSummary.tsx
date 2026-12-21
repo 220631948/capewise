@@ -67,14 +67,7 @@
  */
 
 import React, { useCallback, useMemo } from 'react';
-import {
-  Download,
-  Plus,
-  Trash2,
-  Layers,
-  Scale,
-  X
-} from 'lucide-react';
+import { Download, Plus, Trash2, Layers, Scale, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ErfRecord } from '@/hooks/useErfSearch';
 import { formatZar, formatExtent } from '@/utils/formatters';
@@ -123,7 +116,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
         totalExtent += p.extentSqm;
       }
 
-      const zoneRaw = String(p.zoningCode || p.zoning || 'Unzoned').trim().toUpperCase();
+      const zoneRaw = String(p.zoningCode || p.zoning || 'Unzoned')
+        .trim()
+        .toUpperCase();
       const zoneKey = zoneRaw || 'UNZONED';
       zoningCounts[zoneKey] = (zoningCounts[zoneKey] || 0) + 1;
     }
@@ -205,7 +200,12 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
   }, [addToCompare, compareItems, selectedParcels, toast]);
 
   return (
-    <div className={cn('flex flex-col h-full w-full bg-surface-50 dark:bg-surface-900 overflow-hidden', className)}>
+    <div
+      className={cn(
+        'flex flex-col h-full w-full bg-surface-50 dark:bg-surface-900 overflow-hidden',
+        className
+      )}
+    >
       {/* Header Banner */}
       <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
@@ -256,7 +256,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-lg font-bold font-mono text-primary-600 dark:text-primary-400 block truncate">
               {formatZar(stats.totalValuation)}
             </span>
-            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">City GV2025 roll aggregate</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">
+              City GV2025 roll aggregate
+            </span>
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
@@ -266,7 +268,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-lg font-bold font-mono text-surface-900 dark:text-white block truncate">
               {formatExtent(stats.totalExtent)}
             </span>
-            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">Sum of cadastral polygons</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">
+              Sum of cadastral polygons
+            </span>
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
@@ -276,7 +280,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-sm font-bold font-mono text-surface-800 dark:text-surface-200 block truncate">
               {stats.blendedRatePerSqm > 0 ? `${formatZar(stats.blendedRatePerSqm)}/m²` : '—'}
             </span>
-            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">Weighted average value</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">
+              Weighted average value
+            </span>
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
@@ -286,7 +292,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-sm font-bold font-mono text-surface-800 dark:text-surface-200 block truncate">
               {Object.keys(stats.zoningCounts).length} Categories
             </span>
-            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">DMS 2015 zoning codes</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">
+              DMS 2015 zoning codes
+            </span>
           </div>
         </div>
 
@@ -305,7 +313,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                 >
                   <span className="font-bold">{zone}</span>
                   <span className="text-surface-400 dark:text-surface-500">•</span>
-                  <span>{count} ({pct}%)</span>
+                  <span>
+                    {count} ({pct}%)
+                  </span>
                 </div>
               );
             })}
@@ -318,7 +328,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-xs font-bold text-surface-900 dark:text-white uppercase tracking-wider font-display">
               Selected Parcels ({stats.count})
             </span>
-            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">Click parcel to focus on map</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">
+              Click parcel to focus on map
+            </span>
           </div>
 
           <div className="space-y-1.5 max-h-64 overflow-y-auto">

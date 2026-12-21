@@ -142,13 +142,17 @@ print("Simulation inserted successfully")
     });
 
     it('PF-03 & PF-05: Extracts simulated observations with conditional access and FK linkage', () => {
-      const extractOutput = execFileSync('python3', [EXTRACTOR_SCRIPT, TEST_GPKG], { encoding: 'utf8' });
+      const extractOutput = execFileSync('python3', [EXTRACTOR_SCRIPT, TEST_GPKG], {
+        encoding: 'utf8',
+      });
       const parsed = JSON.parse(extractOutput);
 
       assert.equal(parsed.inspections.length, 2, 'Should extract 2 inspections');
       assert.equal(parsed.photos.length, 1, 'Should extract 1 photo');
 
-      const insp2 = parsed.inspections.find((i: any) => i.id === 'c2222222-2222-4222-8222-222222222222');
+      const insp2 = parsed.inspections.find(
+        (i: any) => i.id === 'c2222222-2222-4222-8222-222222222222'
+      );
       assert.ok(insp2, 'Inspection 2 must exist');
       assert.equal(insp2.access_status, 'access_refused_blocked');
       assert.equal(insp2.blockage_reason, 'vicious_dog');
@@ -260,7 +264,10 @@ print("Simulation inserted successfully")
 
   describe('Suite 5: Temporal Query & QA Additive Evidence Minting (PF-09)', () => {
     it('Retrieves inspection history by parcel ID', async () => {
-      const history = await getFieldInspectionsByParcel('WCPTC016000000000930000111', 'tenant_capewise_demo');
+      const history = await getFieldInspectionsByParcel(
+        'WCPTC016000000000930000111',
+        'tenant_capewise_demo'
+      );
       assert.ok(history.length >= 1, 'Must return at least 1 historical inspection');
       assert.equal(history[0].parcelId, 'WCPTC016000000000930000111');
       assert.equal(history[0].qaStatus, 'pending_review');
@@ -280,7 +287,10 @@ print("Simulation inserted successfully")
       assert.equal(res.evidenceId, 'EVID_FIELD_insp_test_001');
 
       // Verify the inspection status updated
-      const updatedHistory = await getFieldInspectionsByParcel('WCPTC016000000000930000111', 'tenant_capewise_demo');
+      const updatedHistory = await getFieldInspectionsByParcel(
+        'WCPTC016000000000930000111',
+        'tenant_capewise_demo'
+      );
       const updatedInsp = updatedHistory.find((i: any) => i.id === 'insp_test_001');
       assert.equal(updatedInsp.qaStatus, 'approved');
       assert.equal(updatedInsp.evidenceId, 'EVID_FIELD_insp_test_001');
@@ -304,14 +314,24 @@ print("Simulation inserted successfully")
         if (req.headers['x-test-auth'] === 'standard_user') {
           req.auth = {
             decodedToken: { uid: 'user_std_001' },
-            identity: { uid: 'user_std_001', role: 'viewer', tenantId: 'tenant_capewise_demo', isSuperAdmin: false },
+            identity: {
+              uid: 'user_std_001',
+              role: 'viewer',
+              tenantId: 'tenant_capewise_demo',
+              isSuperAdmin: false,
+            },
           };
           return next();
         }
         // Default: super_admin / tenant_admin
         req.auth = {
           decodedToken: { uid: 'surveyor_http_test' },
-          identity: { uid: 'surveyor_http_test', role: 'tenant_admin', tenantId: 'tenant_capewise_demo', isSuperAdmin: true },
+          identity: {
+            uid: 'surveyor_http_test',
+            role: 'tenant_admin',
+            tenantId: 'tenant_capewise_demo',
+            isSuperAdmin: true,
+          },
         };
         next();
       };
@@ -380,14 +400,17 @@ print("Simulation inserted successfully")
     });
 
     it('POST /api/survey/inspections/:id/qa-review updates QA status & mints evidence', async () => {
-      const res = await fetch(`${baseUrl}/api/survey/inspections/c2222222-2222-4222-8222-222222222222/qa-review`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-tenant-id': 'tenant_capewise_demo' },
-        body: JSON.stringify({
-          qaStatus: 'approved',
-          qaNotes: 'Approved road reserve observation of backyard dwellings',
-        }),
-      });
+      const res = await fetch(
+        `${baseUrl}/api/survey/inspections/c2222222-2222-4222-8222-222222222222/qa-review`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-tenant-id': 'tenant_capewise_demo' },
+          body: JSON.stringify({
+            qaStatus: 'approved',
+            qaNotes: 'Approved road reserve observation of backyard dwellings',
+          }),
+        }
+      );
 
       assert.equal(res.status, 200);
       const body: any = await res.json();
@@ -425,15 +448,18 @@ print("Simulation inserted successfully")
     });
 
     it('Security Gate: Rejects non-admin role on qa-review with 403', async () => {
-      const res = await fetch(`${baseUrl}/api/survey/inspections/c2222222-2222-4222-8222-222222222222/qa-review`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-test-auth': 'standard_user',
-          'x-tenant-id': 'tenant_capewise_demo',
-        },
-        body: JSON.stringify({ qaStatus: 'approved' }),
-      });
+      const res = await fetch(
+        `${baseUrl}/api/survey/inspections/c2222222-2222-4222-8222-222222222222/qa-review`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-test-auth': 'standard_user',
+            'x-tenant-id': 'tenant_capewise_demo',
+          },
+          body: JSON.stringify({ qaStatus: 'approved' }),
+        }
+      );
       assert.equal(res.status, 403, 'Must reject viewer role from QA review with 403');
     });
   });

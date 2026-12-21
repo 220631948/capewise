@@ -65,7 +65,13 @@ test('two disjoint outer rings become a MultiPolygon', () => {
 
 test('rings with too few points are ignored', () => {
   assert.equal(ringsToGeometry([]), null);
-  assert.equal(ringsToGeometry([[0, 0], [1, 1]]), null);
+  assert.equal(
+    ringsToGeometry([
+      [0, 0],
+      [1, 1],
+    ]),
+    null
+  );
 });
 
 test('an unclosed ring is ignored instead of producing invalid geometry', () => {

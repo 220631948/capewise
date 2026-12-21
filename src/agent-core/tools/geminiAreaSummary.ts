@@ -70,7 +70,8 @@ export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
       include: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Optional evidence sections to include (parcel, zoning, osm, environmental, valuation, demographics)',
+        description:
+          'Optional evidence sections to include (parcel, zoning, osm, environmental, valuation, demographics)',
       },
     },
     required: ['center'],
@@ -81,34 +82,45 @@ export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
   egress: [],
   handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {
     const [lon, lat] = input.center;
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+    if (
+      !Number.isFinite(lon) ||
+      !Number.isFinite(lat) ||
+      lon < -180 ||
+      lon > 180 ||
+      lat < -90 ||
+      lat > 90
+    ) {
       throw new Error('SpatialBoundaryFailure: gemini_area_summary center out of EPSG:4326 range.');
     }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
     }
     return {
-      content: [{
-        type: 'json',
-        data: {
-          center: [lon, lat],
-          erfNumber: input.erfNumber,
-          parcelRef: input.parcelRef,
-          include: input.include,
-          note: 'Resolve via POST /api/gemini action=areaSummary with references.',
+      content: [
+        {
+          type: 'json',
+          data: {
+            center: [lon, lat],
+            erfNumber: input.erfNumber,
+            parcelRef: input.parcelRef,
+            include: input.include,
+            note: 'Resolve via POST /api/gemini action=areaSummary with references.',
+          },
         },
-      }],
-      evidence: [{
-        id: `ai-summary-${lon.toFixed(4)}-${lat.toFixed(4)}`,
-        source: 'gemini-area-summary',
-        sourceUrl: '',
-        toolName: 'gemini_area_summary',
-        capturedAt: new Date().toISOString(),
-        geometryType: 'none',
-        confidence: 'low',
-        tier: 2,
-        assertions: ['Tier-2 interpretation only; facts must cite Tier-0/1 evidence ids.'],
-      }],
+      ],
+      evidence: [
+        {
+          id: `ai-summary-${lon.toFixed(4)}-${lat.toFixed(4)}`,
+          source: 'gemini-area-summary',
+          sourceUrl: '',
+          toolName: 'gemini_area_summary',
+          capturedAt: new Date().toISOString(),
+          geometryType: 'none',
+          confidence: 'low',
+          tier: 2,
+          assertions: ['Tier-2 interpretation only; facts must cite Tier-0/1 evidence ids.'],
+        },
+      ],
     };
   },
 };

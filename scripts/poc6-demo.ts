@@ -60,16 +60,13 @@ async function main(): Promise<void> {
     center: [18.4241, -33.9249],
   };
 
-  const run = await engine.run(
-    request,
-    {
-      userId: 'poc6-demo',
-      tenantId: 'demo',
-      sessionId: 'poc6-1',
-      traceId: randomUUID(),
-      budgetRemainingCent: 200,
-    }
-  );
+  const run = await engine.run(request, {
+    userId: 'poc6-demo',
+    tenantId: 'demo',
+    sessionId: 'poc6-1',
+    traceId: randomUUID(),
+    budgetRemainingCent: 200,
+  });
 
   console.log('PLAN:');
   for (const step of run.plan.steps) {
@@ -79,7 +76,9 @@ async function main(): Promise<void> {
   console.log('\nSTEPS:');
   for (const step of run.stepResults) {
     const text = step.result?.content.find((c) => c.type === 'text');
-    console.log(`  ${step.stepId} ${step.toolName}: ${step.ok ? 'ok' : 'FAILED'} ${step.error ?? ''}`);
+    console.log(
+      `  ${step.stepId} ${step.toolName}: ${step.ok ? 'ok' : 'FAILED'} ${step.error ?? ''}`
+    );
     if (text && text.type === 'text') {
       console.log(`    ${text.text.slice(0, 160)}`);
     }

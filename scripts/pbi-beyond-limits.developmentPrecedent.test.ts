@@ -98,7 +98,7 @@ test('stage is derived from the dates the register actually holds', () => {
       commencementDate: null,
       completionDate: null,
     }),
-    'SUBMITTED',
+    'SUBMITTED'
   );
   assert.equal(
     deriveStage({
@@ -107,7 +107,7 @@ test('stage is derived from the dates the register actually holds', () => {
       commencementDate: null,
       completionDate: null,
     }),
-    'APPROVED',
+    'APPROVED'
   );
   assert.equal(
     deriveStage({
@@ -116,7 +116,7 @@ test('stage is derived from the dates the register actually holds', () => {
       commencementDate: '2019-06-01',
       completionDate: null,
     }),
-    'COMMENCED',
+    'COMMENCED'
   );
   assert.equal(
     deriveStage({
@@ -125,7 +125,7 @@ test('stage is derived from the dates the register actually holds', () => {
       commencementDate: '2019-06-01',
       completionDate: '2020-02-01',
     }),
-    'COMPLETED',
+    'COMPLETED'
   );
   assert.equal(
     deriveStage({
@@ -134,14 +134,14 @@ test('stage is derived from the dates the register actually holds', () => {
       commencementDate: null,
       completionDate: null,
     }),
-    'UNKNOWN_STAGE',
+    'UNKNOWN_STAGE'
   );
 });
 
 test('a matching row yields official evidence with full provenance', async () => {
   const result = await queryDevelopmentPrecedent(
     { parcelSg26: 'C0670013000204880000000000', erfNumber: '20488-RE', suburb: 'HUNTERS CREEK' },
-    { fetchImpl: stubFetch([ROW]), endpoint: ENDPOINT, now: () => new Date('2026-11-30T00:00:00Z') },
+    { fetchImpl: stubFetch([ROW]), endpoint: ENDPOINT, now: () => new Date('2026-11-30T00:00:00Z') }
   );
 
   assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
@@ -165,7 +165,7 @@ test('a row for the same erf number in another suburb is never attributed', asyn
   const foreign = { ...ROW, Case_ID: 999, Suburb: 'WOODLANDS' };
   const result = await queryDevelopmentPrecedent(
     { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
-    { fetchImpl: stubFetch([foreign]), endpoint: ENDPOINT },
+    { fetchImpl: stubFetch([foreign]), endpoint: ENDPOINT }
   );
 
   assert.equal(result.evidenceTier, 'NO_RECORD_ON_REGISTER');
@@ -177,7 +177,7 @@ test('suburb-label variance still resolves to the right parcel', async () => {
   const variant = { ...ROW, Suburb: 'NYANGA (CAPE)' };
   const result = await queryDevelopmentPrecedent(
     { parcelSg26: 'C0670020000112580000000000', erfNumber: 11258, suburb: 'NYANGA' },
-    { fetchImpl: stubFetch([variant]), endpoint: ENDPOINT },
+    { fetchImpl: stubFetch([variant]), endpoint: ENDPOINT }
   );
 
   assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
@@ -187,7 +187,7 @@ test('suburb-label variance still resolves to the right parcel', async () => {
 test('an empty register yields NO_RECORD_ON_REGISTER, never a clearance', async () => {
   const result = await queryDevelopmentPrecedent(
     { parcelSg26: 'C0670020000012930000000000', erfNumber: 1293, suburb: 'SCOTTSDENE' },
-    { fetchImpl: stubFetch([]), endpoint: ENDPOINT },
+    { fetchImpl: stubFetch([]), endpoint: ENDPOINT }
   );
 
   assert.equal(result.evidenceTier, 'NO_RECORD_ON_REGISTER');
@@ -200,7 +200,7 @@ test('an empty register yields NO_RECORD_ON_REGISTER, never a clearance', async 
 test('an upstream HTTP failure yields UPSTREAM_UNAVAILABLE and no records', async () => {
   const result = await queryDevelopmentPrecedent(
     { parcelSg26: 'C0670020000012930000000000', erfNumber: 1293, suburb: 'SCOTTSDENE' },
-    { fetchImpl: stubFetch([], 503), endpoint: ENDPOINT },
+    { fetchImpl: stubFetch([], 503), endpoint: ENDPOINT }
   );
 
   assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
@@ -216,7 +216,7 @@ test('a thrown transport error yields UPSTREAM_UNAVAILABLE, never a throw', asyn
 
   const result = await queryDevelopmentPrecedent(
     { parcelSg26: 'C0670020000012930000000000', erfNumber: 1293, suburb: 'SCOTTSDENE' },
-    { fetchImpl: failingFetch, endpoint: ENDPOINT },
+    { fetchImpl: failingFetch, endpoint: ENDPOINT }
   );
 
   assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
@@ -232,7 +232,7 @@ test('a non-JSON upstream body is treated as an unusable response', async () => 
 
   const result = await queryDevelopmentPrecedent(
     { parcelSg26: 'C0670020000012930000000000', erfNumber: 1293, suburb: 'SCOTTSDENE' },
-    { fetchImpl: htmlFetch, endpoint: ENDPOINT },
+    { fetchImpl: htmlFetch, endpoint: ENDPOINT }
   );
 
   assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
@@ -241,12 +241,17 @@ test('a non-JSON upstream body is treated as an unusable response', async () => 
 
 test('a missing erf or suburb is a caller error, not an empty result', async () => {
   await assert.rejects(
-    () => queryDevelopmentPrecedent({ erfNumber: null, suburb: 'SCOTTSDENE' }, { fetchImpl: stubFetch([]) }),
-    DevelopmentPrecedentInputError,
+    () =>
+      queryDevelopmentPrecedent(
+        { erfNumber: null, suburb: 'SCOTTSDENE' },
+        { fetchImpl: stubFetch([]) }
+      ),
+    DevelopmentPrecedentInputError
   );
   await assert.rejects(
-    () => queryDevelopmentPrecedent({ erfNumber: 1293, suburb: null }, { fetchImpl: stubFetch([]) }),
-    DevelopmentPrecedentInputError,
+    () =>
+      queryDevelopmentPrecedent({ erfNumber: 1293, suburb: null }, { fetchImpl: stubFetch([]) }),
+    DevelopmentPrecedentInputError
   );
 });
 

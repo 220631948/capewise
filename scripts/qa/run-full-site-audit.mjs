@@ -62,14 +62,17 @@ async function runAuditForRoute({ routeObj, profileName, isMobile }) {
     if (routeObj.auth) {
       await page.addInitScript(() => {
         const uid = 'o2U7PpFq2ofuPvVXNtxF9foxZdw1';
-        localStorage.setItem('capewise_dev_user', JSON.stringify({
-          uid,
-          email: 'fdavids0214@gmail.com',
-          role: 'super_admin',
-          tenantId: null,
-          displayName: 'SuperAdmin',
-          hasCompletedOnboarding: true,
-        }));
+        localStorage.setItem(
+          'capewise_dev_user',
+          JSON.stringify({
+            uid,
+            email: 'fdavids0214@gmail.com',
+            role: 'super_admin',
+            tenantId: null,
+            displayName: 'SuperAdmin',
+            hasCompletedOnboarding: true,
+          })
+        );
         localStorage.setItem(`capewise_onboarded_${uid}`, 'true');
         localStorage.setItem('capewise_onboarded', 'true');
         localStorage.setItem('capewise_onboarding_completed', 'true');
@@ -80,7 +83,10 @@ async function runAuditForRoute({ routeObj, profileName, isMobile }) {
     }
 
     // Initial navigation
-    await page.goto(`${BASE_URL}${routeObj.route}`, { waitUntil: 'domcontentloaded', timeout: 35000 });
+    await page.goto(`${BASE_URL}${routeObj.route}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 35000,
+    });
     await page.waitForTimeout(2000);
 
     // Clear cache for cold load
@@ -97,8 +103,22 @@ async function runAuditForRoute({ routeObj, profileName, isMobile }) {
       throttlingMethod: 'simulate',
       maxWaitForLoad: 25000,
       throttling: isMobile
-        ? { rttMs: 150, throughputKbps: 1600, cpuSlowdownMultiplier: 4, requestLatencyMs: 0, downloadThroughputKbps: 0, uploadThroughputKbps: 0 }
-        : { rttMs: 40, throughputKbps: 10240, cpuSlowdownMultiplier: 1, requestLatencyMs: 0, downloadThroughputKbps: 0, uploadThroughputKbps: 0 },
+        ? {
+            rttMs: 150,
+            throughputKbps: 1600,
+            cpuSlowdownMultiplier: 4,
+            requestLatencyMs: 0,
+            downloadThroughputKbps: 0,
+            uploadThroughputKbps: 0,
+          }
+        : {
+            rttMs: 40,
+            throughputKbps: 10240,
+            cpuSlowdownMultiplier: 1,
+            requestLatencyMs: 0,
+            downloadThroughputKbps: 0,
+            uploadThroughputKbps: 0,
+          },
       screenEmulation: isMobile
         ? { mobile: true, width: 360, height: 800, deviceScaleFactor: 2, disabled: false }
         : { mobile: false, width: 1440, height: 900, deviceScaleFactor: 1, disabled: false },
@@ -132,8 +152,12 @@ async function runAuditForRoute({ routeObj, profileName, isMobile }) {
       speedIndex: result.lhr.audits['speed-index']?.displayValue || 'N/A',
     };
 
-    console.log(`Scores: Perf=${record.performance}, A11y=${record.accessibility}, BP=${record.bestPractices}, SEO=${record.seo}`);
-    console.log(`Vitals: FCP=${record.fcp}, LCP=${record.lcp}, TBT=${record.tbt}, CLS=${record.cls}`);
+    console.log(
+      `Scores: Perf=${record.performance}, A11y=${record.accessibility}, BP=${record.bestPractices}, SEO=${record.seo}`
+    );
+    console.log(
+      `Vitals: FCP=${record.fcp}, LCP=${record.lcp}, TBT=${record.tbt}, CLS=${record.cls}`
+    );
 
     return record;
   } finally {
@@ -150,7 +174,11 @@ async function main() {
 
   for (const r of TARGET_ROUTES) {
     try {
-      const desktop = await runAuditForRoute({ routeObj: r, profileName: 'desktop', isMobile: false });
+      const desktop = await runAuditForRoute({
+        routeObj: r,
+        profileName: 'desktop',
+        isMobile: false,
+      });
       const mobile = await runAuditForRoute({ routeObj: r, profileName: 'mobile', isMobile: true });
       allResults.push({ ...r, desktop, mobile });
     } catch (err) {
@@ -158,8 +186,13 @@ async function main() {
     }
   }
 
-  writeFileSync(path.join(ARTIFACTS_DIR, 'site-wide-after-summary.json'), JSON.stringify(allResults, null, 2));
-  console.log(`\nAudit complete! Saved summary to ${path.join(ARTIFACTS_DIR, 'site-wide-after-summary.json')}`);
+  writeFileSync(
+    path.join(ARTIFACTS_DIR, 'site-wide-after-summary.json'),
+    JSON.stringify(allResults, null, 2)
+  );
+  console.log(
+    `\nAudit complete! Saved summary to ${path.join(ARTIFACTS_DIR, 'site-wide-after-summary.json')}`
+  );
 }
 
 main().catch(console.error);

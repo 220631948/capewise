@@ -114,7 +114,7 @@ export const putTile = async (url: string, data: ArrayBuffer): Promise<void> => 
   try {
     const size = data.byteLength;
     const db = await openDB();
-    
+
     await enforceSizeLimit(db, size);
 
     return new Promise((resolve, reject) => {
@@ -124,14 +124,14 @@ export const putTile = async (url: string, data: ArrayBuffer): Promise<void> => 
         url,
         data,
         timestamp: Date.now(),
-        size
+        size,
       };
       store.put(record);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
     });
   } catch (e) {
-    console.warn("Tile cache put error:", e);
+    console.warn('Tile cache put error:', e);
   }
 };
 
@@ -140,19 +140,19 @@ const enforceSizeLimit = async (db: IDBDatabase, incomingSize: number): Promise<
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
     const index = store.index('timestamp');
-    
+
     let totalSize = 0;
     const request = store.openCursor();
-    
+
     request.onsuccess = (event) => {
       const cursor = (event.target as IDBRequest).result as IDBCursorWithValue;
       if (cursor) {
         const record = cursor.value as TileRecord;
-        totalSize += (record.size || 0);
+        totalSize += record.size || 0;
         cursor.continue();
       } else {
         if (totalSize + incomingSize > MAX_SIZE) {
-          let toDelete = (totalSize + incomingSize) - MAX_SIZE;
+          let toDelete = totalSize + incomingSize - MAX_SIZE;
           const evictRequest = index.openCursor();
           evictRequest.onsuccess = (evictEvent) => {
             const evictCursor = (evictEvent.target as IDBRequest).result as IDBCursorWithValue;

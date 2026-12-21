@@ -49,7 +49,10 @@
 
 import { ErfRecord } from '@/types/spatial';
 import { getDmsZoningRules } from './dms2015RulesMatrix';
-import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import {
+  calculateStatutoryBulk,
+  getDmsZoningParams,
+} from '@/services/ZoningEnvelopeMassingService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import {
   computeCanonicalPayloadDigest,
@@ -172,7 +175,9 @@ export class FeasibilityDossierService {
       Number(feature.areaSqm) ||
       Number((feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()']) ||
       540;
-    const zoningCode = String(feature.zoning ?? '').toUpperCase().trim();
+    const zoningCode = String(feature.zoning ?? '')
+      .toUpperCase()
+      .trim();
     const sg26Code =
       (feature as unknown as { sg26Code?: string }).sg26Code ||
       feature.propertyId ||
@@ -183,8 +188,8 @@ export class FeasibilityDossierService {
 
     const rawValuation = Number(
       feature.lastValuation ||
-      (feature.properties as Record<string, unknown> | undefined)?.currentValuationZar ||
-      0
+        (feature.properties as Record<string, unknown> | undefined)?.currentValuationZar ||
+        0
     );
     const hasValuation = rawValuation > 0;
 
@@ -320,7 +325,8 @@ export class FeasibilityDossierService {
           'STATUTORY NOTICE: This dossier provides automated spatial intelligence compiled from City of Cape Town open spatial datasets. It does not constitute statutory land use approval or professional town planning representation under the Planning Profession Act 36 of 2002.',
         dataLicenseAttribution:
           'Data derived under City of Cape Town Council Open Data Policy 27781 (Sections 2.1.3, 7.2) and Chief Surveyor-General cadastral feeds under the Spatial Data Infrastructure Act 54 of 2003.',
-        cadastralSource: 'Surveyor-General SG26 Cadastre • CoCT Development Management Scheme (DMS 2015)',
+        cadastralSource:
+          'Surveyor-General SG26 Cadastre • CoCT Development Management Scheme (DMS 2015)',
         ...(pdfBinarySha256 ? { pdfBinarySha256 } : {}),
       },
     };
@@ -332,8 +338,8 @@ export class FeasibilityDossierService {
         score >= 75
           ? 'Tier 1 (High Development Potential)'
           : score >= 50
-          ? 'Tier 2 (Moderate Feasibility)'
-          : 'Tier 3 (Constrained Feasibility)';
+            ? 'Tier 2 (Moderate Feasibility)'
+            : 'Tier 3 (Constrained Feasibility)';
 
       payload.statutoryEnvelope = zoningResolved
         ? (() => {

@@ -93,9 +93,10 @@ Please compile a detailed and highly practical urban planning overview based on 
 4. **Development Potential & Risks**: Sub-divisibility, potential coverage limit warnings, and overlay scheme hazards (e.g., Heritage Protection, Scenic Drives).
 
 Use professional South African planning terminology (such as 'erection', 'departures', 'lucrative consent options', 'floor space', 'setbacks'). Format using clean, spacious Markdown headings and bullet points.`,
-            systemInstruction: "You are an elite urban planner, land use attorney, and zoning policy analyst specializing in the City of Cape Town Development Management Scheme (DMS). Provide an authoritative, precise, and practical zoning synthesis. Do not invent facts, and reference standard DMS rules for the requested zoning code.",
-          }
-        })
+            systemInstruction:
+              'You are an elite urban planner, land use attorney, and zoning policy analyst specializing in the City of Cape Town Development Management Scheme (DMS). Provide an authoritative, precise, and practical zoning synthesis. Do not invent facts, and reference standard DMS rules for the requested zoning code.',
+          },
+        }),
       });
 
       let data: any = null;
@@ -115,10 +116,16 @@ Use professional South African planning terminology (such as 'erection', 'depart
         setError('Authentication required. Please sign in to use AI zoning analysis.');
       } else {
         // Authoritative fallback from City of Cape Town Development Management Scheme (DMS)
-        const isSR = zoningCode?.toUpperCase().includes('SR') || zoningCode?.toLowerCase().includes('single');
-        const isGR = zoningCode?.toUpperCase().includes('GR') || zoningCode?.toLowerCase().includes('general res');
-        const isGB = zoningCode?.toUpperCase().includes('GB') || zoningCode?.toLowerCase().includes('general bus');
-        const isMU = zoningCode?.toUpperCase().includes('MU') || zoningCode?.toLowerCase().includes('mixed');
+        const isSR =
+          zoningCode?.toUpperCase().includes('SR') || zoningCode?.toLowerCase().includes('single');
+        const isGR =
+          zoningCode?.toUpperCase().includes('GR') ||
+          zoningCode?.toLowerCase().includes('general res');
+        const isGB =
+          zoningCode?.toUpperCase().includes('GB') ||
+          zoningCode?.toLowerCase().includes('general bus');
+        const isMU =
+          zoningCode?.toUpperCase().includes('MU') || zoningCode?.toLowerCase().includes('mixed');
 
         const fallbackMarkdown = `### Cape Town Development Management Scheme (DMS) Zoning Intelligence
 
@@ -129,29 +136,38 @@ Use professional South African planning terminology (such as 'erection', 'depart
 ---
 
 #### 1. Primary Permitted Uses
-${isSR ? `- **Dwelling house**: Single primary dwelling unit per erf.
+${
+  isSR
+    ? `- **Dwelling house**: Single primary dwelling unit per erf.
 - **Second dwelling**: Second dwelling unit permitted as of right under updated Cape Town MSDF density framework.
 - **Home occupation**: Professional practices or artisan activities complying with floor space limits (< 25% of building).
-- **Private open space & garden**: Landscaped outdoor amenity space.` :
-isGR ? `- **Group housing & flats**: Multi-unit residential developments, townhouses, and sectional title apartments.
+- **Private open space & garden**: Landscaped outdoor amenity space.`
+    : isGR
+      ? `- **Group housing & flats**: Multi-unit residential developments, townhouses, and sectional title apartments.
 - **Dwelling house**: Conventional detached residential units.
-- **Private road / shared amenity space**: Internal circulation networks.` :
-isGB || isMU ? `- **Business premises & offices**: Professional workspaces, commercial consulting rooms.
+- **Private road / shared amenity space**: Internal circulation networks.`
+      : isGB || isMU
+        ? `- **Business premises & offices**: Professional workspaces, commercial consulting rooms.
 - **Shops & retail**: Ground-floor retail, supermarket, consumer services.
-- **Flats / Residential**: Upper-floor residential apartments and mixed-use live/work units.` :
-`- **Primary statutory land use**: Conforms to standard municipal development guidelines.`}
+- **Flats / Residential**: Upper-floor residential apartments and mixed-use live/work units.`
+        : `- **Primary statutory land use**: Conforms to standard municipal development guidelines.`
+}
 
 #### 2. Consent Uses (Requires Council Approval)
-${isSR ? `- **Guest house & bed-and-breakfast** (up to 6 bedrooms)
+${
+  isSR
+    ? `- **Guest house & bed-and-breakfast** (up to 6 bedrooms)
 - **Place of instruction** (creche, early childhood development centre, nursery school)
 - **Place of worship & religious gatherings**
-- **House shop / tuck shop** with municipal health & safety certification` :
-isGR ? `- **Institution / Care facility / Retirement village**
+- **House shop / tuck shop** with municipal health & safety certification`
+    : isGR
+      ? `- **Institution / Care facility / Retirement village**
 - **Rooftop base telecommunication station**
-- **Hotel / Boutique hospitality establishment**` :
-`- **Service station / Motor repair**
+- **Hotel / Boutique hospitality establishment**`
+      : `- **Service station / Motor repair**
 - **Adult entertainment / Nightclub / Liquor outlet**
-- **Warehouse / Light distribution center**`}
+- **Warehouse / Light distribution center**`
+}
 
 #### 3. Core Development Parameters
 - **Floor Factor (Bulk)**: ${isSR ? '0.75 to 1.0 (subject to erf size threshold)' : isGR ? '1.5 to 2.5' : isGB || isMU ? '2.5 to 4.0' : 'Standard scheme factor'}
@@ -171,7 +187,9 @@ isGR ? `- **Institution / Care facility / Retirement village**
       }
     } catch (err: any) {
       console.error('[AI Zoning Explanation Error]', err);
-      setError(err?.message || "An error occurred while compiling AI urban intelligence. Please retry.");
+      setError(
+        err?.message || 'An error occurred while compiling AI urban intelligence. Please retry.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -238,8 +256,12 @@ isGR ? `- **Institution / Care facility / Retirement village**
           <div className="flex flex-col items-center justify-center py-10 gap-3">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
             <div className="flex flex-col items-center gap-1">
-              <span className="text-xs font-semibold text-emerald-800 font-mono animate-pulse">Running CCT-DMS Policy Query...</span>
-              <span className="text-[10px] text-emerald-600/70">Consulting statutory land use registers and overlay guidelines</span>
+              <span className="text-xs font-semibold text-emerald-800 font-mono animate-pulse">
+                Running CCT-DMS Policy Query...
+              </span>
+              <span className="text-[10px] text-emerald-600/70">
+                Consulting statutory land use registers and overlay guidelines
+              </span>
             </div>
           </div>
         ) : error ? (
@@ -265,7 +287,9 @@ isGR ? `- **Institution / Care facility / Retirement village**
         ) : (
           <div className="flex flex-col items-center justify-center text-center py-6">
             <MessageSquare className="h-8 w-8 text-emerald-400 mb-2" />
-            <p className="text-xs text-emerald-800/70 font-medium">Ready to explain the statutory DMS development rights.</p>
+            <p className="text-xs text-emerald-800/70 font-medium">
+              Ready to explain the statutory DMS development rights.
+            </p>
             <Button
               onClick={fetchAIZoningExplanation}
               className="mt-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs"

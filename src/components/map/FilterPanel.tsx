@@ -50,7 +50,14 @@ import { mapFilterStore, useMapFilterStore } from '@/store/mapFilterStore';
 import { useGeminiQuery } from '@/hooks/useGeminiQuery';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { useToast } from '@/components/ui/useToast';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogClose,
+} from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
 
 interface FilterPanelProps {
@@ -62,7 +69,7 @@ interface FilterPanelProps {
 export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, onZoomToFit }) => {
   const { filters, setFilters, clearFilters, activeCount } = useMapFilters();
   const { availableMunicipalities, isLoading: loadingMunicipalities } = useMapFilterStore();
-  
+
   const [minPriceTemp, setMinPriceTemp] = useState(filters.priceMin?.toString() || '');
   const [maxPriceTemp, setMaxPriceTemp] = useState(filters.priceMax?.toString() || '');
 
@@ -79,27 +86,27 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
 
   useEffect(() => {
     mapFilterStore.fetchMunicipalities();
-    
+
     // Fetch live property types from Cadastre layer
     const fetchPropertyTypes = async () => {
       setLoadingPropertyTypes(true);
       try {
         setPropertyTypes(['Erf', 'Farm', 'Public Place', 'Agricultural']);
-      } catch(e) {
+      } catch (e) {
         console.error(e);
         setPropertyTypes(['Erf', 'Farm', 'Public Place', 'Agricultural']);
       } finally {
         setLoadingPropertyTypes(false);
       }
     };
-    
+
     fetchPropertyTypes();
   }, []);
 
   const handlePriceApply = () => {
-    setFilters({ 
+    setFilters({
       priceMin: minPriceTemp ? Number(minPriceTemp) : null,
-      priceMax: maxPriceTemp ? Number(maxPriceTemp) : null
+      priceMax: maxPriceTemp ? Number(maxPriceTemp) : null,
     });
   };
 
@@ -107,25 +114,29 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
     if (!aiQuery.trim()) return;
     const result = await parseQuery(aiQuery);
     if (result) {
-       const newFilters: any = {};
-       if (result.municipality) newFilters.locations = [result.municipality];
-       else if (result.keyword) newFilters.locations = [result.keyword];
-       if (result.zoning && result.zoning.length > 0) newFilters.propertyTypes = result.zoning;
-       if (result.priceMin !== undefined) {
-         setMinPriceTemp(result.priceMin.toString());
-         newFilters.priceMin = result.priceMin;
-       }
-       if (result.priceMax !== undefined) {
-         setMaxPriceTemp(result.priceMax.toString());
-         newFilters.priceMax = result.priceMax;
-       }
-       setFilters(newFilters);
-       setAiQuery(''); // Clear after apply
+      const newFilters: any = {};
+      if (result.municipality) newFilters.locations = [result.municipality];
+      else if (result.keyword) newFilters.locations = [result.keyword];
+      if (result.zoning && result.zoning.length > 0) newFilters.propertyTypes = result.zoning;
+      if (result.priceMin !== undefined) {
+        setMinPriceTemp(result.priceMin.toString());
+        newFilters.priceMin = result.priceMin;
+      }
+      if (result.priceMax !== undefined) {
+        setMaxPriceTemp(result.priceMax.toString());
+        newFilters.priceMax = result.priceMax;
+      }
+      setFilters(newFilters);
+      setAiQuery(''); // Clear after apply
     }
   };
 
-  const toggleArrayItem = (arr: string[], item: string, key: 'locations' | 'propertyTypes' | 'features') => {
-    const newArr = arr.includes(item) ? arr.filter(i => i !== item) : arr.concat([item]);
+  const toggleArrayItem = (
+    arr: string[],
+    item: string,
+    key: 'locations' | 'propertyTypes' | 'features'
+  ) => {
+    const newArr = arr.includes(item) ? arr.filter((i) => i !== item) : arr.concat([item]);
     if (key === 'locations') setFilters({ locations: newArr });
     else if (key === 'propertyTypes') setFilters({ propertyTypes: newArr });
     else if (key === 'features') setFilters({ features: newArr });
@@ -146,19 +157,19 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
         allotmentArea: filters.locations[0], // Simplified taking first location
         zoning: filters.propertyTypes[0],
         minPrice: filters.priceMin || undefined,
-        maxPrice: filters.priceMax || undefined
+        maxPrice: filters.priceMax || undefined,
       });
       toast({
-        title: "Watchlist Saved",
-        description: "You will receive alerts when new properties match.",
-        variant: "success",
+        title: 'Watchlist Saved',
+        description: 'You will receive alerts when new properties match.',
+        variant: 'success',
       });
       setShowWatchlistModal(false);
     } catch (err: any) {
       toast({
-        title: "Save Failed",
+        title: 'Save Failed',
         description: err.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setSavingWatchlist(false);
@@ -166,7 +177,12 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
   };
 
   return (
-    <div className={cn("flex flex-col bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md h-full w-full shadow-xl border-r border-surface-200/70 dark:border-surface-700/60 overflow-hidden", className)}>
+    <div
+      className={cn(
+        'flex flex-col bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md h-full w-full shadow-xl border-r border-surface-200/70 dark:border-surface-700/60 overflow-hidden',
+        className
+      )}
+    >
       <div className="flex items-center justify-between p-4 border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 shrink-0">
         <div className="flex items-center gap-2">
           <Filter className="w-4 h-4 text-primary-500" />
@@ -203,31 +219,29 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
-        
         {/* AI Query */}
         <div className="bg-primary-500/10 border border-primary-500/20 p-3 rounded-xl space-y-2">
-           <h3 className="text-xs font-semibold text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
-           </h3>
-           <div className="flex gap-2">
-             <input 
-               type="text"
-               value={aiQuery}
-               onChange={(e) => setAiQuery(e.target.value)}
-               placeholder="e.g. farms in Cape Town"
-               aria-label="Natural language query (e.g. farms in Cape Town)"
-               className="flex-1 text-xs min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/80 dark:border-surface-700/80 rounded-xl px-3 py-2 text-surface-900 dark:text-surface-100 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-focus-ring"
-               onKeyDown={(e) => e.key === 'Enter' && handleAiQuery()}
-             />
-             <Button
-               size="sm"
-               className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3.5 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-               onClick={handleAiQuery}
-               disabled={aiLoading || !aiQuery.trim()}
-             >
-               {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Apply'}
-             </Button>
-           </div>
-           {aiError && <p className="text-[10px] text-state-error font-medium">{aiError}</p>}
+          <h3 className="text-xs font-semibold text-primary-700 dark:text-primary-300 flex items-center gap-1.5"></h3>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={aiQuery}
+              onChange={(e) => setAiQuery(e.target.value)}
+              placeholder="e.g. farms in Cape Town"
+              aria-label="Natural language query (e.g. farms in Cape Town)"
+              className="flex-1 text-xs min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/80 dark:border-surface-700/80 rounded-xl px-3 py-2 text-surface-900 dark:text-surface-100 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+              onKeyDown={(e) => e.key === 'Enter' && handleAiQuery()}
+            />
+            <Button
+              size="sm"
+              className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3.5 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              onClick={handleAiQuery}
+              disabled={aiLoading || !aiQuery.trim()}
+            >
+              {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Apply'}
+            </Button>
+          </div>
+          {aiError && <p className="text-[10px] text-state-error font-medium">{aiError}</p>}
         </div>
 
         {/* Location (Municipalities) */}
@@ -237,15 +251,16 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
             {loadingMunicipalities && <Loader2 className="w-3 h-3 animate-spin text-surface-400" />}
           </h3>
           <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto pr-1">
-            {availableMunicipalities.map(c => (
+            {availableMunicipalities.map((c) => (
               <button
                 key={c}
                 type="button"
                 onClick={() => toggleArrayItem(filters.locations, c, 'locations')}
-                className={cn("px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                className={cn(
+                  'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   filters.locations.includes(c)
-                    ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30" 
-                    : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:border-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
+                    ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
+                    : 'bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:border-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100'
                 )}
               >
                 {c}
@@ -264,26 +279,30 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
             {loadingPropertyTypes && <Loader2 className="w-3 h-3 animate-spin text-surface-400" />}
           </h3>
           <div className="space-y-2">
-            {propertyTypes.map(t => (
-              <label key={t} className="flex items-center gap-3 min-h-[44px] px-2 py-1 rounded-xl cursor-pointer group hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-colors">
-                <input 
+            {propertyTypes.map((t) => (
+              <label
+                key={t}
+                className="flex items-center gap-3 min-h-[44px] px-2 py-1 rounded-xl cursor-pointer group hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-colors"
+              >
+                <input
                   type="checkbox"
                   checked={filters.propertyTypes.includes(t)}
                   onChange={() => toggleArrayItem(filters.propertyTypes, t, 'propertyTypes')}
                   className="w-4 h-4 text-primary-600 border-surface-300 rounded focus:ring-primary-500 cursor-pointer accent-primary-500"
                 />
-                <span className="text-xs font-medium text-surface-700 dark:text-surface-300 group-hover:text-surface-900 dark:group-hover:text-surface-100">{t}</span>
+                <span className="text-xs font-medium text-surface-700 dark:text-surface-300 group-hover:text-surface-900 dark:group-hover:text-surface-100">
+                  {t}
+                </span>
               </label>
             ))}
           </div>
         </div>
-
       </div>
 
       {activeCount > 0 && (
         <div className="p-4 border-t border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md shrink-0 space-y-2">
           {onZoomToFit && (
-            <Button 
+            <Button
               className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={onZoomToFit}
             >
@@ -291,7 +310,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
               Zoom to Fit Results
             </Button>
           )}
-          <Button 
+          <Button
             className="w-full min-h-[44px] flex items-center justify-center gap-2 border border-surface-200/80 dark:border-surface-700/80 bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             variant="outline"
             onClick={handleSaveWatchlist}
@@ -316,17 +335,27 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                 required
                 placeholder="e.g. Cape Town Farms"
                 value={watchlistName}
-                onChange={e => setWatchlistName(e.target.value)}
+                onChange={(e) => setWatchlistName(e.target.value)}
                 className="w-full text-xs min-h-[44px] rounded-xl"
               />
             </div>
             <DialogFooter>
               <DialogClose asChild>
-                <Button type="button" variant="outline" size="sm" className="min-h-[44px] rounded-xl">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-[44px] rounded-xl"
+                >
                   Cancel
                 </Button>
               </DialogClose>
-              <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3.5 rounded-xl cursor-pointer" disabled={savingWatchlist || !watchlistName.trim()}>
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3.5 rounded-xl cursor-pointer"
+                disabled={savingWatchlist || !watchlistName.trim()}
+              >
                 {savingWatchlist ? 'Saving...' : 'Save Watchlist'}
               </Button>
             </DialogFooter>

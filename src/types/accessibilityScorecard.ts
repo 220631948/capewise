@@ -26,12 +26,7 @@ export type AccessibilityStatus = 'available' | 'unavailable' | 'timeout';
 export type AccessibilityEvidenceTier = 'Tier 0' | 'unavailable';
 
 export type AmenityCategory =
-  | 'schools'
-  | 'healthcare'
-  | 'groceryRetail'
-  | 'publicParks'
-  | 'mycitiBusStops'
-  | 'railStations';
+  'schools' | 'healthcare' | 'groceryRetail' | 'publicParks' | 'mycitiBusStops' | 'railStations';
 
 export interface AccessibilityAmenity {
   id: string;
@@ -65,9 +60,7 @@ export interface UnavailableNetworkContourResult {
   networkVersion?: string;
 }
 
-export type NetworkContourResult =
-  | AvailableNetworkContourResult
-  | UnavailableNetworkContourResult;
+export type NetworkContourResult = AvailableNetworkContourResult | UnavailableNetworkContourResult;
 
 export interface AccessibilityNetworkProvider {
   getContours(request: AccessibilityNetworkRequest): Promise<NetworkContourResult>;

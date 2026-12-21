@@ -106,13 +106,12 @@ export interface CadastreFeatureRejection {
 }
 
 export type CadastreFeatureResult =
-  | { ok: true; value: NormalizedCadastreFeature }
-  | CadastreFeatureRejection;
+  { ok: true; value: NormalizedCadastreFeature } | CadastreFeatureRejection;
 
 /** Cadastre pagination uses offsets, not cursors; ArcGIS caps pages at 2,000. */
 export function planPageOffsets(
   totalCount: number,
-  pageSize: number = COCT_CADASTRE_PAGE_SIZE,
+  pageSize: number = COCT_CADASTRE_PAGE_SIZE
 ): number[] {
   if (!Number.isInteger(totalCount) || totalCount < 0) {
     throw new Error('totalCount must be a non-negative integer');
@@ -170,7 +169,9 @@ export function buildArcGisCountUrl(baseQueryUrl: string = COCT_CADASTRE_QUERY_U
 }
 
 /** Layer metadata endpoint (copyright text, source description). */
-export function buildArcGisLayerMetadataUrl(baseQueryUrl: string = COCT_CADASTRE_QUERY_URL): string {
+export function buildArcGisLayerMetadataUrl(
+  baseQueryUrl: string = COCT_CADASTRE_QUERY_URL
+): string {
   const url = new URL(baseQueryUrl);
   url.pathname = url.pathname.replace(/\/query$/, '');
   url.search = '';
@@ -187,41 +188,73 @@ const isNonEmptyString = (value: unknown): value is string =>
 const rejection = (
   code: CadastreFeatureRejectionCode,
   message: string,
-  objectId: string | null = null,
+  objectId: string | null = null
 ): CadastreFeatureRejection => ({ ok: false, code, message, objectId });
 
-type PositionCheck = { ok: true } | { ok: false; code: CadastreFeatureRejectionCode; message: string };
+type PositionCheck =
+  { ok: true } | { ok: false; code: CadastreFeatureRejectionCode; message: string };
 
 function checkPosition(value: unknown): PositionCheck {
-  if (!Array.isArray(value) || value.length < 2 ||
-      typeof value[0] !== 'number' || typeof value[1] !== 'number' ||
-      !Number.isFinite(value[0]) || !Number.isFinite(value[1])) {
-    return { ok: false, code: 'INVALID_COORDINATES', message: 'Position must be a finite [longitude, latitude] pair' };
+  if (
+    !Array.isArray(value) ||
+    value.length < 2 ||
+    typeof value[0] !== 'number' ||
+    typeof value[1] !== 'number' ||
+    !Number.isFinite(value[0]) ||
+    !Number.isFinite(value[1])
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_COORDINATES',
+      message: 'Position must be a finite [longitude, latitude] pair',
+    };
   }
   const [lng, lat] = value as [number, number];
   if (lng === 0 && lat === 0) {
-    return { ok: false, code: 'NULL_ISLAND', message: 'Null Island [0,0] is not a cadastral coordinate' };
+    return {
+      ok: false,
+      code: 'NULL_ISLAND',
+      message: 'Null Island [0,0] is not a cadastral coordinate',
+    };
   }
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    return { ok: false, code: 'OUT_OF_RANGE', message: `Coordinate [${lng},${lat}] is outside EPSG:4326` };
+    return {
+      ok: false,
+      code: 'OUT_OF_RANGE',
+      message: `Coordinate [${lng},${lat}] is outside EPSG:4326`,
+    };
   }
   const insideLng = lng >= WESTERN_CAPE_BOUNDS.minLng && lng <= WESTERN_CAPE_BOUNDS.maxLng;
   const insideLat = lat >= WESTERN_CAPE_BOUNDS.minLat && lat <= WESTERN_CAPE_BOUNDS.maxLat;
   if (!insideLng || !insideLat) {
     const looksSwapped =
-      lng >= WESTERN_CAPE_BOUNDS.minLat && lng <= WESTERN_CAPE_BOUNDS.maxLat &&
-      lat >= WESTERN_CAPE_BOUNDS.minLng && lat <= WESTERN_CAPE_BOUNDS.maxLng;
+      lng >= WESTERN_CAPE_BOUNDS.minLat &&
+      lng <= WESTERN_CAPE_BOUNDS.maxLat &&
+      lat >= WESTERN_CAPE_BOUNDS.minLng &&
+      lat <= WESTERN_CAPE_BOUNDS.maxLng;
     if (looksSwapped) {
-      return { ok: false, code: 'SWAPPED_COORDINATES', message: `Coordinate [${lng},${lat}] appears to be [latitude, longitude]` };
+      return {
+        ok: false,
+        code: 'SWAPPED_COORDINATES',
+        message: `Coordinate [${lng},${lat}] appears to be [latitude, longitude]`,
+      };
     }
-    return { ok: false, code: 'OUTSIDE_WESTERN_CAPE', message: `Coordinate [${lng},${lat}] is outside the Western Cape envelope` };
+    return {
+      ok: false,
+      code: 'OUTSIDE_WESTERN_CAPE',
+      message: `Coordinate [${lng},${lat}] is outside the Western Cape envelope`,
+    };
   }
   return { ok: true };
 }
 
 function checkRing(value: unknown): PositionCheck {
   if (!Array.isArray(value) || value.length < 4) {
-    return { ok: false, code: 'INVALID_RING', message: 'Polygon ring must contain at least four positions' };
+    return {
+      ok: false,
+      code: 'INVALID_RING',
+      message: 'Polygon ring must contain at least four positions',
+    };
   }
   for (const position of value) {
     const checked = checkPosition(position);
@@ -237,7 +270,11 @@ function checkRing(value: unknown): PositionCheck {
 
 function checkPolygon(value: unknown): PositionCheck {
   if (!Array.isArray(value) || value.length === 0) {
-    return { ok: false, code: 'INVALID_COORDINATES', message: 'Polygon must contain at least one ring' };
+    return {
+      ok: false,
+      code: 'INVALID_COORDINATES',
+      message: 'Polygon must contain at least one ring',
+    };
   }
   for (const ring of value) {
     const checked = checkRing(ring);
@@ -248,7 +285,11 @@ function checkPolygon(value: unknown): PositionCheck {
 
 function checkMultiPolygon(value: unknown): PositionCheck {
   if (!Array.isArray(value) || value.length === 0) {
-    return { ok: false, code: 'INVALID_COORDINATES', message: 'MultiPolygon must contain at least one polygon' };
+    return {
+      ok: false,
+      code: 'INVALID_COORDINATES',
+      message: 'MultiPolygon must contain at least one polygon',
+    };
   }
   for (const polygon of value) {
     const checked = checkPolygon(polygon);
@@ -272,9 +313,11 @@ export function normalizeCadastreFeature(input: unknown): CadastreFeatureResult 
 
   const rawObjectId = rawProperties.OBJECTID;
   const objectId =
-    typeof rawObjectId === 'number' && Number.isFinite(rawObjectId) ? String(rawObjectId) :
-    isNonEmptyString(rawObjectId) ? rawObjectId.trim() :
-    null;
+    typeof rawObjectId === 'number' && Number.isFinite(rawObjectId)
+      ? String(rawObjectId)
+      : isNonEmptyString(rawObjectId)
+        ? rawObjectId.trim()
+        : null;
   if (objectId === null) {
     return rejection('MISSING_OBJECTID', 'Feature is missing OBJECTID');
   }
@@ -287,12 +330,17 @@ export function normalizeCadastreFeature(input: unknown): CadastreFeatureResult 
     return rejection('MISSING_GEOMETRY', 'Feature geometry is required', objectId);
   }
   if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') {
-    return rejection('UNSUPPORTED_GEOMETRY', `Geometry ${String(geometry.type)} is not polygonal`, objectId);
+    return rejection(
+      'UNSUPPORTED_GEOMETRY',
+      `Geometry ${String(geometry.type)} is not polygonal`,
+      objectId
+    );
   }
 
-  const geometryCheck = geometry.type === 'Polygon'
-    ? checkPolygon(geometry.coordinates)
-    : checkMultiPolygon(geometry.coordinates);
+  const geometryCheck =
+    geometry.type === 'Polygon'
+      ? checkPolygon(geometry.coordinates)
+      : checkMultiPolygon(geometry.coordinates);
   if (!geometryCheck.ok) {
     return rejection(geometryCheck.code, geometryCheck.message, objectId);
   }
@@ -350,7 +398,7 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function fetchArcGisJson(
   fetchImpl: CadastreFetch,
   url: string,
-  options: FetchOptions = {},
+  options: FetchOptions = {}
 ): Promise<unknown> {
   const attempts = options.attempts ?? 3;
   const timeoutMs = options.timeoutMs ?? 30_000;
@@ -391,7 +439,9 @@ export function extractGeoJsonFeatures(payload: unknown): unknown[] {
     throw new Error('ArcGIS response must be a JSON object');
   }
   if (isRecord(payload.error)) {
-    const message = isNonEmptyString(payload.error.message) ? payload.error.message : 'Unknown ArcGIS error';
+    const message = isNonEmptyString(payload.error.message)
+      ? payload.error.message
+      : 'Unknown ArcGIS error';
     throw new Error(`ArcGIS error: ${message}`);
   }
   if (payload.type !== 'FeatureCollection' || !Array.isArray(payload.features)) {

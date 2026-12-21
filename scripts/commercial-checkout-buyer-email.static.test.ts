@@ -65,19 +65,30 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLIENT_PATH = join(
-  here, '..', 'src', 'components', 'commercial', 'CommercialSnapshotCheckoutModal.tsx',
+  here,
+  '..',
+  'src',
+  'components',
+  'commercial',
+  'CommercialSnapshotCheckoutModal.tsx'
 );
 const SERVER_PATH = join(here, '..', 'server.ts');
 const MOUNT_PATHS = [
   join(here, '..', 'src', 'components', 'map', 'RightDetailDrawer.tsx'),
-  join(here, '..', 'src', 'components', 'planning', 'permitwise', 'FeasibilityDossierExportModal.tsx'),
+  join(
+    here,
+    '..',
+    'src',
+    'components',
+    'planning',
+    'permitwise',
+    'FeasibilityDossierExportModal.tsx'
+  ),
 ];
 
 /** Strip block and line comments so assertions never match documentation. */
 function stripComments(text: string): string {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 }
 
 const client = stripComments(readFileSync(CLIENT_PATH, 'utf8'));
@@ -86,12 +97,14 @@ const mounts = MOUNT_PATHS.map((path) => stripComments(readFileSync(path, 'utf8'
 
 const EMPTY_BUYER_EMAIL_RE = /buyerEmail\s*:\s*(''|""|\[\s*\]|\{\s*\})/;
 const PAYLOAD_RE = /buyerEmail\s*:\s*buyerEmail\s*\.\s*trim\s*\(\)/;
-const VALIDATION_RE = /const\s+buyerEmailValid\s*=\s*\/[^\/\n]*@[^\/\n]*\/\s*\.\s*test\s*\(\s*buyerEmail\s*\.\s*trim\s*\(\s*\)\s*\)/;
+const VALIDATION_RE =
+  /const\s+buyerEmailValid\s*=\s*\/[^\/\n]*@[^\/\n]*\/\s*\.\s*test\s*\(\s*buyerEmail\s*\.\s*trim\s*\(\s*\)\s*\)/;
 const CTA_RE = /disabled=\{[^}]*buyerEmailValid/;
 const DEPS_RE = /\[\s*selectedProfile\s*,\s*erfNumber\s*,\s*selectedSuburb\s*,\s*buyerEmail\s*\]/;
 const PREFILL_RE = /setBuyerEmail\s*\(\s*user(?:\.|\?\.)\s*email\s*\)/;
 
-const SERVER_GUARD_RE = /if\s*\(\s*!profile\s*\|\|\s*!erfNumber\s*\|\|\s*!suburb\s*\|\|\s*!buyerEmail\s*\|\|\s*!returnUrl\s*\|\|\s*!cancelUrl\s*\)/;
+const SERVER_GUARD_RE =
+  /if\s*\(\s*!profile\s*\|\|\s*!erfNumber\s*\|\|\s*!suburb\s*\|\|\s*!buyerEmail\s*\|\|\s*!returnUrl\s*\|\|\s*!cancelUrl\s*\)/;
 const SERVER_MISSING_RE = /MISSING_CHECKOUT_FIELDS/;
 const SERVER_400_RE = /status\(400\)/;
 
@@ -99,7 +112,7 @@ test('the client never sends an empty-string buyerEmail', () => {
   assert.doesNotMatch(
     client,
     EMPTY_BUYER_EMAIL_RE,
-    'buyerEmail must come from state, not an empty literal; the server rejects a falsy value with 400',
+    'buyerEmail must come from state, not an empty literal; the server rejects a falsy value with 400'
   );
 });
 
@@ -123,7 +136,7 @@ test('the session-request closure cannot go stale', () => {
   assert.match(
     client,
     DEPS_RE,
-    'handleCreateSession must list buyerEmail in its dependency array or a stale closure can resend the empty payload',
+    'handleCreateSession must list buyerEmail in its dependency array or a stale closure can resend the empty payload'
   );
 });
 
@@ -131,7 +144,7 @@ test('the server still requires a buyer email', () => {
   assert.match(
     server,
     SERVER_GUARD_RE,
-    'the required-field guard is load-bearing for createCheckoutSession, the payment webhook and the concierge route; it must not be relaxed to make checkout succeed',
+    'the required-field guard is load-bearing for createCheckoutSession, the payment webhook and the concierge route; it must not be relaxed to make checkout succeed'
   );
 });
 
@@ -145,7 +158,7 @@ for (const [index, source] of mounts.entries()) {
     assert.match(
       source,
       /<CommercialSnapshotCheckoutModal[\s\S]{0,200}?user=\{/,
-      'the modal needs the account email to prefill; without it every guest has to type one and every signed-in user has to retype theirs',
+      'the modal needs the account email to prefill; without it every guest has to type one and every signed-in user has to retype theirs'
     );
   });
 }

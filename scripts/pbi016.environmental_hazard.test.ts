@@ -129,7 +129,11 @@ describe('PBI-016: Environmental Flood & Coastal Setback Screener', () => {
       `Expected 0 < distance <= 100m, got ${result.nearestDistanceMeters}`
     );
     assert.ok(result.primaryHazard !== null);
-    assert.equal(result.primaryHazard?.developmentRestricted, false, 'Buffer proximity is advisory only');
+    assert.equal(
+      result.primaryHazard?.developmentRestricted,
+      false,
+      'Buffer proximity is advisory only'
+    );
   });
 
   // Test 4: Outside Mapped Hazards
@@ -218,10 +222,10 @@ describe('PBI-016: Environmental Flood & Coastal Setback Screener', () => {
   test('8. Strict Prohibition on Clear Badges: result must never declare "clear", "flood-clear", or "climate-safe"', () => {
     const points: [number, number][] = [
       [18.4912, -33.9249], // inside flood
-      [18.475, -34.105],   // inside coastal
-      [18.5005, -33.925],  // buffer
-      [18.65, -33.85],     // outside
-      [0, 0],              // null island
+      [18.475, -34.105], // inside coastal
+      [18.5005, -33.925], // buffer
+      [18.65, -33.85], // outside
+      [0, 0], // null island
     ];
 
     for (const pt of points) {
@@ -328,7 +332,10 @@ describe('PBI-016: Environmental Flood & Coastal Setback Screener', () => {
     assert.equal(layer?.geometryType, 'Polygon');
     assert.ok(layer?.aliases?.includes('floodlines'), 'Must include alias "floodlines"');
     assert.ok(layer?.aliases?.includes('coastal_setback'), 'Must include alias "coastal_setback"');
-    assert.ok(layer?.legend?.items && layer.legend.items.length >= 4, 'Legend must contain hazard categories');
+    assert.ok(
+      layer?.legend?.items && layer.legend.items.length >= 4,
+      'Legend must contain hazard categories'
+    );
   });
 
   // Test 14: Object coordinate format { lat, lng } parity
@@ -370,11 +377,11 @@ describe('PBI-016: Environmental Flood & Coastal Setback Screener', () => {
         coordinates: [
           [
             [
-              [18.470, -34.110],
-              [18.475, -34.110],
+              [18.47, -34.11],
+              [18.475, -34.11],
               [18.475, -34.105],
-              [18.470, -34.105],
-              [18.470, -34.110],
+              [18.47, -34.105],
+              [18.47, -34.11],
             ],
           ],
         ],
@@ -459,18 +466,21 @@ describe('PBI-016: Environmental Flood & Coastal Setback Screener', () => {
     // Centroid of this parcel is at ~18.50275 (275m away from hazard)
     const largeParcelNearHazard: Feature<Polygon> = polygon([
       [
-        [18.5005, -33.920],
-        [18.5050, -33.920],
-        [18.5050, -33.925],
+        [18.5005, -33.92],
+        [18.505, -33.92],
+        [18.505, -33.925],
         [18.5005, -33.925],
-        [18.5005, -33.920],
+        [18.5005, -33.92],
       ],
     ]);
 
     const result = EnvironmentalHazardService.evaluateParcelGeometry(largeParcelNearHazard);
     assert.equal(result.verdict, 'BUFFER_PROXIMITY');
     assert.equal(result.bufferProximity, true);
-    assert.ok(result.nearestDistanceMeters <= 100, `Expected distance <= 100m, got ${result.nearestDistanceMeters}`);
+    assert.ok(
+      result.nearestDistanceMeters <= 100,
+      `Expected distance <= 100m, got ${result.nearestDistanceMeters}`
+    );
     assert.ok(result.primaryHazard !== null, 'primaryHazard must be populated');
   });
 

@@ -45,9 +45,9 @@
  * ============================================================
  */
 
-import React, { useState, useCallback } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
-import { Link } from "react-router";
+import React, { useState, useCallback } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { Link } from 'react-router';
 import {
   Bus,
   Building2,
@@ -57,12 +57,12 @@ import {
   Map as MapIcon,
   ArrowRight,
   Compass,
-} from "lucide-react";
-import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
-import type { StoryCameraState } from "./SpatialStoryMap";
+} from 'lucide-react';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+import type { StoryCameraState } from './SpatialStoryMap';
 
 const SpatialStoryMap = React.lazy(() =>
-  import("./SpatialStoryMap").then((m) => ({ default: m.SpatialStoryMap }))
+  import('./SpatialStoryMap').then((m) => ({ default: m.SpatialStoryMap }))
 );
 
 interface StoryChapter extends StoryCameraState {
@@ -80,96 +80,101 @@ interface StoryChapter extends StoryCameraState {
 
 const STORY_CHAPTERS: StoryChapter[] = [
   {
-    id: "transport",
-    label: "Transport & Rail",
-    category: "Infrastructure",
+    id: 'transport',
+    label: 'Transport & Rail',
+    category: 'Infrastructure',
     Icon: Bus,
-    heading: "CBD Transport Nexus",
+    heading: 'CBD Transport Nexus',
     description:
-      "Rail corridors, MyCiTi trunk routes, and the N2 freeway converge near the Central Station. The CapeWise buffer engine rings fixed distances around any selected erf to report intersecting transport infrastructure.",
-    sourceNote: "City of Cape Town Open Data · Transport & Urban Mobility",
-    limitationNote: "Evaluates mapped spatial assets; live vehicle telemetry is not connected.",
-    datasetId: "cct-myciti-stations",
+      'Rail corridors, MyCiTi trunk routes, and the N2 freeway converge near the Central Station. The CapeWise buffer engine rings fixed distances around any selected erf to report intersecting transport infrastructure.',
+    sourceNote: 'City of Cape Town Open Data · Transport & Urban Mobility',
+    limitationNote: 'Evaluates mapped spatial assets; live vehicle telemetry is not connected.',
+    datasetId: 'cct-myciti-stations',
     center: [18.4241, -33.9249],
     zoom: 14,
     pitch: 60,
     bearing: 0,
   },
   {
-    id: "health-education",
-    label: "Health & Education",
-    category: "Social Facilities",
+    id: 'health-education',
+    label: 'Health & Education',
+    category: 'Social Facilities',
     Icon: Building2,
-    heading: "Hospital & Tertiary Corridor",
+    heading: 'Hospital & Tertiary Corridor',
     description:
       "Groote Schuur, the Red Cross Children's Hospital, and the University of Cape Town anchor this southern corridor. Evaluates catchment radius and accessibility to civic amenities.",
-    sourceNote: "Western Cape Government & CoCT Social Infrastructure",
-    limitationNote: "Catchment analysis reports assets within buffer; walkability scores reflect spatial proximity.",
-    datasetId: "cct-health-facilities",
+    sourceNote: 'Western Cape Government & CoCT Social Infrastructure',
+    limitationNote:
+      'Catchment analysis reports assets within buffer; walkability scores reflect spatial proximity.',
+    datasetId: 'cct-health-facilities',
     center: [18.4557, -33.941],
     zoom: 13,
     pitch: 58,
     bearing: 45,
   },
   {
-    id: "zoning",
-    label: "Zoning & Land Use",
-    category: "Planning Bylaw",
+    id: 'zoning',
+    label: 'Zoning & Land Use',
+    category: 'Planning Bylaw',
     Icon: Briefcase,
-    heading: "Mixed-Use Zoning Corridor",
+    heading: 'Mixed-Use Zoning Corridor',
     description:
-      "Covers City of Cape Town Municipal Planning By-Law schemes (MU, GB1, GR1, SR2, GN1). CapeWise screens proposed site uses against codified primary rights and development envelopes.",
-    sourceNote: "City of Cape Town Development Management Scheme (DMS)",
-    limitationNote: "Pre-feasibility screening only; does not replace formal land-use application or surveyor general lodgement.",
-    datasetId: "cct-zoning-dms",
+      'Covers City of Cape Town Municipal Planning By-Law schemes (MU, GB1, GR1, SR2, GN1). CapeWise screens proposed site uses against codified primary rights and development envelopes.',
+    sourceNote: 'City of Cape Town Development Management Scheme (DMS)',
+    limitationNote:
+      'Pre-feasibility screening only; does not replace formal land-use application or surveyor general lodgement.',
+    datasetId: 'cct-zoning-dms',
     center: [18.4721, -34.0531],
     zoom: 13,
     pitch: 55,
     bearing: -30,
   },
   {
-    id: "environment",
-    label: "Environment & Flood",
-    category: "Environmental Risk",
+    id: 'environment',
+    label: 'Environment & Flood',
+    category: 'Environmental Risk',
     Icon: ShieldAlert,
-    heading: "Coastal Flood & Setback Belt",
+    heading: 'Coastal Flood & Setback Belt',
     description:
-      "Atlantic seaboard coastal overlay, storm surge setback lines, and stormwater catchments critical for property due diligence and insurance risk assessment.",
-    sourceNote: "CoCT Catchment Stormwater & Coastal Management",
-    limitationNote: "Advisory screening against documented environmental layers; not a statutory flood certificate.",
-    datasetId: "cct-wetlands",
+      'Atlantic seaboard coastal overlay, storm surge setback lines, and stormwater catchments critical for property due diligence and insurance risk assessment.',
+    sourceNote: 'CoCT Catchment Stormwater & Coastal Management',
+    limitationNote:
+      'Advisory screening against documented environmental layers; not a statutory flood certificate.',
+    datasetId: 'cct-wetlands',
     center: [18.3775, -33.9055],
     zoom: 12,
     pitch: 50,
     bearing: -75,
   },
   {
-    id: "water",
-    label: "Water & Catchment",
-    category: "Hydrology",
+    id: 'water',
+    label: 'Water & Catchment',
+    category: 'Hydrology',
     Icon: Droplets,
-    heading: "Mountain Catchment Belt",
+    heading: 'Mountain Catchment Belt',
     description:
-      "Table Mountain water catchments and sub-surface aquifers feeding the Peninsula network. Evaluates ecological buffer zones and municipal infrastructure proximity.",
-    sourceNote: "Department of Water and Sanitation & CoCT Water Services",
-    limitationNote: "Rate and utility figures model base service tariffs from published tariff bands.",
-    datasetId: "cct-suburb-water-billing",
+      'Table Mountain water catchments and sub-surface aquifers feeding the Peninsula network. Evaluates ecological buffer zones and municipal infrastructure proximity.',
+    sourceNote: 'Department of Water and Sanitation & CoCT Water Services',
+    limitationNote:
+      'Rate and utility figures model base service tariffs from published tariff bands.',
+    datasetId: 'cct-suburb-water-billing',
     center: [18.4184, -33.9628],
     zoom: 11.5,
     pitch: 48,
     bearing: 30,
   },
   {
-    id: "cadastre",
-    label: "Cadastral Fabric",
-    category: "Land Registry",
+    id: 'cadastre',
+    label: 'Cadastral Fabric',
+    category: 'Land Registry',
     Icon: MapIcon,
-    heading: "Cadastral Fabric & Urban Extent",
+    heading: 'Cadastral Fabric & Urban Extent',
     description:
-      "Official surveyor-general erf boundaries and registered land parcel extents across the Western Cape. Provides accurate spatial boundary matching and parcel indexing.",
-    sourceNote: "Chief Surveyor General & CoCT Spatial Cadastre",
-    limitationNote: "Displays current published spatial records; legal conveyancing requires deed office confirmation.",
-    datasetId: "cct-land-parcels",
+      'Official surveyor-general erf boundaries and registered land parcel extents across the Western Cape. Provides accurate spatial boundary matching and parcel indexing.',
+    sourceNote: 'Chief Surveyor General & CoCT Spatial Cadastre',
+    limitationNote:
+      'Displays current published spatial records; legal conveyancing requires deed office confirmation.',
+    datasetId: 'cct-land-parcels',
     center: [18.4241, -33.9249],
     zoom: 15,
     pitch: 62,
@@ -182,30 +187,27 @@ export const SpatialStorySection: React.FC = () => {
   const [activeIdx, setActiveIdx] = useState(0);
   const current = STORY_CHAPTERS[activeIdx];
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent, index: number) => {
-      let nextIdx = index;
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        nextIdx = (index + 1) % STORY_CHAPTERS.length;
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        nextIdx = (index - 1 + STORY_CHAPTERS.length) % STORY_CHAPTERS.length;
-      } else if (e.key === "Home") {
-        e.preventDefault();
-        nextIdx = 0;
-      } else if (e.key === "End") {
-        e.preventDefault();
-        nextIdx = STORY_CHAPTERS.length - 1;
-      }
-      if (nextIdx !== index) {
-        setActiveIdx(nextIdx);
-        const nextBtn = document.getElementById(`story-tab-${STORY_CHAPTERS[nextIdx].id}`);
-        nextBtn?.focus();
-      }
-    },
-    []
-  );
+  const handleKeyDown = useCallback((e: React.KeyboardEvent, index: number) => {
+    let nextIdx = index;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      nextIdx = (index + 1) % STORY_CHAPTERS.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      nextIdx = (index - 1 + STORY_CHAPTERS.length) % STORY_CHAPTERS.length;
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      nextIdx = STORY_CHAPTERS.length - 1;
+    }
+    if (nextIdx !== index) {
+      setActiveIdx(nextIdx);
+      const nextBtn = document.getElementById(`story-tab-${STORY_CHAPTERS[nextIdx].id}`);
+      nextBtn?.focus();
+    }
+  }, []);
 
   return (
     <section
@@ -257,11 +259,14 @@ export const SpatialStorySection: React.FC = () => {
                 onKeyDown={(e) => handleKeyDown(e, idx)}
                 className={`group flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-xs ${
                   isSelected
-                    ? "border-primary-500/60 bg-primary-600 text-white shadow-lg shadow-primary-600/30"
-                    : "border-surface-800 bg-surface-900/90 text-surface-300 hover:border-surface-700 hover:bg-surface-800 hover:text-white"
+                    ? 'border-primary-500/60 bg-primary-600 text-white shadow-lg shadow-primary-600/30'
+                    : 'border-surface-800 bg-surface-900/90 text-surface-300 hover:border-surface-700 hover:bg-surface-800 hover:text-white'
                 }`}
               >
-                <Icon className={`h-3.5 w-3.5 ${isSelected ? "text-white" : "text-primary-400"}`} aria-hidden="true" />
+                <Icon
+                  className={`h-3.5 w-3.5 ${isSelected ? 'text-white' : 'text-primary-400'}`}
+                  aria-hidden="true"
+                />
                 <span>{ch.label}</span>
               </button>
             );
@@ -284,7 +289,8 @@ export const SpatialStorySection: React.FC = () => {
                 </span>
                 <span className="flex items-center gap-1 font-mono text-xs text-surface-400">
                   <Compass className="h-3 w-3 text-primary-400" aria-hidden="true" />
-                  {current.center[0].toFixed(4)}°&thinsp;E · {Math.abs(current.center[1]).toFixed(4)}°&thinsp;S
+                  {current.center[0].toFixed(4)}°&thinsp;E ·{' '}
+                  {Math.abs(current.center[1]).toFixed(4)}°&thinsp;S
                 </span>
               </div>
 
@@ -316,9 +322,7 @@ export const SpatialStorySection: React.FC = () => {
                       <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-accent-amber-400">
                         Scope & Known Limitation
                       </div>
-                      <div className="mt-0.5 text-surface-300 italic">
-                        {current.limitationNote}
-                      </div>
+                      <div className="mt-0.5 text-surface-300 italic">{current.limitationNote}</div>
                     </div>
                   </div>
 
@@ -351,14 +355,12 @@ export const SpatialStorySection: React.FC = () => {
                     </div>
                   }
                 >
-                  <SpatialStoryMap
-                    points={STORY_CHAPTERS}
-                    activeIndex={activeIdx}
-                  />
+                  <SpatialStoryMap points={STORY_CHAPTERS} activeIndex={activeIdx} />
                 </React.Suspense>
               </div>
               <div className="mt-2 text-center font-mono text-[10px] text-surface-400">
-                Waypoint {activeIdx + 1} of {STORY_CHAPTERS.length} · Interactive Spatial Waypoint Preview
+                Waypoint {activeIdx + 1} of {STORY_CHAPTERS.length} · Interactive Spatial Waypoint
+                Preview
               </div>
             </div>
           </div>

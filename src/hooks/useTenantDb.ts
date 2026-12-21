@@ -40,12 +40,18 @@
  */
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
-import { 
-  addDoc as safeAddDoc, 
-  setDoc as safeSetDoc, 
-  updateDoc as safeUpdateDoc 
+import {
+  addDoc as safeAddDoc,
+  setDoc as safeSetDoc,
+  updateDoc as safeUpdateDoc,
 } from '@/lib/safeFirestore';
-import { CollectionReference, DocumentReference, SetOptions, UpdateData, WithFieldValue } from 'firebase/firestore';
+import {
+  CollectionReference,
+  DocumentReference,
+  SetOptions,
+  UpdateData,
+  WithFieldValue,
+} from 'firebase/firestore';
 
 /**
  * A tenant-aware hook that automatically injects tenantId and ownerUid context fields
@@ -57,8 +63,8 @@ export function useTenantDb() {
 
   const getTenantContext = () => {
     // Falls back to user.uid as tenantId if profile or profile.tenantId is not loaded/hydrated yet
-    const tenantId = profile?.tenantId || user?.uid || "default-tenant";
-    const ownerUid = user?.uid || "";
+    const tenantId = profile?.tenantId || user?.uid || 'default-tenant';
+    const ownerUid = user?.uid || '';
     return { tenantId, ownerUid };
   };
 
@@ -70,7 +76,7 @@ export function useTenantDb() {
     data: WithFieldValue<T>
   ): Promise<DocumentReference<T>> => {
     if (!user) {
-      throw new Error("User must be authenticated to perform Firestore operations");
+      throw new Error('User must be authenticated to perform Firestore operations');
     }
 
     const context = getTenantContext();
@@ -92,7 +98,7 @@ export function useTenantDb() {
     options?: SetOptions
   ): Promise<void> => {
     if (!user) {
-      throw new Error("User must be authenticated to perform Firestore operations");
+      throw new Error('User must be authenticated to perform Firestore operations');
     }
 
     const context = getTenantContext();
@@ -116,7 +122,7 @@ export function useTenantDb() {
     data: UpdateData<T>
   ): Promise<void> => {
     if (!user) {
-      throw new Error("User must be authenticated to perform Firestore operations");
+      throw new Error('User must be authenticated to perform Firestore operations');
     }
     return await safeUpdateDoc(docRef, data);
   };
@@ -125,6 +131,6 @@ export function useTenantDb() {
     getTenantContext,
     addTenantDoc,
     setTenantDoc,
-    updateTenantDoc
+    updateTenantDoc,
   };
 }

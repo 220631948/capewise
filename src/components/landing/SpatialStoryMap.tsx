@@ -95,8 +95,8 @@
  * ============================================================
  */
 
-import React, { useEffect } from "react";
-import { motion } from "motion/react";
+import React, { useEffect } from 'react';
+import { motion } from 'motion/react';
 
 export interface StoryCameraState {
   id: string;
@@ -117,13 +117,14 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
   activeIndex,
   onReady,
 }) => {
-  const currentPoint = points[activeIndex] || points[0] || {
-    id: "cbd",
-    center: [18.4241, -33.9249],
-    zoom: 14,
-    pitch: 45,
-    bearing: 0,
-  };
+  const currentPoint = points[activeIndex] ||
+    points[0] || {
+      id: 'cbd',
+      center: [18.4241, -33.9249],
+      zoom: 14,
+      pitch: 45,
+      bearing: 0,
+    };
 
   useEffect(() => {
     onReady?.();
@@ -200,8 +201,10 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
 
         {/* Fixed Chapter Node Anchors */}
         {points.map((p, idx) => {
-          const px = Math.max(10, Math.min(90, ((p.center[0] - 18.35) / (18.55 - 18.35)) * 100)) * 8;
-          const py = Math.max(10, Math.min(90, ((-p.center[1] - 33.88) / (34.15 - 33.88)) * 100)) * 6;
+          const px =
+            Math.max(10, Math.min(90, ((p.center[0] - 18.35) / (18.55 - 18.35)) * 100)) * 8;
+          const py =
+            Math.max(10, Math.min(90, ((-p.center[1] - 33.88) / (34.15 - 33.88)) * 100)) * 6;
           const isSelected = idx === activeIndex;
 
           return (
@@ -209,10 +212,10 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
               <circle
                 cx={px}
                 cy={py}
-                r={isSelected ? "6" : "3.5"}
-                fill={isSelected ? "#0e98d9" : "#475569"}
-                stroke={isSelected ? "#38bdf8" : "#1e293b"}
-                strokeWidth={isSelected ? "2" : "1"}
+                r={isSelected ? '6' : '3.5'}
+                fill={isSelected ? '#0e98d9' : '#475569'}
+                stroke={isSelected ? '#38bdf8' : '#1e293b'}
+                strokeWidth={isSelected ? '2' : '1'}
               />
               {isSelected && (
                 <circle
@@ -238,7 +241,7 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
           left: `${normX}%`,
           top: `${normY}%`,
         }}
-        transition={{ type: "spring", damping: 25, stiffness: 180 }}
+        transition={{ type: 'spring', damping: 25, stiffness: 180 }}
       >
         <div className="relative -translate-x-1/2 -translate-y-1/2 flex items-center justify-center">
           <div className="w-12 h-12 rounded-full border border-primary-400/40 bg-primary-500/10 animate-ping motion-reduce:animate-none" />
@@ -255,7 +258,9 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
       <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-meta font-mono text-surface-400 z-10">
         <span className="flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-primary-500" />
-          <span>Story camera · {centerLng.toFixed(4)}° E, {(-centerLat).toFixed(4)}° S</span>
+          <span>
+            Story camera · {centerLng.toFixed(4)}° E, {(-centerLat).toFixed(4)}° S
+          </span>
         </span>
         <span className="hidden sm:inline">
           Chapter {activeIndex + 1} of {points.length} · SVG illustration

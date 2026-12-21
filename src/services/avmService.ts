@@ -113,7 +113,12 @@ export function computeAvmValuation(
       confidenceScore: 35,
       confidenceTier: 'Low',
       comparableCount: 0,
-      iqrBounds: { q1Zar: baseVal * 0.9, medianZar: baseVal, q3Zar: baseVal * 1.1, iqrZar: baseVal * 0.2 },
+      iqrBounds: {
+        q1Zar: baseVal * 0.9,
+        medianZar: baseVal,
+        q3Zar: baseVal * 1.1,
+        iqrZar: baseVal * 0.2,
+      },
       municipalValuationZar: target.municipalValuationZar,
       varianceToMunicipalPercent: 0,
       statutoryDisclaimer: STATUTORY_DISCLAIMER,
@@ -134,7 +139,9 @@ export function computeAvmValuation(
     // 1. Spatial distance decay (bandwidth = 1.5 km)
     const compLng = comp.coordinates ? comp.coordinates[0] : target.center.lng;
     const compLat = comp.coordinates ? comp.coordinates[1] : target.center.lat;
-    const distKm = comp.distanceMeter ? comp.distanceMeter / 1000 : haversineDistanceKm(target.center.lat, target.center.lng, compLat, compLng);
+    const distKm = comp.distanceMeter
+      ? comp.distanceMeter / 1000
+      : haversineDistanceKm(target.center.lat, target.center.lng, compLat, compLng);
     const spatialWeight = Math.exp(-distKm / 1.5);
 
     // 2. Extent similarity weight
@@ -150,7 +157,8 @@ export function computeAvmValuation(
     weightTotal += weight;
   }
 
-  const rawEstimate = weightTotal > 0 ? weightedSum / weightTotal : target.municipalValuationZar || 1200000;
+  const rawEstimate =
+    weightTotal > 0 ? weightedSum / weightTotal : target.municipalValuationZar || 1200000;
   // Round to nearest R10,000
   const estimatedMarketValueZar = Math.round(rawEstimate / 10000) * 10000;
   const estimatedPricePerSqm = Math.round(estimatedMarketValueZar / targetExtent);
@@ -167,7 +175,10 @@ export function computeAvmValuation(
   let varianceToMunicipalPercent: number | undefined;
   if (target.municipalValuationZar && target.municipalValuationZar > 0) {
     varianceToMunicipalPercent =
-      Math.round(((estimatedMarketValueZar - target.municipalValuationZar) / target.municipalValuationZar) * 1000) / 10;
+      Math.round(
+        ((estimatedMarketValueZar - target.municipalValuationZar) / target.municipalValuationZar) *
+          1000
+      ) / 10;
   }
 
   return {

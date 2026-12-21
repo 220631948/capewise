@@ -8,17 +8,13 @@
  * ============================================================
  */
 import * as Sentry from '@sentry/node';
-import {
-  scrubServerText,
-  serverBeforeSendScrubber,
-} from '../src/server/sentry';
+import { scrubServerText, serverBeforeSendScrubber } from '../src/server/sentry';
 
 async function runVerification() {
   console.log('--- 1. Testing POPIA Data & Secret Scrubbing ---');
 
   const mockApiKey = 'AIza' + 'SyA1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q';
-  const testPayload =
-    `Error on parcel erf 12345: owner="Jan van der Merwe", phone=+27821234567, email=jan@example.com, SA_ID=8001015009087, key="${mockApiKey}", db=postgres://user:secretpass@127.0.0.1:5432/capewise`;
+  const testPayload = `Error on parcel erf 12345: owner="Jan van der Merwe", phone=+27821234567, email=jan@example.com, SA_ID=8001015009087, key="${mockApiKey}", db=postgres://user:secretpass@127.0.0.1:5432/capewise`;
 
   const scrubbed = scrubServerText(testPayload);
   console.log('Original:\n ', testPayload);

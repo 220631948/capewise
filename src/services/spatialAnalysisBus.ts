@@ -128,23 +128,36 @@ export function fromMeters(meters: number, unit: BufferUnit): number {
   return meters / BUFFER_UNIT_TO_METERS[unit];
 }
 
-export function isValidBufferRadiusMeters(radiusMeters: number): { valid: boolean; reason?: string } {
-  if (!Number.isFinite(radiusMeters)) return { valid: false, reason: 'Radius must be a finite number.' };
+export function isValidBufferRadiusMeters(radiusMeters: number): {
+  valid: boolean;
+  reason?: string;
+} {
+  if (!Number.isFinite(radiusMeters))
+    return { valid: false, reason: 'Radius must be a finite number.' };
   if (radiusMeters <= 0) return { valid: false, reason: 'Radius must be greater than 0.' };
-  if (radiusMeters >= 50000) return { valid: false, reason: 'Radius must be less than 50,000 m (50 km).' };
+  if (radiusMeters >= 50000)
+    return { valid: false, reason: 'Radius must be less than 50,000 m (50 km).' };
   return { valid: true };
 }
 
 export function validateLngLat(coords: LngLatTuple): { valid: boolean; reason?: string } {
   const [lng, lat] = coords;
-  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) {
+  if (
+    typeof lng !== 'number' ||
+    typeof lat !== 'number' ||
+    Number.isNaN(lng) ||
+    Number.isNaN(lat)
+  ) {
     return { valid: false, reason: `Coordinate [${lng}, ${lat}] contains NaN.` };
   }
   if (isNullIsland(coords)) {
     return { valid: false, reason: 'Null Island [0, 0] rejected: not a valid coordinate.' };
   }
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    return { valid: false, reason: `Coordinate [${lng}, ${lat}] violates lng[-180,180] lat[-90,90].` };
+    return {
+      valid: false,
+      reason: `Coordinate [${lng}, ${lat}] violates lng[-180,180] lat[-90,90].`,
+    };
   }
   if (!domainIsValidLngLat(coords)) {
     return { valid: false, reason: `Coordinate [${lng}, ${lat}] failed domain validation.` };
@@ -154,7 +167,8 @@ export function validateLngLat(coords: LngLatTuple): { valid: boolean; reason?: 
 
 export function assertValidLngLat(coords: LngLatTuple, context = 'coordinate'): void {
   const v = validateLngLat(coords);
-  if (!v.valid) throw new Error(`[EPSG:4326] ${context} [${coords[0]}, ${coords[1]}] — ${v.reason}`);
+  if (!v.valid)
+    throw new Error(`[EPSG:4326] ${context} [${coords[0]}, ${coords[1]}] — ${v.reason}`);
 }
 
 export function formatDistance(meters: number, unit: BufferUnit = 'meters'): string {
@@ -180,13 +194,22 @@ export function computeRadiusBBox(
   radiusInMeters: number
 ): [number, number, number, number] | null {
   const [lng, lat] = center;
-  if (!Number.isFinite(lng) || !Number.isFinite(lat) || !Number.isFinite(radiusInMeters) || radiusInMeters <= 0) {
+  if (
+    !Number.isFinite(lng) ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(radiusInMeters) ||
+    radiusInMeters <= 0
+  ) {
     return null;
   }
-  const latDelta = (radiusInMeters / METERS_PER_DEG_LAT_CONSERVATIVE) * RADIUS_BBOX_PAD_FACTOR + RADIUS_BBOX_PAD_EPSILON_DEG;
+  const latDelta =
+    (radiusInMeters / METERS_PER_DEG_LAT_CONSERVATIVE) * RADIUS_BBOX_PAD_FACTOR +
+    RADIUS_BBOX_PAD_EPSILON_DEG;
   const maxAbsLat = Math.min(89.9, Math.abs(lat) + latDelta);
   const cosLat = Math.max(0.01, Math.cos((maxAbsLat * Math.PI) / 180));
-  const lngDelta = (radiusInMeters / (METERS_PER_DEG_LAT_CONSERVATIVE * cosLat)) * RADIUS_BBOX_PAD_FACTOR + RADIUS_BBOX_PAD_EPSILON_DEG;
+  const lngDelta =
+    (radiusInMeters / (METERS_PER_DEG_LAT_CONSERVATIVE * cosLat)) * RADIUS_BBOX_PAD_FACTOR +
+    RADIUS_BBOX_PAD_EPSILON_DEG;
 
   const minLng = lng - lngDelta;
   const maxLng = lng + lngDelta;
@@ -194,12 +217,7 @@ export function computeRadiusBBox(
     return null;
   }
 
-  return [
-    minLng,
-    Math.max(-90, lat - latDelta),
-    maxLng,
-    Math.min(90, lat + latDelta),
-  ];
+  return [minLng, Math.max(-90, lat - latDelta), maxLng, Math.min(90, lat + latDelta)];
 }
 
 function isBBoxDisjoint(
@@ -215,7 +233,12 @@ function isGeometryDisjointFromBBox(
 ): boolean {
   if (geom.type === 'Point') {
     const coords = geom.coordinates;
-    if (Array.isArray(coords) && coords.length >= 2 && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+    if (
+      Array.isArray(coords) &&
+      coords.length >= 2 &&
+      Number.isFinite(coords[0]) &&
+      Number.isFinite(coords[1])
+    ) {
       const lng = coords[0];
       const lat = coords[1];
       return lng < queryBox[0] || lng > queryBox[2] || lat < queryBox[1] || lat > queryBox[3];
@@ -248,7 +271,11 @@ export function queryNearbyFeatures(
 
   const categories: Record<string, unknown[]> = {};
 
-  (allFeatures as Array<GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }>).forEach((feature) => {
+  (
+    allFeatures as Array<
+      GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }
+    >
+  ).forEach((feature) => {
     try {
       if (!feature.geometry) return;
       const geom = feature.geometry as GeoJSON.Geometry;
@@ -259,12 +286,17 @@ export function queryNearbyFeatures(
       if (geomType === 'Point') {
         featurePoint = feature as unknown as GeoJSON.Feature<GeoJSON.Point>;
       } else {
-        featurePoint = turf.centroid(feature as unknown as GeoJSON.Feature) as GeoJSON.Feature<GeoJSON.Point>;
+        featurePoint = turf.centroid(
+          feature as unknown as GeoJSON.Feature
+        ) as GeoJSON.Feature<GeoJSON.Point>;
       }
 
       const distance = turf.distance(centerPoint, featurePoint);
       if (distance <= radiusInKm) {
-        const cat = (feature.properties as Record<string, unknown>)?.category as string || (feature as { layer?: { id: string } }).layer?.id || 'General';
+        const cat =
+          ((feature.properties as Record<string, unknown>)?.category as string) ||
+          (feature as { layer?: { id: string } }).layer?.id ||
+          'General';
         if (!categories[cat]) categories[cat] = [];
         categories[cat].push(feature);
       }
@@ -276,7 +308,7 @@ export function queryNearbyFeatures(
   return Object.entries(categories).map(([category, features]) => ({
     category,
     count: features.length,
-    features
+    features,
   }));
 }
 
@@ -284,16 +316,24 @@ export function queryNearbyFeatures(
  * Legacy centroid-only containment query. Prefer queryIntersectingFeatures for true geometry.
  */
 export function queryFeaturesInPolygon(
-  polygon: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | GeoJSON.Polygon | GeoJSON.MultiPolygon,
+  polygon:
+    | GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+    | GeoJSON.Polygon
+    | GeoJSON.MultiPolygon,
   allFeatures: unknown[]
 ): SpatialQueryResult[] {
   const categories: Record<string, unknown[]> = {};
-  const polygonFeature: GeoJSON.Feature = (polygon as GeoJSON.Feature).type === 'Feature'
-    ? polygon as GeoJSON.Feature
-    : turf.feature(polygon as GeoJSON.Geometry);
+  const polygonFeature: GeoJSON.Feature =
+    (polygon as GeoJSON.Feature).type === 'Feature'
+      ? (polygon as GeoJSON.Feature)
+      : turf.feature(polygon as GeoJSON.Geometry);
   const queryBox = computeAABB(polygonFeature.geometry);
 
-  (allFeatures as Array<GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }>).forEach((feature) => {
+  (
+    allFeatures as Array<
+      GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }
+    >
+  ).forEach((feature) => {
     try {
       if (!feature.geometry) return;
       const geom = feature.geometry as GeoJSON.Geometry;
@@ -304,11 +344,21 @@ export function queryFeaturesInPolygon(
       if (geomType === 'Point') {
         featurePoint = feature as unknown as GeoJSON.Feature<GeoJSON.Point>;
       } else {
-        featurePoint = turf.centroid(feature as unknown as GeoJSON.Feature) as GeoJSON.Feature<GeoJSON.Point>;
+        featurePoint = turf.centroid(
+          feature as unknown as GeoJSON.Feature
+        ) as GeoJSON.Feature<GeoJSON.Point>;
       }
 
-      if (turf.booleanPointInPolygon(featurePoint, polygonFeature as unknown as GeoJSON.Feature<GeoJSON.Polygon>)) {
-        const cat = (feature.properties as Record<string, unknown>)?.category as string || (feature as { layer?: { id: string } }).layer?.id || 'General';
+      if (
+        turf.booleanPointInPolygon(
+          featurePoint,
+          polygonFeature as unknown as GeoJSON.Feature<GeoJSON.Polygon>
+        )
+      ) {
+        const cat =
+          ((feature.properties as Record<string, unknown>)?.category as string) ||
+          (feature as { layer?: { id: string } }).layer?.id ||
+          'General';
         if (!categories[cat]) categories[cat] = [];
         categories[cat].push(feature);
       }
@@ -320,7 +370,7 @@ export function queryFeaturesInPolygon(
   return Object.entries(categories).map(([category, features]) => ({
     category,
     count: features.length,
-    features
+    features,
   }));
 }
 
@@ -331,20 +381,27 @@ export function queryFeaturesInPolygon(
  * Returns flat array + grouped SpatialQueryResult[] for table consumption.
  */
 export function queryIntersectingFeatures(
-  polygonOrBuffer: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | GeoJSON.Polygon | GeoJSON.MultiPolygon | GeoJSON.Feature,
+  polygonOrBuffer:
+    | GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+    | GeoJSON.Polygon
+    | GeoJSON.MultiPolygon
+    | GeoJSON.Feature,
   allFeatures: unknown[]
 ): { flat: unknown[]; grouped: SpatialQueryResult[] } {
-  const polygonFeature: GeoJSON.Feature = (polygonOrBuffer as GeoJSON.Feature).type === 'Feature'
-    ? polygonOrBuffer as GeoJSON.Feature
-    : turf.feature(polygonOrBuffer as unknown as GeoJSON.Geometry);
+  const polygonFeature: GeoJSON.Feature =
+    (polygonOrBuffer as GeoJSON.Feature).type === 'Feature'
+      ? (polygonOrBuffer as GeoJSON.Feature)
+      : turf.feature(polygonOrBuffer as unknown as GeoJSON.Geometry);
 
   const categories: Record<string, unknown[]> = {};
   const flat: unknown[] = [];
 
   // Validate buffer/poly topology before querying
   try {
-    const geomToValidate = (polygonFeature.geometry as GeoJSON.Geometry);
-    const validation = SpatialComputationService.validateGeometry(geomToValidate as unknown as Record<string, unknown>);
+    const geomToValidate = polygonFeature.geometry as GeoJSON.Geometry;
+    const validation = SpatialComputationService.validateGeometry(
+      geomToValidate as unknown as Record<string, unknown>
+    );
     if (!validation.isValid && validation.hasSelfIntersection) {
       // Self-intersecting query polygon — return empty but caller may surface error
       return { flat: [], grouped: [] };
@@ -355,7 +412,11 @@ export function queryIntersectingFeatures(
 
   const queryBox = computeAABB(polygonFeature.geometry);
 
-  (allFeatures as Array<GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }>).forEach((feature) => {
+  (
+    allFeatures as Array<
+      GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }
+    >
+  ).forEach((feature) => {
     try {
       if (!feature.geometry) return;
       const geom = feature.geometry as GeoJSON.Geometry;
@@ -365,16 +426,30 @@ export function queryIntersectingFeatures(
       let intersects = false;
 
       if (geomType === 'Point') {
-        intersects = turf.booleanPointInPolygon(feature as unknown as GeoJSON.Feature<GeoJSON.Point>, polygonFeature as unknown as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>);
-      } else if (geomType === 'Polygon' || geomType === 'MultiPolygon' || geomType === 'LineString' || geomType === 'MultiLineString') {
+        intersects = turf.booleanPointInPolygon(
+          feature as unknown as GeoJSON.Feature<GeoJSON.Point>,
+          polygonFeature as unknown as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+        );
+      } else if (
+        geomType === 'Polygon' ||
+        geomType === 'MultiPolygon' ||
+        geomType === 'LineString' ||
+        geomType === 'MultiLineString'
+      ) {
         try {
           // turf.booleanIntersects handles polygon/polygon, line/polygon, etc.
-          intersects = turf.booleanIntersects(feature as unknown as GeoJSON.Feature, polygonFeature as unknown as GeoJSON.Feature);
+          intersects = turf.booleanIntersects(
+            feature as unknown as GeoJSON.Feature,
+            polygonFeature as unknown as GeoJSON.Feature
+          );
         } catch {
           // Fallback: centroid inside polygon (supports degenerate or unclosed rings)
           try {
             const centroid = turf.centroid(feature as unknown as GeoJSON.Feature);
-            intersects = turf.booleanPointInPolygon(centroid as GeoJSON.Feature<GeoJSON.Point>, polygonFeature as unknown as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>);
+            intersects = turf.booleanPointInPolygon(
+              centroid as GeoJSON.Feature<GeoJSON.Point>,
+              polygonFeature as unknown as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+            );
           } catch {
             intersects = false;
           }
@@ -383,7 +458,10 @@ export function queryIntersectingFeatures(
         // Generic fallback — centroid test
         try {
           const centroid = turf.centroid(feature as unknown as GeoJSON.Feature);
-          intersects = turf.booleanPointInPolygon(centroid as GeoJSON.Feature<GeoJSON.Point>, polygonFeature as unknown as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>);
+          intersects = turf.booleanPointInPolygon(
+            centroid as GeoJSON.Feature<GeoJSON.Point>,
+            polygonFeature as unknown as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+          );
         } catch {
           intersects = false;
         }
@@ -391,7 +469,10 @@ export function queryIntersectingFeatures(
 
       if (intersects) {
         flat.push(feature);
-        const cat = (feature.properties as Record<string, unknown>)?.category as string || (feature as { layer?: { id: string } }).layer?.id || 'General';
+        const cat =
+          ((feature.properties as Record<string, unknown>)?.category as string) ||
+          (feature as { layer?: { id: string } }).layer?.id ||
+          'General';
         if (!categories[cat]) categories[cat] = [];
         categories[cat].push(feature);
       }
@@ -403,7 +484,7 @@ export function queryIntersectingFeatures(
   const grouped = Object.entries(categories).map(([category, features]) => ({
     category,
     count: features.length,
-    features
+    features,
   }));
 
   return { flat, grouped };
@@ -429,7 +510,9 @@ export function getBufferPolygon(
   const centerTuple: LngLatTuple = [center[0], center[1]];
   const lngLatValid = validateLngLat(centerTuple);
   if (!lngLatValid.valid) {
-    throw new Error(`[EPSG:4326] buffer center [${center[0]}, ${center[1]}] — ${lngLatValid.reason}`);
+    throw new Error(
+      `[EPSG:4326] buffer center [${center[0]}, ${center[1]}] — ${lngLatValid.reason}`
+    );
   }
   const radiusCheck = isValidBufferRadiusMeters(radiusInMeters);
   if (!radiusCheck.valid) {
@@ -462,7 +545,9 @@ export function getBufferPolygon(
     const geom = reprojected.geometry as unknown as Record<string, unknown>;
     const topo = SpatialComputationService.validateGeometry(geom);
     if (!topo.isValid && topo.hasSelfIntersection) {
-      throw new Error(`[Buffer] generated geometry self-intersects — topology integrity check failed.`);
+      throw new Error(
+        `[Buffer] generated geometry self-intersects — topology integrity check failed.`
+      );
     }
     return reprojected;
   } catch (e) {
@@ -510,7 +595,9 @@ function transformGeometryCoords(
   if (type === 'GeometryCollection') {
     return {
       ...geom,
-      geometries: (geom.geometries as GeoJSON.Geometry[]).map((g) => transformGeometryCoords(g, fn)),
+      geometries: (geom.geometries as GeoJSON.Geometry[]).map((g) =>
+        transformGeometryCoords(g, fn)
+      ),
     };
   }
   return geom;
@@ -538,19 +625,51 @@ export function createParametricBuffer(
 ): ParametricBufferResult {
   const lngLatValid = validateLngLat(center);
   if (!lngLatValid.valid) {
-    return { feature: null, center, distance, unit, radiusMeters: 0, isValid: false, error: lngLatValid.reason ?? 'Invalid center' };
+    return {
+      feature: null,
+      center,
+      distance,
+      unit,
+      radiusMeters: 0,
+      isValid: false,
+      error: lngLatValid.reason ?? 'Invalid center',
+    };
   }
   if (!Number.isFinite(distance) || distance <= 0) {
-    return { feature: null, center, distance, unit, radiusMeters: 0, isValid: false, error: 'Distance must be greater than 0.' };
+    return {
+      feature: null,
+      center,
+      distance,
+      unit,
+      radiusMeters: 0,
+      isValid: false,
+      error: 'Distance must be greater than 0.',
+    };
   }
   const radiusMeters = toMeters(distance, unit);
   const radiusCheck = isValidBufferRadiusMeters(radiusMeters);
   if (!radiusCheck.valid) {
-    return { feature: null, center, distance, unit, radiusMeters, isValid: false, error: radiusCheck.reason ?? 'Invalid radius' };
+    return {
+      feature: null,
+      center,
+      distance,
+      unit,
+      radiusMeters,
+      isValid: false,
+      error: radiusCheck.reason ?? 'Invalid radius',
+    };
   }
   try {
     const feature = getBufferPolygon(center, radiusMeters, { steps: 64, units: 'meters' });
-    return { feature: feature as GeoJSON.Feature<GeoJSON.Polygon>, center, distance, unit, radiusMeters, isValid: true, error: null };
+    return {
+      feature: feature as GeoJSON.Feature<GeoJSON.Polygon>,
+      center,
+      distance,
+      unit,
+      radiusMeters,
+      isValid: true,
+      error: null,
+    };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return { feature: null, center, distance, unit, radiusMeters, isValid: false, error: msg };
@@ -565,14 +684,20 @@ export function createParametricBuffer(
  */
 export function collectAllVectorFeatures(opts?: {
   includeMockFixtures?: boolean;
-  importedLayers?: Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>;
+  importedLayers?: Array<{
+    id: string;
+    geojson?: GeoJSON.FeatureCollection;
+    features?: GeoJSON.Feature[];
+  }>;
   drawings?: Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>;
 }): GeoJSON.Feature[] {
   const features: GeoJSON.Feature[] = [];
 
   // Live vector layers via global cache populated by ActiveVectorLayer
   try {
-    const w = window as unknown as { vectorActiveLayersData?: Record<string, GeoJSON.FeatureCollection> };
+    const w = window as unknown as {
+      vectorActiveLayersData?: Record<string, GeoJSON.FeatureCollection>;
+    };
     const activeData = w.vectorActiveLayersData;
     if (activeData) {
       Object.values(activeData).forEach((fc) => {
@@ -591,7 +716,11 @@ export function collectAllVectorFeatures(opts?: {
   // Imported GeoJSON layers
   if (opts?.importedLayers) {
     opts.importedLayers.forEach((layer) => {
-      const fc = layer.geojson ?? (layer.features ? { type: 'FeatureCollection', features: layer.features } as GeoJSON.FeatureCollection : null);
+      const fc =
+        layer.geojson ??
+        (layer.features
+          ? ({ type: 'FeatureCollection', features: layer.features } as GeoJSON.FeatureCollection)
+          : null);
       if (fc?.features) {
         fc.features.forEach((f) => {
           if ((f as GeoJSON.Feature).geometry) features.push(f as GeoJSON.Feature);
@@ -608,7 +737,7 @@ export function collectAllVectorFeatures(opts?: {
           type: 'Feature',
           id: d.id,
           geometry: d.geometry,
-          properties: { title: d.title ?? d.id, layerId: 'user_drawings', category: 'drawing' }
+          properties: { title: d.title ?? d.id, layerId: 'user_drawings', category: 'drawing' },
         });
       }
     });
@@ -618,7 +747,19 @@ export function collectAllVectorFeatures(opts?: {
   try {
     // Lazy import to avoid cycle; require at runtime
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const cct = require('@/source_connectors/cctOpenDataClient') as { CADASTRE_PARCELS_STORE?: Array<{ id: string; coordinates: number[][][]; center: { lng: number; lat: number }; erfNumber: string; suburb: string; zoningCode: string; zoningDescription: string; municipality: string; valuationZar: number }> };
+    const cct = require('@/source_connectors/cctOpenDataClient') as {
+      CADASTRE_PARCELS_STORE?: Array<{
+        id: string;
+        coordinates: number[][][];
+        center: { lng: number; lat: number };
+        erfNumber: string;
+        suburb: string;
+        zoningCode: string;
+        zoningDescription: string;
+        municipality: string;
+        valuationZar: number;
+      }>;
+    };
     const store = cct.CADASTRE_PARCELS_STORE;
     if (store) {
       store.forEach((p) => {
@@ -635,8 +776,8 @@ export function collectAllVectorFeatures(opts?: {
             MUNICIPALITY: p.municipality,
             VALUATION: p.valuationZar,
             category: 'cadastre',
-            layerId: 'wcgp-cadastre-vector'
-          }
+            layerId: 'wcgp-cadastre-vector',
+          },
         });
       });
     }
@@ -647,7 +788,9 @@ export function collectAllVectorFeatures(opts?: {
   if (opts?.includeMockFixtures) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fixtures = require('@/fixtures/mockParcelFixtures') as { MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection };
+      const fixtures = require('@/fixtures/mockParcelFixtures') as {
+        MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection;
+      };
       if (fixtures.MOCK_PARCEL_FIXTURES?.features) {
         fixtures.MOCK_PARCEL_FIXTURES.features.forEach((f) => {
           if ((f as GeoJSON.Feature).geometry) features.push(f as GeoJSON.Feature);
@@ -662,7 +805,12 @@ export function collectAllVectorFeatures(opts?: {
   const seen = new Set<string>();
   const deduped: GeoJSON.Feature[] = [];
   features.forEach((f) => {
-    const id = String((f.id as string) ?? (f.properties as Record<string, unknown>)?.OBJECTID ?? (f.properties as Record<string, unknown>)?.ERF_NO ?? `${(f.geometry as GeoJSON.Geometry).type}-${(f.geometry as unknown as { coordinates: unknown }).coordinates}`);
+    const id = String(
+      (f.id as string) ??
+        (f.properties as Record<string, unknown>)?.OBJECTID ??
+        (f.properties as Record<string, unknown>)?.ERF_NO ??
+        `${(f.geometry as GeoJSON.Geometry).type}-${(f.geometry as unknown as { coordinates: unknown }).coordinates}`
+    );
     if (!seen.has(id)) {
       seen.add(id);
       deduped.push(f);

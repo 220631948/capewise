@@ -36,12 +36,7 @@ async function run() {
   const browser = await chromium.launch({
     headless: true,
     executablePath: '/usr/bin/google-chrome',
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu',
-    ],
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({
@@ -51,13 +46,16 @@ async function run() {
 
   // Inject SuperAdmin dev authentication before page scripts run
   await page.addInitScript(() => {
-    localStorage.setItem('capewise_dev_user', JSON.stringify({
-      uid: process.env.DEV_TEST_SUPERADMIN_UID || 'dev-superadmin-uid',
-      email: process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local',
-      role: 'super_admin',
-      tenantId: null,
-      displayName: 'SuperAdmin'
-    }));
+    localStorage.setItem(
+      'capewise_dev_user',
+      JSON.stringify({
+        uid: process.env.DEV_TEST_SUPERADMIN_UID || 'dev-superadmin-uid',
+        email: process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local',
+        role: 'super_admin',
+        tenantId: null,
+        displayName: 'SuperAdmin',
+      })
+    );
     localStorage.setItem('capewise_browse_mode', 'general');
     localStorage.setItem('capewise_tour_completed', 'true');
   });
@@ -121,9 +119,9 @@ async function run() {
   console.log('--- AUDIT BASELINE SUMMARY ---');
   console.log(`Page Errors (Uncaught Exceptions): ${pageErrors.length}`);
   console.log(`Console Messages: ${messages.length}`);
-  const errors = messages.filter(m => m.type === 'error');
-  const warnings = messages.filter(m => m.type === 'warning');
-  const logs = messages.filter(m => m.type === 'log');
+  const errors = messages.filter((m) => m.type === 'error');
+  const warnings = messages.filter((m) => m.type === 'warning');
+  const logs = messages.filter((m) => m.type === 'log');
   console.log(`  Errors: ${errors.length}`);
   console.log(`  Warnings: ${warnings.length}`);
   console.log(`  Logs/Info: ${logs.length}`);
@@ -132,21 +130,22 @@ async function run() {
 
   if (pageErrors.length > 0) {
     console.log('\n--- PAGE ERRORS ---');
-    pageErrors.forEach((e, i) => console.log(`[${i+1}] ${e.message}`));
+    pageErrors.forEach((e, i) => console.log(`[${i + 1}] ${e.message}`));
   }
 
   if (errors.length > 0) {
     console.log('\n--- CONSOLE ERRORS ---');
-    errors.forEach((e, i) => console.log(`[${i+1}] ${e.text} (${e.location?.url}:${e.location?.lineNumber})`));
+    errors.forEach((e, i) =>
+      console.log(`[${i + 1}] ${e.text} (${e.location?.url}:${e.location?.lineNumber})`)
+    );
   }
 
   if (warnings.length > 0) {
     console.log('\n--- CONSOLE WARNINGS ---');
-    warnings.forEach((w, i) => console.log(`[${i+1}] ${w.text}`));
+    warnings.forEach((w, i) => console.log(`[${i + 1}] ${w.text}`));
   }
 
   await browser.close();
 }
 
 run().catch(console.error);
-

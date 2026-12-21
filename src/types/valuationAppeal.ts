@@ -56,7 +56,7 @@ export type ValuationRollCycle = 'GV2018' | 'GV2022' | 'GV2025' | 'SV01' | 'SV02
 
 export type AnomalySeverity = 'NORMAL' | 'MODERATE' | 'HIGH' | 'CRITICAL';
 
-export type AnomalyType = 
+export type AnomalyType =
   | 'critical_overvaluation'
   | 'moderate_overvaluation'
   | 'undervaluation'
@@ -88,7 +88,8 @@ export interface ValuationRollRecord {
 }
 
 export interface StatutoryGroundItem {
-  code: 'OVERSTATED_MARKET_VALUE' | 'INCORRECT_CATEGORY' | 'EXTENT_MISMATCH' | 'ADVERSE_ENCUMBRANCE';
+  code:
+    'OVERSTATED_MARKET_VALUE' | 'INCORRECT_CATEGORY' | 'EXTENT_MISMATCH' | 'ADVERSE_ENCUMBRANCE';
   label: string;
   statutoryReference: string; // e.g. "MPRA Section 49(1)(a)"
   description: string;
@@ -118,7 +119,7 @@ export interface ValuationAnomalyAnalysis {
   address: string;
   coordinates: [number, number]; // [lng, lat] EPSG:4326
   previousRoll: ValuationRollRecord; // GV2022
-  currentRoll: ValuationRollRecord;  // GV2025
+  currentRoll: ValuationRollRecord; // GV2025
   varianceZar: number;
   percentageChange: number;
   suburbMedianPercentageChange: number;

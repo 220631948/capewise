@@ -90,13 +90,13 @@ export const RegisterTenantPage: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
+          Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ tenantName })
+        body: JSON.stringify({ tenantName }),
       });
 
       const data = await res.json();
-      
+
       if (!res.ok) {
         throw new Error(data.error || 'Failed to register tenant');
       }
@@ -120,7 +120,7 @@ export const RegisterTenantPage: React.FC = () => {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50">
         <WebGLBackground className="opacity-20 pointer-events-none" />
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           className="text-center bg-surface-900/80 backdrop-blur-xl p-10 rounded-3xl border border-surface-800 shadow-2xl max-w-sm w-full relative z-10"
@@ -128,19 +128,30 @@ export const RegisterTenantPage: React.FC = () => {
           <div className="w-16 h-16 bg-primary-500/10 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-primary-500/30">
             <Building2 className="w-8 h-8 text-primary-400" />
           </div>
-          <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Organization Registration</h1>
+          <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">
+            Organization Registration
+          </h1>
           <p className="text-surface-300 mb-8 text-sm leading-relaxed font-light">
             Please create an account or sign in to establish your organization's spatial workspace.
           </p>
           <div className="flex flex-col gap-3">
-            <Button asChild className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
+            <Button
+              asChild
+              className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25"
+            >
               <Link to="/sign-up">Create Account</Link>
             </Button>
-            <Button variant="ghost" asChild className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800">
+            <Button
+              variant="ghost"
+              asChild
+              className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800"
+            >
               <Link to="/sign-in">Sign In Instead</Link>
             </Button>
           </div>
-          <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
+          <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">
+            Secure Professional Access
+          </p>
         </motion.div>
       </div>
     );
@@ -149,8 +160,8 @@ export const RegisterTenantPage: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50 selection:bg-primary-500/30">
       <WebGLBackground className="opacity-40 mix-blend-screen" />
-      
-      <motion.div 
+
+      <motion.div
         initial={{ opacity: 0, y: 20, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ delay: 0.1 }}
@@ -160,17 +171,22 @@ export const RegisterTenantPage: React.FC = () => {
           <div className="flex items-center justify-center w-14 h-14 bg-surface-800 rounded-xl flex-col border border-surface-700 mb-5 mx-auto backdrop-blur-xl shadow-lg ring-1 ring-primary-500/20">
             <Building2 className="w-6 h-6 text-primary-400" />
           </div>
-          
+
           <div className="text-center">
-             <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">Provision Tenant</h1>
-             <p className="text-surface-300 text-sm font-light">
-               Establish an isolated workspace for spatial data operations.
-             </p>
+            <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">
+              Provision Tenant
+            </h1>
+            <p className="text-surface-300 text-sm font-light">
+              Establish an isolated workspace for spatial data operations.
+            </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
-              <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
+              <label
+                htmlFor="tenantName"
+                className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono"
+              >
                 Organization Designation
               </label>
               <input
@@ -191,13 +207,23 @@ export const RegisterTenantPage: React.FC = () => {
             <div className="bg-primary-950/20 border border-primary-500/20 rounded-xl p-4 flex gap-4">
               <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
               <div className="text-[10px] text-surface-200 leading-relaxed font-mono">
-                <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">Enterprise Isolation</p>
-                <p>Strict data segregation enabled. Vector sources and layers are secured via RBAC and Firewalls.</p>
+                <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">
+                  Enterprise Isolation
+                </p>
+                <p>
+                  Strict data segregation enabled. Vector sources and layers are secured via RBAC
+                  and Firewalls.
+                </p>
               </div>
             </div>
 
             {error && (
-              <div id="register-tenant-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono">
+              <div
+                id="register-tenant-error"
+                role="alert"
+                aria-live="assertive"
+                className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"
+              >
                 <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
                 {error}
               </div>
@@ -219,7 +245,7 @@ export const RegisterTenantPage: React.FC = () => {
             </button>
           </form>
         </div>
-        
+
         <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
           <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.3em] font-mono">
             Encrypted Relay Network Active • City of Cape Town

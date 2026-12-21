@@ -27,7 +27,10 @@ import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 
 export type ScreeningMetric = 'roi' | 'capacity' | 'payback' | 'co2';
 
-const METRIC_CONFIG: Record<ScreeningMetric, { icon: React.ElementType; label: string; unit: string }> = {
+const METRIC_CONFIG: Record<
+  ScreeningMetric,
+  { icon: React.ElementType; label: string; unit: string }
+> = {
   roi: { icon: Zap, label: 'Annual ROI', unit: 'ZAR/yr' },
   capacity: { icon: Sun, label: 'Capacity', unit: 'kWp' },
   payback: { icon: CloudSun, label: 'Payback Period', unit: 'years' },
@@ -53,11 +56,15 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({ visible, onClose, metr
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div className="p-3 bg-surface-100 rounded-lg border border-surface-200">
-            <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Opportunity Score</div>
+            <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">
+              Opportunity Score
+            </div>
             <div className="text-2xl font-bold text-surface-900">84 / 100</div>
           </div>
           <div className="p-3 bg-surface-100 rounded-lg border border-surface-200">
-            <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Est. Roof Area</div>
+            <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">
+              Est. Roof Area
+            </div>
             <div className="text-2xl font-bold text-surface-900">245 m²</div>
           </div>
         </div>
@@ -70,7 +77,11 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({ visible, onClose, metr
         </div>
         <div className="mt-4 flex items-center gap-2 text-xs">
           <ProvenanceBadge status="SOURCE-BACKED" citation="CoCT Open Data Portal · PVGIS TMY v6" />
-          <ProvenanceBadge status="ESTIMATED" citation="Astronomy core · shadow mask" className="ml-2" />
+          <ProvenanceBadge
+            status="ESTIMATED"
+            citation="Astronomy core · shadow mask"
+            className="ml-2"
+          />
         </div>
         <Button variant="outline" size="sm" className="mt-4 w-full">
           Get Detailed Assessment →
@@ -91,7 +102,9 @@ export const ScreenTab: React.FC = () => {
       <div className="flex items-center justify-between gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
         <div className="flex items-center gap-2">
           <Sun className="h-4 w-4 text-amber-500" />
-          <span className="text-sm font-semibold text-surface-800 uppercase tracking-wider">Solar Screening</span>
+          <span className="text-sm font-semibold text-surface-800 uppercase tracking-wider">
+            Solar Screening
+          </span>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-surface-500 font-medium">Colour map by:</span>
@@ -109,7 +122,10 @@ export const ScreenTab: React.FC = () => {
               </Button>
             ))}
           </div>
-          <Badge variant="outline" className="text-xs bg-surface-100 text-surface-500 border-surface-200">
+          <Badge
+            variant="outline"
+            className="text-xs bg-surface-100 text-surface-500 border-surface-200"
+          >
             Pre-computed tiles · Updated nightly
           </Badge>
         </div>
@@ -151,7 +167,9 @@ export const ScreenTab: React.FC = () => {
       </div>
 
       {/* Parcel popup */}
-      {popupVisible && <ParcelPopup visible={true} onClose={() => setPopupVisible(false)} metric={metric} />}
+      {popupVisible && (
+        <ParcelPopup visible={true} onClose={() => setPopupVisible(false)} metric={metric} />
+      )}
     </div>
   );
 };

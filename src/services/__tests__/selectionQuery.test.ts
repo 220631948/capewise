@@ -47,13 +47,15 @@ function squareFeature(
     properties,
     geometry: {
       type: 'Polygon',
-      coordinates: [[
-        [west, south],
-        [east, south],
-        [east, north],
-        [west, north],
-        [west, south],
-      ]],
+      coordinates: [
+        [
+          [west, south],
+          [east, south],
+          [east, north],
+          [west, north],
+          [west, south],
+        ],
+      ],
     },
   };
 }
@@ -67,15 +69,24 @@ const PARCELS: GeoJSON.Feature[] = [
 
 describe('attributeQueryService', () => {
   it('evaluates string equals and case-insensitive contains', () => {
-    const equals = evaluateFilterAgainstFeatures(predicate('SUBURB', 'equals', 'Sea Point'), PARCELS);
+    const equals = evaluateFilterAgainstFeatures(
+      predicate('SUBURB', 'equals', 'Sea Point'),
+      PARCELS
+    );
     assert.equal(equals.count, 2);
 
-    const contains = evaluateFilterAgainstFeatures(predicate('SUBURB', 'contains', 'point'), PARCELS);
+    const contains = evaluateFilterAgainstFeatures(
+      predicate('SUBURB', 'contains', 'point'),
+      PARCELS
+    );
     assert.equal(contains.count, 4);
   });
 
   it('compares numeric values numerically, not lexically', () => {
-    const result = evaluateFilterAgainstFeatures(predicate('VALUE', 'greaterThan', '1000'), PARCELS);
+    const result = evaluateFilterAgainstFeatures(
+      predicate('VALUE', 'greaterThan', '1000'),
+      PARCELS
+    );
     assert.deepEqual(
       result.features.map((feature) => (feature.properties as Props).ERF_NO),
       ['100', '102']
@@ -136,7 +147,7 @@ describe('locationQueryService', () => {
   const inside = pointFeature(18.43, -33.93, { ERF_NO: 'inside' });
   const outside = pointFeature(18.55, -34.05, { ERF_NO: 'outside' });
   const nested = squareFeature(18.42, -33.94, 18.43, -33.93, { ERF_NO: 'nested' });
-  const overlapping = squareFeature(18.44, -33.92, 18.46, -33.90, { ERF_NO: 'overlap' });
+  const overlapping = squareFeature(18.44, -33.92, 18.46, -33.9, { ERF_NO: 'overlap' });
 
   it('selects points within a polygon', () => {
     const result = selectByLocation([inside, outside], {

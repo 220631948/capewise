@@ -60,13 +60,13 @@ export const EnvironmentalNdviSource: MapSourceContract = {
   category: 'open-contextual',
   status: 'live',
   health: 'healthy',
-  
+
   mapLibreSource: {
     type: 'geojson',
-    data: { 
-      type: 'FeatureCollection', 
-      features: [] 
-    }
+    data: {
+      type: 'FeatureCollection',
+      features: [],
+    },
   },
   mapLibreLayers: [
     {
@@ -75,19 +75,19 @@ export const EnvironmentalNdviSource: MapSourceContract = {
       source: 'ee_ndvi',
       paint: {
         'fill-color': '#10b981',
-        'fill-opacity': 0.24 // Default (0.8 * 0.3)
-      }
-    }
+        'fill-opacity': 0.24, // Default (0.8 * 0.3)
+      },
+    },
   ],
-  
+
   license: 'Open Data',
   attribution: 'Sentinel-2 / Google Earth Engine',
   coverage: 'South Africa',
-  
+
   isRenderable: true,
   isQueryable: false,
-  
-  userMessages: []
+
+  userMessages: [],
 };
 
 // ... others could be added

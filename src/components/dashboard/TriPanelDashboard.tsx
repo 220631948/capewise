@@ -49,19 +49,19 @@
 
 import React from 'react';
 import { useNavigate } from 'react-router';
-import { 
-  ShieldCheck, 
-  AlertTriangle, 
-  FileCheck, 
-  Bot, 
-  Plus, 
-  ArrowRight, 
-  Map, 
-  Layers, 
-  Clock, 
+import {
+  ShieldCheck,
+  AlertTriangle,
+  FileCheck,
+  Bot,
+  Plus,
+  ArrowRight,
+  Map,
+  Layers,
+  Clock,
   Sparkles,
   TrendingUp,
-  FolderKanban
+  FolderKanban,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -85,7 +85,7 @@ const DASHBOARD_PROJECT_LIMIT = 12;
 
 export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
   projects,
-  onCreateProject
+  onCreateProject,
 }) => {
   const navigate = useNavigate();
 
@@ -95,29 +95,29 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       value: '94.8%',
       subtitle: '100% provenance verified',
       icon: <ShieldCheck className="w-5 h-5 text-emerald-500" />,
-      status: 'optimal'
+      status: 'optimal',
     },
     {
       title: 'Preflight Pass Rate',
       value: '92.3%',
       subtitle: 'Zero fatal regressions',
       icon: <FileCheck className="w-5 h-5 text-primary-500" />,
-      status: 'optimal'
+      status: 'optimal',
     },
     {
       title: 'Active Agent Runs',
       value: '3 active',
       subtitle: 'Deterministic tool sandbox',
       icon: <Bot className="w-5 h-5 text-purple-500" />,
-      status: 'running'
+      status: 'running',
     },
     {
       title: 'Cadastre Freshness',
       value: 'CoCT GV2025',
       subtitle: 'Sliding-tier rates synced',
       icon: <Layers className="w-5 h-5 text-cyan-500" />,
-      status: 'optimal'
-    }
+      status: 'optimal',
+    },
   ];
 
   const workQueueItems = [
@@ -128,7 +128,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       urgency: 'HIGH',
       description: '4 spatial findings verified; ready for final SHA-256 snapshot seal.',
       projectId: projects[0]?.id || 'proj-default',
-      erf: '1029'
+      erf: '1029',
     },
     {
       id: 'wq-02',
@@ -137,8 +137,8 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       urgency: 'MEDIUM',
       description: 'High-water coastal buffer calculated; pending surveyor field check.',
       projectId: projects[0]?.id || 'proj-default',
-      erf: '842'
-    }
+      erf: '842',
+    },
   ];
 
   return (
@@ -147,7 +147,8 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-200 pb-6">
         <div>
           <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2.5">
-            <FolderKanban className="w-6 h-6 text-primary-500" /> Spatial Intelligence Command Center
+            <FolderKanban className="w-6 h-6 text-primary-500" /> Spatial Intelligence Command
+            Center
           </h1>
           <p className="text-xs text-surface-600 mt-1">
             Evidence-led spatial decision platform for the City of Cape Town statutory data pack.
@@ -155,14 +156,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
-          <Button 
+          <Button
             variant="outline"
             onClick={() => navigate('/app/map')}
             className="text-xs flex items-center gap-1.5"
           >
             <Map className="w-4 h-4 text-primary-500" /> Explore Map
           </Button>
-          <Button 
+          <Button
             onClick={onCreateProject}
             className="bg-primary-600 hover:bg-primary-700 text-white text-xs flex items-center gap-1.5 shadow-sm font-semibold"
           >
@@ -178,22 +179,28 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
             <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-primary-500" /> System Health & Quality KPIs
             </h2>
-            <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
+            <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">
+              ● SEED DATA — DEMO
+            </span>
           </div>
           <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span> All engines operational
           </span>
         </div>
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-          <span><strong>DEMO — static seed illustrations.</strong> KPI values below are curated static seeds for layout preview, not live system metrics.</span>
+          <span>
+            <strong>DEMO — static seed illustrations.</strong> KPI values below are curated static
+            seeds for layout preview, not live system metrics.
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {healthKpis.map((kpi) => (
-            <Card key={kpi.title} className="p-4 bg-surface-50 border border-surface-200 flex items-center gap-3.5 shadow-xs">
-              <div className="p-2.5 bg-surface-100 rounded-xl">
-                {kpi.icon}
-              </div>
+            <Card
+              key={kpi.title}
+              className="p-4 bg-surface-50 border border-surface-200 flex items-center gap-3.5 shadow-xs"
+            >
+              <div className="p-2.5 bg-surface-100 rounded-xl">{kpi.icon}</div>
               <div>
                 <span className="text-[11px] font-medium text-surface-600 block">{kpi.title}</span>
                 <span className="text-lg font-bold text-surface-900">{kpi.value}</span>
@@ -209,25 +216,30 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-500" /> Needs Attention ({workQueueItems.length})
+              <AlertTriangle className="w-4 h-4 text-amber-500" /> Needs Attention (
+              {workQueueItems.length})
             </h2>
-            <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
+            <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">
+              ● SEED DATA — DEMO
+            </span>
           </div>
         </div>
 
         <div className="space-y-2.5">
           {workQueueItems.map((item) => (
-            <Card 
+            <Card
               key={item.id}
               className="p-4 bg-surface-50 border border-surface-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-primary-500/40 transition-all shadow-xs"
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                    item.urgency === 'HIGH' 
-                      ? 'bg-red-500/10 text-red-700 dark:text-red-300 border border-red-500/30'
-                      : 'bg-amber-500/10 text-amber-800 dark:text-amber-200 border border-amber-500/30'
-                  }`}>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                      item.urgency === 'HIGH'
+                        ? 'bg-red-500/10 text-red-700 dark:text-red-300 border border-red-500/30'
+                        : 'bg-amber-500/10 text-amber-800 dark:text-amber-200 border border-amber-500/30'
+                    }`}
+                  >
                     {item.urgency} PRIORITY
                   </span>
                   <span className="text-xs font-semibold text-surface-900">{item.title}</span>
@@ -250,11 +262,12 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
-            <Layers className="w-4 h-4 text-primary-500" /> Active Spatial Workspaces ({projects.length})
+            <Layers className="w-4 h-4 text-primary-500" /> Active Spatial Workspaces (
+            {projects.length})
           </h2>
-          <Button 
-            variant="ghost" 
-            size="sm" 
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => navigate('/app/projects')}
             className="text-xs text-primary-600 dark:text-primary-400"
           >
@@ -266,12 +279,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
           <div className="text-center py-12 border-2 border-dashed border-surface-200 rounded-xl bg-surface-50">
             <Layers className="w-10 h-10 text-surface-400 mx-auto mb-2 opacity-50" />
             <h3 className="text-sm font-medium text-surface-900">No active projects</h3>
-            <p className="text-xs text-surface-600 mt-1">Create your first due diligence project to begin spatial analysis.</p>
+            <p className="text-xs text-surface-600 mt-1">
+              Create your first due diligence project to begin spatial analysis.
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {projects.slice(0, DASHBOARD_PROJECT_LIMIT).map((proj) => (
-              <Card 
+              <Card
                 key={proj.id}
                 onClick={() => navigate(`/app/projects/${proj.id}`)}
                 className="p-5 bg-surface-50 border border-surface-200 hover:border-primary-500/50 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
@@ -286,7 +301,9 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                     </span>
                   </div>
 
-                  <h3 className="text-sm font-bold text-surface-900 line-clamp-1 mb-1">{proj.title}</h3>
+                  <h3 className="text-sm font-bold text-surface-900 line-clamp-1 mb-1">
+                    {proj.title}
+                  </h3>
                   <p className="text-xs text-surface-600 line-clamp-2 mb-4">
                     {proj.description || 'Spatial Due Diligence & Statutory Valuation Project'}
                   </p>

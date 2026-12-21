@@ -54,7 +54,7 @@ export class StatutoryCurrencyService {
    */
   static async evaluateCurrency(
     query: SchemeCurrencyQuery,
-    sealStore?: ReportSealStore,
+    sealStore?: ReportSealStore
   ): Promise<RegulatoryCurrencyReport> {
     const evaluatedAt = new Date().toISOString();
     const store = sealStore || new ReportSealStore({ db: db as any });
@@ -167,9 +167,10 @@ export async function handleSchemeCurrencyRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
-  deps?: SchemeCurrencyRouteDeps | ReportSealStore,
+  deps?: SchemeCurrencyRouteDeps | ReportSealStore
 ): Promise<void> {
-  const sealStore = deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
+  const sealStore =
+    deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
   const sg26 = req.params.sg26?.trim().toUpperCase();
   if (!sg26 || !isValidSg26(sg26)) {
     res.status(400).json({
@@ -189,7 +190,7 @@ export async function handleSchemeCurrencyRequest(
         sealedAt: req.query.reportDate,
         assessedSchemeVersion: req.query.version,
       },
-      sealStore,
+      sealStore
     );
 
     res.status(200).json({ success: true, data: report });
@@ -214,7 +215,7 @@ export function handleListSchemeVersionsRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
-  _deps?: SchemeVersionsRouteDeps,
+  _deps?: SchemeVersionsRouteDeps
 ): void {
   const versions = listSchemeVersions();
   res.status(200).json({ success: true, data: versions });

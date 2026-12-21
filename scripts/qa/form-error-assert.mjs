@@ -36,7 +36,10 @@
  */
 import { chromium } from 'playwright';
 
-const arg = (n, f) => { const i = process.argv.indexOf(`--${n}`); return i > -1 ? process.argv[i + 1] : f; };
+const arg = (n, f) => {
+  const i = process.argv.indexOf(`--${n}`);
+  return i > -1 ? process.argv[i + 1] : f;
+};
 const BASE = arg('base', 'http://localhost:4179');
 const EXECUTABLE = arg('executable', process.env.CHROME_PATH || '/usr/bin/google-chrome');
 
@@ -44,7 +47,11 @@ const CASES = [
   {
     name: '/sign-up password mismatch',
     route: '/sign-up',
-    fields: { email: 'qa-not-a-real-account@example.invalid', password: 'aaaa1111', confirmPassword: 'bbbb2222' },
+    fields: {
+      email: 'qa-not-a-real-account@example.invalid',
+      password: 'aaaa1111',
+      confirmPassword: 'bbbb2222',
+    },
     submit: 'button[type="submit"]',
     skipIfNoFields: true,
   },
@@ -78,9 +85,13 @@ async function probe(browser, c) {
       return out;
     }
     const btn = page.locator(c.submit).first();
-    if (!(await btn.count())) { out.skip = `no ${c.submit} within the settle window — the guard rendered something else`;
-      return out; }
-    try { await btn.click({ timeout: 5000 }); } catch (e) {
+    if (!(await btn.count())) {
+      out.skip = `no ${c.submit} within the settle window — the guard rendered something else`;
+      return out;
+    }
+    try {
+      await btn.click({ timeout: 5000 });
+    } catch (e) {
       out.skip = `${c.submit} not clickable: ${String(e.message).split('\n')[0].slice(0, 90)}`;
       return out;
     }
@@ -116,27 +127,47 @@ async function probe(browser, c) {
   return out;
 }
 
-const browser = await chromium.launch({
-  executablePath: EXECUTABLE,
-  args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
-}).catch((e) => { console.error(`tooling: cannot launch ${EXECUTABLE}: ${e.message}`); process.exit(2); });
+const browser = await chromium
+  .launch({
+    executablePath: EXECUTABLE,
+    args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+  })
+  .catch((e) => {
+    console.error(`tooling: cannot launch ${EXECUTABLE}: ${e.message}`);
+    process.exit(2);
+  });
 
 let failed = 0;
 try {
   for (const c of CASES) {
     const r = await probe(browser, c);
-    if (r.skip) { console.log(`SKIP ${r.name} — ${r.skip}`); continue; }
+    if (r.skip) {
+      console.log(`SKIP ${r.name} — ${r.skip}`);
+      continue;
+    }
     const announced = (r.alerts || []).filter((a) => a.text && a.live === 'assertive');
     const lines = [];
-    lines.push([announced.length > 0, `error announced: ${announced.length} role=alert with aria-live=assertive`
-      + (announced.length ? ` — "${announced[0].text}"` : ' (nothing was announced)')]);
+    lines.push([
+      announced.length > 0,
+      `error announced: ${announced.length} role=alert with aria-live=assertive` +
+        (announced.length ? ` — "${announced[0].text}"` : ' (nothing was announced)'),
+    ]);
     const wired = (r.described || []).filter((d) => d.resolvesToAlert);
-    lines.push([wired.length > 0, 'error associated with the invalid field via aria-describedby'
-      + ` (aria-invalid fields: ${(r.described || []).map((d) => d.id).join(', ') || 'none'})`]);
+    lines.push([
+      wired.length > 0,
+      'error associated with the invalid field via aria-describedby' +
+        ` (aria-invalid fields: ${(r.described || []).map((d) => d.id).join(', ') || 'none'})`,
+    ]);
     const isField = !!r.focused && ['INPUT', 'TEXTAREA', 'SELECT'].includes(r.focused.tag);
-    lines.push([isField, `focus moved into a form field after the failed submit ` 
-      + `(activeElement: ${r.focused ? r.focused.tag + (r.focused.id ? '#' + r.focused.id : '') : 'none'})`]);
-    for (const [ok, msg] of lines) { console.log(`${ok ? 'PASS' : 'FAIL'} ${r.name}: ${msg}`); if (!ok) failed++; }
+    lines.push([
+      isField,
+      `focus moved into a form field after the failed submit ` +
+        `(activeElement: ${r.focused ? r.focused.tag + (r.focused.id ? '#' + r.focused.id : '') : 'none'})`,
+    ]);
+    for (const [ok, msg] of lines) {
+      console.log(`${ok ? 'PASS' : 'FAIL'} ${r.name}: ${msg}`);
+      if (!ok) failed++;
+    }
   }
 } finally {
   await browser.close();

@@ -91,7 +91,7 @@ describe('cct-odp-address-points (Tier 3 street address numbers)', () => {
 
   test('AC-2: coordinates outside Western Cape bounds are rejected', async () => {
     // Johannesburg-ish (Gauteng), clearly outside Western Cape.
-    const result = await queryCctStreetAddressNumbers(28.04, -26.20);
+    const result = await queryCctStreetAddressNumbers(28.04, -26.2);
     assert.equal(Array.isArray(result), true);
     assert.equal(result.length, 0);
 

@@ -39,13 +39,13 @@ async function testTouchTargets() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
   });
 
   const context = await browser.newContext({
     viewport: { width: 412, height: 823 },
     isMobile: true,
-    hasTouch: true
+    hasTouch: true,
   });
   const page = await context.newPage();
 
@@ -55,10 +55,13 @@ async function testTouchTargets() {
       email: 'admin@companya.com',
       displayName: 'Tenant Admin',
       role: 'tenant_admin',
-      tenantId: 'tenant_companya'
+      tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({ uid: devUser.uid, email: devUser.email })
+    );
     localStorage.setItem('capewise_onboarding_completed', 'true');
     localStorage.setItem('capewise_tour_completed', 'true');
   });
@@ -82,7 +85,7 @@ async function testTouchTargets() {
       gisRect = gisBtn.getBoundingClientRect();
       // Check nearest header button
       const headerBtns = Array.from(document.querySelectorAll('header button'));
-      headerBtns.forEach(hBtn => {
+      headerBtns.forEach((hBtn) => {
         const hRect = hBtn.getBoundingClientRect();
         // vertical distance between bottom of header button and top of GIS button
         const vertDist = gisRect!.top - hRect.bottom;
@@ -94,18 +97,22 @@ async function testTouchTargets() {
         failures.push({
           selector: '#floating-gis-controls button',
           reason: 'Proximity violation: distance to header button < 24px',
-          distanceToNeighbor: `${distanceToHeader.toFixed(1)}px`
+          distanceToNeighbor: `${distanceToHeader.toFixed(1)}px`,
         });
       }
     } else {
       failures.push({
         selector: '#floating-gis-controls button',
-        reason: 'Button not found'
+        reason: 'Button not found',
       });
     }
 
     // Check Collapse Panel button on mobile
-    const collapseBtns = Array.from(document.querySelectorAll('button[aria-label="Collapse Panel"], button[aria-label="Expand Panel"]'));
+    const collapseBtns = Array.from(
+      document.querySelectorAll(
+        'button[aria-label="Collapse Panel"], button[aria-label="Expand Panel"]'
+      )
+    );
     collapseBtns.forEach((btn, idx) => {
       const rect = btn.getBoundingClientRect();
       const style = window.getComputedStyle(btn);
@@ -113,7 +120,7 @@ async function testTouchTargets() {
         failures.push({
           selector: `Collapse button #${idx}`,
           reason: 'Insufficient touch target size on visible element',
-          dimensions: `${rect.width}px x ${rect.height}px`
+          dimensions: `${rect.width}px x ${rect.height}px`,
         });
       }
     });
@@ -121,9 +128,13 @@ async function testTouchTargets() {
     // Check all visible buttons for minimum 44x44 or minimum 24px tap target size
     const allButtons = Array.from(document.querySelectorAll('button'));
     let smallButtonsCount = 0;
-    allButtons.forEach(btn => {
+    allButtons.forEach((btn) => {
       const style = window.getComputedStyle(btn);
-      if (style.display === 'none' || style.visibility === 'hidden' || btn.getAttribute('aria-hidden') === 'true') {
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        btn.getAttribute('aria-hidden') === 'true'
+      ) {
         return;
       }
       const rect = btn.getBoundingClientRect();
@@ -137,15 +148,17 @@ async function testTouchTargets() {
     });
 
     return {
-      gisButton: gisRect ? {
-        width: Math.round(gisRect.width),
-        height: Math.round(gisRect.height),
-        top: Math.round(gisRect.top),
-        distanceToHeader: Math.round(distanceToHeader)
-      } : null,
+      gisButton: gisRect
+        ? {
+            width: Math.round(gisRect.width),
+            height: Math.round(gisRect.height),
+            top: Math.round(gisRect.top),
+            distanceToHeader: Math.round(distanceToHeader),
+          }
+        : null,
       failures,
       smallButtonsCount,
-      totalButtons: allButtons.length
+      totalButtons: allButtons.length,
     };
   });
 
@@ -161,7 +174,7 @@ async function testTouchTargets() {
   }
 }
 
-testTouchTargets().catch(err => {
+testTouchTargets().catch((err) => {
   console.error(err);
   process.exit(1);
 });

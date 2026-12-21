@@ -111,7 +111,11 @@ export function ThemeProvider({
           const snap = await getDoc(docRef);
           if (isMounted && snap.exists()) {
             const fbTheme = snap.data()?.theme as Theme | undefined;
-            if (fbTheme && ['light', 'dark', 'system'].includes(fbTheme) && fbTheme !== themeRef.current) {
+            if (
+              fbTheme &&
+              ['light', 'dark', 'system'].includes(fbTheme) &&
+              fbTheme !== themeRef.current
+            ) {
               setThemeState(fbTheme);
               try {
                 localStorage.setItem(storageKey, fbTheme);
@@ -184,7 +188,7 @@ export function ThemeProvider({
           const docRef = doc(db, 'user_profiles', user.uid);
           await updateDoc(docRef, {
             theme: newTheme,
-            updatedAt: new Date()
+            updatedAt: new Date(),
           });
         } catch (err) {
           console.warn('[THEME] Error saving theme to Firestore:', err);
@@ -208,8 +212,7 @@ export function ThemeProvider({
 export const useTheme = () => {
   const context = useContext(ThemeProviderContext);
 
-  if (context === undefined)
-    throw new Error('useTheme must be used within a ThemeProvider');
+  if (context === undefined) throw new Error('useTheme must be used within a ThemeProvider');
 
   return context;
 };

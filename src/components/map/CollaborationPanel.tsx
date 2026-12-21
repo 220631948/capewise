@@ -55,7 +55,12 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
     setIsGenerating(true);
     // Simulate API call to Google Workspace/Meet SDK to create a meeting
     setTimeout(() => {
-      const code = Math.random().toString(36).substring(2, 5) + '-' + Math.random().toString(36).substring(2, 6) + '-' + Math.random().toString(36).substring(2, 5);
+      const code =
+        Math.random().toString(36).substring(2, 5) +
+        '-' +
+        Math.random().toString(36).substring(2, 6) +
+        '-' +
+        Math.random().toString(36).substring(2, 5);
       setMeetingUrl(`https://meet.google.com/${code}`);
       setIsGenerating(false);
     }, 1500);
@@ -95,11 +100,12 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
           </div>
           <h3 className="font-bold text-surface-900 mb-1">Google Meet Integration</h3>
           <p className="text-xs text-surface-500 mb-4 px-2">
-            Start a virtual spatial review session. Invite colleagues to securely view and annotate this exact urban area.
+            Start a virtual spatial review session. Invite colleagues to securely view and annotate
+            this exact urban area.
           </p>
 
           {!meetingUrl ? (
-            <Button 
+            <Button
               onClick={generateMeetLink}
               disabled={isGenerating}
               className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold"
@@ -119,22 +125,30 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
           ) : (
             <div className="space-y-3">
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 flex justify-between items-center text-sm">
-                <span className="text-surface-700 font-mono turncate overflow-hidden">{meetingUrl}</span>
-                <button 
+                <span className="text-surface-700 font-mono turncate overflow-hidden">
+                  {meetingUrl}
+                </span>
+                <button
                   type="button"
                   onClick={copyLink}
-                  aria-label={copied ? "Meeting link copied to clipboard" : "Copy meeting link to clipboard"}
+                  aria-label={
+                    copied ? 'Meeting link copied to clipboard' : 'Copy meeting link to clipboard'
+                  }
                   className="p-1.5 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
                   title="Copy link"
                 >
-                  {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                  {copied ? (
+                    <Check className="w-4 h-4 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
                 </button>
               </div>
-              
+
               <div className="flex gap-2">
-                <a 
-                  href={meetingUrl} 
-                  target="_blank" 
+                <a
+                  href={meetingUrl}
+                  target="_blank"
                   rel="noopener noreferrer"
                   className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm"
                 >
@@ -150,13 +164,16 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
         </div>
 
         <div>
-           <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 mb-3 ml-1">Team Workspace</h4>
-           <div className="bg-surface-50 border border-surface-100 rounded-lg p-3 text-center">
-             <LinkIcon className="w-5 h-5 text-surface-400 mx-auto mb-2" />
-             <p className="text-xs text-surface-500">
-               Live map synchronization is disabled in standard view. Click to initiate a shared multiplayer canvas.
-             </p>
-           </div>
+          <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 mb-3 ml-1">
+            Team Workspace
+          </h4>
+          <div className="bg-surface-50 border border-surface-100 rounded-lg p-3 text-center">
+            <LinkIcon className="w-5 h-5 text-surface-400 mx-auto mb-2" />
+            <p className="text-xs text-surface-500">
+              Live map synchronization is disabled in standard view. Click to initiate a shared
+              multiplayer canvas.
+            </p>
+          </div>
         </div>
       </div>
     </div>

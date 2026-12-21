@@ -108,7 +108,10 @@ async function resolveParcel(erf, suburb) {
   });
   const exactFeatures = exact?.features ?? [];
   if (exactFeatures.length > 0) {
-    return { status: exactFeatures.length > 1 ? 'ambiguous' : 'exact', sg26: exactFeatures[0].attributes?.SG26_CODE ?? null };
+    return {
+      status: exactFeatures.length > 1 ? 'ambiguous' : 'exact',
+      sg26: exactFeatures[0].attributes?.SG26_CODE ?? null,
+    };
   }
 
   // Fallback: erf number plus normalised suburb prefix.
@@ -139,7 +142,10 @@ async function resolveParcel(erf, suburb) {
     status: 'unmatched',
     sg26: null,
     erfExistsElsewhere: byErfFeatures.length > 0,
-    candidateSuburbs: byErfFeatures.slice(0, 4).map((f) => f.attributes?.OFC_SBRB_NAME).filter(Boolean),
+    candidateSuburbs: byErfFeatures
+      .slice(0, 4)
+      .map((f) => f.attributes?.OFC_SBRB_NAME)
+      .filter(Boolean),
   };
 }
 

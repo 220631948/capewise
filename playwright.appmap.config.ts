@@ -67,7 +67,9 @@ export default defineConfig({
         launchOptions: {
           executablePath:
             process.env.APP_MAP_CHROME ||
-            (fs.existsSync('/opt/google/chrome/chrome') ? '/opt/google/chrome/chrome' : '/opt/google/chrome-beta/chrome'),
+            (fs.existsSync('/opt/google/chrome/chrome')
+              ? '/opt/google/chrome/chrome'
+              : '/opt/google/chrome-beta/chrome'),
           args: [
             '--no-sandbox',
             '--disable-setuid-sandbox',

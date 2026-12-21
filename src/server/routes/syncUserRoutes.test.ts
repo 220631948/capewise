@@ -50,10 +50,7 @@ import express from 'express';
 
 const realFetch = globalThis.fetch;
 
-import {
-  createSyncUserHandler,
-  type SyncUserRouteDependencies,
-} from './syncUserRoutes.ts';
+import { createSyncUserHandler, type SyncUserRouteDependencies } from './syncUserRoutes.ts';
 
 type Calls = { syncUser: unknown[][] };
 
@@ -76,7 +73,10 @@ function makeDeps(opts: { admin?: unknown; db?: unknown; syncUser?: (...a: any[]
 let server: http.Server | undefined;
 let baseUrl = '';
 
-async function start(deps: SyncUserRouteDependencies, caller: { uid: string; email?: string | null }) {
+async function start(
+  deps: SyncUserRouteDependencies,
+  caller: { uid: string; email?: string | null }
+) {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => {
@@ -86,7 +86,7 @@ async function start(deps: SyncUserRouteDependencies, caller: { uid: string; ema
     // `null` means "the verified token carries no email" (i.e. the property is
     // absent). `undefined` cannot express that here because it is also "derive a
     // default", which is exactly the conflation that made the first run fail.
-    const email = caller.email === null ? undefined : caller.email ?? `${uid}@example.test`;
+    const email = caller.email === null ? undefined : (caller.email ?? `${uid}@example.test`);
     req.auth = { decodedToken: { uid, email } };
     next();
   });
@@ -138,7 +138,9 @@ test('POST syncs the verified token uid and email', async () => {
     const res = await post({});
     assert.equal(res.status, 200);
     assert.deepEqual(calls.syncUser, [['u-100', 'u-100@example.test']]);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST ignores a body-supplied uid and email entirely', async () => {
@@ -147,8 +149,14 @@ test('POST ignores a body-supplied uid and email entirely', async () => {
   try {
     const res = await post({ uid: 'victim-uid', email: 'victim@evil.test' });
     assert.equal(res.status, 200);
-    assert.deepEqual(calls.syncUser, [['u-100', 'u-100@example.test']], 'no body value may reach the service');
-  } finally { stop(); }
+    assert.deepEqual(
+      calls.syncUser,
+      [['u-100', 'u-100@example.test']],
+      'no body value may reach the service'
+    );
+  } finally {
+    stop();
+  }
 });
 
 test('POST uses the header-resolved token uid', async () => {
@@ -157,7 +165,9 @@ test('POST uses the header-resolved token uid', async () => {
   try {
     await post({}, { 'X-Test-Uid': 'u-777' });
     assert.deepEqual(calls.syncUser, [['u-777', 'u-777@example.test']]);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST sends an empty string, not undefined, when the token has no email', async () => {
@@ -167,8 +177,14 @@ test('POST sends an empty string, not undefined, when the token has no email', a
     const res = await post({});
     assert.equal(res.status, 200);
     assert.equal(calls.syncUser[0][1], '');
-    assert.notEqual(calls.syncUser[0][1], undefined, 'the original coerced a missing email to an empty string');
-  } finally { stop(); }
+    assert.notEqual(
+      calls.syncUser[0][1],
+      undefined,
+      'the original coerced a missing email to an empty string'
+    );
+  } finally {
+    stop();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -181,27 +197,41 @@ test('POST returns the success envelope with the synced record', async () => {
   try {
     const body: any = await (await post({})).json();
     assert.deepEqual(body, { success: true, user: { uid: 'u-100', rows: 2 } });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST surfaces a service failure as 500 with the service message', async () => {
-  const { deps } = makeDeps({ syncUser: async () => { throw new Error('cloud sql down'); } });
+  const { deps } = makeDeps({
+    syncUser: async () => {
+      throw new Error('cloud sql down');
+    },
+  });
   await start(deps, { uid: 'u-100' });
   try {
     const res = await post({});
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'cloud sql down' });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST falls back to the documented safe message when the error has none', async () => {
-  const { deps } = makeDeps({ syncUser: async () => { throw {}; } });
+  const { deps } = makeDeps({
+    syncUser: async () => {
+      throw {};
+    },
+  });
   await start(deps, { uid: 'u-100' });
   try {
     const res = await post({});
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'Failed to sync user.' });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POST with no body at all succeeds (this route never reads req.body)', async () => {
@@ -209,9 +239,15 @@ test('POST with no body at all succeeds (this route never reads req.body)', asyn
   await start(deps, { uid: 'u-100' });
   try {
     const res = await realFetch(`${baseUrl}/api/db/sync-user`, { method: 'POST' });
-    assert.equal(res.status, 200, 'unlike property-leads, there is no req.body destructure to throw');
+    assert.equal(
+      res.status,
+      200,
+      'unlike property-leads, there is no req.body destructure to throw'
+    );
     assert.equal(calls.syncUser.length, 1);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -231,7 +267,9 @@ for (const [name, fixture] of [
       assert.equal(res.status, 500);
       assert.deepEqual(await res.json(), { error: 'Firebase Admin not initialized' });
       assert.deepEqual(calls.syncUser, [], 'no dual-store write may run when the guard fails');
-    } finally { stop(); }
+    } finally {
+      stop();
+    }
   });
 }
 
@@ -243,28 +281,39 @@ test('POSITIVE CONTROL: the identity predicate flags a handler that trusts the b
   const seen: any[] = [];
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res, next) => { req.auth = { decodedToken: { uid: 'u-100', email: 'u-100@example.test' } }; next(); });
+  app.use((req: any, _res, next) => {
+    req.auth = { decodedToken: { uid: 'u-100', email: 'u-100@example.test' } };
+    next();
+  });
   // Mutant: takes the target identity from the request body — the exact
   // self-escalation class the migration brief names for the Firebase Function.
   app.post('/api/db/sync-user', async (req: any, res) => {
-    seen.push([req.body?.uid ?? req.auth.decodedToken.uid, req.body?.email ?? req.auth.decodedToken.email]);
+    seen.push([
+      req.body?.uid ?? req.auth.decodedToken.uid,
+      req.body?.email ?? req.auth.decodedToken.email,
+    ]);
     res.json({ success: true, user: {} });
   });
   const srv = http.createServer(app);
   srv.listen(0);
   await new Promise<void>((r) => srv.once('listening', r));
   try {
-    await realFetch(`http://127.0.0.1:${(srv.address() as { port: number }).port}/api/db/sync-user`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ uid: 'victim-uid', email: 'victim@evil.test' }),
-    });
+    await realFetch(
+      `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/db/sync-user`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ uid: 'victim-uid', email: 'victim@evil.test' }),
+      }
+    );
     assert.equal(
       identityRegression(seen, 'u-100', 'u-100@example.test'),
       true,
-      'the mutant must actually sync the body-supplied identity, or the real test proves nothing',
+      'the mutant must actually sync the body-supplied identity, or the real test proves nothing'
     );
-  } finally { srv.close(); }
+  } finally {
+    srv.close();
+  }
 });
 
 test('POSITIVE CONTROL: the identity predicate still passes the correct handler', async () => {
@@ -275,16 +324,21 @@ test('POSITIVE CONTROL: the identity predicate still passes the correct handler'
     assert.equal(
       identityRegression(calls.syncUser[0] as any[], 'u-100', 'u-100@example.test'),
       false,
-      'the predicate must not flag the real handler',
+      'the predicate must not flag the real handler'
     );
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('POSITIVE CONTROL: a handler that skips the admin/db guard is detected', async () => {
   const reached: any[] = [];
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res, next) => { req.auth = { decodedToken: { uid: 'u-100', email: 'e' } }; next(); });
+  app.use((req: any, _res, next) => {
+    req.auth = { decodedToken: { uid: 'u-100', email: 'e' } };
+    next();
+  });
   // Mutant: same route, no guard, so a null db reaches the dual-store write.
   app.post('/api/db/sync-user', async (req: any, res) => {
     reached.push(req.auth.decodedToken.uid);
@@ -294,12 +348,21 @@ test('POSITIVE CONTROL: a handler that skips the admin/db guard is detected', as
   srv.listen(0);
   await new Promise<void>((r) => srv.once('listening', r));
   try {
-    const res = await realFetch(`http://127.0.0.1:${(srv.address() as { port: number }).port}/api/db/sync-user`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    });
+    const res = await realFetch(
+      `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/db/sync-user`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }
+    );
     assert.equal(reached.length, 1, 'the mutant must actually reach the write with a null db');
-    assert.notEqual(res.status, 500, 'reaching the write instead of failing closed is what the guard tests forbid');
-  } finally { srv.close(); }
+    assert.notEqual(
+      res.status,
+      500,
+      'reaching the write instead of failing closed is what the guard tests forbid'
+    );
+  } finally {
+    srv.close();
+  }
 });

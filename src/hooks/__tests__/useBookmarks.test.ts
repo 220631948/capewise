@@ -207,7 +207,10 @@ class BookmarksHarness {
 
 // 3. Project ID filtering and timestamp sorting
 {
-  const harness = new BookmarksHarness({ uid: 'analyst-1', tenantId: 'firm-1' }, 'project-waterfront');
+  const harness = new BookmarksHarness(
+    { uid: 'analyst-1', tenantId: 'firm-1' },
+    'project-waterfront'
+  );
 
   // Insert bookmarks into store
   harness.store.set('bm-1', {

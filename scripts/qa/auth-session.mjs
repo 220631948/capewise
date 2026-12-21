@@ -58,8 +58,12 @@ function writeSession(obj) {
 }
 
 function systemChrome() {
-  for (const p of ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+  for (const p of [
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ]) {
     if (fs.existsSync(p)) return p;
   }
   return null;
@@ -77,19 +81,26 @@ async function withContext(fn) {
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
     });
   } catch (e) {
-    console.error(`ERROR (exit 2): cannot launch a browser (${EXECUTABLE || 'playwright bundled chromium'}). ` +
-      `Install with \`npx playwright install chromium\` or pass --executablePath. Detail: ${e.message.split('\n')[0]}`);
+    console.error(
+      `ERROR (exit 2): cannot launch a browser (${EXECUTABLE || 'playwright bundled chromium'}). ` +
+        `Install with \`npx playwright install chromium\` or pass --executablePath. Detail: ${e.message.split('\n')[0]}`
+    );
     process.exit(2);
   }
-  try { return await fn(ctx); } finally { await ctx.close(); }
+  try {
+    return await fn(ctx);
+  } finally {
+    await ctx.close();
+  }
 }
-
 
 if (MODE === 'login') {
   if (!EMAIL || !SECRET) {
-    console.error('ABORT (exit 3): QA_AUTH_EMAIL / QA_AUTH_PASSWORD are not set. ' +
-      'This harness will not create an account, because sign-up writes a real document to ' +
-      'live Firestore. Supply a read-only fixture account in the environment instead.');
+    console.error(
+      'ABORT (exit 3): QA_AUTH_EMAIL / QA_AUTH_PASSWORD are not set. ' +
+        'This harness will not create an account, because sign-up writes a real document to ' +
+        'live Firestore. Supply a read-only fixture account in the environment instead.'
+    );
     process.exit(3);
   }
   const outcome = await withContext(async (ctx) => {
@@ -98,22 +109,31 @@ if (MODE === 'login') {
     await page.fill('#email', EMAIL);
     await page.fill('#password', SECRET);
     await page.click('button[type="submit"]');
-    await page.waitForURL((u) => new URL(u.href).pathname.startsWith('/app/'), { timeout: 45000 })
+    await page
+      .waitForURL((u) => new URL(u.href).pathname.startsWith('/app/'), { timeout: 45000 })
       .catch(() => {});
     const landed = new URL(page.url()).pathname;
     // The auth-error alert is the only reliable in-DOM signal that the credential was
     // rejected; a stuck spinner is reported as landed='/sign-in' plus alert text length.
-    const alert = await page.locator('[role="alert"]').first().textContent().catch(() => null);
+    const alert = await page
+      .locator('[role="alert"]')
+      .first()
+      .textContent()
+      .catch(() => null);
     return { landed, alertSeen: Boolean(alert) };
   });
   if (!outcome.landed.startsWith('/app/')) {
-    console.error(`FAILED (exit 4): still at ${outcome.landed} — the fixture credential was rejected` +
-      `${outcome.alertSeen ? ' (an error alert was rendered)' : ' (no error alert rendered — check the server is reachable)'}.`);
+    console.error(
+      `FAILED (exit 4): still at ${outcome.landed} — the fixture credential was rejected` +
+        `${outcome.alertSeen ? ' (an error alert was rendered)' : ' (no error alert rendered — check the server is reachable)'}.`
+    );
     process.exit(4);
   }
   writeSession({ base: BASE, profile: PROFILE, landedPath: outcome.landed, mode: 'login' });
   console.log(`session live in ${PROFILE}; landed at ${outcome.landed}`);
-  console.log('next: node scripts/qa/perf-matrix.mjs --tag baseline-auth --profile .qa/profile ...');
+  console.log(
+    'next: node scripts/qa/perf-matrix.mjs --tag baseline-auth --profile .qa/profile ...'
+  );
   process.exit(0);
 }
 

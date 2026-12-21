@@ -48,7 +48,7 @@ export const useScrollSound = () => {
       if (!audioContextRef.current) {
         audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
       }
-      
+
       const ctx = audioContextRef.current;
       if (ctx.state === 'suspended') {
         ctx.resume();
@@ -74,10 +74,11 @@ export const useScrollSound = () => {
   };
 
   const lastScrollY = useRef(0);
-  
-  useMotionValueEvent(scrollY, "change", (latest) => {
+
+  useMotionValueEvent(scrollY, 'change', (latest) => {
     const delta = Math.abs(latest - lastScrollY.current);
-    if (delta > 50) { // Play sound every 50px of scroll
+    if (delta > 50) {
+      // Play sound every 50px of scroll
       playTick(600, 0.03, 0.015);
       lastScrollY.current = latest;
     }

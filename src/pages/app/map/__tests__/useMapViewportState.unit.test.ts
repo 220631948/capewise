@@ -59,7 +59,10 @@ function Probe({
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement) => Promise<void>;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',
@@ -99,17 +102,38 @@ async function withDom(
 describe('useMapViewportState (Slice 1, Stage 1 commit 10)', () => {
   it('returns the same shape and initial values MapPage declared inline', () => {
     let captured: ReturnType<typeof useMapViewportState> | null = null;
-    renderToStaticMarkup(React.createElement(Probe, { seed: SEED, onRender: (h) => { captured = h; } }));
+    renderToStaticMarkup(
+      React.createElement(Probe, {
+        seed: SEED,
+        onRender: (h) => {
+          captured = h;
+        },
+      })
+    );
     assert.ok(captured, 'probe must render');
     for (const [key, value] of Object.entries(EXPECTED_INITIAL)) {
-      assert.deepStrictEqual((captured as unknown as Record<string, unknown>)[key], value, `initial value mismatch: ${key}`);
+      assert.deepStrictEqual(
+        (captured as unknown as Record<string, unknown>)[key],
+        value,
+        `initial value mismatch: ${key}`
+      );
     }
   });
 
   it('falls back to the Cape Town INITIAL_VIEW_STATE when the seed omits camera fields', () => {
     let captured: ReturnType<typeof useMapViewportState> | null = null;
-    const sparseSeed = { center: { lng: INITIAL_VIEW_STATE.longitude, lat: INITIAL_VIEW_STATE.latitude }, zoom: INITIAL_VIEW_STATE.zoom } as MapSessionSeed;
-    renderToStaticMarkup(React.createElement(Probe, { seed: sparseSeed, onRender: (h) => { captured = h; } }));
+    const sparseSeed = {
+      center: { lng: INITIAL_VIEW_STATE.longitude, lat: INITIAL_VIEW_STATE.latitude },
+      zoom: INITIAL_VIEW_STATE.zoom,
+    } as MapSessionSeed;
+    renderToStaticMarkup(
+      React.createElement(Probe, {
+        seed: sparseSeed,
+        onRender: (h) => {
+          captured = h;
+        },
+      })
+    );
     assert.ok(captured, 'probe must render');
     assert.deepStrictEqual(captured.viewState, {
       longitude: INITIAL_VIEW_STATE.longitude,
@@ -122,7 +146,14 @@ describe('useMapViewportState (Slice 1, Stage 1 commit 10)', () => {
 
   it('exposes all 26 members: 13 state slots + 13 setter functions', () => {
     let captured: ReturnType<typeof useMapViewportState> | null = null;
-    renderToStaticMarkup(React.createElement(Probe, { seed: SEED, onRender: (h) => { captured = h; } }));
+    renderToStaticMarkup(
+      React.createElement(Probe, {
+        seed: SEED,
+        onRender: (h) => {
+          captured = h;
+        },
+      })
+    );
     assert.ok(captured, 'probe must render');
     for (const key of Object.keys(EXPECTED_INITIAL)) {
       assert.ok(key in captured, `missing state slot: ${key}`);
@@ -142,11 +173,7 @@ describe('useMapViewportState (Slice 1, Stage 1 commit 10)', () => {
       const Harness = () => {
         const hook = useMapViewportState(SEED);
         renders.push(hook);
-        return React.createElement(
-          'button',
-          { onClick: () => hook.setMapTheme('muted') },
-          'theme'
-        );
+        return React.createElement('button', { onClick: () => hook.setMapTheme('muted') }, 'theme');
       };
 
       await mount(React.createElement(Harness));
@@ -162,7 +189,11 @@ describe('useMapViewportState (Slice 1, Stage 1 commit 10)', () => {
         renders[renders.length - 1].setViewState,
         'setter identity must stay stable across renders'
       );
-      assert.deepStrictEqual(last.viewState, EXPECTED_INITIAL.viewState, 'untouched slots keep defaults');
+      assert.deepStrictEqual(
+        last.viewState,
+        EXPECTED_INITIAL.viewState,
+        'untouched slots keep defaults'
+      );
       assert.strictEqual(last.selectedLayerId, null, 'untouched slots keep defaults');
     });
   });

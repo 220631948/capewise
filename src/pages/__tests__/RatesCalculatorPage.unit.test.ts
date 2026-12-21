@@ -17,10 +17,7 @@ import { JSDOM } from 'jsdom';
 import { RatesCalculatorPage } from '@/pages/RatesCalculatorPage';
 import { PaiaPage } from '@/pages/PaiaPage';
 import { TermsPage } from '@/pages/TermsPage';
-import {
-  RatesCalculatorPanel,
-  deriveRatesUiState,
-} from '@/components/rates/RatesCalculatorPanel';
+import { RatesCalculatorPanel, deriveRatesUiState } from '@/components/rates/RatesCalculatorPanel';
 
 describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
   it('renders RatesCalculatorPage, PaiaPage, and TermsPage via SSR without throwing', () => {
@@ -60,16 +57,116 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
 
     const observed = new Set<string>();
     const samples = [
-      deriveRatesUiState({ isLoading: true, isOffline: false, isSlow: false, isRetrying: false, hasError: false, isForbidden: false, isEmpty: false, isUnauthorizedSave: false, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: false, isSlow: false, isRetrying: false, hasError: false, isForbidden: false, isEmpty: false, isUnauthorizedSave: false, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: false, isSlow: false, isRetrying: false, hasError: false, isForbidden: false, isEmpty: true, isUnauthorizedSave: false, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: false, isSlow: false, isRetrying: false, hasError: true, isForbidden: false, isEmpty: false, isUnauthorizedSave: false, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: false, isSlow: false, isRetrying: false, hasError: false, isForbidden: false, isEmpty: false, isUnauthorizedSave: true, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: false, isSlow: false, isRetrying: false, hasError: false, isForbidden: true, isEmpty: false, isUnauthorizedSave: false, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: true, isSlow: false, isRetrying: false, hasError: false, isForbidden: false, isEmpty: false, isUnauthorizedSave: false, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: false, isSlow: true, isRetrying: false, hasError: false, isForbidden: false, isEmpty: false, isUnauthorizedSave: false, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: false, isSlow: false, isRetrying: true, hasError: false, isForbidden: false, isEmpty: false, isUnauthorizedSave: false, isPartialUtilities: false }),
-      deriveRatesUiState({ isLoading: false, isOffline: false, isSlow: false, isRetrying: false, hasError: false, isForbidden: false, isEmpty: false, isUnauthorizedSave: false, isPartialUtilities: true }),
+      deriveRatesUiState({
+        isLoading: true,
+        isOffline: false,
+        isSlow: false,
+        isRetrying: false,
+        hasError: false,
+        isForbidden: false,
+        isEmpty: false,
+        isUnauthorizedSave: false,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: false,
+        isSlow: false,
+        isRetrying: false,
+        hasError: false,
+        isForbidden: false,
+        isEmpty: false,
+        isUnauthorizedSave: false,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: false,
+        isSlow: false,
+        isRetrying: false,
+        hasError: false,
+        isForbidden: false,
+        isEmpty: true,
+        isUnauthorizedSave: false,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: false,
+        isSlow: false,
+        isRetrying: false,
+        hasError: true,
+        isForbidden: false,
+        isEmpty: false,
+        isUnauthorizedSave: false,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: false,
+        isSlow: false,
+        isRetrying: false,
+        hasError: false,
+        isForbidden: false,
+        isEmpty: false,
+        isUnauthorizedSave: true,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: false,
+        isSlow: false,
+        isRetrying: false,
+        hasError: false,
+        isForbidden: true,
+        isEmpty: false,
+        isUnauthorizedSave: false,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: true,
+        isSlow: false,
+        isRetrying: false,
+        hasError: false,
+        isForbidden: false,
+        isEmpty: false,
+        isUnauthorizedSave: false,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: false,
+        isSlow: true,
+        isRetrying: false,
+        hasError: false,
+        isForbidden: false,
+        isEmpty: false,
+        isUnauthorizedSave: false,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: false,
+        isSlow: false,
+        isRetrying: true,
+        hasError: false,
+        isForbidden: false,
+        isEmpty: false,
+        isUnauthorizedSave: false,
+        isPartialUtilities: false,
+      }),
+      deriveRatesUiState({
+        isLoading: false,
+        isOffline: false,
+        isSlow: false,
+        isRetrying: false,
+        hasError: false,
+        isForbidden: false,
+        isEmpty: false,
+        isUnauthorizedSave: false,
+        isPartialUtilities: true,
+      }),
     ];
 
     for (const s of samples) {
@@ -108,11 +205,16 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
         );
       });
 
-      const input = container.querySelector('input[type="number"], input[inputmode="decimal"]') as HTMLInputElement;
+      const input = container.querySelector(
+        'input[type="number"], input[inputmode="decimal"]'
+      ) as HTMLInputElement;
       assert.ok(input, 'Market valuation input must render');
 
       const setNativeValue = (el: HTMLInputElement, value: string) => {
-        const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')?.set;
+        const setter = Object.getOwnPropertyDescriptor(
+          dom.window.HTMLInputElement.prototype,
+          'value'
+        )?.set;
         setter?.call(el, value);
         el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
       };

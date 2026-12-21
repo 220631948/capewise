@@ -54,18 +54,8 @@
  *   - Zero-cost (cents): read-only public FeatureServer query.
  * ============================================================
  */
-import type {
-  AgentToolContext,
-  CapeWiseTool,
-  EvidenceItem,
-  LngLat,
-  ToolResult,
-} from '../types';
-import {
-  COCT_FEATURE_ENDPOINTS,
-  queryFeatureServer,
-  assertValidCenter,
-} from './arcGisQuery';
+import type { AgentToolContext, CapeWiseTool, EvidenceItem, LngLat, ToolResult } from '../types';
+import { COCT_FEATURE_ENDPOINTS, queryFeatureServer, assertValidCenter } from './arcGisQuery';
 
 export interface CctComparablesInput {
   center: LngLat;
@@ -106,10 +96,7 @@ function makeComparableEvidence(
   };
 }
 
-function normalizeComparable(
-  feature: unknown,
-  center: LngLat
-): CctComparableRecord {
+function normalizeComparable(feature: unknown, center: LngLat): CctComparableRecord {
   const f = feature as Record<string, unknown> | null;
   if (!f) {
     return {
@@ -125,7 +112,7 @@ function normalizeComparable(
   }
   const props = (f.properties as Record<string, unknown> | undefined) ?? {};
   const geometry = (f.geometry as Record<string, unknown> | undefined) ?? {};
-  const coords = (geometry.coordinates as [number, number] | undefined);
+  const coords = geometry.coordinates as [number, number] | undefined;
   let distanceMeters: number | null = null;
   if (coords && coords.length === 2) {
     const dLng = coords[0] - center[0];
@@ -140,18 +127,15 @@ function normalizeComparable(
     zoningDescription: (props.LU_LGL_STS_DSCR as string | undefined) ?? null,
     address:
       ((props.STR_NAME as string | undefined) ?? '') +
-      ((props.ADR_NO as string | undefined)
-        ? ` ${props.ADR_NO}${props.ADR_NO_SFX ?? ''}`
-        : '') || null,
+        ((props.ADR_NO as string | undefined) ? ` ${props.ADR_NO}${props.ADR_NO_SFX ?? ''}` : '') ||
+      null,
     suburb: (props.OFC_SBRB_NAME as string | undefined) ?? null,
     ward: (props.WARD_NAME as string | undefined) ?? null,
     distanceMeters,
   };
 }
 
-export function createCctComparablesTool(
-  fetcher: typeof fetch
-): CapeWiseTool<CctComparablesInput> {
+export function createCctComparablesTool(fetcher: typeof fetch): CapeWiseTool<CctComparablesInput> {
   return {
     name: 'cct_comparables',
     description:
@@ -204,9 +188,7 @@ export function createCctComparablesTool(
         units: 'meters',
       });
       if (!buffered) {
-        throw new Error(
-          `buffer returned null for center ${JSON.stringify(input.center)}`
-        );
+        throw new Error(`buffer returned null for center ${JSON.stringify(input.center)}`);
       }
 
       const fc = await queryFeatureServer(
@@ -253,8 +235,7 @@ export function createCctComparablesTool(
               radiusMeters,
               comparables,
               count: comparables.length,
-              note:
-                'Comparables are nearby parcels from the CoCT Property FeatureServer. They are spatial neighbours, not verified sales or market-value assessments.',
+              note: 'Comparables are nearby parcels from the CoCT Property FeatureServer. They are spatial neighbours, not verified sales or market-value assessments.',
             },
           },
           {

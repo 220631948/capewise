@@ -143,14 +143,29 @@ function statusOf(path: string, method = 'GET'): Promise<number> {
   });
 }
 
-function requestOf(path: string, options: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; contentType: string; body: string }> {
+function requestOf(
+  path: string,
+  options: { method?: string; body?: string; headers?: Record<string, string> } = {}
+): Promise<{ status: number; contentType: string; body: string }> {
   return new Promise((resolve, reject) => {
-    const req = http.request(`${base}${path}`, { method: options.method ?? 'GET', timeout: 20000, headers: options.headers }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => { body += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, contentType: res.headers['content-type'] ?? '', body }));
-    });
+    const req = http.request(
+      `${base}${path}`,
+      { method: options.method ?? 'GET', timeout: 20000, headers: options.headers },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += chunk;
+        });
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            contentType: res.headers['content-type'] ?? '',
+            body,
+          })
+        );
+      }
+    );
     req.on('error', reject);
     req.on('timeout', () => req.destroy(new Error(`timeout: ${path}`)));
     if (options.body !== undefined) req.write(options.body);
@@ -171,7 +186,9 @@ async function waitForHealth(timeoutMs = 90000): Promise<void> {
     }
     await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error(`server did not become healthy (last: ${last})\n--- child output ---\n${collected}`);
+  throw new Error(
+    `server did not become healthy (last: ${last})\n--- child output ---\n${collected}`
+  );
 }
 
 async function stopServer(): Promise<void> {
@@ -210,8 +227,12 @@ async function startServer(timeoutMs = 90000): Promise<void> {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
-  child.stdout?.on('data', (d) => { collected += d.toString(); });
-  child.stderr?.on('data', (d) => { collected += d.toString(); });
+  child.stdout?.on('data', (d) => {
+    collected += d.toString();
+  });
+  child.stderr?.on('data', (d) => {
+    collected += d.toString();
+  });
   await waitForHealth(timeoutMs);
 }
 
@@ -249,14 +270,22 @@ test('public routes are reachable without a bearer token', { timeout: 180000 }, 
       results[path] = `unreachable: ${(err as Error).message}`;
     }
   }
-  assert.deepEqual(gated, [], `public routes answered an auth failure (no global auth middleware may gate unlisted paths): ${JSON.stringify(results)}`);
+  assert.deepEqual(
+    gated,
+    [],
+    `public routes answered an auth failure (no global auth middleware may gate unlisted paths): ${JSON.stringify(results)}`
+  );
 });
 
 test('private routes fail closed with 401 when unauthenticated', { timeout: 120000 }, async () => {
   await ensureServer();
   for (const path of PRIVATE_FAIL_CLOSED) {
     const status = await statusOf(path);
-    assert.equal(status, 401, `${path} must reject an unauthenticated request, got ${status}\n--- child output ---\n${collected}`);
+    assert.equal(
+      status,
+      401,
+      `${path} must reject an unauthenticated request, got ${status}\n--- child output ---\n${collected}`
+    );
   }
 });
 
@@ -266,9 +295,17 @@ test('POST on a private route also fails closed, not just GET', { timeout: 12000
   // NOT in PRIVATE_FAIL_CLOSED: a GET to it does not match a route, and the
   // unauthenticated 401 seen on unmatched /api paths would satisfy the assertion
   // without requireAuth on the route ever running.
-  for (const path of ['/api/db/field-observations/REACHABILITY-TEST', '/api/db/sync-user', '/api/admin/audit-log']) {
+  for (const path of [
+    '/api/db/field-observations/REACHABILITY-TEST',
+    '/api/db/sync-user',
+    '/api/admin/audit-log',
+  ]) {
     const status = await statusOf(path, 'POST');
-    assert.equal(status, 401, `unauthenticated POST ${path} must not reach the write path, got ${status}`);
+    assert.equal(
+      status,
+      401,
+      `unauthenticated POST ${path} must not reach the write path, got ${status}`
+    );
   }
 });
 
@@ -282,9 +319,17 @@ test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60
   for (const path of ['/api/reachability-probe-does-not-exist', '/api']) {
     const res = await requestOf(path);
     assert.equal(res.status, 404, `${path} must 404, got ${res.status}`);
-    assert.match(res.contentType, /application\/json/, `${path} must answer JSON, got ${res.contentType}`);
+    assert.match(
+      res.contentType,
+      /application\/json/,
+      `${path} must answer JSON, got ${res.contentType}`
+    );
     const payload = JSON.parse(res.body) as { error?: string };
-    assert.equal(payload.error, 'not_found', `${path} must carry a not_found code, got ${JSON.stringify(payload)}`);
+    assert.equal(
+      payload.error,
+      'not_found',
+      `${path} must carry a not_found code, got ${JSON.stringify(payload)}`
+    );
   }
 });
 
@@ -292,16 +337,24 @@ test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60
  * A malformed body is a caller error. Reporting it as "Internal server error"
  * sent clients hunting a server fault for their own bad JSON.
  */
-test('a malformed JSON body returns 400 invalid_json, not a server error', { timeout: 60000 }, async () => {
-  const res = await requestOf('/api/places/nearbySearch', {
-    method: 'POST',
-    body: '{not json',
-    headers: { 'Content-Type': 'application/json', 'x-places-fixture': 'true' },
-  });
-  assert.equal(res.status, 400, `malformed body must be 400, got ${res.status}`);
-  const payload = JSON.parse(res.body) as { error?: string };
-  assert.equal(payload.error, 'invalid_json', `malformed body must be invalid_json, got ${JSON.stringify(payload)}`);
-});
+test(
+  'a malformed JSON body returns 400 invalid_json, not a server error',
+  { timeout: 60000 },
+  async () => {
+    const res = await requestOf('/api/places/nearbySearch', {
+      method: 'POST',
+      body: '{not json',
+      headers: { 'Content-Type': 'application/json', 'x-places-fixture': 'true' },
+    });
+    assert.equal(res.status, 400, `malformed body must be 400, got ${res.status}`);
+    const payload = JSON.parse(res.body) as { error?: string };
+    assert.equal(
+      payload.error,
+      'invalid_json',
+      `malformed body must be invalid_json, got ${JSON.stringify(payload)}`
+    );
+  }
+);
 
 /**
  * Positive control for the previous check: without the body-parser branch the
@@ -309,9 +362,21 @@ test('a malformed JSON body returns 400 invalid_json, not a server error', { tim
  */
 test('POSITIVE CONTROL: the body-parser classifier drives that label', async () => {
   const { isBodyParserError } = await import('../src/server/http/sendSafeError.ts');
-  assert.equal(isBodyParserError({ type: 'entity.parse.failed' }), true, 'a parse failure must be recognised as a body-parser error');
-  assert.equal(isBodyParserError({ type: 'entity.verify.failed' }), true, 'a verify failure must be recognised as a body-parser error');
-  assert.equal(isBodyParserError({ status: 400 }), false, 'an ordinary status-only error must not be mistaken for a body-parser error');
+  assert.equal(
+    isBodyParserError({ type: 'entity.parse.failed' }),
+    true,
+    'a parse failure must be recognised as a body-parser error'
+  );
+  assert.equal(
+    isBodyParserError({ type: 'entity.verify.failed' }),
+    true,
+    'a verify failure must be recognised as a body-parser error'
+  );
+  assert.equal(
+    isBodyParserError({ status: 400 }),
+    false,
+    'an ordinary status-only error must not be mistaken for a body-parser error'
+  );
 });
 
 /**
@@ -347,7 +412,10 @@ test('POSITIVE CONTROL: a pathless requireAuth mount IS detected by this check',
   const port = (srv.address() as { port: number }).port;
   const get = (path: string) =>
     new Promise<number>((resolve, reject) => {
-      const r = http.request(`http://127.0.0.1:${port}${path}`, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)); });
+      const r = http.request(`http://127.0.0.1:${port}${path}`, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode ?? 0));
+      });
       r.on('error', reject);
       r.end();
     });
@@ -356,7 +424,11 @@ test('POSITIVE CONTROL: a pathless requireAuth mount IS detected by this check',
     const status = await get('/api/public');
     // Same predicate the real test uses, applied to the mutant app.
     const flagged = status === 401 || status === 403;
-    assert.equal(flagged, true, 'the mutant must actually gate the public route, otherwise this control proves nothing');
+    assert.equal(
+      flagged,
+      true,
+      'the mutant must actually gate the public route, otherwise this control proves nothing'
+    );
   } finally {
     srv.close();
   }

@@ -94,7 +94,12 @@ export interface McpActorContext {
  * are valid finite numbers, and strictly rejects Null-Island [0,0].
  */
 export function assertValidCoordinates(lon: unknown, lat: unknown): [number, number] {
-  if (typeof lon !== 'number' || typeof lat !== 'number' || !Number.isFinite(lon) || !Number.isFinite(lat)) {
+  if (
+    typeof lon !== 'number' ||
+    typeof lat !== 'number' ||
+    !Number.isFinite(lon) ||
+    !Number.isFinite(lat)
+  ) {
     throw new McpError(
       ErrorCode.InvalidParams,
       `SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`
@@ -145,7 +150,9 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       query: z
         .string()
         .min(1)
-        .describe("Erf number (e.g. '1029'), street address (e.g. '5 Retreat Road'), or suburb (e.g. 'Cafda Village', 'Retreat')"),
+        .describe(
+          "Erf number (e.g. '1029'), street address (e.g. '5 Retreat Road'), or suburb (e.g. 'Cafda Village', 'Retreat')"
+        ),
       limit: z
         .number()
         .int()
@@ -180,9 +187,11 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       }> = [];
 
       for (const p of CADASTRE_PARCELS_STORE) {
-        const erfHit = p.erfNumber.toLowerCase() === norm || p.erfNumber.toLowerCase().includes(norm);
+        const erfHit =
+          p.erfNumber.toLowerCase() === norm || p.erfNumber.toLowerCase().includes(norm);
         const addrHit = p.address.toLowerCase().includes(norm);
-        const subHit = p.suburb.toLowerCase().includes(norm) || norm.includes(p.suburb.toLowerCase());
+        const subHit =
+          p.suburb.toLowerCase().includes(norm) || norm.includes(p.suburb.toLowerCase());
         const allotHit = p.allotmentArea ? p.allotmentArea.toLowerCase().includes(norm) : false;
 
         if (erfHit || addrHit || subHit || allotHit) {
@@ -217,12 +226,14 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
                   ? f.geometry.coordinates[0][0]
                   : [18.472, -34.058];
               const zoning = props.ZONING ? String(props.ZONING) : null;
-              const extent = typeof props.Shape__Area === 'number' && props.Shape__Area > 0
-                ? Number(props.Shape__Area)
-                : null;
-              const valuation = typeof props.VALUATION === 'number' && props.VALUATION > 0
-                ? Number(props.VALUATION)
-                : null;
+              const extent =
+                typeof props.Shape__Area === 'number' && props.Shape__Area > 0
+                  ? Number(props.Shape__Area)
+                  : null;
+              const valuation =
+                typeof props.VALUATION === 'number' && props.VALUATION > 0
+                  ? Number(props.VALUATION)
+                  : null;
 
               matches.push({
                 id: String(props.OBJECTID || f.id || 'cct-remote'),
@@ -279,7 +290,10 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
     'Full spatial context dossier (weather, NASA FIRMS fire WUI, USGS seismic, OSM transit, Sentinel-2 NDVI, CoCT municipal rates).',
     {
       erfNumber: z.string().optional().describe("Cape Town erf number (e.g., '1029')"),
-      address: z.string().optional().describe("Street address of the property (e.g., '5 Retreat Road, Cafda Village')"),
+      address: z
+        .string()
+        .optional()
+        .describe("Street address of the property (e.g., '5 Retreat Road, Cafda Village')"),
       coordinates: z
         .tuple([z.number(), z.number()])
         .optional()
@@ -358,7 +372,9 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       zoningCode: z
         .string()
         .min(1)
-        .describe("City of Cape Town DMS zoning code (e.g. 'SR1', 'SR2', 'GR1', 'GR2', 'GB1', 'GB7', 'MU2', 'GI1')"),
+        .describe(
+          "City of Cape Town DMS zoning code (e.g. 'SR1', 'SR2', 'GR1', 'GR2', 'GB1', 'GB7', 'MU2', 'GI1')"
+        ),
       parcelAreaM2: z
         .number()
         .positive()
@@ -379,7 +395,10 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         assertValidCoordinates(coordinates[0], coordinates[1]);
       }
       if (!Number.isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
-        throw new McpError(ErrorCode.InvalidParams, `SpatialBoundaryFailure: Invalid parcelAreaM2: ${parcelAreaM2}`);
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `SpatialBoundaryFailure: Invalid parcelAreaM2: ${parcelAreaM2}`
+        );
       }
 
       try {
@@ -393,7 +412,10 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           ...bulk,
           erfNumber: erfNumber || (parcelAreaM2 === 540 ? '1029' : undefined),
           fillExtrusion: {
-            heightMeters: heightOption === 'roof' ? bulk.maxPermissibleHeightRoofMeters : bulk.maxPermissibleHeightMeters,
+            heightMeters:
+              heightOption === 'roof'
+                ? bulk.maxPermissibleHeightRoofMeters
+                : bulk.maxPermissibleHeightMeters,
             baseHeightMeters: 0,
             color: '#0e98d9',
             opacity: 0.45,
@@ -406,7 +428,11 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, zoningEnvelope: envelopeData }, null, 2),
+              text: JSON.stringify(
+                { success: true, actor: actorLabel, zoningEnvelope: envelopeData },
+                null,
+                2
+              ),
             },
           ],
         };
@@ -436,7 +462,10 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         .optional()
         .default('SR1')
         .describe("Property zoning classification code (e.g. 'SR1', 'GB1', 'GR2')"),
-      propertyType: z.enum(['residential', 'commercial']).optional().describe('Explicit property type override'),
+      propertyType: z
+        .enum(['residential', 'commercial'])
+        .optional()
+        .describe('Explicit property type override'),
       pensionerRebate: z
         .boolean()
         .optional()
@@ -448,14 +477,27 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         .default('2025')
         .describe("Municipal fiscal year ('2024', '2025', '2026')"),
     },
-    async ({ marketValueZar, zoningCode = 'SR1', propertyType, pensionerRebate = false, fiscalYear = '2025' }) => {
+    async ({
+      marketValueZar,
+      zoningCode = 'SR1',
+      propertyType,
+      pensionerRebate = false,
+      fiscalYear = '2025',
+    }) => {
       if (!Number.isFinite(marketValueZar) || marketValueZar < 0) {
-        throw new McpError(ErrorCode.InvalidParams, `Invalid marketValueZar: must be a non-negative finite number.`);
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `Invalid marketValueZar: must be a non-negative finite number.`
+        );
       }
 
       const effectiveZoning =
         propertyType === 'commercial' ? 'GB1' : propertyType === 'residential' ? 'SR1' : zoningCode;
-      const rates = SpatialComputationService.computeValuationMatrix(marketValueZar, effectiveZoning, fiscalYear);
+      const rates = SpatialComputationService.computeValuationMatrix(
+        marketValueZar,
+        effectiveZoning,
+        fiscalYear
+      );
 
       let finalMonthlyRates = rates.monthlyPropertyRatesZar;
       let pensionerRebateZar = 0;
@@ -465,7 +507,10 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       }
 
       const totalEstimate =
-        finalMonthlyRates + rates.monthlyWaterBaseZar + rates.monthlyElectricityBaseZar + rates.monthlyRefuseBaseZar;
+        finalMonthlyRates +
+        rates.monthlyWaterBaseZar +
+        rates.monthlyElectricityBaseZar +
+        rates.monthlyRefuseBaseZar;
 
       return {
         content: [

@@ -58,23 +58,23 @@ export const SaDeedsSource: RegistryReferenceContract = {
   category: 'authoritative-registry',
   status: 'failed',
   health: 'offline',
-  
+
   mapLibreSource: null,
   mapLibreLayers: [],
-  
+
   license: 'Official Registry',
   attribution: 'Department of Agriculture, Land Reform and Rural Development',
   coverage: 'South Africa',
-  
+
   isRenderable: false,
   isQueryable: true,
-  
+
   userMessages: [
     {
       type: 'error',
-      text: 'Integration offline.'
-    }
-  ]
+      text: 'Integration offline.',
+    },
+  ],
 };
 
 export const Property24Source: CommercialMarketContract = {
@@ -83,21 +83,21 @@ export const Property24Source: CommercialMarketContract = {
   category: 'commercial-market',
   status: 'failed',
   health: 'offline',
-  
+
   mapLibreSource: null,
   mapLibreLayers: [],
-  
+
   license: 'Commercial',
   attribution: 'Property24',
   coverage: 'South Africa',
-  
+
   isRenderable: false,
   isQueryable: true,
-  
+
   userMessages: [
     {
       type: 'error',
-      text: 'Waitlisted commercial API.'
-    }
-  ]
+      text: 'Waitlisted commercial API.',
+    },
+  ],
 };

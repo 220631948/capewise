@@ -84,18 +84,32 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
     if (!parcel) return null;
     const erf = String(parcel.erfNumber ?? '');
     const pid = String(parcel.id ?? '');
-    return deals.find(d => String(d.parcelId) === pid || String(d.parcelId) === erf || String(d.erfNumber) === erf) ?? null;
+    return (
+      deals.find(
+        (d) =>
+          String(d.parcelId) === pid || String(d.parcelId) === erf || String(d.erfNumber) === erf
+      ) ?? null
+    );
   }, [deals, parcel]);
 
   const isDemo = useMemo(() => {
     const id = String(parcel?.id ?? '');
-    return id.startsWith('wcgp-') || id.startsWith('area-code-') || id.startsWith('erf-direct-') || id.startsWith('demo-');
+    return (
+      id.startsWith('wcgp-') ||
+      id.startsWith('area-code-') ||
+      id.startsWith('erf-direct-') ||
+      id.startsWith('demo-')
+    );
   }, [parcel]);
 
   const handleSave = async () => {
     if (!parcel) return;
     if (!draft.trim()) {
-      toast({ title: 'Nothing to save', description: 'Enter a note before saving.', variant: 'default' });
+      toast({
+        title: 'Nothing to save',
+        description: 'Enter a note before saving.',
+        variant: 'default',
+      });
       return;
     }
     setSaving(true);
@@ -134,14 +148,26 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
 
   if (!parcel) {
     return (
-      <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900', className)}>
+      <div
+        className={cn(
+          'rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900',
+          className
+        )}
+      >
         <p className="text-sm text-surface-500">No parcel selected.</p>
       </div>
     );
   }
 
   return (
-    <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-3', className)} role="region" aria-label="Parcel notes and activity">
+    <div
+      className={cn(
+        'rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-3',
+        className
+      )}
+      role="region"
+      aria-label="Parcel notes and activity"
+    >
       <div className="flex items-center justify-between">
         <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-200">
           <MessageSquare className="h-3.5 w-3.5 text-primary-600" aria-hidden />
@@ -155,7 +181,10 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
         {relatedDeal ? (
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-300">
             <Activity className="h-3 w-3" aria-hidden />
-            {relatedDeal.activityCount ?? 0} notes · {relatedDeal.lastActivity ? new Date(String(relatedDeal.lastActivity)).toLocaleDateString() : 'no activity'}
+            {relatedDeal.activityCount ?? 0} notes ·{' '}
+            {relatedDeal.lastActivity
+              ? new Date(String(relatedDeal.lastActivity)).toLocaleDateString()
+              : 'no activity'}
           </span>
         ) : (
           <span className="text-[11px] text-surface-500">No linked deal — saves as annotation</span>
@@ -164,27 +193,42 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
 
       {relatedDeal?.notes && (
         <div className="max-h-[120px] overflow-auto rounded-lg border border-surface-200 bg-surface-50 p-2.5 dark:border-surface-700 dark:bg-surface-800/40">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-surface-500">Linked deal notes</p>
-          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-surface-700 dark:text-surface-300">{String(relatedDeal.notes).slice(0, 800)}</p>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-surface-500">
+            Linked deal notes
+          </p>
+          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-surface-700 dark:text-surface-300">
+            {String(relatedDeal.notes).slice(0, 800)}
+          </p>
         </div>
       )}
 
-      <label htmlFor="parcel-notes-textarea" className="block text-xs font-semibold text-surface-700 dark:text-surface-300">
+      <label
+        htmlFor="parcel-notes-textarea"
+        className="block text-xs font-semibold text-surface-700 dark:text-surface-300"
+      >
         Next action / analyst note
       </label>
       <Textarea
         id="parcel-notes-textarea"
         value={draft}
-        onChange={e => setDraft(e.target.value)}
-        placeholder={relatedDeal ? `Add note to ${relatedDeal.projectName}… (e.g. “Site visit booked 2026-09-10, confirm zoning compliance, run CoCT rates audit” )` : 'Add parcel note… (will persist as annotation until a deal is created)'}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder={
+          relatedDeal
+            ? `Add note to ${relatedDeal.projectName}… (e.g. “Site visit booked 2026-09-10, confirm zoning compliance, run CoCT rates audit” )`
+            : 'Add parcel note… (will persist as annotation until a deal is created)'
+        }
         className="min-h-[88px] bg-surface-50 border-surface-200 text-surface-900 placeholder:text-surface-400 dark:bg-surface-900 dark:border-surface-700 dark:text-surface-100 min-h-[44px]"
         aria-label="Parcel next-action notes"
       />
 
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] text-surface-500">
-          Persists via <span className="font-mono font-semibold text-surface-700 dark:text-surface-300">useDeals.updateDeal</span> when linked, else{' '}
-          <span className="font-mono font-semibold">useAnnotations</span>. TenantId carried by hook.
+          Persists via{' '}
+          <span className="font-mono font-semibold text-surface-700 dark:text-surface-300">
+            useDeals.updateDeal
+          </span>{' '}
+          when linked, else <span className="font-mono font-semibold">useAnnotations</span>.
+          TenantId carried by hook.
         </p>
         <Button
           type="button"
@@ -192,7 +236,17 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
           disabled={saving || !draft.trim()}
           className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs inline-flex items-center gap-1.5"
         >
-          {saving ? 'Saving…' : saved ? <><Check className="h-3.5 w-3.5" aria-hidden /> Saved</> : <><Save className="h-3.5 w-3.5" aria-hidden /> Save note</>}
+          {saving ? (
+            'Saving…'
+          ) : saved ? (
+            <>
+              <Check className="h-3.5 w-3.5" aria-hidden /> Saved
+            </>
+          ) : (
+            <>
+              <Save className="h-3.5 w-3.5" aria-hidden /> Save note
+            </>
+          )}
         </Button>
       </div>
 
@@ -204,7 +258,8 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
       )}
 
       <p className="text-[11px] leading-relaxed text-surface-500">
-        Activity count increments on each save. Last activity timestamp is ISO. Export via MAP→TABLE→DETAIL→DEAL→EXPORT reflects persisted notes.
+        Activity count increments on each save. Last activity timestamp is ISO. Export via
+        MAP→TABLE→DETAIL→DEAL→EXPORT reflects persisted notes.
       </p>
     </div>
   );

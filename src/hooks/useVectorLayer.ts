@@ -263,9 +263,9 @@ export function getVectorLayerById(id: string): VectorLayerConfig | undefined {
   return (
     getCanonicalVectorConfig(canonical) ??
     getCanonicalVectorConfig(id) ??
-    VECTOR_LAYERS.find(l => l.id === canonical) ??
-    VECTOR_LAYERS.find(l => l.id === id) ??
-    FALLBACK_VECTOR_LAYERS.find(l => l.id === id)
+    VECTOR_LAYERS.find((l) => l.id === canonical) ??
+    VECTOR_LAYERS.find((l) => l.id === id) ??
+    FALLBACK_VECTOR_LAYERS.find((l) => l.id === id)
   );
 }
 
@@ -296,43 +296,47 @@ function applyVerifiedOverrides(
       verifiedAt: override ? new Date().toISOString() : null,
       recordId: fId,
       geometryType: f.geometry?.type || 'Unknown',
-      displayMode: f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon' ? 'derived-display-point' : 'source-geometry',
+      displayMode:
+        f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon'
+          ? 'derived-display-point'
+          : 'source-geometry',
       verificationStatus: override ? 'verified-source-record' : 'live-open-context-layer',
-      verificationNotes: "Fetched directly from a verified City of Cape Town / WCGP source."
+      verificationNotes: 'Fetched directly from a verified City of Cape Town / WCGP source.',
     };
-    
+
     if (osint.displayMode === 'derived-display-point') {
-        osint.verificationStatus = 'derived-from-verified-geometry';
-        osint.verificationNotes = 'Display point derived from verified parcel geometry for public map performance.';
+      osint.verificationStatus = 'derived-from-verified-geometry';
+      osint.verificationNotes =
+        'Display point derived from verified parcel geometry for public map performance.';
     } else {
-        osint.verificationStatus = override ? 'verified-source-record' : 'verified-source-record';
+      osint.verificationStatus = override ? 'verified-source-record' : 'verified-source-record';
     }
 
     if (override && f.geometry?.type === 'Point') {
       extraFeatures.push({
-          type: 'Feature',
-          id: `line-${fId}`,
-          geometry: {
-            type: 'LineString',
-            coordinates: [override.originalCoords, override.newCoords]
-          },
-          properties: { isOverrideLine: true }
+        type: 'Feature',
+        id: `line-${fId}`,
+        geometry: {
+          type: 'LineString',
+          coordinates: [override.originalCoords, override.newCoords],
+        },
+        properties: { isOverrideLine: true },
       });
       extraFeatures.push({
-          type: 'Feature',
-          id: `ghost-${fId}`,
-          geometry: {
-            type: 'Point',
-            coordinates: override.originalCoords
-          },
-          properties: { isGhostPoint: true }
+        type: 'Feature',
+        id: `ghost-${fId}`,
+        geometry: {
+          type: 'Point',
+          coordinates: override.originalCoords,
+        },
+        properties: { isGhostPoint: true },
       });
 
       return {
         ...f,
         geometry: {
           ...f.geometry,
-          coordinates: override.newCoords
+          coordinates: override.newCoords,
         },
         properties: {
           ...f.properties,
@@ -340,25 +344,25 @@ function applyVerifiedOverrides(
           verifiedReason: override.reason,
           verifiedBy: override.verifiedBy,
           _osint: JSON.stringify({
-              ...osint,
-              verificationNotes: `Coordinate override by analyst: ${override.reason}`
-          })
-        }
+            ...osint,
+            verificationNotes: `Coordinate override by analyst: ${override.reason}`,
+          }),
+        },
       };
     }
-    
+
     return {
-       ...f,
-       properties: {
-          ...f.properties,
-          _osint: JSON.stringify(osint)
-       }
+      ...f,
+      properties: {
+        ...f.properties,
+        _osint: JSON.stringify(osint),
+      },
     };
   });
 
   return {
     ...featureCollection,
-    features: [...mergedFeatures, ...extraFeatures]
+    features: [...mergedFeatures, ...extraFeatures],
   };
 }
 
@@ -375,7 +379,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { verifiedLocations, loading: verifying } = useVerifiedLocations();
-  
+
   const mapContext = useMap();
   const map = mapContext.current || Object.values(mapContext)[0];
   const isMountedRef = useRef<boolean>(true);
@@ -393,150 +397,229 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     if (isMountedRef.current) fn();
   }, []);
 
-  const loadData = useCallback(async (force = false, isRetry = false) => {
-    if (!isActive || !layerConfig || !map) return;
+  const loadData = useCallback(
+    async (force = false, isRetry = false) => {
+      if (!isActive || !layerConfig || !map) return;
 
+      // Circuit breaker: skip network calls if layer is temporarily tripped due to upstream outage
+      if (!force && Date.now() < circuitBreakerUntilRef.current) {
+        return;
+      }
 
-    // Circuit breaker: skip network calls if layer is temporarily tripped due to upstream outage
-    if (!force && Date.now() < circuitBreakerUntilRef.current) {
-      return;
-    }
+      const maplibreMap = map.getMap();
+      // Layers without a URL (e.g. client-derived suburb boundaries) have nothing to fetch.
+      if (!layerConfig.url) {
+        safeSetState(() => {
+          setData({ type: 'FeatureCollection', features: [] });
+          setError(null);
+          setLoading(false);
+        });
+        dispatchLayerStatus({
+          id: layerConfig.id,
+          loading: false,
+          error: null,
+          loaded: 0,
+          total: 0,
+        });
+        return;
+      }
+      if (layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom) {
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort();
+        }
+        inFlightRef.current = false;
+        safeSetState(() => setLoading(false));
+        dispatchLayerStatus({
+          id: layerConfig.id,
+          loading: false,
+          error: null,
+          loaded: 0,
+          total: null,
+          zoomGated: true,
+          minzoom: layerConfig.minzoom,
+        });
+        return;
+      }
 
-    const maplibreMap = map.getMap();
-    // Layers without a URL (e.g. client-derived suburb boundaries) have nothing to fetch.
-    if (!layerConfig.url) {
-      safeSetState(() => {
-        setData({ type: 'FeatureCollection', features: [] });
-        setError(null);
-        setLoading(false);
-      });
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: 0 });
-      return;
-    }
-    if (layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom) {
+      const bbox = getViewportBBox(map as MapRef);
+      const bboxKey = bbox ? bbox.map((n) => n.toFixed(3)).join(',') : 'all';
+
+      // Reset retry attempts and circuit breaker on fresh forced reload or new bounding box (never on auto-retry)
+      if (!isRetry && (force || prevBBoxKey.current !== bboxKey)) {
+        if (force) {
+          circuitBreakerUntilRef.current = 0;
+        }
+        retryAttemptsRef.current = 0;
+      }
+
+      if (!force && prevBBoxKey.current === bboxKey && inFlightRef.current) {
+        return;
+      }
+
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
-      inFlightRef.current = false;
-      safeSetState(() => setLoading(false));
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null, zoomGated: true, minzoom: layerConfig.minzoom });
-      return;
-    }
+      const abortController = new AbortController();
+      abortControllerRef.current = abortController;
+      prevBBoxKey.current = bboxKey;
+      inFlightRef.current = true;
 
-    const bbox = getViewportBBox(map as MapRef);
-    const bboxKey = bbox ? bbox.map(n => n.toFixed(3)).join(',') : 'all';
-    
-    // Reset retry attempts and circuit breaker on fresh forced reload or new bounding box (never on auto-retry)
-    if (!isRetry && (force || prevBBoxKey.current !== bboxKey)) {
-      if (force) {
-        circuitBreakerUntilRef.current = 0;
-      }
-      retryAttemptsRef.current = 0;
-    }
-
-    if (!force && prevBBoxKey.current === bboxKey && inFlightRef.current) {
-      return;
-    }
-
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const abortController = new AbortController();
-    abortControllerRef.current = abortController;
-    prevBBoxKey.current = bboxKey;
-    inFlightRef.current = true;
-
-    safeSetState(() => setLoading(true));
-    dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded: 0, total: null, zoomGated: false });
-
-    try {
-      let featureCollection: any;
-      let serverTotalCount: number | null = null;
-      if (layerConfig.url.startsWith('/') || layerConfig.url.endsWith('.geojson') || layerConfig.url.endsWith('.json')) {
-        const response = await fetch(layerConfig.url, { signal: abortController.signal });
-        if (!response.ok) {
-          throw new Error(`Failed to load GeoJSON layer: HTTP ${response.status}`);
-        }
-        featureCollection = await response.json();
-      } else {
-        const result = await fetchArcGISLayerAsGeoJSON(
-          layerConfig.url,
-          layerConfig.fields,
-          (loaded, total) => {
-            if (!abortController.signal.aborted) {
-              dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded, total, zoomGated: false });
-            }
-          },
-          bbox,
-          abortController.signal,
-          (batchFeatures) => {
-            if (abortController.signal.aborted) return;
-            const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
-            rawFeaturesRef.current = partialCollection;
-            const merged = applyVerifiedOverrides(partialCollection, verifiedLocationsRef.current, layerConfig);
-            safeSetState(() => setData(merged));
-          }
-        );
-        featureCollection = Array.isArray(result)
-          ? { type: 'FeatureCollection', features: result }
-          : (Array.isArray(result?.features) ? { type: 'FeatureCollection', features: result.features } : (result || { type: 'FeatureCollection', features: [] }));
-        serverTotalCount = result.totalCount ?? null;
-      }
-
-      if (abortController.signal.aborted) {
-        dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null });
-        return;
-      }
-
-      retryAttemptsRef.current = 0;
-      rawFeaturesRef.current = featureCollection;
-      const merged = applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, layerConfig);
-      safeSetState(() => {
-        setData(merged);
-        setError(null);
-        setLoading(false);
+      safeSetState(() => setLoading(true));
+      dispatchLayerStatus({
+        id: layerConfig.id,
+        loading: true,
+        error: null,
+        loaded: 0,
+        total: null,
+        zoomGated: false,
       });
-      inFlightRef.current = false;
-      const featureCount = Array.isArray(merged) ? merged.length : (merged?.features?.length ?? 0);
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: featureCount, total: serverTotalCount ?? featureCount, zoomGated: false });
 
-    } catch (err: any) {
-      if (err.name === 'AbortError' || err.message === 'Aborted' || abortController.signal.aborted) {
-        dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null });
-        return;
-      }
-      inFlightRef.current = false;
-      safeSetState(() => setLoading(false));
-      // Precise outage markers only: a loose '500' substring also matched
-      // numeric ids and URLs, re-running a whole layer load 3x for nothing.
-      const isUpstreamOutage = err instanceof Error && (
-        err.message.includes('EGISViewer unavailable') ||
-        err.message.includes('Token Required')
-      );
-      if (isUpstreamOutage && retryAttemptsRef.current < 3) {
-        retryAttemptsRef.current += 1;
-        const delays = [3000, 6000, 12000];
-        const delay = delays[retryAttemptsRef.current - 1] || 12000;
-        console.warn(`[RETRY] Layer ${layerConfig.id} upstream issue, auto-retrying in ${delay}ms (attempt ${retryAttemptsRef.current}/3)`);
-        if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        timeoutRef.current = setTimeout(() => {
-          loadData(true, true);
-        }, delay);
-      } else if (isUpstreamOutage) {
-        circuitBreakerUntilRef.current = Date.now() + 60_000;
-        console.warn(`Layer unavailable (upstream outage circuit breaker active 60s): ${layerConfig.id}:`, err.message);
-      } else {
-        console.error(`Failed to load layer ${layerConfig.id}:`, err);
-      }
-      safeSetState(() => setError(err instanceof Error ? err.message : String(err)));
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: err instanceof Error ? err.message : String(err), loaded: 0, total: null });
-    } finally {
-      if (!abortController.signal.aborted) {
+      try {
+        let featureCollection: any;
+        let serverTotalCount: number | null = null;
+        if (
+          layerConfig.url.startsWith('/') ||
+          layerConfig.url.endsWith('.geojson') ||
+          layerConfig.url.endsWith('.json')
+        ) {
+          const response = await fetch(layerConfig.url, { signal: abortController.signal });
+          if (!response.ok) {
+            throw new Error(`Failed to load GeoJSON layer: HTTP ${response.status}`);
+          }
+          featureCollection = await response.json();
+        } else {
+          const result = await fetchArcGISLayerAsGeoJSON(
+            layerConfig.url,
+            layerConfig.fields,
+            (loaded, total) => {
+              if (!abortController.signal.aborted) {
+                dispatchLayerStatus({
+                  id: layerConfig.id,
+                  loading: true,
+                  error: null,
+                  loaded,
+                  total,
+                  zoomGated: false,
+                });
+              }
+            },
+            bbox,
+            abortController.signal,
+            (batchFeatures) => {
+              if (abortController.signal.aborted) return;
+              const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
+              rawFeaturesRef.current = partialCollection;
+              const merged = applyVerifiedOverrides(
+                partialCollection,
+                verifiedLocationsRef.current,
+                layerConfig
+              );
+              safeSetState(() => setData(merged));
+            }
+          );
+          featureCollection = Array.isArray(result)
+            ? { type: 'FeatureCollection', features: result }
+            : Array.isArray(result?.features)
+              ? { type: 'FeatureCollection', features: result.features }
+              : result || { type: 'FeatureCollection', features: [] };
+          serverTotalCount = result.totalCount ?? null;
+        }
+
+        if (abortController.signal.aborted) {
+          dispatchLayerStatus({
+            id: layerConfig.id,
+            loading: false,
+            error: null,
+            loaded: 0,
+            total: null,
+          });
+          return;
+        }
+
+        retryAttemptsRef.current = 0;
+        rawFeaturesRef.current = featureCollection;
+        const merged = applyVerifiedOverrides(
+          featureCollection,
+          verifiedLocationsRef.current,
+          layerConfig
+        );
+        safeSetState(() => {
+          setData(merged);
+          setError(null);
+          setLoading(false);
+        });
+        inFlightRef.current = false;
+        const featureCount = Array.isArray(merged)
+          ? merged.length
+          : (merged?.features?.length ?? 0);
+        dispatchLayerStatus({
+          id: layerConfig.id,
+          loading: false,
+          error: null,
+          loaded: featureCount,
+          total: serverTotalCount ?? featureCount,
+          zoomGated: false,
+        });
+      } catch (err: any) {
+        if (
+          err.name === 'AbortError' ||
+          err.message === 'Aborted' ||
+          abortController.signal.aborted
+        ) {
+          dispatchLayerStatus({
+            id: layerConfig.id,
+            loading: false,
+            error: null,
+            loaded: 0,
+            total: null,
+          });
+          return;
+        }
         inFlightRef.current = false;
         safeSetState(() => setLoading(false));
+        // Precise outage markers only: a loose '500' substring also matched
+        // numeric ids and URLs, re-running a whole layer load 3x for nothing.
+        const isUpstreamOutage =
+          err instanceof Error &&
+          (err.message.includes('EGISViewer unavailable') ||
+            err.message.includes('Token Required'));
+        if (isUpstreamOutage && retryAttemptsRef.current < 3) {
+          retryAttemptsRef.current += 1;
+          const delays = [3000, 6000, 12000];
+          const delay = delays[retryAttemptsRef.current - 1] || 12000;
+          console.warn(
+            `[RETRY] Layer ${layerConfig.id} upstream issue, auto-retrying in ${delay}ms (attempt ${retryAttemptsRef.current}/3)`
+          );
+          if (timeoutRef.current) clearTimeout(timeoutRef.current);
+          timeoutRef.current = setTimeout(() => {
+            loadData(true, true);
+          }, delay);
+        } else if (isUpstreamOutage) {
+          circuitBreakerUntilRef.current = Date.now() + 60_000;
+          console.warn(
+            `Layer unavailable (upstream outage circuit breaker active 60s): ${layerConfig.id}:`,
+            err.message
+          );
+        } else {
+          console.error(`Failed to load layer ${layerConfig.id}:`, err);
+        }
+        safeSetState(() => setError(err instanceof Error ? err.message : String(err)));
+        dispatchLayerStatus({
+          id: layerConfig.id,
+          loading: false,
+          error: err instanceof Error ? err.message : String(err),
+          loaded: 0,
+          total: null,
+        });
+      } finally {
+        if (!abortController.signal.aborted) {
+          inFlightRef.current = false;
+          safeSetState(() => setLoading(false));
+        }
       }
-    }
-  }, [isActive, layerConfig, map, safeSetState]);
+    },
+    [isActive, layerConfig, map, safeSetState]
+  );
 
   // When verifiedLocations change, update data from raw cache without network re-fetch
   useEffect(() => {
@@ -554,7 +637,13 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       }
       inFlightRef.current = false;
       setLoading(false);
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null });
+      dispatchLayerStatus({
+        id: layerConfig.id,
+        loading: false,
+        error: null,
+        loaded: 0,
+        total: null,
+      });
     }
   }, [isActive]);
 

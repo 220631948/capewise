@@ -164,7 +164,11 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
 
   // Total Estimated Municipal Bill (ex-VAT)
   const monthlyRatesExVatZar =
-    monthlyRatesZar + monthlyWaterZar + monthlySanitationZar + monthlyRefuseZar + monthlyElectricityZar;
+    monthlyRatesZar +
+    monthlyWaterZar +
+    monthlySanitationZar +
+    monthlyRefuseZar +
+    monthlyElectricityZar;
 
   // D-25 VAT reconciliation: ex-VAT, computed incl-VAT, and optional published bill total.
   const vat = reconcileVat(monthlyRatesExVatZar, publishedInclVatZar);
@@ -196,11 +200,15 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
           </span>
           <div className="text-xl font-bold text-primary-900 dark:text-primary-100 font-mono">
             R {monthlyRatesExVatZar.toLocaleString()}{' '}
-            <span className="text-xs font-normal text-primary-600 dark:text-primary-400">/ month (ex-VAT)</span>
+            <span className="text-xs font-normal text-primary-600 dark:text-primary-400">
+              / month (ex-VAT)
+            </span>
           </div>
           <div className="text-sm font-bold text-primary-900 dark:text-primary-100 font-mono">
             R {vat.computedInclVatZar.toLocaleString()}{' '}
-            <span className="text-xs font-normal text-primary-600 dark:text-primary-400">/ month (incl. VAT)</span>
+            <span className="text-xs font-normal text-primary-600 dark:text-primary-400">
+              / month (incl. VAT)
+            </span>
           </div>
         </div>
         <div className="text-right text-xs text-primary-700 dark:text-primary-300">
@@ -224,7 +232,9 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
             <Droplets className="w-3.5 h-3.5 text-cyan-600" />
             <span>Water & San</span>
           </div>
-          <span className="font-bold font-mono">R {(monthlyWaterZar + monthlySanitationZar).toLocaleString()}</span>
+          <span className="font-bold font-mono">
+            R {(monthlyWaterZar + monthlySanitationZar).toLocaleString()}
+          </span>
         </div>
 
         <div className="p-2 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700">
@@ -266,7 +276,9 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
         <div>
           <div className="flex justify-between mb-1">
             <label className="font-medium">Monthly Electricity Consumption (kWh)</label>
-            <span className="font-mono text-amber-600 font-semibold">{electricityKwh} kWh / month</span>
+            <span className="font-mono text-amber-600 font-semibold">
+              {electricityKwh} kWh / month
+            </span>
           </div>
           <input
             type="range"
@@ -295,9 +307,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
         <div className="flex items-center justify-between mb-1">
           <span className="font-bold text-xs">VAT Reconciliation</span>
           {vat.hasDiscrepancy ? (
-            <span className="text-xs text-state-error font-bold">
-              ⚠ Discrepancy detected
-            </span>
+            <span className="text-xs text-state-error font-bold">⚠ Discrepancy detected</span>
           ) : (
             <span className="text-xs text-state-success font-bold">✓ Consistent</span>
           )}

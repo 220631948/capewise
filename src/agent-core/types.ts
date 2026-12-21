@@ -58,22 +58,13 @@
  *   - Keep this file import-light: never import server/firebase modules.
  * ============================================================
  */
-import type {
-  Feature,
-  FeatureCollection,
-  MultiPolygon,
-  Polygon,
-  Position,
-} from 'geojson';
+import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson';
 
 export type LngLat = [number, number];
 
 export type PolygonGeometry = Feature<Polygon | MultiPolygon>;
 
-export type AgentRole =
-  | 'orchestrator'
-  | 'analyst'
-  | 'evidence-guardian';
+export type AgentRole = 'orchestrator' | 'analyst' | 'evidence-guardian';
 
 export type AgentIntent =
   | 'parcels_in_buffer'
@@ -87,10 +78,7 @@ export type AgentIntent =
   | 'parcel_due_diligence'
   | 'unknown';
 
-export type AgentBadge =
-  | 'budget-limited'
-  | 'partial'
-  | 'general-knowledge';
+export type AgentBadge = 'budget-limited' | 'partial' | 'general-knowledge';
 
 export interface EvidenceItem {
   id: string;
@@ -105,10 +93,7 @@ export interface EvidenceItem {
 }
 
 export interface ToolResult {
-  content: Array<
-    | { type: 'text'; text: string }
-    | { type: 'json'; data: unknown }
-  >;
+  content: Array<{ type: 'text'; text: string } | { type: 'json'; data: unknown }>;
   evidence: EvidenceItem[];
   annotations?: Record<string, unknown>;
 }
@@ -129,10 +114,7 @@ export interface CapeWiseTool<TSchema = Record<string, unknown>> {
   costEstimateCent: number;
   requiresAuth: boolean;
   egress: string[];
-  handler: (
-    input: TSchema,
-    ctx: AgentToolContext
-  ) => Promise<ToolResult> | ToolResult;
+  handler: (input: TSchema, ctx: AgentToolContext) => Promise<ToolResult> | ToolResult;
 }
 
 export interface AgentPlanStep {
@@ -241,8 +223,6 @@ export type AgentStreamEvent =
       timestamp: string;
     };
 
-export type AgentStreamCallback = (
-  event: AgentStreamEvent
-) => void | Promise<void>;
+export type AgentStreamCallback = (event: AgentStreamEvent) => void | Promise<void>;
 
 export type { Feature, FeatureCollection, MultiPolygon, Polygon, Position };

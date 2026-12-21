@@ -198,18 +198,14 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
             },
             'aws-terrarium-dem': {
               type: 'raster-dem',
-              tiles: [
-                'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
-              ],
+              tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
               encoding: 'terrarium',
               tileSize: 256,
               maxzoom: 15,
             },
             'aws-terrarium-dem-hillshade': {
               type: 'raster-dem',
-              tiles: [
-                'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
-              ],
+              tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
               encoding: 'terrarium',
               tileSize: 256,
               maxzoom: 15,
@@ -426,7 +422,7 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
         map.remove();
         mapRef.current = null;
       };
-    }, []);  
+    }, []);
 
     return (
       <div

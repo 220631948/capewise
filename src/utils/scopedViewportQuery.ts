@@ -57,9 +57,7 @@ export interface MapQueryableLike {
   getStyle?: () => { layers?: StyleLayerLike[] } | undefined;
   getLayer?: (id: string) => unknown;
   queryRenderedFeatures: (
-    geometryOrOptions?:
-      | [[number, number], [number, number]]
-      | { layers?: string[] },
+    geometryOrOptions?: [[number, number], [number, number]] | { layers?: string[] },
     options?: { layers?: string[] }
   ) => unknown[];
 }
@@ -252,9 +250,7 @@ export function queryScopedRenderedFeatures(
 ): any[] {
   if (!map || typeof map.queryRenderedFeatures !== 'function') return [];
 
-  const screenBounds = options?.bbox
-    ? projectBBoxToScreenBounds(map, options.bbox)
-    : null;
+  const screenBounds = options?.bbox ? projectBBoxToScreenBounds(map, options.bbox) : null;
   const layers = resolveActiveAnalysisLayers(map, {
     candidateLayerIds: options?.candidateLayerIds,
     mode: options?.mode,
@@ -266,7 +262,5 @@ export function queryScopedRenderedFeatures(
       : map.queryRenderedFeatures(screenBounds);
   }
 
-  return layers.length > 0
-    ? map.queryRenderedFeatures({ layers })
-    : map.queryRenderedFeatures();
+  return layers.length > 0 ? map.queryRenderedFeatures({ layers }) : map.queryRenderedFeatures();
 }

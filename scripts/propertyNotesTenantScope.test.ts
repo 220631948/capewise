@@ -68,7 +68,10 @@ describe('property_notes / field_observations tenant scoping', () => {
 
   it('the create rule really does match on tenantId / ownerUid (guard against rule drift)', () => {
     assert.match(rules, /function isRequestTenantMatch\(\)/);
-    assert.match(rules, /request\.resource\.data\.get\('tenantId', ''\)\s*==\s*request\.auth\.token\.get\('tenantId', ''\)/);
+    assert.match(
+      rules,
+      /request\.resource\.data\.get\('tenantId', ''\)\s*==\s*request\.auth\.token\.get\('tenantId', ''\)/
+    );
     assert.match(rules, /function isRequestOwnerMatch\(\)/);
     assert.match(rules, /request\.resource\.data\.get\('ownerUid', ''\)\s*==\s*request\.auth\.uid/);
   });
@@ -79,12 +82,12 @@ describe('property_notes / field_observations tenant scoping', () => {
     // Both must consult tenantId / ownerUid respectively, mirroring create.
     const memberFn = rules.slice(
       rules.indexOf('function isDocTenantMember'),
-      rules.indexOf('function isRequestTenantMatch'),
+      rules.indexOf('function isRequestTenantMatch')
     );
     assert.match(memberFn, /tenantId/);
     const ownerFn = rules.slice(
       rules.indexOf('function isDocOwner'),
-      rules.indexOf('function isDocTenantMember'),
+      rules.indexOf('function isDocTenantMember')
     );
     assert.match(ownerFn, /ownerUid/);
   });

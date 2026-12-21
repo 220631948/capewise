@@ -62,7 +62,13 @@ if (STRICT) console.log('Mode: --strict (ledger classes are failures)\n');
 // ---------------------------------------------------------------- tokens ---
 function hexToRgb(hex) {
   const h = hex.replace('#', '');
-  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const full =
+    h.length === 3
+      ? h
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : h;
   return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
 }
 
@@ -195,13 +201,19 @@ console.log(`\n2. Scanning ${files.length} source files for contract violations:
  */
 function childrenNameTheButton(node) {
   if (ts.isJsxText(node)) return node.getText().trim().length > 0;
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text.trim().length > 0;
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+    return node.text.trim().length > 0;
   if (ts.isTemplateExpression(node)) {
-    return node.head.text.trim().length > 0 || node.templateSpans.some((s) => s.literal.text.trim().length > 0);
+    return (
+      node.head.text.trim().length > 0 ||
+      node.templateSpans.some((s) => s.literal.text.trim().length > 0)
+    );
   }
-  if (ts.isJsxExpression(node)) return Boolean(node.expression) && childrenNameTheButton(node.expression);
+  if (ts.isJsxExpression(node))
+    return Boolean(node.expression) && childrenNameTheButton(node.expression);
   if (ts.isJsxSelfClosingElement(node)) return false;
-  if (ts.isJsxElement(node) || ts.isJsxFragment(node)) return node.children.some(childrenNameTheButton);
+  if (ts.isJsxElement(node) || ts.isJsxFragment(node))
+    return node.children.some(childrenNameTheButton);
   if (!containsJsx(node)) return true;
   let named = false;
   ts.forEachChild(node, (child) => {
@@ -211,7 +223,8 @@ function childrenNameTheButton(node) {
 }
 
 function containsJsx(node) {
-  if (ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node)) return true;
+  if (ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node))
+    return true;
   let found = false;
   ts.forEachChild(node, (child) => {
     if (!found && containsJsx(child)) found = true;
@@ -231,7 +244,8 @@ function scanButtons(rel, raw, filePath) {
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === 'button') {
       const labelled = node.openingElement.attributes.properties.some(
         (attr) =>
-          ts.isJsxAttribute(attr) && ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.getText(sourceFile))
+          ts.isJsxAttribute(attr) &&
+          ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.getText(sourceFile))
       );
       if (!labelled && !node.children.some(childrenNameTheButton)) {
         const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
@@ -261,7 +275,9 @@ for (const filePath of files) {
   for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-neutral-\\d{2,3}\\b`, 'g'))) {
     findings.neutralPalette.push(`${rel}: ${m[0]}`);
   }
-  for (const m of content.matchAll(/\b(?:bg|text|border)-surface-(150|250|350|450|550|650|750|850)\b/g)) {
+  for (const m of content.matchAll(
+    /\b(?:bg|text|border)-surface-(150|250|350|450|550|650|750|850)\b/g
+  )) {
     findings.invalidShade.push(`${rel}: ${m[0]}`);
   }
   for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-\\[#[0-9a-fA-F]{3,8}\\]`, 'g'))) {
@@ -305,8 +321,14 @@ gatesFailed += report('Nonexistent surface shade', findings.invalidShade);
 gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
-gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
-gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
+gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, {
+  fail: false,
+  show: 3,
+});
+gatesFailed += report('white/black surface or border utility', findings.whiteBlack, {
+  fail: false,
+  show: 3,
+});
 
 if (exemptions.length > 0) {
   console.log(`  ℹ Exempted files: ${exemptions.length}`);
@@ -314,7 +336,9 @@ if (exemptions.length > 0) {
 }
 
 console.log('\n--- Summary ---');
-console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`);
+console.log(
+  `Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`
+);
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
@@ -325,5 +349,7 @@ if (contrastFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
   process.exit(0);
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${gatesFailed} contract class(es).`);
+console.log(
+  `\n✖ Gate failed: ${contrastFails} contrast pair(s), ${gatesFailed} contract class(es).`
+);
 process.exit(1);

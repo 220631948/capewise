@@ -61,5 +61,11 @@ export function useOGCAutoDetection() {
     }
   }, []);
 
-  return { isDetecting, error, detectedService, detectService, clearDetection: () => setDetectedService(null) };
+  return {
+    isDetecting,
+    error,
+    detectedService,
+    detectService,
+    clearDetection: () => setDetectedService(null),
+  };
 }

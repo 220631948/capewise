@@ -34,41 +34,70 @@ const app = getApps().length === 0 ? initializeApp({ projectId: 'capewise-fd-dev
 const auth = getAuth(app);
 
 const testAccount = (role) => {
-  const key = { super_admin: 'SUPERADMIN', tenant_admin: 'TENANT_ADMIN', standard_user: 'USER' }[role];
+  const key = { super_admin: 'SUPERADMIN', tenant_admin: 'TENANT_ADMIN', standard_user: 'USER' }[
+    role
+  ];
   const email = process.env[`DEV_TEST_${key}_EMAIL`];
   const password = process.env[`DEV_TEST_${key}_PASSWORD`];
   const uid = process.env[`DEV_TEST_${key}_UID`];
   if (!email || !password || !uid) {
-    throw new Error(`Missing dev test credentials for ${role}: set DEV_TEST_${key}_EMAIL/_PASSWORD/_UID`);
+    throw new Error(
+      `Missing dev test credentials for ${role}: set DEV_TEST_${key}_EMAIL/_PASSWORD/_UID`
+    );
   }
   return { email, password, uid };
 };
 
 const accounts = [
-  { ...testAccount('super_admin'), displayName: 'Super Admin', claims: { role: 'super_admin', superadmin: true, tenantId: null } },
-  { ...testAccount('tenant_admin'), displayName: 'Company A Admin', claims: { role: 'tenant_admin', tenantId: 'tenant_companya' } },
-  { ...testAccount('standard_user'), displayName: 'Standard User', claims: { role: 'standard_user', tenantId: 'tenant_companya' } },
+  {
+    ...testAccount('super_admin'),
+    displayName: 'Super Admin',
+    claims: { role: 'super_admin', superadmin: true, tenantId: null },
+  },
+  {
+    ...testAccount('tenant_admin'),
+    displayName: 'Company A Admin',
+    claims: { role: 'tenant_admin', tenantId: 'tenant_companya' },
+  },
+  {
+    ...testAccount('standard_user'),
+    displayName: 'Standard User',
+    claims: { role: 'standard_user', tenantId: 'tenant_companya' },
+  },
 ];
 
 for (const a of accounts) {
   try {
     await auth.createUser({
-      uid: a.uid, email: a.email, password: a.password,
-      displayName: a.displayName, emailVerified: true,
+      uid: a.uid,
+      email: a.email,
+      password: a.password,
+      displayName: a.displayName,
+      emailVerified: true,
     });
     console.log('CREATED:', a.email);
   } catch (e) {
-    if (String(e).toLowerCase().includes('already exists') || String(e).toLowerCase().includes('already-exists')) {
+    if (
+      String(e).toLowerCase().includes('already exists') ||
+      String(e).toLowerCase().includes('already-exists')
+    ) {
       console.log('EXISTS:', a.email);
-    } else { console.error('FAIL:', a.email, String(e).slice(0, 200)); continue; }
+    } else {
+      console.error('FAIL:', a.email, String(e).slice(0, 200));
+      continue;
+    }
   }
   try {
     await auth.setCustomUserClaims(a.uid, a.claims);
     console.log('  CLAIMS SET:', JSON.stringify(a.claims));
-  } catch (e) { console.error('  CLAIMS FAIL:', String(e).slice(0, 150)); }
+  } catch (e) {
+    console.error('  CLAIMS FAIL:', String(e).slice(0, 150));
+  }
 }
 
 const list = await auth.listUsers();
 console.log('FINAL_ACCOUNT_COUNT:', list.users.length);
-list.users.forEach(u => console.log('-', u.email, '| uid:', u.uid, '| claims:', JSON.stringify(u.customClaims)));
+list.users.forEach((u) =>
+  console.log('-', u.email, '| uid:', u.uid, '| claims:', JSON.stringify(u.customClaims))
+);
 process.exit(0);

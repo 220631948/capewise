@@ -57,7 +57,10 @@ export function getFeatureSuburb(feature: GeoJSON.Feature): string | null {
  * Columns from property keys, capped so a wide imported layer cannot build
  * thousands of DOM cells. Geometry is never a column.
  */
-export function buildAttributeColumns(features: GeoJSON.Feature[], maxColumns = 40): AttributeColumn[] {
+export function buildAttributeColumns(
+  features: GeoJSON.Feature[],
+  maxColumns = 40
+): AttributeColumn[] {
   const names = new Set<string>();
   for (const feature of features) {
     for (const key of Object.keys((feature.properties ?? {}) as Record<string, unknown>)) {
@@ -135,7 +138,10 @@ export function sortFeatures(
       } else if (fieldType === 'boolean') {
         result = Number(Boolean(left)) - Number(Boolean(right));
       } else {
-        result = String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
+        result = String(left).localeCompare(String(right), undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
       }
       if (result === 0) return a.index - b.index;
       return result * sign;

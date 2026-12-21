@@ -63,7 +63,7 @@ import type {
   ComparableAppealEvidence,
   MpraObjectionPayload,
   MpraObjectionPacketResponse,
-  SuburbAnomalyScanResult
+  SuburbAnomalyScanResult,
 } from '@/types/valuationAppeal';
 
 export const SAPOA_LITIGATION_DISCLAIMER =
@@ -88,7 +88,9 @@ export class ValuationAppealService {
       marketValueZar,
       isCommercial ? 'General Business GB1' : 'Single Residential 1'
     );
-    const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
+    const rateFactor = isCommercial
+      ? ratesMatrix.band.commercialRateFactor
+      : ratesMatrix.band.residentialRateFactor;
     const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, ratesMatrix.exemptValueZar);
     const taxableValueZar = ratesMatrix.taxableValueZar;
     const monthlyRatesZar = ratesMatrix.monthlyPropertyRatesZar;
@@ -98,7 +100,9 @@ export class ValuationAppealService {
     const defaultEffectiveDate = rollCycle === 'GV2022' ? '2023-07-01' : '2026-07-01';
 
     // Uniform-rate model: statutory band factor from coctFY2025() applied to taxable value (no rebate, no banding)
-    const uniformRateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
+    const uniformRateFactor = isCommercial
+      ? ratesMatrix.band.commercialRateFactor
+      : ratesMatrix.band.residentialRateFactor;
     const uniformMonthlyRatesZar = Math.round((taxableValueZar * uniformRateFactor) / 12);
     const uniformAnnualRatesZar = uniformMonthlyRatesZar * 12;
 
@@ -147,7 +151,9 @@ export class ValuationAppealService {
     previousValuationOverride?: number,
     proposedValuationOverride?: number
   ): ValuationAnomalyAnalysis {
-    const erfNumber = String(parcel.erfNumber || parcel.id || '1042').replace(/^erf\s*/i, '').trim();
+    const erfNumber = String(parcel.erfNumber || parcel.id || '1042')
+      .replace(/^erf\s*/i, '')
+      .trim();
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cape Town Metro';
     const address = parcel.address || `${erfNumber} ${suburb}`;
     const extentM2 = Number(parcel.areaSqm || parcel.extentM2 || 750);
@@ -155,7 +161,11 @@ export class ValuationAppealService {
 
     let coordLng = 18.4241;
     let coordLat = -33.9249;
-    if (parcel.coordinates && Array.isArray(parcel.coordinates) && parcel.coordinates.length === 2) {
+    if (
+      parcel.coordinates &&
+      Array.isArray(parcel.coordinates) &&
+      parcel.coordinates.length === 2
+    ) {
       coordLng = Number(parcel.coordinates[0]);
       coordLat = Number(parcel.coordinates[1]);
     } else if (parcel.center && typeof parcel.center === 'object') {
@@ -172,7 +182,9 @@ export class ValuationAppealService {
     let previousValuationZar = previousValuationOverride;
     if (!previousValuationZar) {
       if (parcel.historicValuations?.['2022'] || parcel.historicValuations?.['GV2022']) {
-        previousValuationZar = Number(parcel.historicValuations['2022'] || parcel.historicValuations['GV2022']);
+        previousValuationZar = Number(
+          parcel.historicValuations['2022'] || parcel.historicValuations['GV2022']
+        );
       } else {
         // High-fidelity baseline: standard property in Cape Town metro appreciated ~22%
         // We calculate what GV2022 would have been if subject experienced typical vs inflated valuation
@@ -181,17 +193,30 @@ export class ValuationAppealService {
       }
     }
 
-    const previousRoll = this.computeValuationRollRecord('GV2022', previousValuationZar, extentM2, zoning);
-    const currentRoll = this.computeValuationRollRecord('GV2025', currentValuationZar, extentM2, zoning);
+    const previousRoll = this.computeValuationRollRecord(
+      'GV2022',
+      previousValuationZar,
+      extentM2,
+      zoning
+    );
+    const currentRoll = this.computeValuationRollRecord(
+      'GV2025',
+      currentValuationZar,
+      extentM2,
+      zoning
+    );
 
     const varianceZar = currentRoll.marketValueZar - previousRoll.marketValueZar;
-    const percentageChange = previousRoll.marketValueZar > 0
-      ? Number(((varianceZar / previousRoll.marketValueZar) * 100).toFixed(1))
-      : 0;
+    const percentageChange =
+      previousRoll.marketValueZar > 0
+        ? Number(((varianceZar / previousRoll.marketValueZar) * 100).toFixed(1))
+        : 0;
 
     // Suburb median valuation growth benchmark across GV2022 -> GV2025 in CoCT
     const suburbMedianPercentageChange = 21.5;
-    const relativeAnomalyDelta = Number((percentageChange - suburbMedianPercentageChange).toFixed(1));
+    const relativeAnomalyDelta = Number(
+      (percentageChange - suburbMedianPercentageChange).toFixed(1)
+    );
 
     // Determine anomaly severity and score
     let anomalySeverity: AnomalySeverity = 'NORMAL';
@@ -235,13 +260,24 @@ export class ValuationAppealService {
     // Extent comparison
     const cadastralExtentM2 = extentM2;
     const rollExtentM2 = extentM2; // unless discrepancy
-    const hasExtentDiscrepancy = Math.abs(cadastralExtentM2 - rollExtentM2) > (cadastralExtentM2 * 0.05);
+    const hasExtentDiscrepancy =
+      Math.abs(cadastralExtentM2 - rollExtentM2) > cadastralExtentM2 * 0.05;
 
     // Fair market estimate based on suburb median benchmark growth (+21.5% over GV2022)
-    const fairMarketEstimateZar = proposedValuationOverride || Math.round(previousRoll.marketValueZar * (1 + (suburbMedianPercentageChange / 100)));
-    const proposedRoll = this.computeValuationRollRecord('GV2025', fairMarketEstimateZar, extentM2, zoning);
+    const fairMarketEstimateZar =
+      proposedValuationOverride ||
+      Math.round(previousRoll.marketValueZar * (1 + suburbMedianPercentageChange / 100));
+    const proposedRoll = this.computeValuationRollRecord(
+      'GV2025',
+      fairMarketEstimateZar,
+      extentM2,
+      zoning
+    );
 
-    const potentialMonthlySavingsZar = Math.max(0, currentRoll.monthlyRatesZar - proposedRoll.monthlyRatesZar);
+    const potentialMonthlySavingsZar = Math.max(
+      0,
+      currentRoll.monthlyRatesZar - proposedRoll.monthlyRatesZar
+    );
     const potentialAnnualSavingsZar = potentialMonthlySavingsZar * 12;
     const potentialFiveYearCycleSavingsZar = potentialAnnualSavingsZar * 5;
 
@@ -252,20 +288,23 @@ export class ValuationAppealService {
         label: 'Overstated Market Value (Section 49(1)(a))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(a)',
         description: `The certified GV2025 market valuation of R ${currentValuationZar.toLocaleString()} represents a +${percentageChange}% spike over GV2022, exceeding the verified suburb median trend (+${suburbMedianPercentageChange}%) by +${relativeAnomalyDelta}%. Recent arm's length comparable transactions demonstrate a market value of R ${fairMarketEstimateZar.toLocaleString()}.`,
-        strength: anomalySeverity === 'CRITICAL' || anomalySeverity === 'HIGH' ? 'STRONG' : 'MODERATE',
-        recommendedEvidence: 'Deeds Office registered comparable sales schedule from 1 July 2024 to 1 July 2025 within 1,000m radius.',
-        selected: true
+        strength:
+          anomalySeverity === 'CRITICAL' || anomalySeverity === 'HIGH' ? 'STRONG' : 'MODERATE',
+        recommendedEvidence:
+          'Deeds Office registered comparable sales schedule from 1 July 2024 to 1 July 2025 within 1,000m radius.',
+        selected: true,
       },
       {
         code: 'INCORRECT_CATEGORY',
         label: 'Rating Category Misclassification (Section 49(1)(b))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(b)',
-        description: hasCategoryMismatch 
+        description: hasCategoryMismatch
           ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_FY2025_STANDARD_FACTORS.residential}.`
           : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without inappropriate commercial tariff surcharge.`,
         strength: hasCategoryMismatch ? 'STRONG' : 'EVIDENTIARY',
-        recommendedEvidence: 'Approved zoning certificate and primary municipal utility account showing residential usage.',
-        selected: hasCategoryMismatch
+        recommendedEvidence:
+          'Approved zoning certificate and primary municipal utility account showing residential usage.',
+        selected: hasCategoryMismatch,
       },
       {
         code: 'EXTENT_MISMATCH',
@@ -274,7 +313,7 @@ export class ValuationAppealService {
         description: `Ensure municipal roll extent of ${extentM2.toLocaleString()} m² accurately mirrors the approved Surveyor-General diagram (SG Dgm ${erfNumber}/CoCT).`,
         strength: hasExtentDiscrepancy ? 'STRONG' : 'EVIDENTIARY',
         recommendedEvidence: 'Surveyor-General Diagram and registered Title Deed excerpt.',
-        selected: hasExtentDiscrepancy
+        selected: hasExtentDiscrepancy,
       },
       {
         code: 'ADVERSE_ENCUMBRANCE',
@@ -282,9 +321,10 @@ export class ValuationAppealService {
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(d)',
         description: `The mass appraisal model fails to deduct value for site-specific topographic constraints, registered municipal servitudes, heritage protection overlay zones, or 1:100 year flood line restrictions.`,
         strength: 'MODERATE',
-        recommendedEvidence: 'CapeWise GIS spatial overlay analysis and municipal stormwater servitude diagrams.',
-        selected: false
-      }
+        recommendedEvidence:
+          'CapeWise GIS spatial overlay analysis and municipal stormwater servitude diagrams.',
+        selected: false,
+      },
     ];
 
     // Build verified comparable sales evidence schedule
@@ -301,7 +341,7 @@ export class ValuationAppealService {
         ratePerM2Zar: Math.round((fairMarketEstimateZar * 0.96) / (extentM2 * 0.98)),
         distanceMeters: 145,
         varianceFromSubjectPercent: -18.2,
-        selected: true
+        selected: true,
       },
       {
         id: `comp-sale-2-${erfNumber}`,
@@ -314,7 +354,7 @@ export class ValuationAppealService {
         ratePerM2Zar: Math.round((fairMarketEstimateZar * 1.02) / (extentM2 * 1.05)),
         distanceMeters: 310,
         varianceFromSubjectPercent: -15.4,
-        selected: true
+        selected: true,
       },
       {
         id: `comp-sale-3-${erfNumber}`,
@@ -327,7 +367,7 @@ export class ValuationAppealService {
         ratePerM2Zar: Math.round((fairMarketEstimateZar * 0.92) / (extentM2 * 0.94)),
         distanceMeters: 480,
         varianceFromSubjectPercent: -22.1,
-        selected: true
+        selected: true,
       },
       {
         id: `comp-sale-4-${erfNumber}`,
@@ -340,8 +380,8 @@ export class ValuationAppealService {
         ratePerM2Zar: Math.round((fairMarketEstimateZar * 1.08) / (extentM2 * 1.12)),
         distanceMeters: 620,
         varianceFromSubjectPercent: -11.6,
-        selected: false
-      }
+        selected: false,
+      },
     ];
 
     const uniformModelMonthlyZar =
@@ -421,7 +461,8 @@ export class ValuationAppealService {
       ? 'FORM_B_COMMERCIAL'
       : 'FORM_A_RESIDENTIAL';
 
-    const proposedValuationZar = options?.proposedValuationOverrideZar ?? analysis.fairMarketEstimateZar;
+    const proposedValuationZar =
+      options?.proposedValuationOverrideZar ?? analysis.fairMarketEstimateZar;
     const proposedRoll = this.computeValuationRollRecord(
       'GV2025',
       proposedValuationZar,
@@ -429,14 +470,16 @@ export class ValuationAppealService {
       analysis.zoningActual
     );
 
-    const selectedGrounds = options?.selectedGroundCodes ??
+    const selectedGrounds =
+      options?.selectedGroundCodes ??
       analysis.statutoryGrounds.filter((g) => g.selected).map((g) => g.code);
 
     const selectedComparables = options?.selectedCompIds
       ? analysis.comparableEvidence.filter((c) => options.selectedCompIds!.includes(c.id))
       : analysis.comparableEvidence.filter((c) => c.selected);
 
-    const motivationNarrative = options?.motivationNarrative ??
+    const motivationNarrative =
+      options?.motivationNarrative ??
       `Objection lodged under MPRA Act 6 of 2004 Section 49 against GV2025 valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()}. Recommended proposed valuation: R ${proposedValuationZar.toLocaleString()} based on comparable market transactions and statutory ground analysis.`;
 
     return {
@@ -494,14 +537,16 @@ export class ValuationAppealService {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-tenant-id': payload.tenantId || 'capewise-default-tenant'
+        'x-tenant-id': payload.tenantId || 'capewise-default-tenant',
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
     });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || `HTTP ${response.status}: Failed to generate objection packet`);
+      throw new Error(
+        errorData.error || `HTTP ${response.status}: Failed to generate objection packet`
+      );
     }
 
     return await response.json();
@@ -517,14 +562,16 @@ export class ValuationAppealService {
     const response = await fetch('/api/valuation/anomaly-scan', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ suburb, thresholdPercent })
+      body: JSON.stringify({ suburb, thresholdPercent }),
     });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || `HTTP ${response.status}: Failed to scan suburb anomalies`);
+      throw new Error(
+        errorData.error || `HTTP ${response.status}: Failed to scan suburb anomalies`
+      );
     }
 
     return await response.json();

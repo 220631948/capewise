@@ -32,7 +32,10 @@
 import React, { useCallback } from 'react';
 import { Link } from 'react-router';
 import { Target, Map, ChevronRight, Building2 } from 'lucide-react';
-import { AcquisitionIntelligencePanel, type ScoredParcel } from '@/components/acquisition/AcquisitionIntelligencePanel';
+import {
+  AcquisitionIntelligencePanel,
+  type ScoredParcel,
+} from '@/components/acquisition/AcquisitionIntelligencePanel';
 import { useDeals } from '@/hooks/useDeals';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -40,7 +43,8 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const AcquisitionIntelligencePage: React.FC = () => {
   useRouteMeta({
     title: 'Acquisition Intelligence — CapeWise',
-    description: 'Deterministic screening, explainable composite scoring, and deals pipeline workflow for Cape Town land parcels.',
+    description:
+      'Deterministic screening, explainable composite scoring, and deals pipeline workflow for Cape Town land parcels.',
   });
 
   const { createDeal, deals } = useDeals();
@@ -81,7 +85,10 @@ export const AcquisitionIntelligencePage: React.FC = () => {
   return (
     <div className="min-h-screen bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 py-6 px-4 sm:px-6 lg:px-8">
       {/* Breadcrumb Navigation */}
-      <nav aria-label="Breadcrumb" className="max-w-7xl mx-auto mb-4 flex items-center gap-2 text-xs font-mono text-surface-500 uppercase tracking-wider">
+      <nav
+        aria-label="Breadcrumb"
+        className="max-w-7xl mx-auto mb-4 flex items-center gap-2 text-xs font-mono text-surface-500 uppercase tracking-wider"
+      >
         <Link
           to="/app"
           className="hover:text-primary-600 dark:hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -89,7 +96,9 @@ export const AcquisitionIntelligencePage: React.FC = () => {
           App
         </Link>
         <ChevronRight className="h-3 w-3 text-surface-400" aria-hidden="true" />
-        <span className="text-surface-800 dark:text-surface-200 font-bold">Acquisition Intelligence</span>
+        <span className="text-surface-800 dark:text-surface-200 font-bold">
+          Acquisition Intelligence
+        </span>
       </nav>
 
       {/* Main Container */}
@@ -105,7 +114,8 @@ export const AcquisitionIntelligencePage: React.FC = () => {
               Acquisition Intelligence
             </h1>
             <p className="mt-1 text-sm text-surface-600 dark:text-surface-400 max-w-2xl">
-              Screen Cape Town land parcels using multi-criteria deterministic filters, explainable 100-point composite scoring, and 1-click deals pipeline integration.
+              Screen Cape Town land parcels using multi-criteria deterministic filters, explainable
+              100-point composite scoring, and 1-click deals pipeline integration.
             </p>
           </div>
 
@@ -114,7 +124,10 @@ export const AcquisitionIntelligencePage: React.FC = () => {
               to="/app/deals"
               className="min-h-[44px] px-4 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 text-xs font-bold inline-flex items-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
-              <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <Building2
+                className="h-4 w-4 text-primary-600 dark:text-primary-400"
+                aria-hidden="true"
+              />
               <span>Deals Pipeline ({deals.length})</span>
             </Link>
 
@@ -129,10 +142,7 @@ export const AcquisitionIntelligencePage: React.FC = () => {
         </header>
 
         {/* Screening Panel */}
-        <AcquisitionIntelligencePanel
-          onCreateDeal={handleCreateDeal}
-          className="bg-transparent"
-        />
+        <AcquisitionIntelligencePanel onCreateDeal={handleCreateDeal} className="bg-transparent" />
       </main>
     </div>
   );

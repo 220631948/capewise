@@ -78,11 +78,12 @@ export interface FieldObservationsRouteDependencies {
 
 /** GET /api/db/field-observations/:propertyId — list, scoped to the caller. */
 export function createListFieldObservationsHandler(
-  deps: FieldObservationsRouteDependencies,
+  deps: FieldObservationsRouteDependencies
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db)
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { propertyId } = req.params;
 
@@ -90,7 +91,10 @@ export function createListFieldObservationsHandler(
       // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
       // RequesterScope (Phase C): super_admin sees all, others only own rows.
       const { decodedToken, identity } = (req as AuthedRequest).auth;
-      const observations = await deps.getFieldObservations(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
+      const observations = await deps.getFieldObservations(String(propertyId), db, {
+        uid: decodedToken.uid,
+        isSuperAdmin: identity.isSuperAdmin,
+      });
       res.json(observations);
     } catch (err: any) {
       console.error('[API] Loading observations failed:', err);
@@ -101,11 +105,12 @@ export function createListFieldObservationsHandler(
 
 /** POST /api/db/field-observations/:propertyId — record a new observation. */
 export function createSaveFieldObservationHandler(
-  deps: FieldObservationsRouteDependencies,
+  deps: FieldObservationsRouteDependencies
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db)
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const propertyId = String(req.params.propertyId);
     // No `?? {}` here on purpose: the original inline handler destructured req.body
     // unguarded, so a bodyless POST threw before the try block. Preserved exactly —
@@ -118,14 +123,19 @@ export function createSaveFieldObservationHandler(
       const email = (req as AuthedRequest).auth.decodedToken.email || '';
       const tenantId = (req as AuthedRequest).auth.identity.tenantId || '';
 
-      const savedObservation = await deps.saveFieldObservation(propertyId, {
-        userUid: uid,
-        userEmail: email,
-        observationText: observationText || '',
-        riskRating: riskRating || 'low',
-        lat: lat ? String(lat) : undefined,
-        lng: lng ? String(lng) : undefined
-      }, db, tenantId);
+      const savedObservation = await deps.saveFieldObservation(
+        propertyId,
+        {
+          userUid: uid,
+          userEmail: email,
+          observationText: observationText || '',
+          riskRating: riskRating || 'low',
+          lat: lat ? String(lat) : undefined,
+          lng: lng ? String(lng) : undefined,
+        },
+        db,
+        tenantId
+      );
 
       res.json({ success: true, observation: savedObservation });
     } catch (err: any) {

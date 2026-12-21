@@ -36,10 +36,18 @@ const consoleErrors = [];
 const failedRequests = [];
 const apiResponses = [];
 
-page.on('pageerror', (e) => pageErrors.push(`${e.message}\n${(e.stack || '').split('\n').slice(1, 6).join('\n')}`));
-page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
-page.on('requestfailed', (r) => failedRequests.push(`${r.failure()?.errorText} ${r.url().slice(0, 110)}`));
-page.on('response', (r) => { if (r.status() >= 400) apiResponses.push(`${r.status()} ${r.url().slice(0, 110)}`); });
+page.on('pageerror', (e) =>
+  pageErrors.push(`${e.message}\n${(e.stack || '').split('\n').slice(1, 6).join('\n')}`)
+);
+page.on('console', (m) => {
+  if (m.type() === 'error') consoleErrors.push(m.text());
+});
+page.on('requestfailed', (r) =>
+  failedRequests.push(`${r.failure()?.errorText} ${r.url().slice(0, 110)}`)
+);
+page.on('response', (r) => {
+  if (r.status() >= 400) apiResponses.push(`${r.status()} ${r.url().slice(0, 110)}`);
+});
 
 await page.addInitScript((bypass) => {
   const devUser = {
@@ -54,10 +62,17 @@ await page.addInitScript((bypass) => {
   localStorage.setItem('capewise_tour_completed', 'true');
   localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
   localStorage.setItem('capewise_onboarded_default', 'true');
-  localStorage.setItem('capewise_map_session_state', JSON.stringify({
-    center: { lat: -33.9249, lng: 18.4241 }, zoom: 14, pitch: 0, bearing: 0,
-    activeLayers: ['erf_boundaries', 'zoning_dms'], baseMap: 'roadmap',
-  }));
+  localStorage.setItem(
+    'capewise_map_session_state',
+    JSON.stringify({
+      center: { lat: -33.9249, lng: 18.4241 },
+      zoom: 14,
+      pitch: 0,
+      bearing: 0,
+      activeLayers: ['erf_boundaries', 'zoning_dms'],
+      baseMap: 'roadmap',
+    })
+  );
   if (bypass) localStorage.setItem('capewise_force_bypass_errors', 'true');
 }, useBypass);
 
@@ -73,17 +88,29 @@ try {
 }
 await page.waitForTimeout(6000);
 
-const crashed = await page.evaluate(() => /Something went wrong|Network Error/.test(document.body.innerText));
+const crashed = await page.evaluate(() =>
+  /Something went wrong|Network Error/.test(document.body.innerText)
+);
 console.log(`[root-boundary rendered?] ${crashed ? 'YES — CRASHED' : 'no'}`);
 
 if (!crashed) {
   const before = pageErrors.length + consoleErrors.length;
   console.log('\n--- attempting to open RightDetailDrawer via parcel selection ---');
-  for (const [x, y] of [[720, 450], [640, 400], [800, 520], [560, 470], [880, 380]]) {
+  for (const [x, y] of [
+    [720, 450],
+    [640, 400],
+    [800, 520],
+    [560, 470],
+    [880, 380],
+  ]) {
     await page.mouse.click(x, y);
     await page.waitForTimeout(2500);
-    const nowCrashed = await page.evaluate(() => /Something went wrong|Network Error/.test(document.body.innerText));
-    const drawer = await page.locator('[data-testid="right-detail-drawer"], [role="dialog"][aria-label*="etail"]').count();
+    const nowCrashed = await page.evaluate(() =>
+      /Something went wrong|Network Error/.test(document.body.innerText)
+    );
+    const drawer = await page
+      .locator('[data-testid="right-detail-drawer"], [role="dialog"][aria-label*="etail"]')
+      .count();
     console.log(`  click(${x},${y}) -> boundary=${nowCrashed} drawerNodes=${drawer}`);
     if (nowCrashed || drawer > 0) break;
   }
@@ -101,8 +128,12 @@ apiResponses.slice(0, 12).forEach((e) => console.log(`  ${e}`));
 console.log(`\n--- requestfailed (${failedRequests.length}) ---`);
 failedRequests.slice(0, 8).forEach((e) => console.log(`  ${e}`));
 
-const finalCrash = await page.evaluate(() => /Something went wrong|Network Error/.test(document.body.innerText));
-const finalText = await page.evaluate(() => document.body.innerText.slice(0, 200).replace(/\n/g, ' | '));
+const finalCrash = await page.evaluate(() =>
+  /Something went wrong|Network Error/.test(document.body.innerText)
+);
+const finalText = await page.evaluate(() =>
+  document.body.innerText.slice(0, 200).replace(/\n/g, ' | ')
+);
 console.log(`\n=== FINAL: boundary=${finalCrash} ===\n  ${finalText}`);
 console.log(`  saved artifacts/qa/crash-probe.png`);
 

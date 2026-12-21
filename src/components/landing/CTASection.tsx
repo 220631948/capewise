@@ -67,16 +67,13 @@
  * ============================================================
  */
 
-import React from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { Button } from "@/components/ui/Button";
-import { Link } from "react-router";
-import { ArrowRight, MapPin, Sparkles } from "lucide-react";
-import { DataSourceChip } from "@/components/landing/DataSourceChip";
-import {
-  GeoBadge,
-  GeoConnection,
-} from "@/components/landing/spatial/SpatialPrimitives";
+import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { Button } from '@/components/ui/Button';
+import { Link } from 'react-router';
+import { ArrowRight, MapPin, Sparkles } from 'lucide-react';
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
+import { GeoBadge, GeoConnection } from '@/components/landing/spatial/SpatialPrimitives';
 
 export const CTASection: React.FC = () => {
   const reduceMotion = useReducedMotion();
@@ -127,7 +124,7 @@ export const CTASection: React.FC = () => {
           transition={reduceMotion ? { duration: 0 } : { delay: 0.05 }}
           className="mb-6 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl lg:text-6xl"
         >
-          Evaluate Cape Town property with the{" "}
+          Evaluate Cape Town property with the{' '}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-300 to-accent-cyan-400">
             spatial evidence in view.
           </span>
@@ -140,9 +137,8 @@ export const CTASection: React.FC = () => {
           transition={reduceMotion ? { duration: 0 } : { delay: 0.1 }}
           className="mx-auto mb-8 max-w-2xl text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg"
         >
-          Open the map, look up an erf, and read its valuation and zoning
-          context. No account is needed to explore Cape Town and the wider
-          Western Cape.
+          Open the map, look up an erf, and read its valuation and zoning context. No account is
+          needed to explore Cape Town and the wider Western Cape.
         </motion.p>
 
         {/* Trust signal badges */}
@@ -153,10 +149,7 @@ export const CTASection: React.FC = () => {
           transition={reduceMotion ? { duration: 0 } : { delay: 0.15 }}
           className="mb-10 flex flex-wrap items-center justify-center gap-2"
         >
-          <GeoBadge
-            label="EPSG:4326 · WGS84"
-            variant="crs"
-          />
+          <GeoBadge label="EPSG:4326 · WGS84" variant="crs" />
           <div className="mt-1">
             <DataSourceChip />
           </div>

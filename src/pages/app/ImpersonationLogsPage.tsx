@@ -59,17 +59,37 @@ export const ImpersonationLogsPage: React.FC = () => {
     setLoading(true);
     try {
       const snap = await getDocs(collection(db, 'impersonation_logs'));
-      const items = snap.docs.map(doc => ({
+      const items = snap.docs.map((doc) => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data(),
       }));
       setLogs(items);
     } catch (e: any) {
-      console.warn("Failed to fetch impersonation logs from db:", e);
+      console.warn('Failed to fetch impersonation logs from db:', e);
       // Fallback logs
       setLogs([
-        { id: 'log-1', adminUid: 'superadmin_rep_1', targetUid: 'cct_admin_user_2', timestamp: new Date(Date.now() - 3600000).toISOString(), extra: { adminEmail: 'fdavids0214@gmail.com', targetEmail: 'cct-gis@capetown.gov.za', mode: 'read-only' } },
-        { id: 'log-2', adminUid: 'cct_admin_user_2', targetUid: 'field_analyst_3', timestamp: new Date(Date.now() - 7200000).toISOString(), extra: { adminEmail: 'cct-gis@capetown.gov.za', targetEmail: 'analyst@capetown.gov.za', mode: 'browse-general-user' } }
+        {
+          id: 'log-1',
+          adminUid: 'superadmin_rep_1',
+          targetUid: 'cct_admin_user_2',
+          timestamp: new Date(Date.now() - 3600000).toISOString(),
+          extra: {
+            adminEmail: 'fdavids0214@gmail.com',
+            targetEmail: 'cct-gis@capetown.gov.za',
+            mode: 'read-only',
+          },
+        },
+        {
+          id: 'log-2',
+          adminUid: 'cct_admin_user_2',
+          targetUid: 'field_analyst_3',
+          timestamp: new Date(Date.now() - 7200000).toISOString(),
+          extra: {
+            adminEmail: 'cct-gis@capetown.gov.za',
+            targetEmail: 'analyst@capetown.gov.za',
+            mode: 'browse-general-user',
+          },
+        },
       ]);
     } finally {
       setLoading(false);
@@ -80,12 +100,13 @@ export const ImpersonationLogsPage: React.FC = () => {
     fetchLogs();
   }, []);
 
-  const filteredLogs = logs.filter(l => 
-    l.adminUid?.toLowerCase().includes(search.toLowerCase()) ||
-    l.targetUid?.toLowerCase().includes(search.toLowerCase()) ||
-    l.id?.toLowerCase().includes(search.toLowerCase()) ||
-    l.extra?.adminEmail?.toLowerCase().includes(search.toLowerCase()) ||
-    l.extra?.targetEmail?.toLowerCase().includes(search.toLowerCase())
+  const filteredLogs = logs.filter(
+    (l) =>
+      l.adminUid?.toLowerCase().includes(search.toLowerCase()) ||
+      l.targetUid?.toLowerCase().includes(search.toLowerCase()) ||
+      l.id?.toLowerCase().includes(search.toLowerCase()) ||
+      l.extra?.adminEmail?.toLowerCase().includes(search.toLowerCase()) ||
+      l.extra?.targetEmail?.toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -110,7 +131,9 @@ export const ImpersonationLogsPage: React.FC = () => {
       </div>
 
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
-        <label htmlFor="impersonation-logs-search-input" className="sr-only">Filter audit logs by ID, admin/target UID, or emails</label>
+        <label htmlFor="impersonation-logs-search-input" className="sr-only">
+          Filter audit logs by ID, admin/target UID, or emails
+        </label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
           id="impersonation-logs-search-input"
@@ -118,7 +141,7 @@ export const ImpersonationLogsPage: React.FC = () => {
           type="text"
           placeholder="Filter audit logs by ID, admin/target UID, or emails..."
           value={search}
-          onChange={e => setSearch(e.target.value)}
+          onChange={(e) => setSearch(e.target.value)}
           aria-label="Filter audit logs by ID, admin/target UID, or emails"
           className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
@@ -128,14 +151,26 @@ export const ImpersonationLogsPage: React.FC = () => {
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
-            <caption className="sr-only">Impersonation audit log with reference, admin, target user, action mode and time.</caption>
+            <caption className="sr-only">
+              Impersonation audit log with reference, admin, target user, action mode and time.
+            </caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
-                <th scope="col" className="py-3 px-4">Log Reference ID</th>
-                <th scope="col" className="py-3 px-4">Authorized Admin</th>
-                <th scope="col" className="py-3 px-4">Target User</th>
-                <th scope="col" className="py-3 px-4">Log Action Mode</th>
-                <th scope="col" className="py-3 px-4 text-right">Time Registered</th>
+                <th scope="col" className="py-3 px-4">
+                  Log Reference ID
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Authorized Admin
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Target User
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Log Action Mode
+                </th>
+                <th scope="col" className="py-3 px-4 text-right">
+                  Time Registered
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
@@ -152,8 +187,11 @@ export const ImpersonationLogsPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredLogs.map(log => (
-                  <tr key={log.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors">
+                filteredLogs.map((log) => (
+                  <tr
+                    key={log.id}
+                    className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors"
+                  >
                     <td className="py-4 px-4 font-mono text-[11px] text-surface-400 dark:text-surface-500">
                       {log.id}
                     </td>
@@ -178,11 +216,13 @@ export const ImpersonationLogsPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-4 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold inline-block border ${
-                        log.extra?.mode === 'read-only'
-                          ? "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-500/20"
-                          : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20"
-                      }`}>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold inline-block border ${
+                          log.extra?.mode === 'read-only'
+                            ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-500/20'
+                            : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20'
+                        }`}
+                      >
                         {log.extra?.mode?.toUpperCase() || 'IMPERSONATE'}
                       </span>
                     </td>

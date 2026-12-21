@@ -15,9 +15,7 @@
 import type { AssemblyEvaluationResult, CadastralParcelInput } from './siteAssembly';
 
 export type BuiltBulkProvenance =
-  | 'PROVENANCE_GIS_POLYGON'
-  | 'PROVENANCE_USER_OVERRIDE'
-  | 'PROVENANCE_ASSUMED_VACANT';
+  'PROVENANCE_GIS_POLYGON' | 'PROVENANCE_USER_OVERRIDE' | 'PROVENANCE_ASSUMED_VACANT';
 
 export interface ConsolidationYieldOptions {
   customBuiltFloorSpaceSqm?: number;

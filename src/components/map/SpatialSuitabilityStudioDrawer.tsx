@@ -66,21 +66,21 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Sliders, 
-  ShieldCheck, 
-  FileCheck2, 
-  Download, 
-  Copy, 
+import {
+  Sliders,
+  ShieldCheck,
+  FileCheck2,
+  Download,
+  Copy,
   Check,
-  X, 
+  X,
   RefreshCw,
   Building2,
   TreePine,
   Bus,
   MapPin,
   FileText,
-  Search
+  Search,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -88,7 +88,10 @@ import { SuitabilityDossierService } from '@/services/suitabilityDossierService'
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
 import type { HousingSuitabilityWeights, HousingSuitabilityScore } from '@/types/planning';
-import type { DossierGenerationResponse, CryptographicVerificationCertificate } from '@/types/dossier';
+import type {
+  DossierGenerationResponse,
+  CryptographicVerificationCertificate,
+} from '@/types/dossier';
 
 interface SpatialSuitabilityStudioDrawerProps {
   isOpen: boolean;
@@ -110,7 +113,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
   onClose,
   selectedParcel,
   coordinates,
-  tenantId = 'capewise-demo-tenant'
+  tenantId = 'capewise-demo-tenant',
 }) => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'mcda' | 'dossier' | 'verify'>('mcda');
@@ -124,7 +127,9 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
   // Hash verification state
   const [verifyInput, setVerifyInput] = useState<string>('');
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
-  const [verifyResult, setVerifyResult] = useState<CryptographicVerificationCertificate | null>(null);
+  const [verifyResult, setVerifyResult] = useState<CryptographicVerificationCertificate | null>(
+    null
+  );
 
   // Fallback parcel attributes if none selected
   const activeParcel = useMemo(() => {
@@ -316,16 +321,16 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-surface-900">
-                  Spatial Suitability Studio
-                </h2>
+                <h2 className="text-sm font-bold text-surface-900">Spatial Suitability Studio</h2>
                 <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30">
                   MCDA + SHA-256
                 </span>
               </div>
               <p className="text-xs text-surface-500 dark:text-surface-400 flex items-center gap-1.5 mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-primary-500" />
-                <span>Erf {activeParcel.erfNumber} · {activeParcel.suburb}</span>
+                <span>
+                  Erf {activeParcel.erfNumber} · {activeParcel.suburb}
+                </span>
                 <span className="font-mono text-[10px] text-surface-400">
                   [{activeCoords[0].toFixed(3)}, {activeCoords[1].toFixed(3)}]
                 </span>
@@ -341,7 +346,9 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               title="Recalculate suitability"
               aria-label="Recalculate suitability"
             >
-              <RefreshCw className={`w-4 h-4 ${isEvaluating ? 'animate-spin text-primary-500' : ''}`} />
+              <RefreshCw
+                className={`w-4 h-4 ${isEvaluating ? 'animate-spin text-primary-500' : ''}`}
+              />
             </button>
             <button
               onClick={onClose}
@@ -354,12 +361,18 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         </div>
 
         {/* Tab Navigation */}
-        <div role="tablist" aria-label="Suitability studio sections" className="flex border-b border-surface-200 px-5 pt-2 bg-surface-50">
-          {([
-            { id: 'mcda', label: 'MCDA Studio' },
-            { id: 'dossier', label: 'Cryptographic Dossier' },
-            { id: 'verify', label: 'Verify Digest' },
-          ] as const).map((tab) => (
+        <div
+          role="tablist"
+          aria-label="Suitability studio sections"
+          className="flex border-b border-surface-200 px-5 pt-2 bg-surface-50"
+        >
+          {(
+            [
+              { id: 'mcda', label: 'MCDA Studio' },
+              { id: 'dossier', label: 'Cryptographic Dossier' },
+              { id: 'verify', label: 'Verify Digest' },
+            ] as const
+          ).map((tab) => (
             <button
               key={tab.id}
               role="tab"
@@ -418,13 +431,15 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </span>
                     <span className="text-xs font-medium text-surface-400">/100</span>
                   </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                    (scoreData?.compositeScore ?? 0) >= 75
-                      ? 'bg-state-success/15 text-state-success dark:text-state-success border-state-success/30'
-                      : (scoreData?.compositeScore ?? 0) >= 55
-                      ? 'bg-state-warning/15 text-state-warning dark:text-state-warning border-state-warning/30'
-                      : 'bg-state-error/15 text-state-error dark:text-state-error border-state-error/30'
-                  }`}>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      (scoreData?.compositeScore ?? 0) >= 75
+                        ? 'bg-state-success/15 text-state-success dark:text-state-success border-state-success/30'
+                        : (scoreData?.compositeScore ?? 0) >= 55
+                          ? 'bg-state-warning/15 text-state-warning dark:text-state-warning border-state-warning/30'
+                          : 'bg-state-error/15 text-state-error dark:text-state-error border-state-error/30'
+                    }`}
+                  >
                     {scoreData?.tier ?? 'Calculating'}
                   </span>
                 </div>
@@ -462,10 +477,12 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-surface-500 dark:text-surface-400">Est. Rates</span>
                     <span className="font-bold text-state-success dark:text-state-success">
-                      R {SpatialComputationService.coctFY2025(
+                      R{' '}
+                      {SpatialComputationService.coctFY2025(
                         activeParcel.valuationZar || 4200000,
-                        activeParcel.zoningCode || 'GB1',
-                      ).monthlyPropertyRatesZar.toLocaleString()}/mo
+                        activeParcel.zoningCode || 'GB1'
+                      ).monthlyPropertyRatesZar.toLocaleString()}
+                      /mo
                     </span>
                   </div>
                 </div>
@@ -503,7 +520,9 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       min="0"
                       max="10"
                       value={weights.transportProximity}
-                      onChange={(e) => handleWeightChange('transportProximity', Number(e.target.value))}
+                      onChange={(e) =>
+                        handleWeightChange('transportProximity', Number(e.target.value))
+                      }
                       className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     />
                   </div>
@@ -524,7 +543,9 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       min="0"
                       max="10"
                       value={weights.zoningCompatibility}
-                      onChange={(e) => handleWeightChange('zoningCompatibility', Number(e.target.value))}
+                      onChange={(e) =>
+                        handleWeightChange('zoningCompatibility', Number(e.target.value))
+                      }
                       className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     />
                   </div>
@@ -545,7 +566,9 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       min="0"
                       max="10"
                       value={weights.environmentalSlopeSafety}
-                      onChange={(e) => handleWeightChange('environmentalSlopeSafety', Number(e.target.value))}
+                      onChange={(e) =>
+                        handleWeightChange('environmentalSlopeSafety', Number(e.target.value))
+                      }
                       className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     />
                   </div>
@@ -566,7 +589,9 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       min="0"
                       max="10"
                       value={weights.climateRiskBuffer}
-                      onChange={(e) => handleWeightChange('climateRiskBuffer', Number(e.target.value))}
+                      onChange={(e) =>
+                        handleWeightChange('climateRiskBuffer', Number(e.target.value))
+                      }
                       className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     />
                   </div>
@@ -590,13 +615,15 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                             <span className="font-semibold text-surface-900">
                               {item.criterion.replace(/([A-Z])/g, ' $1').trim()}
                             </span>
-                            <span className={`text-[10px] px-1.5 py-0.2 rounded font-semibold uppercase ${
-                              item.status === 'favourable'
-                                ? 'bg-state-success/15 text-state-success dark:text-state-success'
-                                : item.status === 'neutral'
-                                ? 'bg-surface-200 text-surface-600'
-                                : 'bg-state-error/15 text-state-error dark:text-state-error'
-                            }`}>
+                            <span
+                              className={`text-[10px] px-1.5 py-0.2 rounded font-semibold uppercase ${
+                                item.status === 'favourable'
+                                  ? 'bg-state-success/15 text-state-success dark:text-state-success'
+                                  : item.status === 'neutral'
+                                    ? 'bg-surface-200 text-surface-600'
+                                    : 'bg-state-error/15 text-state-error dark:text-state-error'
+                              }`}
+                            >
                               {item.status}
                             </span>
                           </div>
@@ -618,12 +645,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
               {/* Bottom Actions */}
               <div className="pt-2 border-t border-surface-200 flex items-center justify-between gap-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={onClose}
-                  className="text-xs"
-                >
+                <Button variant="outline" size="sm" onClick={onClose} className="text-xs">
                   Close
                 </Button>
 
@@ -634,8 +656,14 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   disabled={isGeneratingDossier}
                   className="text-xs flex items-center gap-2"
                 >
-                  <FileCheck2 className={`w-3.5 h-3.5 ${isGeneratingDossier ? 'animate-spin' : ''}`} />
-                  <span>{isGeneratingDossier ? 'Synthesizing...' : 'Generate Certified Dossier (SHA-256)'}</span>
+                  <FileCheck2
+                    className={`w-3.5 h-3.5 ${isGeneratingDossier ? 'animate-spin' : ''}`}
+                  />
+                  <span>
+                    {isGeneratingDossier
+                      ? 'Synthesizing...'
+                      : 'Generate Certified Dossier (SHA-256)'}
+                  </span>
                 </Button>
               </div>
             </>
@@ -661,7 +689,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </div>
 
                     <p className="text-xs text-surface-600">
-                      This property record has been canonicalized and registered with an immutable SHA-256 cryptographic seal for investor and municipal compliance audits.
+                      This property record has been canonicalized and registered with an immutable
+                      SHA-256 cryptographic seal for investor and municipal compliance audits.
                     </p>
 
                     {/* SHA-256 Hash Box */}
@@ -674,7 +703,11 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                           onClick={handleCopyHash}
                           className="flex items-center gap-1 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
                         >
-                          {copiedHash ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
+                          {copiedHash ? (
+                            <Check className="w-3 h-3 text-state-success" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
                           <span>{copiedHash ? 'Copied' : 'Copy Hash'}</span>
                         </button>
                       </div>
@@ -729,11 +762,10 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               ) : (
                 <div className="text-center py-10 space-y-3">
                   <ShieldCheck className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto" />
-                  <h3 className="text-sm font-bold text-surface-900">
-                    No Dossier Generated Yet
-                  </h3>
+                  <h3 className="text-sm font-bold text-surface-900">No Dossier Generated Yet</h3>
                   <p className="text-xs text-surface-500 max-w-sm mx-auto">
-                    Return to the MCDA Studio tab or click the button below to generate a cryptographic due diligence report for Erf {activeParcel.erfNumber}.
+                    Return to the MCDA Studio tab or click the button below to generate a
+                    cryptographic due diligence report for Erf {activeParcel.erfNumber}.
                   </p>
                   <Button
                     variant="primary"
@@ -753,7 +785,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
           {activeTab === 'verify' && (
             <div className="space-y-4">
               <p className="text-xs text-surface-600">
-                Verify any CapeWise SHA-256 cryptographic digest against our server-side audit ledger to confirm authenticity and detect document tampering.
+                Verify any CapeWise SHA-256 cryptographic digest against our server-side audit
+                ledger to confirm authenticity and detect document tampering.
               </p>
 
               <form onSubmit={handleVerifyHash} className="space-y-3">
@@ -793,11 +826,13 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
               {/* Verification Result Display */}
               {verifyResult && (
-                <div className={`p-4 rounded-xl border ${
-                  verifyResult.status === 'valid'
-                    ? 'border-state-success/30 bg-state-success/5 dark:bg-state-success/10'
-                    : 'border-state-error/30 bg-state-error/10 dark:bg-state-error/10'
-                }`}>
+                <div
+                  className={`p-4 rounded-xl border ${
+                    verifyResult.status === 'valid'
+                      ? 'border-state-success/30 bg-state-success/5 dark:bg-state-success/10'
+                      : 'border-state-error/30 bg-state-error/10 dark:bg-state-error/10'
+                  }`}
+                >
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2">
                       {verifyResult.status === 'valid' ? (
@@ -806,21 +841,23 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                         <X className="w-4 h-4 text-state-error" />
                       )}
                       <span className="text-xs font-bold uppercase tracking-wider text-surface-900">
-                        {verifyResult.status === 'valid' ? 'Authentic Record Verified' : 'Hash Unregistered / Tampered'}
+                        {verifyResult.status === 'valid'
+                          ? 'Authentic Record Verified'
+                          : 'Hash Unregistered / Tampered'}
                       </span>
                     </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      verifyResult.status === 'valid'
-                        ? 'bg-state-success/15 text-state-success dark:text-state-success'
-                        : 'bg-state-error/15 text-state-error dark:text-state-error'
-                    }`}>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        verifyResult.status === 'valid'
+                          ? 'bg-state-success/15 text-state-success dark:text-state-success'
+                          : 'bg-state-error/15 text-state-error dark:text-state-error'
+                      }`}
+                    >
                       {verifyResult.status.toUpperCase()}
                     </span>
                   </div>
 
-                  <p className="text-xs text-surface-600">
-                    {verifyResult.attestationText}
-                  </p>
+                  <p className="text-xs text-surface-600">{verifyResult.attestationText}</p>
 
                   {verifyResult.metadata && (
                     <div className="mt-3 pt-3 border-t border-surface-200/60 grid grid-cols-2 gap-2 text-[11px]">
@@ -839,7 +876,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       <div>
                         <span className="text-surface-500">Suitability: </span>
                         <strong className="text-state-success dark:text-state-success">
-                          {verifyResult.metadata.suitabilityScore}/100 ({verifyResult.metadata.suitabilityTier})
+                          {verifyResult.metadata.suitabilityScore}/100 (
+                          {verifyResult.metadata.suitabilityTier})
                         </strong>
                       </div>
                       <div>

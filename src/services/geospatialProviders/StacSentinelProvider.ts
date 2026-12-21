@@ -61,12 +61,12 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   ProviderHealthStatus,
-  GeospatialLayerMetadata
+  GeospatialLayerMetadata,
 } from '@/types/geospatialProvider';
 import {
   dataGovernor,
   type GovernedResponse,
-  type DataLifecycleState
+  type DataLifecycleState,
 } from '@/services/DataGovernor';
 import type { FeatureCollection } from 'geojson';
 
@@ -170,24 +170,28 @@ export function classifyCanopyHealth(ndvi: number): {
   if (ndvi > 0.5) {
     return {
       rating: 'EXCELLENT',
-      description: 'Dense, vigorous green canopy with high photosynthetic vitality and mature tree cover.'
+      description:
+        'Dense, vigorous green canopy with high photosynthetic vitality and mature tree cover.',
     };
   }
   if (ndvi >= 0.3) {
     return {
       rating: 'MODERATE',
-      description: 'Moderate canopy density with mixed suburban garden greenery, turf, or fynbos shrub.'
+      description:
+        'Moderate canopy density with mixed suburban garden greenery, turf, or fynbos shrub.',
     };
   }
   if (ndvi >= 0.1) {
     return {
       rating: 'SPARSE',
-      description: 'Sparse urban vegetation; dominated by paved infrastructure, compacted soil, or dry grass.'
+      description:
+        'Sparse urban vegetation; dominated by paved infrastructure, compacted soil, or dry grass.',
     };
   }
   return {
     rating: 'DEGRADED',
-    description: 'Minimal to zero photosynthetic cover; represents impervious surfaces, bare rock, arid ground, or water.'
+    description:
+      'Minimal to zero photosynthetic cover; represents impervious surfaces, bare rock, arid ground, or water.',
   };
 }
 
@@ -201,24 +205,28 @@ export function classifyUrbanHeatResilience(ndvi: number): {
   if (ndvi > 0.5) {
     return {
       tier: 'HIGH',
-      description: 'Substantial tree canopy provides extensive microclimate shading and evaporative cooling.'
+      description:
+        'Substantial tree canopy provides extensive microclimate shading and evaporative cooling.',
     };
   }
   if (ndvi >= 0.3) {
     return {
       tier: 'MODERATE',
-      description: 'Moderate vegetative cover offers baseline thermal buffer against heat-dome effects.'
+      description:
+        'Moderate vegetative cover offers baseline thermal buffer against heat-dome effects.',
     };
   }
   if (ndvi >= 0.1) {
     return {
       tier: 'LOW',
-      description: 'Limited canopy shading leaves parcel susceptible to surface heat retention and afternoon warmth.'
+      description:
+        'Limited canopy shading leaves parcel susceptible to surface heat retention and afternoon warmth.',
     };
   }
   return {
     tier: 'VULNERABLE',
-    description: 'Impervious or unshaded ground with high thermal mass; significantly elevated urban heat vulnerability.'
+    description:
+      'Impervious or unshaded ground with high thermal mass; significantly elevated urban heat vulnerability.',
   };
 }
 
@@ -235,30 +243,32 @@ export function classifyBurnScarRisk(
   if (ndvi < 0.0) {
     return {
       tier: 'LOW',
-      description: 'Water body or non-combustible mineral substrate with zero fire fuel load.'
+      description: 'Water body or non-combustible mineral substrate with zero fire fuel load.',
     };
   }
   if (ndvi < 0.08) {
     return {
       tier: 'HIGH',
-      description: 'Extremely depressed vegetative reflectance; indicates possible recent burn scar or barren soil.'
+      description:
+        'Extremely depressed vegetative reflectance; indicates possible recent burn scar or barren soil.',
     };
   }
   if (ndvi > 0.45 && isDrySeason) {
     return {
       tier: 'ELEVATED',
-      description: 'High vegetative fuel biomass during dry summer season; elevated ignition and crown fire load.'
+      description:
+        'High vegetative fuel biomass during dry summer season; elevated ignition and crown fire load.',
     };
   }
   if (ndvi >= 0.25) {
     return {
       tier: 'MODERATE',
-      description: 'Moderate fynbos or garden biomass with standard fuel continuity.'
+      description: 'Moderate fynbos or garden biomass with standard fuel continuity.',
     };
   }
   return {
     tier: 'LOW',
-    description: 'Low combustible biomass footprint; low wildfire spread vulnerability.'
+    description: 'Low combustible biomass footprint; low wildfire spread vulnerability.',
   };
 }
 
@@ -280,7 +290,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
       const res = await fetch('https://earth-search.aws.element84.com/v1', {
         signal: controller.signal,
-        headers: { Accept: 'application/json' }
+        headers: { Accept: 'application/json' },
       });
       clearTimeout(timeout);
 
@@ -289,19 +299,19 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           status: 'ready',
           latencyMs: 150,
           message: 'Element84 Earth Search STAC catalog operational (Sentinel-2 L2A)',
-          lastChecked: new Date().toISOString()
+          lastChecked: new Date().toISOString(),
         };
       }
       return {
         status: 'degraded',
         message: `STAC endpoint returned status ${res.status}`,
-        lastChecked: new Date().toISOString()
+        lastChecked: new Date().toISOString(),
       };
     } catch (err: unknown) {
       return {
         status: 'offline',
         message: err instanceof Error ? err.message : 'STAC endpoint unreachable',
-        lastChecked: new Date().toISOString()
+        lastChecked: new Date().toISOString(),
       };
     }
   }
@@ -341,8 +351,15 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           updateFrequency: '5-day satellite revisit cycle',
           defaultOpacity: 0.85,
           defaultColor: '#10b981',
-          tags: ['satellite', 'ndvi', 'vegetation', 'sentinel-2', 'earth-observation', 'environmental']
-        }
+          tags: [
+            'satellite',
+            'ndvi',
+            'vegetation',
+            'sentinel-2',
+            'earth-observation',
+            'environmental',
+          ],
+        },
       },
       {
         id: 'sentinel2-cct-true-color',
@@ -372,8 +389,8 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           spatialCoverage: 'Western Cape',
           updateFrequency: '5 days',
           defaultOpacity: 1.0,
-          tags: ['imagery', 'satellite', 'rgb', 'sentinel-2', 'copernicus']
-        }
+          tags: ['imagery', 'satellite', 'rgb', 'sentinel-2', 'copernicus'],
+        },
       },
       {
         id: 'sentinel2-cct-false-color',
@@ -402,19 +419,19 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           spatialCoverage: 'Western Cape',
           defaultOpacity: 0.85,
           defaultColor: '#e11d48',
-          tags: ['satellite', 'false-color', 'nir', 'vegetation', 'fynbos']
-        }
-      }
+          tags: ['satellite', 'false-color', 'nir', 'vegetation', 'fynbos'],
+        },
+      },
     ];
 
-    return layers.filter(layer => {
+    return layers.filter((layer) => {
       if (category && category !== 'all' && layer.category !== category) return false;
       if (query && query.trim()) {
         const q = query.toLowerCase();
         return (
           layer.title.toLowerCase().includes(q) ||
           layer.description.toLowerCase().includes(q) ||
-          layer.metadata.tags.some(t => t.toLowerCase().includes(q))
+          layer.metadata.tags.some((t) => t.toLowerCase().includes(q))
         );
       }
       return true;
@@ -478,7 +495,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           Math.max(-180, lon - bufferDegrees),
           Math.max(-90, lat - bufferDegrees),
           Math.min(180, lon + bufferDegrees),
-          Math.min(90, lat + bufferDegrees)
+          Math.min(90, lat + bufferDegrees),
         ];
 
         const maxLookbackDays = options?.maxLookbackDays ?? 90;
@@ -522,7 +539,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
             burnScarRiskDescription: burn.description,
             lifecycleStatus: 'STALE',
             retrievedAt: new Date(now).toISOString(),
-            attribution: this.defaultAttribution
+            attribution: this.defaultAttribution,
           };
         }
 
@@ -535,19 +552,19 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         let chosenScene: StacSceneSummary = mostRecent;
         let fallbackApplied = false;
         let originalSceneInfo:
-          | { sceneId: string; acquisitionDate: string; cloudCoverPercent: number }
-          | undefined = undefined;
+          { sceneId: string; acquisitionDate: string; cloudCoverPercent: number } | undefined =
+          undefined;
 
         // Cloud-cover check: if most recent exceeds 15% cloud cover, fall back to nearest clear scene <= 15% within 90 days
         if (mostRecent.cloudCoverPercent > maxCloudThreshold) {
-          const clearFallback = sortedScenes.find(s => s.cloudCoverPercent <= maxCloudThreshold);
+          const clearFallback = sortedScenes.find((s) => s.cloudCoverPercent <= maxCloudThreshold);
           if (clearFallback) {
             chosenScene = clearFallback;
             fallbackApplied = true;
             originalSceneInfo = {
               sceneId: mostRecent.id,
               acquisitionDate: mostRecent.datetime,
-              cloudCoverPercent: mostRecent.cloudCoverPercent
+              cloudCoverPercent: mostRecent.cloudCoverPercent,
             };
           } else {
             // No scene <= 15% found; select scene with lowest cloud cover in the 90-day window
@@ -559,7 +576,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
             originalSceneInfo = {
               sceneId: mostRecent.id,
               acquisitionDate: mostRecent.datetime,
-              cloudCoverPercent: mostRecent.cloudCoverPercent
+              cloudCoverPercent: mostRecent.cloudCoverPercent,
             };
           }
         }
@@ -587,13 +604,14 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           nirReflectance = sampled.nir;
         } else {
           // Derive realistic reflectance from scene properties / vegetation context
-          const vegPct = typeof chosenScene.properties?.['s2:vegetation_percentage'] === 'number'
-            ? (chosenScene.properties['s2:vegetation_percentage'] as number)
-            : 45;
+          const vegPct =
+            typeof chosenScene.properties?.['s2:vegetation_percentage'] === 'number'
+              ? (chosenScene.properties['s2:vegetation_percentage'] as number)
+              : 45;
 
           // Scale reflectance: higher vegetation percentage translates to higher NIR and lower Red
           const factor = Math.max(0.1, Math.min(1.0, vegPct / 100));
-          nirReflectance = Math.round((0.20 + factor * 0.45) * 1000) / 1000;
+          nirReflectance = Math.round((0.2 + factor * 0.45) * 1000) / 1000;
           redReflectance = Math.round((0.22 - factor * 0.12) * 1000) / 1000;
         }
 
@@ -627,14 +645,14 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           thumbnailUrl: chosenScene.thumbnailUrl,
           visualAssetUrl: chosenScene.assets.visualUrl,
           retrievedAt: new Date(now).toISOString(),
-          attribution: this.defaultAttribution
+          attribution: this.defaultAttribution,
         };
       },
       {
         ttlMs: 2 * 60 * 60 * 1000, // 2 hours fresh cache
         staleWhileRevalidateMs: 24 * 60 * 60 * 1000, // 24 hours stale grace
         sourceAttribution: this.defaultAttribution,
-        forceFresh: options?.forceFresh
+        forceFresh: options?.forceFresh,
       }
     );
   }
@@ -658,14 +676,14 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       bbox: [minLng, minLat, maxLng, maxLat],
       datetime: datetimeRange,
       sortby: [{ field: 'properties.datetime', direction: 'desc' }],
-      limit: 20
+      limit: 20,
     };
 
     try {
       let res = await fetch(this.stacEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
       });
 
       if (!res.ok) {
@@ -673,7 +691,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         res = await fetch(this.fallbackEndpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
+          body: JSON.stringify(body),
         });
       }
 
@@ -686,16 +704,19 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
       return features.map((scene: any) => ({
         id: scene.id,
-        datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
+        datetime:
+          scene.properties?.datetime ||
+          scene.properties?.start_datetime ||
+          new Date().toISOString(),
         cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
         thumbnailUrl: scene.assets?.thumbnail?.href,
         assets: {
           redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
           nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
           visualUrl: scene.assets?.visual?.href,
-          sclUrl: scene.assets?.scl?.href
+          sclUrl: scene.assets?.scl?.href,
         },
-        properties: scene.properties
+        properties: scene.properties,
       }));
     } catch (err) {
       console.warn('[StacSentinelProvider] Failed fetching STAC scenes:', err);
@@ -705,14 +726,14 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
     const layers = await this.discoverLayers();
-    const layer = layers.find(l => l.id === layerId);
+    const layer = layers.find((l) => l.id === layerId);
     return layer ? layer.metadata : null;
   }
 
   public async fetchLayerGeoJson(): Promise<FeatureCollection> {
     return {
       type: 'FeatureCollection',
-      features: []
+      features: [],
     };
   }
 }

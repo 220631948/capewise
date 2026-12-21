@@ -31,7 +31,16 @@
  *   - Migrations additive only via drizzle-kit.
  */
 
-import { pgTable, serial, text, timestamp, integer, numeric, boolean, jsonb } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  integer,
+  numeric,
+  boolean,
+  jsonb,
+} from 'drizzle-orm/pg-core';
 
 export const assessments = pgTable('assessments', {
   id: text('id').primaryKey(), // assessmentId UUID
@@ -46,7 +55,9 @@ export const assessments = pgTable('assessments', {
 
 export const assessmentStages = pgTable('assessment_stages', {
   id: serial('id').primaryKey(),
-  assessmentId: text('assessment_id').notNull().references(() => assessments.id, { onDelete: 'cascade' }),
+  assessmentId: text('assessment_id')
+    .notNull()
+    .references(() => assessments.id, { onDelete: 'cascade' }),
   stage: text('stage').notNull(), // pvgis | astronomy | dispatch | financing | permissions | manifest | seal | pdf
   progress: integer('progress').notNull().default(0), // 0..100
   message: text('message'),
@@ -59,7 +70,9 @@ export const assessmentStages = pgTable('assessment_stages', {
 
 export const intervalSeries = pgTable('interval_series', {
   id: serial('id').primaryKey(),
-  assessmentId: text('assessment_id').notNull().references(() => assessments.id, { onDelete: 'cascade' }),
+  assessmentId: text('assessment_id')
+    .notNull()
+    .references(() => assessments.id, { onDelete: 'cascade' }),
   tenantId: text('tenant_id').notNull(),
   timestamp: timestamp('timestamp').notNull(),
   pvYieldKwh: numeric('pv_yield_kwh', { precision: 10, scale: 4 }),
@@ -87,7 +100,9 @@ export const tariffPlanRefs = pgTable('tariff_plan_refs', {
 
 export const dispatchResults = pgTable('dispatch_results', {
   id: serial('id').primaryKey(),
-  assessmentId: text('assessment_id').notNull().references(() => assessments.id, { onDelete: 'cascade' }),
+  assessmentId: text('assessment_id')
+    .notNull()
+    .references(() => assessments.id, { onDelete: 'cascade' }),
   mode: text('mode').notNull(), // 'causal' | 'perfect_foresight'
   totalPvYieldKwh: numeric('total_pv_yield_kwh', { precision: 12, scale: 2 }),
   totalLoadKwh: numeric('total_load_kwh', { precision: 12, scale: 2 }),
@@ -96,19 +111,27 @@ export const dispatchResults = pgTable('dispatch_results', {
   baselineGridCostZar: numeric('baseline_grid_cost_zar', { precision: 12, scale: 2 }),
   actualGridCostZar: numeric('actual_grid_cost_zar', { precision: 12, scale: 2 }),
   totalSavingsZar: numeric('total_savings_zar', { precision: 12, scale: 2 }),
-  maxEnergyConservationDeltaKwh: numeric('max_energy_conservation_delta_kwh', { precision: 10, scale: 6 }),
+  maxEnergyConservationDeltaKwh: numeric('max_energy_conservation_delta_kwh', {
+    precision: 10,
+    scale: 6,
+  }),
   summary: jsonb('summary'), // full DispatchSummary
   createdAt: timestamp('created_at').defaultNow(),
 });
 
 export const financingResults = pgTable('financing_results', {
   id: serial('id').primaryKey(),
-  assessmentId: text('assessment_id').notNull().references(() => assessments.id, { onDelete: 'cascade' }),
+  assessmentId: text('assessment_id')
+    .notNull()
+    .references(() => assessments.id, { onDelete: 'cascade' }),
   systemCapexZar: numeric('system_capex_zar', { precision: 12, scale: 2 }),
   simplePaybackYears: numeric('simple_payback_years', { precision: 6, scale: 2 }),
   discountedPaybackYears: numeric('discounted_payback_years', { precision: 6, scale: 2 }),
   netPresentValueZar: numeric('net_present_value_zar', { precision: 12, scale: 2 }),
-  internalRateOfReturnPercent: numeric('internal_rate_of_return_percent', { precision: 6, scale: 2 }),
+  internalRateOfReturnPercent: numeric('internal_rate_of_return_percent', {
+    precision: 6,
+    scale: 2,
+  }),
   totalLifetimeSavingsZar: numeric('total_lifetime_savings_zar', { precision: 12, scale: 2 }),
   assumptions: jsonb('assumptions'), // lifespan, discountRate, escalation, degradation, opexPercent
   provenance: text('provenance').notNull().default('MODELLED'),
@@ -117,7 +140,9 @@ export const financingResults = pgTable('financing_results', {
 
 export const sealedReports = pgTable('sealed_reports', {
   id: serial('id').primaryKey(),
-  assessmentId: text('assessment_id').notNull().references(() => assessments.id, { onDelete: 'cascade' }),
+  assessmentId: text('assessment_id')
+    .notNull()
+    .references(() => assessments.id, { onDelete: 'cascade' }),
   sealId: text('seal_id').notNull().unique(), // shortCode 'CW-XXXXXXXX'
   canonicalJsonSha256: text('canonical_json_sha256').notNull(),
   pdfBinarySha256: text('pdf_binary_sha256').notNull(), // evidence manifest bytes (D-28, D-29)

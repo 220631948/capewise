@@ -69,14 +69,14 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
 
   if (authLoading || profileLoading) {
     return (
-      <div 
+      <div
         role="status"
         aria-live="polite"
         aria-busy="true"
         className="flex items-center justify-center h-screen bg-surface-50 text-surface-900 dark:bg-surface-900 dark:text-surface-50"
       >
         <div className="flex flex-col items-center gap-4">
-          <div 
+          <div
             aria-hidden="true"
             className="animate-spin rounded-full h-12 w-12 border-t-2 border-primary-500 border-r-2 border-r-primary-500/30"
           />
@@ -84,8 +84,12 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
             <h3 className="text-sm font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400">
               Verifying GIS Credentials
             </h3>
-            <p className="text-xs text-surface-500 dark:text-surface-400">Loading secure workspace session...</p>
-            <span className="sr-only">Verifying your GIS credentials and loading your workspace...</span>
+            <p className="text-xs text-surface-500 dark:text-surface-400">
+              Loading secure workspace session...
+            </p>
+            <span className="sr-only">
+              Verifying your GIS credentials and loading your workspace...
+            </span>
           </div>
         </div>
       </div>

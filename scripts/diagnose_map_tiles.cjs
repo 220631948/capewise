@@ -51,12 +51,12 @@ async function run() {
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--enable-webgl',
-      '--ignore-gpu-blocklist'
-    ]
+      '--ignore-gpu-blocklist',
+    ],
   });
 
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 }
+    viewport: { width: 1440, height: 900 },
   });
 
   const page = await context.newPage();
@@ -72,24 +72,30 @@ async function run() {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({
-      uid: devUser.uid,
-      email: devUser.email,
-      displayName: devUser.displayName,
-      photoURL: null,
-      emailVerified: true
-    }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({
-      uid: devUser.uid,
-      email: devUser.email,
-      displayName: devUser.displayName,
-      role: 'tenant_admin',
-      tenantId: 'tenant_companya',
-      organizationName: 'Company A',
-      activeTenantId: 'tenant_companya',
-      permissions: ['*'],
-      hasCompletedOnboarding: true
-    }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+        hasCompletedOnboarding: true,
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_onboarding_completed', 'true');
@@ -104,7 +110,7 @@ async function run() {
       pitch: 0,
       bearing: 0,
       activeLayers: ['erf_boundaries', 'zoning_dms', 'wcgp-cadastre-vector'],
-      baseMap: 'streets'
+      baseMap: 'streets',
     };
     localStorage.setItem('capewise_map_session_state', JSON.stringify(session));
   }, uid);
@@ -112,31 +118,46 @@ async function run() {
   const networkRequests = [];
   const consoleLog = [];
 
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     const text = msg.text();
     consoleLog.push({ type: msg.type(), text });
     console.log(`[CONSOLE ${msg.type()}] ${text}`);
   });
 
-  page.on('pageerror', err => {
+  page.on('pageerror', (err) => {
     console.error(`[PAGE ERROR] ${err.message}`);
   });
 
-  page.on('request', req => {
+  page.on('request', (req) => {
     const url = req.url();
     networkRequests.push({ method: req.method(), url });
-    if (url.includes('tile') || url.includes('.pbf') || url.includes('arcgis') || url.includes('/api/tiles') || url.includes('/api/proxy')) {
+    if (
+      url.includes('tile') ||
+      url.includes('.pbf') ||
+      url.includes('arcgis') ||
+      url.includes('/api/tiles') ||
+      url.includes('/api/proxy')
+    ) {
       console.log(`[REQ ${req.method()}] ${url}`);
     }
   });
 
-  page.on('response', async res => {
+  page.on('response', async (res) => {
     const url = res.url();
-    if (url.includes('tile') || url.includes('.pbf') || url.includes('arcgis') || url.includes('/api/tiles') || url.includes('/api/proxy')) {
+    if (
+      url.includes('tile') ||
+      url.includes('.pbf') ||
+      url.includes('arcgis') ||
+      url.includes('/api/tiles') ||
+      url.includes('/api/proxy')
+    ) {
       const status = res.status();
       const contentType = res.headers()['content-type'] || 'unknown';
       let len = 0;
-      try { const b = await res.body(); len = b.length; } catch(e){}
+      try {
+        const b = await res.body();
+        len = b.length;
+      } catch (e) {}
       console.log(`[RES ${status}] ${url} (${contentType}, ${len}b)`);
     }
   });
@@ -154,8 +175,12 @@ async function run() {
   // Check map canvas, layer data, and layer status in DOM
   const domInfo = await page.evaluate(() => {
     const canvas = document.querySelector('.maplibregl-canvas');
-    const alerts = Array.from(document.querySelectorAll('[role="alert"]')).map(a => a.textContent?.trim());
-    const statuses = Array.from(document.querySelectorAll('[role="status"]')).map(s => s.textContent?.trim());
+    const alerts = Array.from(document.querySelectorAll('[role="alert"]')).map((a) =>
+      a.textContent?.trim()
+    );
+    const statuses = Array.from(document.querySelectorAll('[role="status"]')).map((s) =>
+      s.textContent?.trim()
+    );
     const w = window;
     const activeData = w.vectorActiveLayersData || {};
     const layerCounts = {};
@@ -167,19 +192,22 @@ async function run() {
       canvasSize: canvas ? { width: canvas.width, height: canvas.height } : null,
       alerts,
       statuses,
-      layerCounts
+      layerCounts,
     };
   });
 
   console.log('DOM & Layer Info:', JSON.stringify(domInfo, null, 2));
 
-  fs.writeFileSync(path.join(OUT_DIR, '03_requests.json'), JSON.stringify(networkRequests, null, 2));
+  fs.writeFileSync(
+    path.join(OUT_DIR, '03_requests.json'),
+    JSON.stringify(networkRequests, null, 2)
+  );
 
   await browser.close();
   console.log('--- Done ---');
 }
 
-run().catch(err => {
+run().catch((err) => {
   console.error('Run failed:', err);
   process.exit(1);
 });

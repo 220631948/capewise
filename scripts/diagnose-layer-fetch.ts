@@ -39,27 +39,34 @@ async function run() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     const t = msg.text();
-    if (t.includes('vector-layer') || t.includes('ArcGIS') || t.includes('proxy') || t.includes('Error') || t.includes('fetch') || t.includes('Zoom')) {
+    if (
+      t.includes('vector-layer') ||
+      t.includes('ArcGIS') ||
+      t.includes('proxy') ||
+      t.includes('Error') ||
+      t.includes('fetch') ||
+      t.includes('Zoom')
+    ) {
       console.log(`[PAGE ${msg.type().toUpperCase()}] ${t}`);
     }
   });
-  page.on('pageerror', err => console.error(`[PAGE UNCAUGHT ERROR]`, err.message));
+  page.on('pageerror', (err) => console.error(`[PAGE UNCAUGHT ERROR]`, err.message));
 
-  page.on('request', req => {
+  page.on('request', (req) => {
     const url = req.url();
     if (url.includes('/api/proxy') || url.includes('FeatureServer') || url.includes('tiles')) {
       console.log(`🌐 [REQ] ${req.method()} ${url.slice(0, 140)}...`);
     }
   });
 
-  page.on('response', async res => {
+  page.on('response', async (res) => {
     const url = res.url();
     if (url.includes('/api/proxy')) {
       console.log(`📥 [RES] ${res.status()} ${url.slice(0, 100)}...`);
@@ -67,7 +74,10 @@ async function run() {
         const text = await res.text();
         const json = JSON.parse(text);
         if (json.features) {
-          console.log(`   📦 Features received: ${json.features.length} features. Sample:`, JSON.stringify(json.features[0]?.properties || {}).slice(0, 120));
+          console.log(
+            `   📦 Features received: ${json.features.length} features. Sample:`,
+            JSON.stringify(json.features[0]?.properties || {}).slice(0, 120)
+          );
         } else if (json.objectIds) {
           console.log(`   🔢 ObjectIds count: ${json.objectIds.length}`);
         } else if (json.count !== undefined) {
@@ -92,8 +102,29 @@ async function run() {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'tenant_admin', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'admin');
@@ -102,19 +133,24 @@ async function run() {
     localStorage.setItem('capewise_tour_completed', 'true');
     localStorage.setItem('vite-ui-theme', 'light');
     localStorage.removeItem('capewise_map_session');
-    localStorage.setItem('capewise_map_session_state', JSON.stringify({
-      center: { lat: -33.9249, lng: 18.4241 },
-      zoom: 14.5,
-      pitch: 0,
-      bearing: 0,
-      activeLayers: ['erf_boundaries', 'zoning_dms'],
-      baseMap: 'hybrid'
-    }));
+    localStorage.setItem(
+      'capewise_map_session_state',
+      JSON.stringify({
+        center: { lat: -33.9249, lng: 18.4241 },
+        zoom: 14.5,
+        pitch: 0,
+        bearing: 0,
+        activeLayers: ['erf_boundaries', 'zoning_dms'],
+        baseMap: 'hybrid',
+      })
+    );
 
     (window as any).__layerEvents = [];
     window.addEventListener('vector-layer-status', (e: any) => {
       (window as any).__layerEvents.push(e.detail);
-      console.log(`[STATUS-EVENT] id=${e.detail.id} loading=${e.detail.loading} loaded=${e.detail.loaded} zoomGated=${e.detail.zoomGated}`);
+      console.log(
+        `[STATUS-EVENT] id=${e.detail.id} loading=${e.detail.loading} loaded=${e.detail.loaded} zoomGated=${e.detail.zoomGated}`
+      );
     });
   });
 
@@ -126,13 +162,21 @@ async function run() {
   const snapshot = await page.evaluate(() => {
     const w = window as any;
     return {
-      activeLayersInDom: Array.from(document.querySelectorAll('[data-layer-id]')).map(el => el.getAttribute('data-layer-id')),
-      activeLayerBadges: Array.from(document.querySelectorAll('div, span')).filter(el => el.textContent?.includes('LAND PARCELS') || el.textContent?.includes('ZONING')).map(el => el.textContent?.trim().slice(0, 50)),
-      vectorActiveLayersData: w.vectorActiveLayersData ? Object.keys(w.vectorActiveLayersData).map(k => ({
-        id: k,
-        featureCount: w.vectorActiveLayersData[k]?.features?.length ?? 0
-      })) : null,
-      layerEvents: w.__layerEvents
+      activeLayersInDom: Array.from(document.querySelectorAll('[data-layer-id]')).map((el) =>
+        el.getAttribute('data-layer-id')
+      ),
+      activeLayerBadges: Array.from(document.querySelectorAll('div, span'))
+        .filter(
+          (el) => el.textContent?.includes('LAND PARCELS') || el.textContent?.includes('ZONING')
+        )
+        .map((el) => el.textContent?.trim().slice(0, 50)),
+      vectorActiveLayersData: w.vectorActiveLayersData
+        ? Object.keys(w.vectorActiveLayersData).map((k) => ({
+            id: k,
+            featureCount: w.vectorActiveLayersData[k]?.features?.length ?? 0,
+          }))
+        : null,
+      layerEvents: w.__layerEvents,
     };
   });
 
@@ -141,7 +185,7 @@ async function run() {
   console.log('🏁 Diagnostic run finished.');
 }
 
-run().catch(err => {
+run().catch((err) => {
   console.error('Fatal diagnostic error:', err);
   process.exit(1);
 });

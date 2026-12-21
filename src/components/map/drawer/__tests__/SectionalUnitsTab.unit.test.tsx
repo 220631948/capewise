@@ -61,9 +61,7 @@ const scheme = {
   ],
 };
 
-const featureWithScheme = ({
-  lastValuation = 3_500_000,
-}: { lastValuation?: number } = {}) =>
+const featureWithScheme = ({ lastValuation = 3_500_000 }: { lastValuation?: number } = {}) =>
   ({
     id: 'erf-1029',
     erfNumber: '1029',
@@ -71,7 +69,7 @@ const featureWithScheme = ({
     zoning: 'SR1',
     lastValuation,
     sectionalScheme: scheme,
-  } as unknown as ErfRecord);
+  }) as unknown as ErfRecord;
 
 const norm = (s: string): string => s.replace(/[\s\u00A0\u202F]+/g, ' ');
 
@@ -80,8 +78,8 @@ const render = (role: string, feature: ErfRecord): string =>
     React.createElement(
       AuthContext.Provider,
       { value: { role } as any },
-      React.createElement(SectionalUnitsTab, { feature } as any),
-    ),
+      React.createElement(SectionalUnitsTab, { feature } as any)
+    )
   );
 
 describe('SectionalUnitsTab', () => {
@@ -115,15 +113,16 @@ describe('SectionalUnitsTab', () => {
 
     assert.ok(
       html.includes('Rates unavailable (no municipal roll value)'),
-      'must show rates-unavailable advisory badge',
+      'must show rates-unavailable advisory badge'
     );
   });
 
   it('renders nothing when the feature has no sectional scheme', () => {
-    const html = render(
-      'tenant_admin',
-      ({ id: 'erf-999', erfNumber: '999', zoning: 'SR1' } as unknown as ErfRecord),
-    );
+    const html = render('tenant_admin', {
+      id: 'erf-999',
+      erfNumber: '999',
+      zoning: 'SR1',
+    } as unknown as ErfRecord);
 
     assert.strictEqual(html, '', 'must render no content without a scheme');
   });

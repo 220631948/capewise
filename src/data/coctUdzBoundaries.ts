@@ -66,69 +66,81 @@ export const COCT_UDZ_BOUNDARIES: UdzZoneBoundary[] = [
     id: 'udz-cct-inner-city',
     name: 'Cape Town Inner City & Foreshore UDZ',
     subcouncils: ['Subcouncil 16 (Central)'],
-    description: 'Encompasses the Cape Town CBD, Foreshore, East City, and lower Gardens/District Six urban regeneration zone.',
+    description:
+      'Encompasses the Cape Town CBD, Foreshore, East City, and lower Gardens/District Six urban regeneration zone.',
     boundaryQuality: 'indicative-approximate',
-    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
+    provenanceNote:
+      'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
-      coordinates: [[
-        [18.4120, -33.9140],
-        [18.4360, -33.9140],
-        [18.4410, -33.9240],
-        [18.4380, -33.9350],
-        [18.4230, -33.9360],
-        [18.4140, -33.9310],
-        [18.4100, -33.9220],
-        [18.4120, -33.9140]
-      ]]
-    }
+      coordinates: [
+        [
+          [18.412, -33.914],
+          [18.436, -33.914],
+          [18.441, -33.924],
+          [18.438, -33.935],
+          [18.423, -33.936],
+          [18.414, -33.931],
+          [18.41, -33.922],
+          [18.412, -33.914],
+        ],
+      ],
+    },
   },
   {
     id: 'udz-cct-woodstock-saltriver',
     name: 'Woodstock & Salt River Corridor UDZ',
     subcouncils: ['Subcouncil 16 (Central)'],
-    description: 'Historic industrial-to-mixed-use regeneration corridor along Victoria Rd and Albert Rd through Woodstock and Salt River.',
+    description:
+      'Historic industrial-to-mixed-use regeneration corridor along Victoria Rd and Albert Rd through Woodstock and Salt River.',
     boundaryQuality: 'indicative-approximate',
-    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
+    provenanceNote:
+      'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
-      coordinates: [[
-        [18.4380, -33.9240],
-        [18.4690, -33.9260],
-        [18.4730, -33.9370],
-        [18.4550, -33.9400],
-        [18.4400, -33.9350],
-        [18.4380, -33.9240]
-      ]]
-    }
+      coordinates: [
+        [
+          [18.438, -33.924],
+          [18.469, -33.926],
+          [18.473, -33.937],
+          [18.455, -33.94],
+          [18.44, -33.935],
+          [18.438, -33.924],
+        ],
+      ],
+    },
   },
   {
     id: 'udz-cct-voortrekker-bellville',
     name: 'Voortrekker Road Corridor & Bellville CBD UDZ',
     subcouncils: ['Subcouncil 6 (Bellville)', 'Subcouncil 4 (Parow)'],
-    description: 'Primary transit-oriented urban regeneration corridor stretching from Maitland through Parow to Bellville Central Business District.',
+    description:
+      'Primary transit-oriented urban regeneration corridor stretching from Maitland through Parow to Bellville Central Business District.',
     boundaryQuality: 'indicative-approximate',
-    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
+    provenanceNote:
+      'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
-      coordinates: [[
-        [18.4780, -33.9220],
-        [18.5200, -33.9100],
-        [18.5700, -33.9020],
-        [18.6380, -33.8940],
-        [18.6420, -33.9060],
-        [18.5750, -33.9120],
-        [18.5150, -33.9240],
-        [18.4750, -33.9320],
-        [18.4780, -33.9220]
-      ]]
-    }
-  }
+      coordinates: [
+        [
+          [18.478, -33.922],
+          [18.52, -33.91],
+          [18.57, -33.902],
+          [18.638, -33.894],
+          [18.642, -33.906],
+          [18.575, -33.912],
+          [18.515, -33.924],
+          [18.475, -33.932],
+          [18.478, -33.922],
+        ],
+      ],
+    },
+  },
 ];
 
 export const COCT_UDZ_GEOJSON: GeoJSON.FeatureCollection = {
   type: 'FeatureCollection',
-  features: COCT_UDZ_BOUNDARIES.map(zone => ({
+  features: COCT_UDZ_BOUNDARIES.map((zone) => ({
     type: 'Feature',
     id: zone.id,
     properties: {
@@ -137,85 +149,95 @@ export const COCT_UDZ_GEOJSON: GeoJSON.FeatureCollection = {
       subcouncils: zone.subcouncils.join(', '),
       description: zone.description,
       statutoryAct: 'Income Tax Act Section 13quad',
-      incentiveType: 'Accelerated Building Depreciation'
+      incentiveType: 'Accelerated Building Depreciation',
     },
-    geometry: zone.geometry
-  }))
+    geometry: zone.geometry,
+  })),
 };
 
 export const SARS_UDZ_METADATA = {
   actName: 'Income Tax Act No. 58 of 1962, Section 13quad',
   gazettedNotice: 'Government Gazette No. 26860 (City of Cape Town Urban Development Zone)',
-  sarsGuideReference: 'SARS IT12 Guide to the Urban Development Zone Allowance (Issue 10) and SARS "How to work out what to claim" UDZ web guidance (updated 17/06/2026)',
+  sarsGuideReference:
+    'SARS IT12 Guide to the Urban Development Zone Allowance (Issue 10) and SARS "How to work out what to claim" UDZ web guidance (updated 17/06/2026)',
   corporateTaxRate: 0.27,
-  defaultDiscountRate: 0.10,
+  defaultDiscountRate: 0.1,
   maxIndividualTaxRate: 0.45,
   rates: {
     refurbishment: {
-      annualRate: 0.20,
+      annualRate: 0.2,
       periodYears: 5,
-      totalPercent: 1.00,
-      description: '20% straight-line annual deduction over 5 years on qualifying refurbishment or conversion expenses.'
+      totalPercent: 1.0,
+      description:
+        '20% straight-line annual deduction over 5 years on qualifying refurbishment or conversion expenses.',
     },
     newErection: {
-      initialRate: 0.20,
+      initialRate: 0.2,
       subsequentRate: 0.08,
       subsequentYears: 10,
       periodYears: 11,
-      totalPercent: 1.00,
-      description: '20% deduction in Year 1, followed by 8% per annum for the next 10 years (100% total over 11 years) — s13quat(3)(a).'
+      totalPercent: 1.0,
+      description:
+        '20% deduction in Year 1, followed by 8% per annum for the next 10 years (100% total over 11 years) — s13quat(3)(a).',
     },
     lowCostResidential: {
       initialRate: 0.25,
       subsequentRate: 0.13,
       subsequentYears: 5,
-      finalRate: 0.10,
+      finalRate: 0.1,
       finalYear: 7,
       periodYears: 7,
-      totalPercent: 1.00,
-      description: '25% deduction in Year 1, 13% per annum for the next 5 years, then 10% in the following year (100% total over 7 years) — s13quat(3A)(a).'
-    }
+      totalPercent: 1.0,
+      description:
+        '25% deduction in Year 1, 13% per annum for the next 5 years, then 10% in the following year (100% total over 7 years) — s13quat(3A)(a).',
+    },
   },
   deemedCosts: {
     developerNewErectionPercent: 0.55,
-    developerRefurbishmentPercent: 0.30,
-    description: 'Under s13quad(3), when purchasing from a developer, 55% of the purchase price for a new erection or 30% for a refurbishment is deemed qualifying capex.'
+    developerRefurbishmentPercent: 0.3,
+    description:
+      'Under s13quad(3), when purchasing from a developer, 55% of the purchase price for a new erection or 30% for a refurbishment is deemed qualifying capex.',
   },
   complianceChecklist: [
     {
       id: 'req-udz-municipal-certificate',
       title: 'Municipal UDZ Location Certificate',
       code: 'UDZ-LOC-CERT',
-      description: 'A certificate issued by the municipality confirming that the building is located within an urban development zone, as the Act requires for the s13quat allowance.',
-      mandatoryForClaim: true
+      description:
+        'A certificate issued by the municipality confirming that the building is located within an urban development zone, as the Act requires for the s13quat allowance.',
+      mandatoryForClaim: true,
     },
     {
       id: 'req-udz-tax-practitioner',
       title: 'Registered Tax Practitioner Verification',
       code: 'TAX-PRAC',
-      description: 'The allowance must be substantiated and verified by a registered tax practitioner before any claim; SARS form requirements must be confirmed with SARS directly.',
-      mandatoryForClaim: true
+      description:
+        'The allowance must be substantiated and verified by a registered tax practitioner before any claim; SARS form requirements must be confirmed with SARS directly.',
+      mandatoryForClaim: true,
     },
     {
       id: 'req-udz-building-only',
       title: 'Exclusion of Land Cost (§13quad(1))',
       code: 'LAND-EXCL',
-      description: 'Statutory capital allowances apply strictly to qualifying building construction, extension, or refurbishment. Land acquisition costs are strictly excluded from qualifying expenditure.',
-      mandatoryForClaim: true
+      description:
+        'Statutory capital allowances apply strictly to qualifying building construction, extension, or refurbishment. Land acquisition costs are strictly excluded from qualifying expenditure.',
+      mandatoryForClaim: true,
     },
     {
       id: 'req-udz-first-purchaser',
       title: 'First-Purchaser Agreement',
       code: 'FIRST-BUY',
-      description: 'If claiming as a buyer from a developer, contract must prove unit was purchased directly from developer without prior occupancy.',
-      mandatoryForClaim: false
+      description:
+        'If claiming as a buyer from a developer, contract must prove unit was purchased directly from developer without prior occupancy.',
+      mandatoryForClaim: false,
     },
     {
       id: 'req-udz-commercial-use',
       title: 'Solely for Trade / Income Production',
       code: 'INCOME-PROD',
-      description: 'The building or part thereof must be brought into use solely for the purposes of the taxpayer’s trade (e.g. rental income or commercial operations).',
-      mandatoryForClaim: true
-    }
-  ]
+      description:
+        'The building or part thereof must be brought into use solely for the purposes of the taxpayer’s trade (e.g. rental income or commercial operations).',
+      mandatoryForClaim: true,
+    },
+  ],
 };

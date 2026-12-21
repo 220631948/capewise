@@ -19,8 +19,8 @@
  * ============================================================
  */
 
-import { point } from "@turf/helpers";
-import buffer from "@turf/buffer";
+import { point } from '@turf/helpers';
+import buffer from '@turf/buffer';
 
 export interface ZoneFeatureProperties {
   zone: string;
@@ -48,114 +48,139 @@ export interface HeatPointFeatureProperties {
 }
 
 // 1. Zonation Overlay GeoJSON (SR1, GR2, GB1)
-export const zonationOverlayGeoJson: GeoJSON.FeatureCollection<GeoJSON.Polygon, ZoneFeatureProperties> = {
-  type: "FeatureCollection",
+export const zonationOverlayGeoJson: GeoJSON.FeatureCollection<
+  GeoJSON.Polygon,
+  ZoneFeatureProperties
+> = {
+  type: 'FeatureCollection',
   features: [
     {
-      type: "Feature",
-      id: "zone-1",
-      properties: { zone: "Single Residential 1 (SR1)", color: "#eab308", label: "SR1" },
+      type: 'Feature',
+      id: 'zone-1',
+      properties: { zone: 'Single Residential 1 (SR1)', color: '#eab308', label: 'SR1' },
       geometry: {
-        type: "Polygon",
-        coordinates: [[
-          [18.450, -33.980],
-          [18.465, -33.980],
-          [18.465, -33.965],
-          [18.450, -33.965],
-          [18.450, -33.980]
-        ]]
-      }
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.45, -33.98],
+            [18.465, -33.98],
+            [18.465, -33.965],
+            [18.45, -33.965],
+            [18.45, -33.98],
+          ],
+        ],
+      },
     },
     {
-      type: "Feature",
-      id: "zone-2",
-      properties: { zone: "General Residential 2 (GR2)", color: "#f97316", label: "GR2" },
+      type: 'Feature',
+      id: 'zone-2',
+      properties: { zone: 'General Residential 2 (GR2)', color: '#f97316', label: 'GR2' },
       geometry: {
-        type: "Polygon",
-        coordinates: [[
-          [18.465, -33.980],
-          [18.480, -33.980],
-          [18.480, -33.965],
-          [18.465, -33.965],
-          [18.465, -33.980]
-        ]]
-      }
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.465, -33.98],
+            [18.48, -33.98],
+            [18.48, -33.965],
+            [18.465, -33.965],
+            [18.465, -33.98],
+          ],
+        ],
+      },
     },
     {
-      type: "Feature",
-      id: "zone-3",
-      properties: { zone: "General Business 1 (GB1)", color: "#ef4444", label: "GB1" },
+      type: 'Feature',
+      id: 'zone-3',
+      properties: { zone: 'General Business 1 (GB1)', color: '#ef4444', label: 'GB1' },
       geometry: {
-        type: "Polygon",
-        coordinates: [[
-          [18.455, -33.999],
-          [18.470, -33.999],
-          [18.470, -33.980],
-          [18.455, -33.980],
-          [18.455, -33.999]
-        ]]
-      }
-    }
-  ]
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.455, -33.999],
+            [18.47, -33.999],
+            [18.47, -33.98],
+            [18.455, -33.98],
+            [18.455, -33.999],
+          ],
+        ],
+      },
+    },
+  ],
 };
 
 // 2. Land Use Overlay GeoJSON (Mixed Use Priority & Educational Campus)
-export const landUseOverlayGeoJson: GeoJSON.FeatureCollection<GeoJSON.Polygon, LandUseFeatureProperties> = {
-  type: "FeatureCollection",
+export const landUseOverlayGeoJson: GeoJSON.FeatureCollection<
+  GeoJSON.Polygon,
+  LandUseFeatureProperties
+> = {
+  type: 'FeatureCollection',
   features: [
     {
-      type: "Feature",
-      id: "lu-1",
-      properties: { use: "Mixed Use Priority (MU)", color: "#a855f7", label: "MU" },
+      type: 'Feature',
+      id: 'lu-1',
+      properties: { use: 'Mixed Use Priority (MU)', color: '#a855f7', label: 'MU' },
       geometry: {
-        type: "Polygon",
-        coordinates: [[
-          [18.445, -33.965],
-          [18.455, -33.965],
-          [18.455, -33.950],
-          [18.445, -33.950],
-          [18.445, -33.965]
-        ]]
-      }
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.445, -33.965],
+            [18.455, -33.965],
+            [18.455, -33.95],
+            [18.445, -33.95],
+            [18.445, -33.965],
+          ],
+        ],
+      },
     },
     {
-      type: "Feature",
-      id: "lu-2",
-      properties: { use: "Educational Campus (ED)", color: "#0ea5e9", label: "ED" },
+      type: 'Feature',
+      id: 'lu-2',
+      properties: { use: 'Educational Campus (ED)', color: '#0ea5e9', label: 'ED' },
       geometry: {
-        type: "Polygon",
-        coordinates: [[
-          [18.465, -33.970],
-          [18.485, -33.970],
-          [18.485, -33.950],
-          [18.465, -33.950],
-          [18.465, -33.970]
-        ]]
-      }
-    }
-  ]
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.465, -33.97],
+            [18.485, -33.97],
+            [18.485, -33.95],
+            [18.465, -33.95],
+            [18.465, -33.97],
+          ],
+        ],
+      },
+    },
+  ],
 };
 
 // 3. Heritage Protection Overlay GeoJSON (Table Mountain HPO)
-export const heritageOverlayGeoJson: GeoJSON.FeatureCollection<GeoJSON.Polygon, HeritageFeatureProperties> = {
-  type: "FeatureCollection",
+export const heritageOverlayGeoJson: GeoJSON.FeatureCollection<
+  GeoJSON.Polygon,
+  HeritageFeatureProperties
+> = {
+  type: 'FeatureCollection',
   features: [
     {
-      type: "Feature",
-      id: "heritage-1",
-      properties: { status: "Table Mountain Heritage Overlay Zone (HPO)", color: "#16a34a", label: "HPO" },
+      type: 'Feature',
+      id: 'heritage-1',
+      properties: {
+        status: 'Table Mountain Heritage Overlay Zone (HPO)',
+        color: '#16a34a',
+        label: 'HPO',
+      },
       geometry: {
-        type: "Polygon",
-        coordinates: [[
-          [18.410, -33.950],
-          [18.440, -33.950],
-          [18.440, -33.925],
-          [18.410, -33.925],
-          [18.410, -33.950]
-        ]]
-      }
-    }
-  ]
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.41, -33.95],
+            [18.44, -33.95],
+            [18.44, -33.925],
+            [18.41, -33.925],
+            [18.41, -33.95],
+          ],
+        ],
+      },
+    },
+  ],
 };
 
 // 4. Zero-dependency YlOrRd color interpolation
@@ -182,25 +207,30 @@ function getRadiusMeters(intensity: number): number {
 }
 
 const D3_DENSITY_HUBS: Array<{ name: string; coords: [number, number]; intensity: number }> = [
-  { name: "Claremont GB1 Density Hub", coords: [18.4610, -33.9806], intensity: 85 },
-  { name: "Green Point MU2 Density Hub", coords: [18.4050, -33.9055], intensity: 92 },
-  { name: "Gardens GR4 Density Hub", coords: [18.4110, -33.9325], intensity: 78 },
-  { name: "Sea Point GR5 Density Hub", coords: [18.3840, -33.9215], intensity: 95 },
-  { name: "Rondebosch GB2 Density Hub", coords: [18.4720, -33.9650], intensity: 70 },
-  { name: "Bellville MU1 Density Hub", coords: [18.6290, -33.8940], intensity: 88 },
-  { name: "Wynberg GR2 Density Hub", coords: [18.4680, -34.0080], intensity: 65 },
-  { name: "Constantia SR1 Density Hub", coords: [18.4230, -34.0220], intensity: 30 }
+  { name: 'Claremont GB1 Density Hub', coords: [18.461, -33.9806], intensity: 85 },
+  { name: 'Green Point MU2 Density Hub', coords: [18.405, -33.9055], intensity: 92 },
+  { name: 'Gardens GR4 Density Hub', coords: [18.411, -33.9325], intensity: 78 },
+  { name: 'Sea Point GR5 Density Hub', coords: [18.384, -33.9215], intensity: 95 },
+  { name: 'Rondebosch GB2 Density Hub', coords: [18.472, -33.965], intensity: 70 },
+  { name: 'Bellville MU1 Density Hub', coords: [18.629, -33.894], intensity: 88 },
+  { name: 'Wynberg GR2 Density Hub', coords: [18.468, -34.008], intensity: 65 },
+  { name: 'Constantia SR1 Density Hub', coords: [18.423, -34.022], intensity: 30 },
 ];
 
 /**
  * Builds the procedural D3 zoning intensity heatmap GeoJSON buffers.
  */
-export function getD3ZoningIntensityGeoJson(): GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon, HeatPointFeatureProperties> {
+export function getD3ZoningIntensityGeoJson(): GeoJSON.FeatureCollection<
+  GeoJSON.Polygon | GeoJSON.MultiPolygon,
+  HeatPointFeatureProperties
+> {
   const features = D3_DENSITY_HUBS.map((p, idx) => {
     const color = getYlOrRdColor(p.intensity);
     const radiusMeters = getRadiusMeters(p.intensity);
     const pt = point(p.coords);
-    const buffered = buffer(pt, radiusMeters, { units: "meters" }) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
+    const buffered = buffer(pt, radiusMeters, { units: 'meters' }) as GeoJSON.Feature<
+      GeoJSON.Polygon | GeoJSON.MultiPolygon
+    >;
 
     return {
       ...buffered,
@@ -209,14 +239,14 @@ export function getD3ZoningIntensityGeoJson(): GeoJSON.FeatureCollection<GeoJSON
         name: p.name,
         intensity: p.intensity,
         color: color,
-        opacity: 0.55
-      }
+        opacity: 0.55,
+      },
     };
   });
 
   return {
-    type: "FeatureCollection",
-    features
+    type: 'FeatureCollection',
+    features,
   };
 }
 

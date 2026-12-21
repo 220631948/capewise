@@ -50,7 +50,10 @@ function checkUrl(url) {
       resolve(res.statusCode === 200);
     });
     req.on('error', () => resolve(false));
-    req.setTimeout(1000, () => { req.destroy(); resolve(false); });
+    req.setTimeout(1000, () => {
+      req.destroy();
+      resolve(false);
+    });
   });
 }
 
@@ -64,12 +67,12 @@ async function ensureServer(port) {
   console.log(`🚀 Starting Vite preview server on port ${port}...`);
   const server = spawn('npx', ['vite', 'preview', '--port', String(port)], {
     stdio: 'ignore',
-    detached: true
+    detached: true,
   });
   server.unref();
 
   for (let i = 0; i < 30; i++) {
-    await new Promise(r => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 500));
     if (await checkUrl(target)) {
       console.log(`✅ Vite preview server ready on port ${port}`);
       return server;
@@ -93,84 +96,82 @@ async function runAudit() {
   const lighthouse = (await import('lighthouse')).default;
   const chromeLauncher = await import('chrome-launcher');
 
-  const urls = [
-    { url: `http://localhost:${port}/app/map`, name: 'app-map' }
-  ];
+  const urls = [{ url: `http://localhost:${port}/app/map`, name: 'app-map' }];
 
   const results = [];
 
   try {
     for (const item of urls) {
-    console.log(`\n🔍 Auditing ${item.url} [Desktop Profile]...`);
-    const chrome = await chromeLauncher.launch({
-      chromePath: '/opt/google/chrome/chrome',
-      chromeFlags: ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
-    });
+      console.log(`\n🔍 Auditing ${item.url} [Desktop Profile]...`);
+      const chrome = await chromeLauncher.launch({
+        chromePath: '/opt/google/chrome/chrome',
+        chromeFlags: ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+      });
 
-    try {
-      const desktopOptions = {
-        logLevel: 'error',
-        output: ['json', 'html'],
-        port: chrome.port,
-        formFactor: 'desktop',
-        screenEmulation: {
-          mobile: false,
-          width: 1280,
-          height: 800,
-          deviceScaleFactor: 1,
-          disabled: false,
-        },
-        throttling: {
-          rttMs: 40,
-          throughputKbps: 10240,
-          cpuSlowdownMultiplier: 1,
-        }
-      };
+      try {
+        const desktopOptions = {
+          logLevel: 'error',
+          output: ['json', 'html'],
+          port: chrome.port,
+          formFactor: 'desktop',
+          screenEmulation: {
+            mobile: false,
+            width: 1280,
+            height: 800,
+            deviceScaleFactor: 1,
+            disabled: false,
+          },
+          throttling: {
+            rttMs: 40,
+            throughputKbps: 10240,
+            cpuSlowdownMultiplier: 1,
+          },
+        };
 
-      const runnerResult = await lighthouse(item.url, desktopOptions);
-      const lhr = runnerResult.lhr;
+        const runnerResult = await lighthouse(item.url, desktopOptions);
+        const lhr = runnerResult.lhr;
 
-      const scores = {
-        url: item.url,
-        name: item.name,
-        performance: Math.round(lhr.categories.performance.score * 100),
-        accessibility: Math.round(lhr.categories.accessibility.score * 100),
-        bestPractices: Math.round(lhr.categories['best-practices'].score * 100),
-        seo: Math.round(lhr.categories.seo.score * 100),
-        metrics: {
-          firstContentfulPaint: lhr.audits['first-contentful-paint']?.displayValue,
-          largestContentfulPaint: lhr.audits['largest-contentful-paint']?.displayValue,
-          totalBlockingTime: lhr.audits['total-blocking-time']?.displayValue,
-          cumulativeLayoutShift: lhr.audits['cumulative-layout-shift']?.displayValue,
-          speedIndex: lhr.audits['speed-index']?.displayValue
-        }
-      };
+        const scores = {
+          url: item.url,
+          name: item.name,
+          performance: Math.round(lhr.categories.performance.score * 100),
+          accessibility: Math.round(lhr.categories.accessibility.score * 100),
+          bestPractices: Math.round(lhr.categories['best-practices'].score * 100),
+          seo: Math.round(lhr.categories.seo.score * 100),
+          metrics: {
+            firstContentfulPaint: lhr.audits['first-contentful-paint']?.displayValue,
+            largestContentfulPaint: lhr.audits['largest-contentful-paint']?.displayValue,
+            totalBlockingTime: lhr.audits['total-blocking-time']?.displayValue,
+            cumulativeLayoutShift: lhr.audits['cumulative-layout-shift']?.displayValue,
+            speedIndex: lhr.audits['speed-index']?.displayValue,
+          },
+        };
 
-      results.push(scores);
+        results.push(scores);
 
-      const htmlPath = path.join(REPORT_DIR, `lighthouse_${item.name}_report.html`);
-      fs.writeFileSync(htmlPath, runnerResult.report[1]);
-      console.log(`📄 Saved HTML report: ${htmlPath}`);
+        const htmlPath = path.join(REPORT_DIR, `lighthouse_${item.name}_report.html`);
+        fs.writeFileSync(htmlPath, runnerResult.report[1]);
+        console.log(`📄 Saved HTML report: ${htmlPath}`);
 
-      console.log(`\n==============================================`);
-      console.log(`  Lighthouse Results for ${item.name.toUpperCase()}`);
-      console.log(`==============================================`);
-      console.log(`  ⚡ Performance:    ${scores.performance} / 100`);
-      console.log(`  ♿ Accessibility:  ${scores.accessibility} / 100`);
-      console.log(`  🛡️  Best Practices: ${scores.bestPractices} / 100`);
-      console.log(`  🔍 SEO:            ${scores.seo} / 100`);
-      console.log(`----------------------------------------------`);
-      console.log(`  FCP:  ${scores.metrics.firstContentfulPaint}`);
-      console.log(`  LCP:  ${scores.metrics.largestContentfulPaint}`);
-      console.log(`  TBT:  ${scores.metrics.totalBlockingTime}`);
-      console.log(`  CLS:  ${scores.metrics.cumulativeLayoutShift}`);
-      console.log(`==============================================\n`);
-    } catch (err) {
-      console.error(`❌ Failed to audit ${item.url}:`, err);
-    } finally {
-      await chrome.kill();
+        console.log(`\n==============================================`);
+        console.log(`  Lighthouse Results for ${item.name.toUpperCase()}`);
+        console.log(`==============================================`);
+        console.log(`  ⚡ Performance:    ${scores.performance} / 100`);
+        console.log(`  ♿ Accessibility:  ${scores.accessibility} / 100`);
+        console.log(`  🛡️  Best Practices: ${scores.bestPractices} / 100`);
+        console.log(`  🔍 SEO:            ${scores.seo} / 100`);
+        console.log(`----------------------------------------------`);
+        console.log(`  FCP:  ${scores.metrics.firstContentfulPaint}`);
+        console.log(`  LCP:  ${scores.metrics.largestContentfulPaint}`);
+        console.log(`  TBT:  ${scores.metrics.totalBlockingTime}`);
+        console.log(`  CLS:  ${scores.metrics.cumulativeLayoutShift}`);
+        console.log(`==============================================\n`);
+      } catch (err) {
+        console.error(`❌ Failed to audit ${item.url}:`, err);
+      } finally {
+        await chrome.kill();
+      }
     }
-  }
 
     const summaryPath = path.join(REPORT_DIR, 'lighthouse_summary.json');
     fs.writeFileSync(summaryPath, JSON.stringify(results, null, 2));
@@ -180,7 +181,9 @@ async function runAudit() {
       try {
         process.kill(-serverProcess.pid);
       } catch {
-        try { serverProcess.kill(); } catch {}
+        try {
+          serverProcess.kill();
+        } catch {}
       }
     }
   }

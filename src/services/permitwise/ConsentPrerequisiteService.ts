@@ -35,10 +35,7 @@ import {
   resolveStatutoryUseName,
   DMS_SCHEDULE_VERSION,
 } from './dms2015RulesMatrix';
-import {
-  type DmsScheduleRepository,
-  InMemoryDmsScheduleRepository,
-} from './DmsScheduleRepository';
+import { type DmsScheduleRepository, InMemoryDmsScheduleRepository } from './DmsScheduleRepository';
 import {
   type StatutoryCitation,
   type ChecklistItem,
@@ -48,10 +45,7 @@ import {
 } from './consentPrerequisiteChecklist';
 import { isValidSg26 } from './PermitFeasibilityService';
 
-export type PrerequisiteVerdict =
-  | RegulatoryStatus
-  | 'DEPARTURE_REQUIRED'
-  | 'INSUFFICIENT_EVIDENCE';
+export type PrerequisiteVerdict = RegulatoryStatus | 'DEPARTURE_REQUIRED' | 'INSUFFICIENT_EVIDENCE';
 
 export interface PrerequisitePathway {
   verdict: PrerequisiteVerdict;
@@ -135,17 +129,13 @@ const VERDICT_SEVERITY_WEIGHT: Record<PrerequisiteVerdict, number> = {
   INSUFFICIENT_EVIDENCE: 0,
 };
 
-export function selectPrimaryVerdict(
-  pathways: PrerequisitePathway[]
-): PrerequisiteVerdict {
+export function selectPrimaryVerdict(pathways: PrerequisitePathway[]): PrerequisiteVerdict {
   if (!pathways || pathways.length === 0) {
     return 'INSUFFICIENT_EVIDENCE';
   }
   return pathways.reduce(
     (prev, curr) =>
-      VERDICT_SEVERITY_WEIGHT[curr.verdict] > VERDICT_SEVERITY_WEIGHT[prev]
-        ? curr.verdict
-        : prev,
+      VERDICT_SEVERITY_WEIGHT[curr.verdict] > VERDICT_SEVERITY_WEIGHT[prev] ? curr.verdict : prev,
     pathways[0].verdict
   );
 }
@@ -195,7 +185,9 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
   }
 
   // 2. Floor area (sqm, m2, m², square meters)
-  const areaMatch = q.match(/(\d+(?:\.\d+)?)\s*(?:m²|sqm|sq\s*m|m2|square\s*meters?|square\s*metres?)/i);
+  const areaMatch = q.match(
+    /(\d+(?:\.\d+)?)\s*(?:m²|sqm|sq\s*m|m2|square\s*meters?|square\s*metres?)/i
+  );
   if (areaMatch) {
     const val = parseFloat(areaMatch[1]);
     if (Number.isFinite(val) && val >= 0) {
@@ -231,14 +223,11 @@ export class ConsentPrerequisiteService {
     this.defaultRepo = repo ?? new InMemoryDmsScheduleRepository();
   }
 
-  evaluatePrerequisites(
-    options: EvaluatePrerequisiteOptions
-  ): ConsentPrerequisiteResult {
+  evaluatePrerequisites(options: EvaluatePrerequisiteOptions): ConsentPrerequisiteResult {
     const repo = options.scheduleRepo ?? this.defaultRepo;
     const evaluatedAt = new Date().toISOString();
     const correlationId =
-      options.correlationId ||
-      `prereq_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;
+      options.correlationId || `prereq_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;
 
     // 1. Resolve Zoning Code
     let rawZone = options.zoningCode;
@@ -295,11 +284,19 @@ export class ConsentPrerequisiteService {
     let resolvedStatutoryUse: string | null = null;
     let matchedVia: 'CANONICAL' | 'ALIAS' | 'NONE' = 'NONE';
 
-    if (options.canonicalUse && typeof options.canonicalUse === 'string' && options.canonicalUse.trim()) {
+    if (
+      options.canonicalUse &&
+      typeof options.canonicalUse === 'string' &&
+      options.canonicalUse.trim()
+    ) {
       const cleanCanonical = options.canonicalUse.trim();
       resolvedStatutoryUse = resolveStatutoryUseName(cleanCanonical) || cleanCanonical;
       matchedVia = 'CANONICAL';
-    } else if (options.intentQuery && typeof options.intentQuery === 'string' && options.intentQuery.trim()) {
+    } else if (
+      options.intentQuery &&
+      typeof options.intentQuery === 'string' &&
+      options.intentQuery.trim()
+    ) {
       resolvedStatutoryUse = resolveStatutoryUseName(options.intentQuery);
       if (resolvedStatutoryUse) {
         matchedVia = 'ALIAS';
@@ -816,14 +813,12 @@ export async function handleConsentPrerequisiteRequest(
 
   // 2. Authentication check (requireAuth parity)
   const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
-  const bearerToken = typeof authHeader === 'string'
-    ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
-    : undefined;
+  const bearerToken =
+    typeof authHeader === 'string' ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1] : undefined;
 
   const middlewareUid = req.auth?.decodedToken?.uid;
-  let evaluatorUid = typeof middlewareUid === 'string' && middlewareUid.trim()
-    ? middlewareUid
-    : undefined;
+  let evaluatorUid =
+    typeof middlewareUid === 'string' && middlewareUid.trim() ? middlewareUid : undefined;
 
   if (!evaluatorUid) {
     if (!bearerToken) {

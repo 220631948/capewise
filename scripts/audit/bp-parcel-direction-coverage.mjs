@@ -83,7 +83,7 @@ async function fetchParcelSample(count) {
   let offset = 0;
   while (features.length < count) {
     const page = await readOnlyQuery(PARCELS_URL, {
-      where: "PRTY_NMBR IS NOT NULL AND OFC_SBRB_NAME IS NOT NULL",
+      where: 'PRTY_NMBR IS NOT NULL AND OFC_SBRB_NAME IS NOT NULL',
       outFields: 'SG26_CODE,PRTY_NMBR,OFC_SBRB_NAME,ZONING',
       resultRecordCount: '100',
       resultOffset: String(offset),
@@ -111,7 +111,9 @@ async function resolveApprovals(erf, suburb) {
   });
   const rows = page?.features ?? [];
   const target = normaliseSuburb(suburb);
-  const exact = rows.filter((r) => (r.attributes?.Suburb ?? '').trim().toUpperCase() === (suburb ?? '').trim().toUpperCase());
+  const exact = rows.filter(
+    (r) => (r.attributes?.Suburb ?? '').trim().toUpperCase() === (suburb ?? '').trim().toUpperCase()
+  );
   const normalised = rows.filter((r) => normaliseSuburb(r.attributes?.Suburb) === target);
   const matched = exact.length > 0 ? exact : normalised;
   return {
@@ -159,7 +161,9 @@ async function main() {
     matchedViaExactSuburb: viaExact,
     matchedViaNormalisedSuburb: viaNormalised,
     totalApprovalRowsRetrieved: totalApprovalRows,
-    averageApprovalRowsPerHitParcel: tally.hit ? Number((totalApprovalRows / tally.hit).toFixed(2)) : 0,
+    averageApprovalRowsPerHitParcel: tally.hit
+      ? Number((totalApprovalRows / tally.hit).toFixed(2))
+      : 0,
     missExamples,
     conclusion:
       'The product-direction join is measured against live municipal services. ' +

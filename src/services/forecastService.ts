@@ -58,19 +58,21 @@ export function calculatePriceForecast(
 
   // Extract valid historical transactions
   const validTransactions = (transactions || [])
-    .filter(t => typeof t.price === 'number' && t.price > 0 && !isNaN(new Date(t.date).getTime()))
+    .filter((t) => typeof t.price === 'number' && t.price > 0 && !isNaN(new Date(t.date).getTime()))
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
   if (validTransactions.length >= 2) {
     const firstTx = validTransactions[0];
     const lastTx = validTransactions[validTransactions.length - 1];
-    const yearsDiff = (new Date(lastTx.date).getTime() - new Date(firstTx.date).getTime()) / (1000 * 3600 * 24 * 365);
-    
+    const yearsDiff =
+      (new Date(lastTx.date).getTime() - new Date(firstTx.date).getTime()) /
+      (1000 * 3600 * 24 * 365);
+
     if (yearsDiff >= 1) {
       // Compound Annual Growth Rate (CAGR)
       const rawCAGR = Math.pow(lastTx.price / firstTx.price, 1 / yearsDiff) - 1;
       // Cap unreasonable growth rates to avoid astronomical forecasts
-      baseGrowthRate = Math.max(-0.15, Math.min(0.20, rawCAGR));
+      baseGrowthRate = Math.max(-0.15, Math.min(0.2, rawCAGR));
       method = 'Historical Transaction CAGR';
       confidence += 30;
     }
@@ -98,7 +100,7 @@ export function calculatePriceForecast(
   let trendDirection: TrendDirection = 'Stable';
   if (baseGrowthRate > 0.05) trendDirection = 'Increasing';
   else if (baseGrowthRate < -0.01) trendDirection = 'Decreasing';
-  
+
   if (validTransactions.length >= 3) {
     // Basic volatility check: do prices jump around wildly?
     // A simplified check might just be looking at the variance from the trend.
@@ -107,38 +109,38 @@ export function calculatePriceForecast(
   }
 
   const historicalData: ForecastDataPoint[] = [];
-  
+
   // Plot historical points. We'll include the current valuation as the present year.
   // We'll limit to last 10 years for charting purposes if possible.
-  validTransactions.forEach(t => {
-     const tYear = new Date(t.date).getFullYear();
-     // Avoid duplicates in the same year for a simple chart
-     const existing = historicalData.find(h => h.year === tYear);
-     if (!existing) {
-       historicalData.push({ year: tYear, value: t.price, isHistorical: true });
-     } else {
-       // Average if multiple in same year
-       existing.value = (existing.value + t.price) / 2;
-     }
+  validTransactions.forEach((t) => {
+    const tYear = new Date(t.date).getFullYear();
+    // Avoid duplicates in the same year for a simple chart
+    const existing = historicalData.find((h) => h.year === tYear);
+    if (!existing) {
+      historicalData.push({ year: tYear, value: t.price, isHistorical: true });
+    } else {
+      // Average if multiple in same year
+      existing.value = (existing.value + t.price) / 2;
+    }
   });
 
   // Ensure current valuation is the peg for current year
-  const existingCurrent = historicalData.find(h => h.year === currentYear);
+  const existingCurrent = historicalData.find((h) => h.year === currentYear);
   if (!existingCurrent) {
     historicalData.push({ year: currentYear, value: currentValuation, isHistorical: true });
   } else {
     // If a transaction happened this year, it might be different from the valuation.
-    // We'll trust the latest transaction or current valuation? Let's keep both, but maybe 
+    // We'll trust the latest transaction or current valuation? Let's keep both, but maybe
     // just use current valuation as the starting point for forecast.
   }
-  
+
   historicalData.sort((a, b) => a.year - b.year);
 
   // Generate Forecasts
   const forecastData: ForecastDataPoint[] = [];
 
   const valStart = currentValuation;
-  
+
   const forecastValue1Year = valStart * Math.pow(1 + baseGrowthRate, 1);
   const forecastValue3Year = valStart * Math.pow(1 + baseGrowthRate, 3);
   const forecastValue5Year = valStart * Math.pow(1 + baseGrowthRate, 5);
@@ -157,6 +159,6 @@ export function calculatePriceForecast(
     forecastData,
     method,
     evaluatedAt: timestamp,
-    growthRate: baseGrowthRate
+    growthRate: baseGrowthRate,
   };
 }

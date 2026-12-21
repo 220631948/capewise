@@ -68,9 +68,24 @@ import { cn } from '@/lib/utils';
 type LibraryTabId = 'drawings' | 'notes' | 'bookmarks' | 'saved-maps' | 'watchlists';
 
 const LIB_TABS: Array<{ id: LibraryTabId; label: string; route: string; hint: string }> = [
-  { id: 'drawings', label: 'Drawings', route: '/app/drawings', hint: 'Custom shapes and boundaries' },
-  { id: 'notes', label: 'Notes', route: '/app/annotations', hint: 'Planning notes and observations' },
-  { id: 'bookmarks', label: 'Bookmarks', route: '/app/bookmarks', hint: 'Saved views and properties' },
+  {
+    id: 'drawings',
+    label: 'Drawings',
+    route: '/app/drawings',
+    hint: 'Custom shapes and boundaries',
+  },
+  {
+    id: 'notes',
+    label: 'Notes',
+    route: '/app/annotations',
+    hint: 'Planning notes and observations',
+  },
+  {
+    id: 'bookmarks',
+    label: 'Bookmarks',
+    route: '/app/bookmarks',
+    hint: 'Saved views and properties',
+  },
   { id: 'saved-maps', label: 'Saved Maps', route: '/app/saved-maps', hint: 'Layer configurations' },
   { id: 'watchlists', label: 'Watchlists', route: '/app/watchlists', hint: 'Alerts and criteria' },
 ];
@@ -88,7 +103,7 @@ export const LibraryPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as LibraryTabId) || 'drawings';
   const [activeTab, setActiveTab] = useState<LibraryTabId>(
-    LIB_TABS.some((t) => t.id === initialTab) ? initialTab : 'drawings',
+    LIB_TABS.some((t) => t.id === initialTab) ? initialTab : 'drawings'
   );
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -106,11 +121,12 @@ export const LibraryPage: React.FC = () => {
       'saved-maps': savedMaps.length,
       watchlists: watchlists.length,
     }),
-    [drawings.length, annotations.length, bookmarks.length, savedMaps.length, watchlists.length],
+    [drawings.length, annotations.length, bookmarks.length, savedMaps.length, watchlists.length]
   );
 
   const totalSaved = Object.values(counts).reduce((s, n) => s + n, 0);
-  const isLoading = drawingsLoading || notesLoading || bookmarksLoading || mapsLoading || watchLoading;
+  const isLoading =
+    drawingsLoading || notesLoading || bookmarksLoading || mapsLoading || watchLoading;
   const q = searchQuery.trim().toLowerCase();
 
   const selectTab = (id: LibraryTabId) => {
@@ -123,16 +139,17 @@ export const LibraryPage: React.FC = () => {
   };
 
   const filteredDrawings = drawings.filter(
-    (d) => !q || d.title.toLowerCase().includes(q) || d.geometryType.toLowerCase().includes(q),
+    (d) => !q || d.title.toLowerCase().includes(q) || d.geometryType.toLowerCase().includes(q)
   );
   const filteredNotes = annotations.filter(
-    (a) => !q || a.title.toLowerCase().includes(q) || a.body.toLowerCase().includes(q),
+    (a) => !q || a.title.toLowerCase().includes(q) || a.body.toLowerCase().includes(q)
   );
   const filteredBookmarks = bookmarks.filter(
-    (b) => !q || b.label.toLowerCase().includes(q) || (b.notes || '').toLowerCase().includes(q),
+    (b) => !q || b.label.toLowerCase().includes(q) || (b.notes || '').toLowerCase().includes(q)
   );
   const filteredMaps = savedMaps.filter(
-    (m) => !q || m.title.toLowerCase().includes(q) || (m.description || '').toLowerCase().includes(q),
+    (m) =>
+      !q || m.title.toLowerCase().includes(q) || (m.description || '').toLowerCase().includes(q)
   );
   const filteredWatchlists = watchlists.filter((w) => !q || w.name.toLowerCase().includes(q));
   const unreadAlerts = matchLogs.filter((l) => !l.read).length;
@@ -157,7 +174,8 @@ export const LibraryPage: React.FC = () => {
               Library — All Saved
             </h1>
             <p className="mt-0.5 text-sm text-surface-500">
-              Unified view across drawings, notes, bookmarks, saved maps, and watchlists. Full management stays on each deep-linked page.
+              Unified view across drawings, notes, bookmarks, saved maps, and watchlists. Full
+              management stays on each deep-linked page.
             </p>
           </div>
           <Button
@@ -169,8 +187,13 @@ export const LibraryPage: React.FC = () => {
         </div>
 
         <div className="relative max-w-xl">
-          <label htmlFor="library-search-input" className="sr-only">Search across library</label>
-          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400" aria-hidden />
+          <label htmlFor="library-search-input" className="sr-only">
+            Search across library
+          </label>
+          <Search
+            className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400"
+            aria-hidden
+          />
           <input
             id="library-search-input"
             name="librarySearch"
@@ -183,7 +206,11 @@ export const LibraryPage: React.FC = () => {
           />
         </div>
 
-        <div role="tablist" aria-label="Library collections" className="flex gap-1.5 overflow-x-auto border-b border-surface-200 pb-2">
+        <div
+          role="tablist"
+          aria-label="Library collections"
+          className="flex gap-1.5 overflow-x-auto border-b border-surface-200 pb-2"
+        >
           {LIB_TABS.map((tab) => {
             const selected = activeTab === tab.id;
             return (
@@ -198,7 +225,7 @@ export const LibraryPage: React.FC = () => {
                   'flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   selected
                     ? 'bg-primary-600 text-white shadow-sm'
-                    : 'bg-surface-50 text-surface-600 border border-surface-200 hover:text-surface-900 hover:border-surface-300',
+                    : 'bg-surface-50 text-surface-600 border border-surface-200 hover:text-surface-900 hover:border-surface-300'
                 )}
               >
                 {TAB_ICONS[tab.id]}
@@ -206,7 +233,7 @@ export const LibraryPage: React.FC = () => {
                 <span
                   className={cn(
                     'rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold',
-                    selected ? 'bg-white/20 text-white' : 'bg-surface-100 text-surface-600',
+                    selected ? 'bg-white/20 text-white' : 'bg-surface-100 text-surface-600'
                   )}
                 >
                   {counts[tab.id]}
@@ -235,14 +262,25 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'drawings' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredDrawings.slice(0, 6).map((d) => (
-                <div key={d.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                <div
+                  key={d.id}
+                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm"
+                >
                   <p className="truncate text-sm font-semibold text-surface-900">{d.title}</p>
-                  <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-surface-500">{d.geometryType}</p>
+                  <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-surface-500">
+                    {d.geometryType}
+                  </p>
                 </div>
               ))}
               {filteredDrawings.length === 0 && (
                 <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No drawings match. <Link to="/app/drawings" className="font-semibold text-primary-600 hover:underline">Manage drawings</Link>
+                  No drawings match.{' '}
+                  <Link
+                    to="/app/drawings"
+                    className="font-semibold text-primary-600 hover:underline"
+                  >
+                    Manage drawings
+                  </Link>
                 </p>
               )}
             </div>
@@ -251,14 +289,23 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'notes' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredNotes.slice(0, 6).map((a) => (
-                <div key={a.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                <div
+                  key={a.id}
+                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm"
+                >
                   <p className="truncate text-sm font-semibold text-surface-900">{a.title}</p>
                   <p className="mt-1 line-clamp-2 text-xs text-surface-500">{a.body}</p>
                 </div>
               ))}
               {filteredNotes.length === 0 && (
                 <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No notes match. <Link to="/app/annotations" className="font-semibold text-primary-600 hover:underline">Manage notes</Link>
+                  No notes match.{' '}
+                  <Link
+                    to="/app/annotations"
+                    className="font-semibold text-primary-600 hover:underline"
+                  >
+                    Manage notes
+                  </Link>
                 </p>
               )}
             </div>
@@ -267,14 +314,25 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'bookmarks' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredBookmarks.slice(0, 6).map((b) => (
-                <div key={b.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                <div
+                  key={b.id}
+                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm"
+                >
                   <p className="truncate text-sm font-semibold text-surface-900">{b.label}</p>
-                  <p className="mt-1 line-clamp-2 text-xs text-surface-500">{b.notes || 'No notes.'}</p>
+                  <p className="mt-1 line-clamp-2 text-xs text-surface-500">
+                    {b.notes || 'No notes.'}
+                  </p>
                 </div>
               ))}
               {filteredBookmarks.length === 0 && (
                 <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No bookmarks match. <Link to="/app/bookmarks" className="font-semibold text-primary-600 hover:underline">Manage bookmarks</Link>
+                  No bookmarks match.{' '}
+                  <Link
+                    to="/app/bookmarks"
+                    className="font-semibold text-primary-600 hover:underline"
+                  >
+                    Manage bookmarks
+                  </Link>
                 </p>
               )}
             </div>
@@ -283,14 +341,25 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'saved-maps' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredMaps.slice(0, 6).map((m) => (
-                <div key={m.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                <div
+                  key={m.id}
+                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm"
+                >
                   <p className="truncate text-sm font-semibold text-surface-900">{m.title}</p>
-                  <p className="mt-1 line-clamp-2 text-xs text-surface-500">{m.description || 'No description.'}</p>
+                  <p className="mt-1 line-clamp-2 text-xs text-surface-500">
+                    {m.description || 'No description.'}
+                  </p>
                 </div>
               ))}
               {filteredMaps.length === 0 && (
                 <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No saved maps match. <Link to="/app/saved-maps" className="font-semibold text-primary-600 hover:underline">Manage saved maps</Link>
+                  No saved maps match.{' '}
+                  <Link
+                    to="/app/saved-maps"
+                    className="font-semibold text-primary-600 hover:underline"
+                  >
+                    Manage saved maps
+                  </Link>
                 </p>
               )}
             </div>
@@ -300,21 +369,35 @@ export const LibraryPage: React.FC = () => {
             <div className="space-y-3">
               {unreadAlerts > 0 && (
                 <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
-                  {unreadAlerts} unread match alert{unreadAlerts === 1 ? '' : 's'} — see <Link to="/app/watchlists" className="underline">Watchlists</Link>.
+                  {unreadAlerts} unread match alert{unreadAlerts === 1 ? '' : 's'} — see{' '}
+                  <Link to="/app/watchlists" className="underline">
+                    Watchlists
+                  </Link>
+                  .
                 </p>
               )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {filteredWatchlists.slice(0, 6).map((w) => (
-                  <div key={w.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                  <div
+                    key={w.id}
+                    className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm"
+                  >
                     <p className="truncate text-sm font-semibold text-surface-900">{w.name}</p>
                     <p className="mt-1 text-xs text-surface-500">
-                      {[w.filters.allotmentArea, w.filters.zoning].filter(Boolean).join(' · ') || 'No filters'}
+                      {[w.filters.allotmentArea, w.filters.zoning].filter(Boolean).join(' · ') ||
+                        'No filters'}
                     </p>
                   </div>
                 ))}
                 {filteredWatchlists.length === 0 && (
                   <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                    No watchlists match. <Link to="/app/watchlists" className="font-semibold text-primary-600 hover:underline">Manage watchlists</Link>
+                    No watchlists match.{' '}
+                    <Link
+                      to="/app/watchlists"
+                      className="font-semibold text-primary-600 hover:underline"
+                    >
+                      Manage watchlists
+                    </Link>
                   </p>
                 )}
               </div>

@@ -39,8 +39,8 @@
  * ============================================================
  */
 
-import type MapboxDraw from "@mapbox/mapbox-gl-draw";
-import type { DrawMode } from "@/components/map/DrawToolbar";
+import type MapboxDraw from '@mapbox/mapbox-gl-draw';
+import type { DrawMode } from '@/components/map/DrawToolbar';
 
 /**
  * Map a toolbar DrawMode onto a MapboxDraw instance.
@@ -54,27 +54,27 @@ import type { DrawMode } from "@/components/map/DrawToolbar";
 export function applyDrawModeToControl(
   draw: MapboxDraw | null,
   mode: DrawMode,
-  openBufferPanel: () => void,
+  openBufferPanel: () => void
 ): void {
   if (!draw) return;
   switch (mode) {
-    case "select":
-      draw.changeMode("simple_select");
+    case 'select':
+      draw.changeMode('simple_select');
       break;
-    case "point":
-      draw.changeMode("draw_point");
+    case 'point':
+      draw.changeMode('draw_point');
       break;
-    case "line":
-      draw.changeMode("draw_line_string");
+    case 'line':
+      draw.changeMode('draw_line_string');
       break;
-    case "polygon":
-      draw.changeMode("draw_polygon");
+    case 'polygon':
+      draw.changeMode('draw_polygon');
       break;
-    case "square":
-      draw.changeMode("draw_rectangle");
+    case 'square':
+      draw.changeMode('draw_rectangle');
       break;
-    case "radius":
-      draw.changeMode("simple_select");
+    case 'radius':
+      draw.changeMode('simple_select');
       openBufferPanel();
       break;
     default:

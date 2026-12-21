@@ -69,7 +69,8 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
       case DataConfidenceTier.VERIFIED:
       case 'VERIFIED':
         return {
-          styles: 'border-state-success/30 bg-state-success/10 text-state-success dark:text-state-success',
+          styles:
+            'border-state-success/30 bg-state-success/10 text-state-success dark:text-state-success',
           icon: ShieldCheck,
         };
       case DataConfidenceTier.COMPUTED:
@@ -81,14 +82,16 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
       case DataConfidenceTier.ESTIMATED:
       case 'ESTIMATED':
         return {
-          styles: 'border-state-warning/30 bg-state-warning/10 text-state-warning dark:text-state-warning',
+          styles:
+            'border-state-warning/30 bg-state-warning/10 text-state-warning dark:text-state-warning',
           icon: AlertTriangle,
         };
       case DataConfidenceTier.UNAVAILABLE:
       case 'UNAVAILABLE':
       default:
         return {
-          styles: 'border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300',
+          styles:
+            'border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300',
           icon: HelpCircle,
         };
     }
@@ -106,7 +109,11 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
     <span
       role="status"
       aria-label={`Confidence tier: ${normalizedTier}`}
-      title={source ? `Provenance source: ${source} (${normalizedTier})` : `Confidence tier: ${normalizedTier}`}
+      title={
+        source
+          ? `Provenance source: ${source} (${normalizedTier})`
+          : `Confidence tier: ${normalizedTier}`
+      }
       className={cn(
         'inline-flex items-center justify-center rounded-full border font-bold uppercase tracking-wider shadow-xs transition-colors',
         config.styles,

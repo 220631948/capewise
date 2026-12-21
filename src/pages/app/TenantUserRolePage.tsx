@@ -55,7 +55,7 @@ export const TenantUserRolePage: React.FC = () => {
   const { uid } = useParams();
   const navigate = useNavigate();
   const { profile } = useProfile();
-  
+
   const [user, setUser] = useState<any>(null);
   const [selectedRole, setSelectedRole] = useState<string>('');
   const [selectedCrud, setSelectedCrud] = useState<string[]>([]);
@@ -71,9 +71,9 @@ export const TenantUserRolePage: React.FC = () => {
         try {
           const [uLists, r] = await Promise.all([
             getTenantUsers(profile.tenantId),
-            getTenantRoles(profile.tenantId)
+            getTenantRoles(profile.tenantId),
           ]);
-          const targetUser = uLists.find(u => u.uid === uid);
+          const targetUser = uLists.find((u) => u.uid === uid);
           if (targetUser) {
             setUser(targetUser);
             setSelectedRole(targetUser.role || 'standard_user');
@@ -94,15 +94,20 @@ export const TenantUserRolePage: React.FC = () => {
 
   const handleSave = async (force: boolean = false) => {
     if (!profile?.tenantId || !uid) return;
-    
+
     if (!canManageTeamMembers(profile?.role)) {
       setError('You do not have permission to modify roles.');
       return;
     }
 
-    if (!force && user?.uid === profile.uid && normalizeRole(profile.role) === 'tenant_admin' && normalizeRole(selectedRole) !== 'tenant_admin') {
-       setShowSelfDemotionConfirm(true);
-       return;
+    if (
+      !force &&
+      user?.uid === profile.uid &&
+      normalizeRole(profile.role) === 'tenant_admin' &&
+      normalizeRole(selectedRole) !== 'tenant_admin'
+    ) {
+      setShowSelfDemotionConfirm(true);
+      return;
     }
 
     setSaving(true);
@@ -122,7 +127,10 @@ export const TenantUserRolePage: React.FC = () => {
     handleSave(true);
   };
 
-  const activeRoleConfig = roles.find(r => r.id === selectedRole) || roles.find(r => r.name.toLowerCase() === selectedRole) || null;
+  const activeRoleConfig =
+    roles.find((r) => r.id === selectedRole) ||
+    roles.find((r) => r.name.toLowerCase() === selectedRole) ||
+    null;
 
   if (loading) {
     return (
@@ -138,7 +146,9 @@ export const TenantUserRolePage: React.FC = () => {
         <div className="bg-rose-50 text-rose-700 p-6 rounded-lg text-sm border border-rose-200">
           <p className="font-bold text-base mb-2">Error</p>
           <p>{error}</p>
-          <Button className="mt-4" onClick={() => navigate('/app/team')}>Return to Team</Button>
+          <Button className="mt-4" onClick={() => navigate('/app/team')}>
+            Return to Team
+          </Button>
         </div>
       </div>
     );
@@ -147,7 +157,7 @@ export const TenantUserRolePage: React.FC = () => {
   return (
     <div className="p-8 max-w-4xl mx-auto space-y-8 font-sans">
       <div>
-        <button 
+        <button
           onClick={() => navigate('/app/team')}
           className="flex items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
         >
@@ -159,7 +169,9 @@ export const TenantUserRolePage: React.FC = () => {
             <User className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-3xl font-bold text-surface-900">{user?.fullName || 'Unnamed User'}</h1>
+            <h1 className="text-3xl font-bold text-surface-900">
+              {user?.fullName || 'Unnamed User'}
+            </h1>
             <p className="text-surface-500">{user?.email}</p>
           </div>
         </div>
@@ -179,22 +191,32 @@ export const TenantUserRolePage: React.FC = () => {
               <p className="text-xs text-surface-500 mt-1">Select the user's primary role</p>
             </div>
             <div className="p-4 space-y-2 max-h-[500px] overflow-y-auto">
-              {roles.map(role => (
+              {roles.map((role) => (
                 <button
                   key={role.id}
                   onClick={() => setSelectedRole(role.id)}
                   className={`
                     w-full text-left p-3 rounded-lg border transition-all
-                    ${selectedRole === role.id
-                      ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600' 
-                      : 'border-surface-200 hover:bg-surface-50 hover:border-surface-300'}
+                    ${
+                      selectedRole === role.id
+                        ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600'
+                        : 'border-surface-200 hover:bg-surface-50 hover:border-surface-300'
+                    }
                   `}
                 >
                   <div className="flex justify-between items-center">
-                    <span className={`text-sm font-bold ${selectedRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}>{role.name}</span>
-                    {(selectedRole === role.id) && <Check className="w-4 h-4 text-primary-600" />}
+                    <span
+                      className={`text-sm font-bold ${selectedRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}
+                    >
+                      {role.name}
+                    </span>
+                    {selectedRole === role.id && <Check className="w-4 h-4 text-primary-600" />}
                   </div>
-                  <p className={`text-xs mt-1 ${selectedRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}>{role.description}</p>
+                  <p
+                    className={`text-xs mt-1 ${selectedRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}
+                  >
+                    {role.description}
+                  </p>
                 </button>
               ))}
             </div>
@@ -214,12 +236,12 @@ export const TenantUserRolePage: React.FC = () => {
                 </p>
               </div>
             </div>
-            
+
             <div className="p-0">
               {!activeRoleConfig ? (
                 <div className="p-6 text-center text-surface-500 flex items-center justify-center gap-2 h-32">
-                   <AlertTriangle className="w-5 h-5 text-surface-400" />
-                   Select a valid role to see permissions.
+                  <AlertTriangle className="w-5 h-5 text-surface-400" />
+                  Select a valid role to see permissions.
                 </div>
               ) : activeRoleConfig.permissions.length === 0 ? (
                 <div className="p-6 text-center text-surface-500 h-32 flex items-center justify-center">
@@ -227,7 +249,7 @@ export const TenantUserRolePage: React.FC = () => {
                 </div>
               ) : (
                 <div className="divide-y divide-surface-100">
-                  {activeRoleConfig.permissions.map(perm => (
+                  {activeRoleConfig.permissions.map((perm) => (
                     <div key={perm} className="p-4 px-6 flex items-center gap-3">
                       <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
                         <Check className="w-3.5 h-3.5" />
@@ -251,7 +273,8 @@ export const TenantUserRolePage: React.FC = () => {
                   Granular CRUD Overrides Matrix
                 </h3>
                 <p className="text-xs text-surface-500 mt-1">
-                  Explicit, user-specific data-level permissions for critical Cape Town spatial registers.
+                  Explicit, user-specific data-level permissions for critical Cape Town spatial
+                  registers.
                 </p>
               </div>
             </div>
@@ -262,10 +285,18 @@ export const TenantUserRolePage: React.FC = () => {
                   <thead>
                     <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
                       <th className="py-2.5 px-4 font-semibold">Authoritative Dataset</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-emerald-600">Create</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-primary-600">Read</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-amber-600">Update</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-rose-600">Delete</th>
+                      <th className="py-2.5 px-4 text-center font-semibold text-emerald-600">
+                        Create
+                      </th>
+                      <th className="py-2.5 px-4 text-center font-semibold text-primary-600">
+                        Read
+                      </th>
+                      <th className="py-2.5 px-4 text-center font-semibold text-amber-600">
+                        Update
+                      </th>
+                      <th className="py-2.5 px-4 text-center font-semibold text-rose-600">
+                        Delete
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-100">
@@ -273,7 +304,7 @@ export const TenantUserRolePage: React.FC = () => {
                       { id: 'parcels', label: 'Land Parcels Registry' },
                       { id: 'val_bands', label: 'Valuation Tariff Bands' },
                       { id: 'zoning', label: 'Zoning Code Overlays' },
-                      { id: 'leads', label: 'Commercial Real-Estate Leads' }
+                      { id: 'leads', label: 'Commercial Real-Estate Leads' },
                     ].map((dataset) => {
                       return (
                         <tr key={dataset.id} className="hover:bg-surface-50 hover:bg-surface-50/50">
@@ -292,12 +323,14 @@ export const TenantUserRolePage: React.FC = () => {
                                   <PermissionToggle
                                     userId={uid || ''}
                                     datasetId={dataset.id}
-                                    permissionType={action as 'create' | 'read' | 'update' | 'delete'}
+                                    permissionType={
+                                      action as 'create' | 'read' | 'update' | 'delete'
+                                    }
                                     initialState={isChecked}
                                     onToggleSuccess={() => {
-                                      setSelectedCrud(prev =>
+                                      setSelectedCrud((prev) =>
                                         prev.includes(permId)
-                                          ? prev.filter(p => p !== permId)
+                                          ? prev.filter((p) => p !== permId)
                                           : [...prev, permId]
                                       );
                                     }}

@@ -159,8 +159,16 @@ describe('PBI-032: Feasibility Dossier Service Unit & Contract Tests', () => {
 
     // Departures, opportunity scoring, and 3D envelope MUST be excluded/null in Profile A
     assert.equal(dossier.departures, undefined, 'Departures must not be present in Tier 1');
-    assert.equal(dossier.opportunityScoring, undefined, 'Opportunity scoring must not be present in Tier 1');
-    assert.equal(dossier.statutoryEnvelope, undefined, 'Detailed envelope bulk must not be present in Tier 1');
+    assert.equal(
+      dossier.opportunityScoring,
+      undefined,
+      'Opportunity scoring must not be present in Tier 1'
+    );
+    assert.equal(
+      dossier.statutoryEnvelope,
+      undefined,
+      'Detailed envelope bulk must not be present in Tier 1'
+    );
   });
 
   test('4. Profile B (TIER_2_FEASIBILITY): includes 3D bulk envelope, departure deltas, and scoring', async () => {
@@ -244,9 +252,15 @@ describe('PBI-032: Feasibility Dossier Service Unit & Contract Tests', () => {
       profile: 'TIER_2_FEASIBILITY',
     });
 
-    assert.ok(dossier.environmentalHazards, 'Environmental hazards section must be present in Profile B');
+    assert.ok(
+      dossier.environmentalHazards,
+      'Environmental hazards section must be present in Profile B'
+    );
     assert.equal(dossier.environmentalHazards.floodLineExposure.status, 'DATA_NOT_RELEASED');
-    assert.match(dossier.environmentalHazards.floodLineExposure.disclaimer, /Site-specific hydrological/i);
+    assert.match(
+      dossier.environmentalHazards.floodLineExposure.disclaimer,
+      /Site-specific hydrological/i
+    );
   });
 
   test('9. Statutory Safe-Harbor Disclaimers: includes Act 36 of 2002 and CoCT Policy 27781 citations', async () => {
@@ -269,16 +283,30 @@ describe('fail-closed zoning (no fabricated statutory entitlement may be sealed)
     const payload = await FeasibilityDossierService.generateDossier(zoningLessErf);
     assert.equal(payload.zoning.code, 'UNAVAILABLE');
     assert.equal(payload.zoning.category, 'UNAVAILABLE');
-    assert.deepEqual(payload.zoning.primaryRights, [], 'no rights may be claimed for an unresolved zone');
-    assert.equal(payload.statutoryEnvelope, undefined, 'no statutory envelope may be derived from a fabricated zone');
+    assert.deepEqual(
+      payload.zoning.primaryRights,
+      [],
+      'no rights may be claimed for an unresolved zone'
+    );
+    assert.equal(
+      payload.statutoryEnvelope,
+      undefined,
+      'no statutory envelope may be derived from a fabricated zone'
+    );
     const serialized = JSON.stringify(payload).toUpperCase();
-    assert.ok(!serialized.includes('"SR1"'), 'the sealed payload must not contain a fabricated SR1');
+    assert.ok(
+      !serialized.includes('"SR1"'),
+      'the sealed payload must not contain a fabricated SR1'
+    );
   });
 
   test('a zone absent from the DMS schedule is also UNAVAILABLE', async () => {
     for (const zone of ['R1', 'MU3']) {
       await test(zone, async () => {
-        const payload = await FeasibilityDossierService.generateDossier({ ...mockErfClaremont, zoning: zone });
+        const payload = await FeasibilityDossierService.generateDossier({
+          ...mockErfClaremont,
+          zoning: zone,
+        });
         assert.equal(payload.zoning.code, 'UNAVAILABLE');
         assert.equal(payload.statutoryEnvelope, undefined);
       });

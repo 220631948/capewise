@@ -35,12 +35,12 @@
  *     ProfileContextValue: { profile, loading, error, updateProfile, role flags, browseMode, toggleBrowseMode, setBrowseMode }
  *
  * CHANGE NOTES:
-*   - 2026-11-27 (ADM-009): VIEW MODE is now persisted by a single effect on
-*     `browseMode`, so both the toggle and the direct `setBrowseMode` (used by
-*     Map3DPage) survive a hard refresh. Previously only the toggle wrote
-*     `capewise_browse_mode`, so a direct set was lost on reload and the shell
-*     reverted to the 'admin' default.
-*   - Known admin emails may be auto-promoted to super_admin, but ONLY while the Firebase emulator flag (`VITE_USE_FIREBASE_EMULATOR=true`) is active. In live mode the fallback profile fabricates nothing: no tenantId/tenantName, no admin role — server claims and the `user_profiles/{uid}` document are the only role authorities (AGENTS.md §6: email addresses are not role authority). QA defect S2-001 (2026-10-18).
+ *   - 2026-11-27 (ADM-009): VIEW MODE is now persisted by a single effect on
+ *     `browseMode`, so both the toggle and the direct `setBrowseMode` (used by
+ *     Map3DPage) survive a hard refresh. Previously only the toggle wrote
+ *     `capewise_browse_mode`, so a direct set was lost on reload and the shell
+ *     reverted to the 'admin' default.
+ *   - Known admin emails may be auto-promoted to super_admin, but ONLY while the Firebase emulator flag (`VITE_USE_FIREBASE_EMULATOR=true`) is active. In live mode the fallback profile fabricates nothing: no tenantId/tenantName, no admin role — server claims and the `user_profiles/{uid}` document are the only role authorities (AGENTS.md §6: email addresses are not role authority). QA defect S2-001 (2026-10-18).
  *   - Prevented infinite re-render loop on admin role promotion by keying on profile?.role and guarding execution with attemptedRolePromotionRef.
  *   - 2026-09-06: Added resilience timeout to onSnapshot listener to resolve fallback profile after 2.5s and prevent hanging TenantAuthGuard loading states during initial network negotiation.
  *   - 2026-09-07: Updated defaultZoom from 12 to 14 to match City of Cape Town cadastral resolution scale.
@@ -54,7 +54,15 @@
  *   - Mount ProfileProvider inside AuthProvider in App.tsx.
  * ============================================================
  */
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useRef,
+} from 'react';
 import { doc, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
@@ -119,18 +127,22 @@ function useProfileInternal(): ProfileContextValue {
     setLoading(true);
     setError(null);
 
-    const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(user.email) || user.email === 'admin@companya.com');
+    const emailIsAdmin =
+      IS_DEV_EMULATOR_MODE && (isAdminEmail(user.email) || user.email === 'admin@companya.com');
     const fallbackProfile: UserProfile = {
       uid: user.uid,
       fullName: user.displayName || user.email?.split('@')[0] || 'User Profile',
-      role: emailIsAdmin ? (user.email === 'admin@companya.com' ? 'tenant_admin' : 'super_admin') : undefined,
+      role: emailIsAdmin
+        ? user.email === 'admin@companya.com'
+          ? 'tenant_admin'
+          : 'super_admin'
+        : undefined,
       tenantId: (user as any).tenantId,
       defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
       defaultZoom: 14,
       defaultBasemap: 'hybrid',
       theme: 'dark-intelligence',
     };
-
 
     let resolved = false;
 
@@ -140,27 +152,34 @@ function useProfileInternal(): ProfileContextValue {
         setLoading(false);
       }
     }, 2500);
-    
+
     const profileRef = doc(db, 'user_profiles', user.uid);
-    const unsubscribe = onSnapshot(profileRef, (snap) => {
-      resolved = true;
-      clearTimeout(timeoutId);
-      if (snap.exists()) {
-        setProfile({ ...fallbackProfile, ...snap.data() } as UserProfile);
-      } else {
+    const unsubscribe = onSnapshot(
+      profileRef,
+      (snap) => {
+        resolved = true;
+        clearTimeout(timeoutId);
+        if (snap.exists()) {
+          setProfile({ ...fallbackProfile, ...snap.data() } as UserProfile);
+        } else {
+          setProfile(fallbackProfile);
+        }
+        setLoading(false);
+      },
+      (err) => {
+        resolved = true;
+        clearTimeout(timeoutId);
         setProfile(fallbackProfile);
+        // S2-001: never silence a failed profile read — surface it for diagnostics while
+        // keeping the neutral (fabrication-free) fallback so guards stay fail-closed.
+        setError('profile_read_failed');
+        console.warn(
+          '[useProfile] user_profiles/{uid} snapshot failed; falling back to claim-scoped profile.',
+          err?.code || err
+        );
+        setLoading(false);
       }
-      setLoading(false);
-    }, (err) => {
-      resolved = true;
-      clearTimeout(timeoutId);
-      setProfile(fallbackProfile);
-      // S2-001: never silence a failed profile read — surface it for diagnostics while
-      // keeping the neutral (fabrication-free) fallback so guards stay fail-closed.
-      setError('profile_read_failed');
-      console.warn('[useProfile] user_profiles/{uid} snapshot failed; falling back to claim-scoped profile.', err?.code || err);
-      setLoading(false);
-    });
+    );
 
     return () => {
       clearTimeout(timeoutId);
@@ -168,25 +187,36 @@ function useProfileInternal(): ProfileContextValue {
     };
   }, [user?.uid]);
 
-  const updateProfile = useCallback(async (updates: Partial<UserProfile>) => {
-    if (!user) throw new Error("Must be logged in to update profile");
-    
-    const profileRef = doc(db, 'user_profiles', user.uid);
-    await setDoc(profileRef, {
-      ...updates,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-    
-    setProfile(prev => prev ? { ...prev, ...updates } : {
-      uid: user.uid,
-      fullName: user.displayName || null,
-      defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-      defaultZoom: 14,
-      defaultBasemap: 'hybrid',
-      theme: 'analyst-neutral',
-      ...updates
-    });
-  }, [user]);
+  const updateProfile = useCallback(
+    async (updates: Partial<UserProfile>) => {
+      if (!user) throw new Error('Must be logged in to update profile');
+
+      const profileRef = doc(db, 'user_profiles', user.uid);
+      await setDoc(
+        profileRef,
+        {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      setProfile((prev) =>
+        prev
+          ? { ...prev, ...updates }
+          : {
+              uid: user.uid,
+              fullName: user.displayName || null,
+              defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+              defaultZoom: 14,
+              defaultBasemap: 'hybrid',
+              theme: 'analyst-neutral',
+              ...updates,
+            }
+      );
+    },
+    [user]
+  );
 
   const emailIsAdmin = IS_DEV_EMULATOR_MODE && isAdminEmail(user?.email);
   const isSuperAdmin = profile?.role === 'super_admin' || emailIsAdmin;
@@ -205,8 +235,8 @@ function useProfileInternal(): ProfileContextValue {
       attemptedRolePromotionRef.current !== user.uid
     ) {
       attemptedRolePromotionRef.current = user.uid;
-      updateProfile({ role: 'super_admin' }).catch(err => {
-        console.warn("Could not automatically update role to super_admin in Firestore:", err);
+      updateProfile({ role: 'super_admin' }).catch((err) => {
+        console.warn('Could not automatically update role to super_admin in Firestore:', err);
       });
     }
   }, [user, emailIsAdmin, profile?.role, updateProfile]);
@@ -236,7 +266,7 @@ function useProfileInternal(): ProfileContextValue {
   }, []);
 
   const toggleBrowseMode = useCallback(() => {
-    setBrowseModeState(prev => (prev === 'admin' ? 'general' : 'admin'));
+    setBrowseModeState((prev) => (prev === 'admin' ? 'general' : 'admin'));
   }, []);
 
   const resolvedBrowseMode = isAdmin ? browseMode : 'general';
@@ -250,29 +280,32 @@ function useProfileInternal(): ProfileContextValue {
     [profile, isSuperAdmin]
   );
 
-  return useMemo(() => ({
-    profile: resolvedProfile,
-    loading,
-    error,
-    updateProfile,
-    isAdmin,
-    isSuperAdmin,
-    isTenantAdmin,
-    browseMode: resolvedBrowseMode,
-    toggleBrowseMode,
-    setBrowseMode
-  }), [
-    resolvedProfile,
-    loading,
-    error,
-    updateProfile,
-    isAdmin,
-    isSuperAdmin,
-    isTenantAdmin,
-    resolvedBrowseMode,
-    toggleBrowseMode,
-    setBrowseMode
-  ]);
+  return useMemo(
+    () => ({
+      profile: resolvedProfile,
+      loading,
+      error,
+      updateProfile,
+      isAdmin,
+      isSuperAdmin,
+      isTenantAdmin,
+      browseMode: resolvedBrowseMode,
+      toggleBrowseMode,
+      setBrowseMode,
+    }),
+    [
+      resolvedProfile,
+      loading,
+      error,
+      updateProfile,
+      isAdmin,
+      isSuperAdmin,
+      isTenantAdmin,
+      resolvedBrowseMode,
+      toggleBrowseMode,
+      setBrowseMode,
+    ]
+  );
 }
 
 /**

@@ -61,11 +61,16 @@ export const STATUTORY_SCHEME_VERSIONS: StatutorySchemeVersion[] = [
 ];
 
 export function getCurrentSchemeVersion(): StatutorySchemeVersion {
-  return STATUTORY_SCHEME_VERSIONS.find((v) => v.effectiveTo === null) || STATUTORY_SCHEME_VERSIONS[STATUTORY_SCHEME_VERSIONS.length - 1];
+  return (
+    STATUTORY_SCHEME_VERSIONS.find((v) => v.effectiveTo === null) ||
+    STATUTORY_SCHEME_VERSIONS[STATUTORY_SCHEME_VERSIONS.length - 1]
+  );
 }
 
 export function getStatutorySchemeVersion(versionId: string): StatutorySchemeVersion | undefined {
-  return STATUTORY_SCHEME_VERSIONS.find((v) => v.versionId.toUpperCase() === versionId.toUpperCase());
+  return STATUTORY_SCHEME_VERSIONS.find(
+    (v) => v.versionId.toUpperCase() === versionId.toUpperCase()
+  );
 }
 
 export function listSchemeVersions(): StatutorySchemeVersion[] {
@@ -81,7 +86,9 @@ export function listSchemeVersions(): StatutorySchemeVersion[] {
  */
 export function computeNormativeRuleHash(zoningCode: string, versionId?: string): string {
   const normZone = zoningCode?.trim().toUpperCase() || 'SR1';
-  const targetVersion = versionId ? getStatutorySchemeVersion(versionId) : getCurrentSchemeVersion();
+  const targetVersion = versionId
+    ? getStatutorySchemeVersion(versionId)
+    : getCurrentSchemeVersion();
   const rules = getDmsZoningRules(normZone);
 
   // Canonical normative representation
@@ -105,6 +112,9 @@ export function computeNormativeRuleHash(zoningCode: string, versionId?: string)
     schemeVersionId: targetVersion?.versionId ?? 'DMS-2015-v2.4',
   };
 
-  const canonicalJson = JSON.stringify(canonicalNormativeState, Object.keys(canonicalNormativeState).sort());
+  const canonicalJson = JSON.stringify(
+    canonicalNormativeState,
+    Object.keys(canonicalNormativeState).sort()
+  );
   return crypto.createHash('sha256').update(canonicalJson).digest('hex');
 }

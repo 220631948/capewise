@@ -102,7 +102,7 @@ import { resolveSeedPasswords } from '../src/server/functions/seedDatabase';
 const SEED_APP_NAME = 'capewise-seed';
 
 async function seedDatabase() {
-  console.log("Starting database seeding process...");
+  console.log('Starting database seeding process...');
 
   // Load config
   let firebaseConfig: any;
@@ -117,10 +117,10 @@ async function seedDatabase() {
         process.env.GCLOUD_PROJECT = firebaseConfig.projectId;
       }
     } else {
-      console.log("No firebase-applet-config.json found. Proceeding with env vars.");
+      console.log('No firebase-applet-config.json found. Proceeding with env vars.');
     }
   } catch (e) {
-    console.error("Error reading firebase-applet-config.json:", e);
+    console.error('Error reading firebase-applet-config.json:', e);
   }
 
   // Initialize Firebase Admin
@@ -132,37 +132,47 @@ async function seedDatabase() {
       if (key.startsWith('"') && key.endsWith('"')) {
         key = key.substring(1, key.length - 1);
       }
-      
+
       let serviceAccount: any = null;
       if (key.startsWith('{')) {
         serviceAccount = JSON.parse(key);
       } else {
         try {
-          const decoded = Buffer.from(key.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+          const decoded = Buffer.from(key.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString(
+            'utf8'
+          );
           if (decoded.trim().startsWith('{')) {
             serviceAccount = JSON.parse(decoded);
           }
         } catch (e) {}
-        
+
         if (!serviceAccount) serviceAccount = JSON.parse(key);
       }
-      
+
       const projectId = firebaseConfig?.projectId || serviceAccount.project_id;
-      adminApp = initializeApp({
-        credential: cert(serviceAccount),
-        projectId
-      }, SEED_APP_NAME);
+      adminApp = initializeApp(
+        {
+          credential: cert(serviceAccount),
+          projectId,
+        },
+        SEED_APP_NAME
+      );
       console.log(`Initialized via Service Account for project: ${projectId}`);
     } else {
-      const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
+      const projectId =
+        firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
       adminApp = initializeApp({ projectId }, SEED_APP_NAME);
       console.log(`Initialized via Default Application Credentials for project: ${projectId}`);
     }
   } catch (err: any) {
-    console.error("Failed to parse Service Account, falling back to Default Application Credentials:", err.message);
-    const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
+    console.error(
+      'Failed to parse Service Account, falling back to Default Application Credentials:',
+      err.message
+    );
+    const projectId =
+      firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
     adminApp = initializeApp({ projectId }, SEED_APP_NAME);
-    console.log("Initialized via Default Application Credentials for project: " + projectId);
+    console.log('Initialized via Default Application Credentials for project: ' + projectId);
   }
 
   const dbId = firebaseConfig?.firestoreDatabaseId;
@@ -170,31 +180,51 @@ async function seedDatabase() {
 
   try {
     const tenantId = 'tenant_companya';
-    
+
     // Create Tenant
     console.log(`Setting up tenant: ${tenantId}...`);
-    await db.collection('tenants').doc(tenantId).set({
-      id: tenantId,
-      name: "Company A",
-      status: "active",
-      createdAt: FieldValue.serverTimestamp()
-    }, { merge: true });
+    await db.collection('tenants').doc(tenantId).set(
+      {
+        id: tenantId,
+        name: 'Company A',
+        status: 'active',
+        createdAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
 
     // Cryptographically secure password resolution (ENV with secure random fallback)
-    const { superAdminPassword, tenantAdminPassword, standardUserPassword } = resolveSeedPasswords();
+    const { superAdminPassword, tenantAdminPassword, standardUserPassword } =
+      resolveSeedPasswords();
 
     // Test-user identity sourced from DEV_TEST_* env vars (see .env.example).
     // Never hardcode personal emails or production UIDs in seed scripts.
     const devTestUser = (role, fallbackEmail, fallbackUid) => {
-      const key = { super_admin: 'SUPERADMIN', tenant_admin: 'TENANT_ADMIN', standard_user: 'USER' }[role];
+      const key = {
+        super_admin: 'SUPERADMIN',
+        tenant_admin: 'TENANT_ADMIN',
+        standard_user: 'USER',
+      }[role];
       return {
         email: process.env[`DEV_TEST_${key}_EMAIL`] || fallbackEmail,
         uid: process.env[`DEV_TEST_${key}_UID`] || fallbackUid,
       };
     };
-    const superAdmin = devTestUser('super_admin', 'dev-superadmin@example.local', 'o2U7PpFq2ofuPvVXNtxF9foxZdw1');
-    const tenantAdmin = devTestUser('tenant_admin', 'dev-tenant-admin@example.local', 'eKcr8xABVOR2STqPaptsMP3nAUZ2');
-    const standardUser = devTestUser('standard_user', 'dev-user@example.local', 'JknQAR4KwQat2hHELdVoMrUs6rk2');
+    const superAdmin = devTestUser(
+      'super_admin',
+      'dev-superadmin@example.local',
+      'o2U7PpFq2ofuPvVXNtxF9foxZdw1'
+    );
+    const tenantAdmin = devTestUser(
+      'tenant_admin',
+      'dev-tenant-admin@example.local',
+      'eKcr8xABVOR2STqPaptsMP3nAUZ2'
+    );
+    const standardUser = devTestUser(
+      'standard_user',
+      'dev-user@example.local',
+      'JknQAR4KwQat2hHELdVoMrUs6rk2'
+    );
 
     const usersToCreate = [
       {
@@ -204,7 +234,7 @@ async function seedDatabase() {
         role: 'super_admin',
         isSuperAdmin: true,
         tenantId: null,
-        displayName: 'System SuperAdmin'
+        displayName: 'System SuperAdmin',
       },
       {
         uid: tenantAdmin.uid,
@@ -213,7 +243,7 @@ async function seedDatabase() {
         role: 'tenant_admin',
         isSuperAdmin: false,
         tenantId: tenantId,
-        displayName: 'Organization Admin'
+        displayName: 'Organization Admin',
       },
       {
         uidToSet: standardUser.uid,
@@ -222,8 +252,8 @@ async function seedDatabase() {
         role: 'standard_user',
         isSuperAdmin: false,
         tenantId: tenantId,
-        displayName: 'Standard User'
-      }
+        displayName: 'Standard User',
+      },
     ];
 
     const createdUsers = [];
@@ -288,7 +318,7 @@ async function seedDatabase() {
         defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
         defaultZoom: 12,
         defaultBasemap: 'hybrid',
-        theme: 'dark-intelligence'
+        theme: 'dark-intelligence',
       };
 
       await db.collection('users').doc(authUser.uid).set(userProfile, { merge: true });
@@ -302,15 +332,15 @@ async function seedDatabase() {
         password: u.password,
         uid: authUser.uid,
         role: u.role,
-        tenantId: u.tenantId
+        tenantId: u.tenantId,
       });
     }
 
     // Export generated credentials to local secure container files
-    const jsonExportPath = path.join(process.cwd(), "seeded_credentials.json");
-    const mdExportPath = path.join(process.cwd(), "credentials_export.md");
+    const jsonExportPath = path.join(process.cwd(), 'seeded_credentials.json');
+    const mdExportPath = path.join(process.cwd(), 'credentials_export.md');
 
-    fs.writeFileSync(jsonExportPath, JSON.stringify(createdUsers, null, 2), "utf8");
+    fs.writeFileSync(jsonExportPath, JSON.stringify(createdUsers, null, 2), 'utf8');
 
     const mdContent = `
 # CapeWise GIS — Generated Seeder Credentials
@@ -326,131 +356,149 @@ async function seedDatabase() {
 *Security Clearance: High*
 *These credentials have been exported and logged programmatically.*
 `;
-    fs.writeFileSync(mdExportPath, mdContent.trim(), "utf8");
+    fs.writeFileSync(mdExportPath, mdContent.trim(), 'utf8');
 
-    console.log("[SEED] Local seeder script triggered. Successfully generated secure credentials and exported files.");
+    console.log(
+      '[SEED] Local seeder script triggered. Successfully generated secure credentials and exported files.'
+    );
     createdUsers.forEach((r) => {
       console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | Pass: ${r.password}`);
     });
 
     // Seed Additional Orgs/Tenants
-    console.log("Setting up secondary tenant: tenant_companyb...");
-    await db.collection('tenants').doc('tenant_companyb').set({
-      id: 'tenant_companyb',
-      name: "Company B (Secondary GIS Tenant)",
-      status: "active",
-      createdAt: FieldValue.serverTimestamp()
-    }, { merge: true });
+    console.log('Setting up secondary tenant: tenant_companyb...');
+    await db.collection('tenants').doc('tenant_companyb').set(
+      {
+        id: 'tenant_companyb',
+        name: 'Company B (Secondary GIS Tenant)',
+        status: 'active',
+        createdAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
 
     // Seed Suburbs
-    console.log("Seeding suburbs...");
+    console.log('Seeding suburbs...');
     const suburbsToSeed = [
-      { name: "Manenberg", code: "7764", region: "Cape Flats", avgLandValueZar: 1200000 },
-      { name: "Hanover Park", code: "7764", region: "Cape Flats", avgLandValueZar: 1100000 },
-      { name: "Athlone", code: "7764", region: "Cape Flats", avgLandValueZar: 2500000 },
-      { name: "Gugulethu", code: "7750", region: "Cape Flats", avgLandValueZar: 1300000 },
-      { name: "Mitchells Plain", code: "7785", region: "Cape Flats East", avgLandValueZar: 1800000 }
+      { name: 'Manenberg', code: '7764', region: 'Cape Flats', avgLandValueZar: 1200000 },
+      { name: 'Hanover Park', code: '7764', region: 'Cape Flats', avgLandValueZar: 1100000 },
+      { name: 'Athlone', code: '7764', region: 'Cape Flats', avgLandValueZar: 2500000 },
+      { name: 'Gugulethu', code: '7750', region: 'Cape Flats', avgLandValueZar: 1300000 },
+      {
+        name: 'Mitchells Plain',
+        code: '7785',
+        region: 'Cape Flats East',
+        avgLandValueZar: 1800000,
+      },
     ];
     for (const sub of suburbsToSeed) {
-      await db.collection('suburbs').doc(sub.name.toLowerCase().replace(/\s+/g, '-')).set(sub, { merge: true });
+      await db
+        .collection('suburbs')
+        .doc(sub.name.toLowerCase().replace(/\s+/g, '-'))
+        .set(sub, { merge: true });
     }
 
     // Seed Properties (erfs and tenant properties)
-    console.log("Seeding properties...");
+    console.log('Seeding properties...');
     const propertiesToSeed = [
       {
-        id: "erf-8001-1234",
-        erfNumber: "1234",
-        allotmentArea: "Cape Town CBD",
-        zoning: "MU3",
+        id: 'erf-8001-1234',
+        erfNumber: '1234',
+        allotmentArea: 'Cape Town CBD',
+        zoning: 'MU3',
         lastValuation: 14500000,
         landValue: 5000000,
         improvementValue: 9500000,
-        address: "12 Loop Street, Cape Town CBD",
+        address: '12 Loop Street, Cape Town CBD',
         extentSqm: 450,
-        center: { lat: -33.9220, lng: 18.4215 },
+        center: { lat: -33.922, lng: 18.4215 },
         bedrooms: 0,
-        propertyType: "Commercial",
-        status: "Active"
+        propertyType: 'Commercial',
+        status: 'Active',
       },
       {
-        id: "erf-8005-5678",
-        erfNumber: "5678",
-        allotmentArea: "Sea Point",
-        zoning: "GR4",
+        id: 'erf-8005-5678',
+        erfNumber: '5678',
+        allotmentArea: 'Sea Point',
+        zoning: 'GR4',
         lastValuation: 22000000,
         landValue: 10000000,
         improvementValue: 12000000,
-        address: "88 Beach Road, Sea Point",
+        address: '88 Beach Road, Sea Point',
         extentSqm: 650,
         center: { lat: -33.9189, lng: 18.3889 },
         bedrooms: 3,
-        propertyType: "Residential",
-        status: "Active"
+        propertyType: 'Residential',
+        status: 'Active',
       },
       {
-        id: "erf-7700-9101",
-        erfNumber: "9101",
-        allotmentArea: "Rondebosch",
-        zoning: "SR1",
+        id: 'erf-7700-9101',
+        erfNumber: '9101',
+        allotmentArea: 'Rondebosch',
+        zoning: 'SR1',
         lastValuation: 8500000,
         landValue: 4000000,
         improvementValue: 4500000,
-        address: "34 Belmont Road, Rondebosch",
+        address: '34 Belmont Road, Rondebosch',
         extentSqm: 800,
         center: { lat: -33.9615, lng: 18.4716 },
         bedrooms: 4,
-        propertyType: "Residential",
-        status: "Active"
+        propertyType: 'Residential',
+        status: 'Active',
       },
       {
-        id: "erf-7925-4321",
-        erfNumber: "4321",
-        allotmentArea: "Woodstock",
-        zoning: "MU2",
+        id: 'erf-7925-4321',
+        erfNumber: '4321',
+        allotmentArea: 'Woodstock',
+        zoning: 'MU2',
         lastValuation: 6800000,
         landValue: 2800000,
         improvementValue: 4000000,
-        address: "105 Albert Road, Woodstock",
+        address: '105 Albert Road, Woodstock',
         extentSqm: 350,
         center: { lat: -33.9272, lng: 18.4468 },
         bedrooms: 2,
-        propertyType: "Commercial/Residential",
-        status: "Active"
+        propertyType: 'Commercial/Residential',
+        status: 'Active',
       },
       {
-        id: "erf-7785-8765",
-        erfNumber: "8765",
-        allotmentArea: "Mitchells Plain",
-        zoning: "SR2",
+        id: 'erf-7785-8765',
+        erfNumber: '8765',
+        allotmentArea: 'Mitchells Plain',
+        zoning: 'SR2',
         lastValuation: 1800000,
         landValue: 600000,
         improvementValue: 1200000,
-        address: "12 Symphony Way, Mitchells Plain",
+        address: '12 Symphony Way, Mitchells Plain',
         extentSqm: 250,
         center: { lat: -34.0483, lng: 18.6047 },
         bedrooms: 3,
-        propertyType: "Residential",
-        status: "Active"
-      }
+        propertyType: 'Residential',
+        status: 'Active',
+      },
     ];
 
     for (const prop of propertiesToSeed) {
       await db.collection('erfs').doc(prop.id).set(prop, { merge: true });
-      await db.collection('tenants').doc('tenant_companya').collection('properties').doc(prop.id).set(prop, { merge: true });
+      await db
+        .collection('tenants')
+        .doc('tenant_companya')
+        .collection('properties')
+        .doc(prop.id)
+        .set(prop, { merge: true });
     }
 
-    console.log("Seeding feature flags...");
+    console.log('Seeding feature flags...');
     const devFeatureFlags = {
       enable3DMap: true,
       enableGisAgent: true,
       enableVoiceSearch: true,
       enableOfflineCache: true,
-      updatedAt: FieldValue.serverTimestamp()
+      updatedAt: FieldValue.serverTimestamp(),
     };
     await db.collection('feature_flags').doc('dev').set(devFeatureFlags, { merge: true });
 
-    console.log("Database seeded successfully!");
+    console.log('Database seeded successfully!');
     process.exit(0);
   } catch (err: any) {
     console.error('Seed Error:', err);

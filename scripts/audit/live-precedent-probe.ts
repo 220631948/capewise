@@ -1,4 +1,3 @@
-
 import { queryDevelopmentPrecedent } from '../../src/services/planning/developmentPrecedentService.ts';
 
 const CASES = [
@@ -8,13 +7,19 @@ const CASES = [
 ];
 
 for (const c of CASES) {
-  const r = await queryDevelopmentPrecedent({ parcelSg26: c.sg26, erfNumber: c.erf, suburb: c.suburb });
-  console.log(JSON.stringify({
-    input: c,
-    tier: r.evidenceTier,
-    records: r.records.length,
-    summary: r.summary,
-    firstCase: r.records[0] ?? null,
-    unavailableReason: r.unavailableReason,
-  }));
+  const r = await queryDevelopmentPrecedent({
+    parcelSg26: c.sg26,
+    erfNumber: c.erf,
+    suburb: c.suburb,
+  });
+  console.log(
+    JSON.stringify({
+      input: c,
+      tier: r.evidenceTier,
+      records: r.records.length,
+      summary: r.summary,
+      firstCase: r.records[0] ?? null,
+      unavailableReason: r.unavailableReason,
+    })
+  );
 }

@@ -82,8 +82,21 @@
  * ============================================================
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } from 'react-map-gl/maplibre';
-import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
+import {
+  NavigationControl,
+  GeolocateControl,
+  FullscreenControl,
+  ScaleControl,
+} from 'react-map-gl/maplibre';
+import {
+  Loader2,
+  AlertTriangle,
+  Layers,
+  RefreshCw,
+  Compass,
+  Crosshair,
+  Maximize2,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { getLayer } from '@/registry/mapLayerRegistry';
@@ -190,8 +203,14 @@ export const MapCanvasInlineControls: React.FC<{
       <div className="h-px bg-surface-200 dark:bg-surface-800 mx-1" />
       <button
         onClick={onResetNorth}
-        aria-label={isTilted ? `Reset north, current ${Math.round(((bearing % 360) + 360) % 360)} degrees` : 'North is up'}
-        title={isTilted ? `Reset north (${Math.round(((bearing % 360) + 360) % 360)}°)` : 'North is up'}
+        aria-label={
+          isTilted
+            ? `Reset north, current ${Math.round(((bearing % 360) + 360) % 360)} degrees`
+            : 'North is up'
+        }
+        title={
+          isTilted ? `Reset north (${Math.round(((bearing % 360) + 360) % 360)}°)` : 'North is up'
+        }
         className={cn(
           'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors',
           isTilted
@@ -266,7 +285,8 @@ export const MapCanvasStatusOverlay: React.FC<{
             next[id] = {
               ...status,
               loading: false,
-              error: 'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
+              error:
+                'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
             };
           }
         }
@@ -286,7 +306,9 @@ export const MapCanvasStatusOverlay: React.FC<{
       const { id, loading, error, loaded, total, zoomGated, minzoom } = (e as CustomEvent).detail;
       setStatusByLayer((prev) => {
         // Prune entries for layers no longer active so counts never inflate with stale layers
-        const next = Object.fromEntries(Object.entries(prev).filter(([layerId]) => activeLayers.includes(layerId)));
+        const next = Object.fromEntries(
+          Object.entries(prev).filter(([layerId]) => activeLayers.includes(layerId))
+        );
         if (loading) {
           // Record start time when entering loading state
           if (!prev[id] || !prev[id].loading) {
@@ -296,7 +318,15 @@ export const MapCanvasStatusOverlay: React.FC<{
           // Clear start time on terminal state
           delete loadStartTimes.current[id];
         }
-        next[id] = { loading: !!loading, error: error ?? null, loaded, total, zoomGated: !!zoomGated, minzoom, startTime: loadStartTimes.current[id] };
+        next[id] = {
+          loading: !!loading,
+          error: error ?? null,
+          loaded,
+          total,
+          zoomGated: !!zoomGated,
+          minzoom,
+          startTime: loadStartTimes.current[id],
+        };
         return next;
       });
     };
@@ -313,7 +343,8 @@ export const MapCanvasStatusOverlay: React.FC<{
     [statusByLayer]
   );
   const zoomGatedLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
+    () =>
+      Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
     [statusByLayer, activeLayers]
   );
   const loadingCount = loadingLayers.length;
@@ -372,7 +403,11 @@ export const MapCanvasStatusOverlay: React.FC<{
               const layerId = activeError[0];
               // Re-dispatch a soft retry by emitting a synthetic idle; consumers re-query on moveend
               if (onRetry) onRetry(layerId);
-              window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerId, loading: true, error: null, loaded: 0, total: null } }));
+              window.dispatchEvent(
+                new CustomEvent('vector-layer-status', {
+                  detail: { id: layerId, loading: true, error: null, loaded: 0, total: null },
+                })
+              );
               // Nudge map to re-trigger load listeners
               window.dispatchEvent(new Event('map:retry-layer'));
             }}
@@ -392,7 +427,11 @@ export const MapCanvasStatusOverlay: React.FC<{
           className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
           <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
-            Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
+            Zoom in to view{' '}
+            {zoomGatedLayers.length === 1
+              ? getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]
+              : `${zoomGatedLayers.length} layers`}{' '}
+            (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
           </span>
         </div>
       )}
@@ -467,7 +506,6 @@ export function useStableDrawOrder(
       map.off?.('styledata', debounced);
       map.off?.('idle', debounced);
     };
-     
   }, [...deps, isBasemapSwitching]);
 }
 

@@ -64,22 +64,70 @@ const META_FILE = path.join(OUT_DIR, `baseline-${RUN_ID}.meta.json`);
 
 let recordCount = 0;
 
-const PUBLIC_ROUTES = ['/', '/sign-in', '/sign-up', '/register-tenant', '/sources', '/verify', '/privacy', '/support'];
+const PUBLIC_ROUTES = [
+  '/',
+  '/sign-in',
+  '/sign-up',
+  '/register-tenant',
+  '/sources',
+  '/verify',
+  '/privacy',
+  '/support',
+];
 
 const ROLE_ROUTES: Record<SeededRole, string[]> = {
   standard_user: [
-    '/app/map', '/app/map3d', '/app/dashboard', '/app/analytics', '/app/planning',
-    '/app/projects', '/app/tasks', '/app/drawings', '/app/annotations', '/app/bookmarks',
-    '/app/watchlists', '/app/import', '/app/saved-maps', '/app/deals', '/app/areas',
-    '/app/compare', '/app/verification', '/app/profile', '/app/data-status', '/app/library',
-    '/app/heritage', '/app/appeals', '/app/solar', '/app/rezoning-wizard',
+    '/app/map',
+    '/app/map3d',
+    '/app/dashboard',
+    '/app/analytics',
+    '/app/planning',
+    '/app/projects',
+    '/app/tasks',
+    '/app/drawings',
+    '/app/annotations',
+    '/app/bookmarks',
+    '/app/watchlists',
+    '/app/import',
+    '/app/saved-maps',
+    '/app/deals',
+    '/app/areas',
+    '/app/compare',
+    '/app/verification',
+    '/app/profile',
+    '/app/data-status',
+    '/app/library',
+    '/app/heritage',
+    '/app/appeals',
+    '/app/solar',
+    '/app/rezoning-wizard',
   ],
-  tenant_admin: ['/app/tenant-dashboard', '/app/team', '/app/team/invite', '/app/roles', '/app/roles/new', '/app/permissions', '/app/settings'],
-  super_admin: ['/app/admin-dashboard', '/app/admin-tenants', '/app/admin-users', '/app/admin-roles', '/app/admin-impersonation-logs'],
+  tenant_admin: [
+    '/app/tenant-dashboard',
+    '/app/team',
+    '/app/team/invite',
+    '/app/roles',
+    '/app/roles/new',
+    '/app/permissions',
+    '/app/settings',
+  ],
+  super_admin: [
+    '/app/admin-dashboard',
+    '/app/admin-tenants',
+    '/app/admin-users',
+    '/app/admin-roles',
+    '/app/admin-impersonation-logs',
+  ],
 };
 
 const VIEWPORTS: Array<[number, number]> = [
-  [1920, 1080], [1440, 900], [1280, 720], [1024, 768], [768, 1024], [390, 844], [360, 800],
+  [1920, 1080],
+  [1440, 900],
+  [1280, 720],
+  [1024, 768],
+  [768, 1024],
+  [390, 844],
+  [360, 800],
 ];
 
 type Capture = {
@@ -101,27 +149,41 @@ type Capture = {
 };
 
 function safe(s: string): string {
-  return s.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+  return s
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60);
 }
 
 async function captureRoute(
   page: Page,
   role: string,
   route: string,
-  viewport: [number, number],
+  viewport: [number, number]
 ): Promise<Capture> {
   const started = Date.now();
   const [w, h] = viewport;
   const base: Capture = {
-    role, route, viewport: `${w}x${h}`, status: 'ok',
-    consoleErrors: [], consoleWarnings: [], pageErrors: [], httpFails: [],
-    horizontalOverflowPx: 0, interactiveCount: 0, overlappingPairs: [], axeViolations: [],
+    role,
+    route,
+    viewport: `${w}x${h}`,
+    status: 'ok',
+    consoleErrors: [],
+    consoleWarnings: [],
+    pageErrors: [],
+    httpFails: [],
+    horizontalOverflowPx: 0,
+    interactiveCount: 0,
+    overlappingPairs: [],
+    axeViolations: [],
     durationMs: 0,
   };
 
   const onConsole = (msg: { type: () => string; text: () => string }): void => {
-    if (msg.type() === 'error' && base.consoleErrors.length < 15) base.consoleErrors.push(msg.text().slice(0, 300));
-    if (msg.type() === 'warning' && base.consoleWarnings.length < 15) base.consoleWarnings.push(msg.text().slice(0, 300));
+    if (msg.type() === 'error' && base.consoleErrors.length < 15)
+      base.consoleErrors.push(msg.text().slice(0, 300));
+    if (msg.type() === 'warning' && base.consoleWarnings.length < 15)
+      base.consoleWarnings.push(msg.text().slice(0, 300));
   };
   const onPageError = (err: Error): void => {
     if (base.pageErrors.length < 15) base.pageErrors.push(String(err).slice(0, 300));
@@ -131,9 +193,15 @@ async function captureRoute(
       base.httpFails.push({ url: res.url().split('?')[0].slice(-120), status: res.status() });
     }
   };
-  const onRequestFailed = (req: { url: () => string; failure: () => { errorText?: string } | null }): void => {
+  const onRequestFailed = (req: {
+    url: () => string;
+    failure: () => { errorText?: string } | null;
+  }): void => {
     if (base.httpFails.length < 15) {
-      base.httpFails.push({ url: req.url().split('?')[0].slice(-120), failure: req.failure()?.errorText });
+      base.httpFails.push({
+        url: req.url().split('?')[0].slice(-120),
+        failure: req.failure()?.errorText,
+      });
     }
   };
   page.on('console', onConsole);
@@ -147,24 +215,24 @@ async function captureRoute(
     await page.waitForTimeout(route.includes('/app/map') ? 6000 : 2500);
 
     const probe = await page.evaluate(() => {
-          const doc = document.documentElement;
-          const FORM_FIELDS = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
+      const doc = document.documentElement;
+      const FORM_FIELDS = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
 
-          /**
-           * True when the element paints nothing at all. Tailwind's `sr-only`
-           * (v4) uses clip-path: inset(50%); legacy uses clip: rect(0,0,0,0).
-           * Either means the element is intentionally invisible, so an
-           * "occlusion" over it is a phantom — a skip link that only reveals on
-           * focus is not a covered control (see A11yManager.tsx:67, 2026-11-30).
-           * Size alone is not a usable signal: `min-h-[44px]` gives the element a
-           * real box while clip-path still hides every pixel.
-           */
-          const isVisuallyHidden = (s: CSSStyleDeclaration): boolean => {
-            if ((s.clipPath || '').includes('inset(50%)')) return true;
-            return (s.clip || '').includes('rect(0px, 0px, 0px, 0px)');
-          };
+      /**
+       * True when the element paints nothing at all. Tailwind's `sr-only`
+       * (v4) uses clip-path: inset(50%); legacy uses clip: rect(0,0,0,0).
+       * Either means the element is intentionally invisible, so an
+       * "occlusion" over it is a phantom — a skip link that only reveals on
+       * focus is not a covered control (see A11yManager.tsx:67, 2026-11-30).
+       * Size alone is not a usable signal: `min-h-[44px]` gives the element a
+       * real box while clip-path still hides every pixel.
+       */
+      const isVisuallyHidden = (s: CSSStyleDeclaration): boolean => {
+        if ((s.clipPath || '').includes('inset(50%)')) return true;
+        return (s.clip || '').includes('rect(0px, 0px, 0px, 0px)');
+      };
       const candidates = Array.from(
-        document.querySelectorAll('button, a[href], [role="button"], [role="tab"], input, select'),
+        document.querySelectorAll('button, a[href], [role="button"], [role="tab"], input, select')
       );
 
       // Fragment boxes, not the union rect: an inline link that wraps across two
@@ -175,9 +243,7 @@ async function captureRoute(
         .map((el) => {
           const s = window.getComputedStyle(el);
           const union = el.getBoundingClientRect();
-          const boxes = Array.from(el.getClientRects()).filter(
-            (r) => r.width > 4 && r.height > 4,
-          );
+          const boxes = Array.from(el.getClientRects()).filter((r) => r.width > 4 && r.height > 4);
           return {
             el,
             union,
@@ -187,11 +253,17 @@ async function captureRoute(
               s.display !== 'none' &&
               s.pointerEvents !== 'none' &&
               !isVisuallyHidden(s) &&
-              union.width > 4 && union.height > 4 &&
-              union.bottom > 0 && union.top < window.innerHeight &&
-              union.right > 0 && union.left < window.innerWidth,
-            label: ((el.textContent || '').trim().slice(0, 40) ||
-              (el as HTMLElement).tagName + ':' + String((el as HTMLElement).className).slice(0, 50)),
+              union.width > 4 &&
+              union.height > 4 &&
+              union.bottom > 0 &&
+              union.top < window.innerHeight &&
+              union.right > 0 &&
+              union.left < window.innerWidth,
+            label:
+              (el.textContent || '').trim().slice(0, 40) ||
+              (el as HTMLElement).tagName +
+                ':' +
+                String((el as HTMLElement).className).slice(0, 50),
           };
         })
         .filter((x) => x.visible);
@@ -239,8 +311,9 @@ async function captureRoute(
             if (!hit) continue;
             if (hit === item.el || item.el.contains(hit) || hit.contains(item.el)) continue;
             hits += 1;
-            occluderLabel = ((hit.textContent || '').trim().slice(0, 40) ||
-              hit.tagName + ':' + String(hit.className).slice(0, 50));
+            occluderLabel =
+              (hit.textContent || '').trim().slice(0, 40) ||
+              hit.tagName + ':' + String(hit.className).slice(0, 50);
           }
         }
         if (probes > 0 && hits * 2 >= probes) {
@@ -255,7 +328,8 @@ async function captureRoute(
       const pairs: Array<{ a: string; b: string; frac: number }> = [];
       for (let i = 0; i < items.length; i++) {
         for (let j = i + 1; j < items.length; j++) {
-          if (isAdornment(items[i].el, items[j].el) || isAdornment(items[j].el, items[i].el)) continue;
+          if (isAdornment(items[i].el, items[j].el) || isAdornment(items[j].el, items[i].el))
+            continue;
           let best = 0;
           for (const a of items[i].boxes) {
             for (const b of items[j].boxes) {
@@ -269,7 +343,11 @@ async function captureRoute(
             }
           }
           if (best > 0.4 && pairs.length < 12) {
-            pairs.push({ a: items[i].label, b: items[j].label, frac: Math.round(best * 100) / 100 });
+            pairs.push({
+              a: items[i].label,
+              b: items[j].label,
+              frac: Math.round(best * 100) / 100,
+            });
           }
         }
       }
@@ -314,38 +392,38 @@ function appendRecord(rec: Capture): void {
   recordCount++;
 }
 
-  test.describe('UX baseline capture', () => {
-    test.setTimeout(20 * 60 * 1000);
-    test.beforeAll(() => {
-      fs.mkdirSync(OUT_DIR, { recursive: true });
-      fs.mkdirSync(SHOT_DIR, { recursive: true });
-      // Intentional: do not truncate any shared file. Every run appends to its own
-      // baseline-<RUN_ID>.jsonl, so a filtered `-g` subset never wipes sibling
-      // captures produced by earlier runs (defect t_b544552c).
-    });
+test.describe('UX baseline capture', () => {
+  test.setTimeout(20 * 60 * 1000);
+  test.beforeAll(() => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    fs.mkdirSync(SHOT_DIR, { recursive: true });
+    // Intentional: do not truncate any shared file. Every run appends to its own
+    // baseline-<RUN_ID>.jsonl, so a filtered `-g` subset never wipes sibling
+    // captures produced by earlier runs (defect t_b544552c).
+  });
 
-    test.afterAll(() => {
-      try {
-        fs.writeFileSync(
-          META_FILE,
-          JSON.stringify(
-            {
-              runId: RUN_ID,
-              outFile: OUT_FILE,
-              startedAt: RUN_STARTED_AT,
-              finishedAt: new Date().toISOString(),
-              recordCount,
-            },
-            null,
-            2,
-          ),
-        );
-      } catch {
-        // The meta sidecar must never fail a run.
-      }
-    });
+  test.afterAll(() => {
+    try {
+      fs.writeFileSync(
+        META_FILE,
+        JSON.stringify(
+          {
+            runId: RUN_ID,
+            outFile: OUT_FILE,
+            startedAt: RUN_STARTED_AT,
+            finishedAt: new Date().toISOString(),
+            recordCount,
+          },
+          null,
+          2
+        )
+      );
+    } catch {
+      // The meta sidecar must never fail a run.
+    }
+  });
 
-    test('public routes (unauthenticated)', async ({ page }) => {
+  test('public routes (unauthenticated)', async ({ page }) => {
     for (const route of PUBLIC_ROUTES) {
       for (const vp of VIEWPORTS) {
         appendRecord(await captureRoute(page, 'public', route, vp));
@@ -356,7 +434,13 @@ function appendRecord(rec: Capture): void {
   test('standard_user routes', async ({ page }) => {
     await signInViaUi(page, 'standard_user');
     for (const route of ROLE_ROUTES.standard_user) {
-      const viewports = route === '/app/map' ? VIEWPORTS : [[1440, 900], [390, 844]];
+      const viewports =
+        route === '/app/map'
+          ? VIEWPORTS
+          : [
+              [1440, 900],
+              [390, 844],
+            ];
       for (const vp of viewports) {
         appendRecord(await captureRoute(page, 'standard_user', route, vp));
       }
@@ -366,7 +450,10 @@ function appendRecord(rec: Capture): void {
   test('tenant_admin routes', async ({ page }) => {
     await signInViaUi(page, 'tenant_admin');
     for (const route of ROLE_ROUTES.tenant_admin) {
-      for (const vp of [[1440, 900], [390, 844]]) {
+      for (const vp of [
+        [1440, 900],
+        [390, 844],
+      ]) {
         appendRecord(await captureRoute(page, 'tenant_admin', route, vp));
       }
     }
@@ -375,7 +462,10 @@ function appendRecord(rec: Capture): void {
   test('super_admin routes', async ({ page }) => {
     await signInViaUi(page, 'super_admin');
     for (const route of ROLE_ROUTES.super_admin) {
-      for (const vp of [[1440, 900], [390, 844]]) {
+      for (const vp of [
+        [1440, 900],
+        [390, 844],
+      ]) {
         appendRecord(await captureRoute(page, 'super_admin', route, vp));
       }
     }

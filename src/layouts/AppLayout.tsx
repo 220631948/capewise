@@ -1,6 +1,5 @@
 'use client';
 
-
 /**
  * ============================================================
  * FILE: src/layouts/AppLayout.tsx
@@ -37,16 +36,16 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
-*   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
-*     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
-*     onto primary-*. These were brand uses that read green only because the brand
-*     token used to be green; they are NOT status signals and must never map to
-*     state-success. Both wordmarks use text-primary-600 dark:text-primary-500
-*     because the light/dark AA-safe text steps differ: primary-600 (#004e73) is
-*     7.06:1 on surface-50 in light, while primary-600 in dark is only 2.68:1 and
-*     primary-500 (#56b7e4) is 7.90:1. The drawer wordmark was a live WCAG failure
-*     before this change: text-emerald-400 on surface-50 measured 1.82:1 in light.
-*     Classification artifact: .antigravity/waves/PALETTE-CLASSIFICATION-2026-11-29.md
+ *   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
+ *     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
+ *     onto primary-*. These were brand uses that read green only because the brand
+ *     token used to be green; they are NOT status signals and must never map to
+ *     state-success. Both wordmarks use text-primary-600 dark:text-primary-500
+ *     because the light/dark AA-safe text steps differ: primary-600 (#004e73) is
+ *     7.06:1 on surface-50 in light, while primary-600 in dark is only 2.68:1 and
+ *     primary-500 (#56b7e4) is 7.90:1. The drawer wordmark was a live WCAG failure
+ *     before this change: text-emerald-400 on surface-50 measured 1.82:1 in light.
+ *     Classification artifact: .antigravity/waves/PALETTE-CLASSIFICATION-2026-11-29.md
  *   - 2026-11-29 (Wave 3 defect): offline connection strip moved from text-white to
  *     text-surface-50. .dark flips --state-error to the light rose #fca5a5, where
  *     white-on-#fca5a5 measured 1.90:1; surface-50 inverts the other way across the
@@ -65,10 +64,10 @@
  *     the inverted ramp (#F8FAFC, where the skip link overlays the sidebar in dark),
  *     it holds wherever the fixed link lands. Same token Button.tsx already ships as
  *     its primary hover state.
-*   - 2026-11-27 (CAPE-001): sidebar collapse state is now seeded from and
-*     persisted to localStorage ('capewise_sidebar_collapsed') so a hard refresh
-*     preserves the collapsed/expanded choice.
-*   - 2026-11-12: Connectivity badge copy "Direct Geo-Sync Live"→"Live sync" (aria-label and visible text).
+ *   - 2026-11-27 (CAPE-001): sidebar collapse state is now seeded from and
+ *     persisted to localStorage ('capewise_sidebar_collapsed') so a hard refresh
+ *     preserves the collapsed/expanded choice.
+ *   - 2026-11-12: Connectivity badge copy "Direct Geo-Sync Live"→"Live sync" (aria-label and visible text).
  *   - 2026-11-08: Split connectivity health pill: amber cached sync for degraded/offline remote probes, reserving red offline state strictly for browser !navigator.onLine (UX-001).
  *   - 2026-10-28 (B6 contrast): elevated user avatar initial to text-emerald-800 dark:text-emerald-300
  *     and pipe separator to text-surface-600 with aria-hidden="true" to pass WCAG 2.2 AA (4.5:1).
@@ -116,14 +115,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
-import { 
-  Menu, 
-  X, 
-  Bell, 
-  Wifi,
-  WifiOff,
-  MapPin
-} from 'lucide-react';
+import { Menu, X, Bell, Wifi, WifiOff, MapPin } from 'lucide-react';
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -138,9 +130,16 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu';
 import { signOutUser } from '@/lib/firebase';
-import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
+import { useToast } from '@/components/ui/useToast';
+import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 
@@ -157,8 +156,8 @@ export const AppLayout = () => {
   // CAPE-001: seeded from localStorage so a hard refresh preserves the
   // collapsed/expanded choice instead of resetting to expanded.
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
-    () => typeof window !== 'undefined' &&
-      localStorage.getItem('capewise_sidebar_collapsed') === 'true'
+    () =>
+      typeof window !== 'undefined' && localStorage.getItem('capewise_sidebar_collapsed') === 'true'
   );
   const { isImpersonating, stopImpersonation } = useImpersonation();
   const isOnline = useNetworkStatus();
@@ -177,9 +176,9 @@ export const AppLayout = () => {
     }
   };
 
-  const isAnyOffline = services.some(s => s.status === 'offline');
-  const isAnyDegraded = services.some(s => s.status === 'degraded');
-  const isAnyChecking = services.some(s => s.status === 'checking');
+  const isAnyOffline = services.some((s) => s.status === 'offline');
+  const isAnyDegraded = services.some((s) => s.status === 'degraded');
+  const isAnyChecking = services.some((s) => s.status === 'checking');
 
   // CAPE-001: persist the collapse state on every change so a hard refresh
   // keeps the user's choice. Storage failure degrades to session-only.
@@ -196,7 +195,9 @@ export const AppLayout = () => {
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
         <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
           <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
-          <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">CAPEWISE</h2>
+          <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">
+            CAPEWISE
+          </h2>
           <p className="text-xs text-surface-500 font-mono tracking-wide leading-relaxed">
             Synchronizing secure tenant credentials & spatial gates...
           </p>
@@ -223,7 +224,6 @@ export const AppLayout = () => {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300 transition-colors duration-200">
-
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
         href="#main-content"
@@ -234,10 +234,10 @@ export const AppLayout = () => {
 
       {/* 1. Large Screen Collapsible Sidebar Navigator */}
       {!showFullscreenElements && !isMapRoute && (
-        <CollapsibleSidebar 
+        <CollapsibleSidebar
           isCollapsed={sidebarCollapsed}
           onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
-          className="hidden md:flex" 
+          className="hidden md:flex"
         />
       )}
 
@@ -263,8 +263,10 @@ export const AppLayout = () => {
               className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
             >
               <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
-                <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">CAPEWISE PORTAL</span>
-                <button 
+                <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">
+                  CAPEWISE PORTAL
+                </span>
+                <button
                   onClick={() => setMobileMenuOpen(false)}
                   className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200"
                   aria-label="Close mobile sidebar"
@@ -273,7 +275,7 @@ export const AppLayout = () => {
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto">
-                <CollapsibleSidebar 
+                <CollapsibleSidebar
                   isCollapsed={false}
                   onToggle={() => {}}
                   className="border-none w-full"
@@ -286,7 +288,6 @@ export const AppLayout = () => {
 
       {/* 2. Primary Portal Frame Body */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-        
         {/* Connection status strip bar */}
         {!isOnline && (
           <div
@@ -306,10 +307,11 @@ export const AppLayout = () => {
           <div className="bg-amber-950/40 backdrop-blur border-b border-amber-500/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-amber-300">
             <span className="flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
-              Oops! Restricted workspace partition access detected: {profileError.replace(/"/g, '')}. We are safely retrying to synchronize.
+              Oops! Restricted workspace partition access detected: {profileError.replace(/"/g, '')}
+              . We are safely retrying to synchronize.
             </span>
-            <button 
-              onClick={() => window.location.reload()} 
+            <button
+              onClick={() => window.location.reload()}
               className="text-[10px] bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-amber-200 transition-all cursor-pointer"
             >
               Re-sync Session
@@ -318,12 +320,12 @@ export const AppLayout = () => {
         )}
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
-        <header className={cn(
-          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-2 px-3 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
-          showFullscreenElements
-            ? "hidden"
-            : "flex h-14 sm:h-16"
-        )}>
+        <header
+          className={cn(
+            'flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-2 px-3 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden',
+            showFullscreenElements ? 'hidden' : 'flex h-14 sm:h-16'
+          )}
+        >
           {/* Brand mark aligned with PublicLayout (same primary-600 logo, same primary color) */}
           <Link
             to="/app/map"
@@ -333,12 +335,14 @@ export const AppLayout = () => {
             <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-5 w-5" />
             </div>
-            <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0 hidden sm:inline">CapeWise GIS</span>
+            <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0 hidden sm:inline">
+              CapeWise GIS
+            </span>
           </Link>
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
           <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
-            <button 
+            <button
               onClick={() => setMobileMenuOpen(true)}
               className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Open portal navigation"
@@ -348,17 +352,26 @@ export const AppLayout = () => {
 
             {/* Unified Omni-Search & Command Palette Bar */}
             <div className="relative flex-1 min-w-0 max-w-full sm:max-w-md z-50">
-               <OmniSearchPalette
-                  onSelectResult={(hit) => {
-                    const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
-                    const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
-                    if (lng && lat) {
-                      navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
-                    }
-                  }}
-                />
+              <OmniSearchPalette
+                onSelectResult={(hit) => {
+                  const lng =
+                    hit.lng ||
+                    hit.center?.lng ||
+                    (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
+                  const lat =
+                    hit.lat ||
+                    hit.center?.lat ||
+                    (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+                  if (lng && lat) {
+                    navigate('/app/map', {
+                      state: {
+                        focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } },
+                      },
+                    });
+                  }
+                }}
+              />
             </div>
-            
           </div>
 
           {/* Top-Right action items list */}
@@ -367,19 +380,25 @@ export const AppLayout = () => {
             <button
               type="button"
               onClick={() => {
-                    checkAllServices();
-                    toast({
-                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
-                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
-                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
-                    });
-                  }}
+                checkAllServices();
+                toast({
+                  title: !isOnline ? 'Offline' : isAnyOffline ? 'Cached sync' : 'Live sync',
+                  description: !isOnline
+                    ? 'Working offline — geospatial providers unreachable.'
+                    : isAnyOffline
+                      ? 'Some geospatial services degraded / cached.'
+                      : 'All geospatial services online.',
+                  variant: !isOnline ? 'destructive' : isAnyOffline ? 'default' : 'default',
+                });
+              }}
               className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Click to re-ping gateways"
             >
-              <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
+              <span className={cn('h-1.5 w-1.5 rounded-full', statusColorDot)} />
               <span>{connectionStatusLabel}</span>
-              <span className="text-surface-600" aria-hidden="true">|</span>
+              <span className="text-surface-600" aria-hidden="true">
+                |
+              </span>
               <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </button>
 
@@ -387,23 +406,33 @@ export const AppLayout = () => {
             <button
               type="button"
               className={cn(
-              "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
-              !isOnline 
-                ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
-                : isAnyOffline
-                  ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-            )}
+                'hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0',
+                !isOnline
+                  ? 'bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100'
+                  : isAnyOffline
+                    ? 'bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+              )}
               onClick={() => {
-                    checkAllServices();
-                    toast({
-                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
-                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
-                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
-                    });
-                  }}
+                checkAllServices();
+                toast({
+                  title: !isOnline ? 'Offline' : isAnyOffline ? 'Cached sync' : 'Live sync',
+                  description: !isOnline
+                    ? 'Working offline — geospatial providers unreachable.'
+                    : isAnyOffline
+                      ? 'Some geospatial services degraded / cached.'
+                      : 'All geospatial services online.',
+                  variant: !isOnline ? 'destructive' : isAnyOffline ? 'default' : 'default',
+                });
+              }}
               title="Connection status with geospatial providers"
-              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Live sync"}
+              aria-label={
+                !isOnline
+                  ? 'Working offline'
+                  : isAnyOffline
+                    ? 'Geospatial services degraded / cached'
+                    : 'Live sync'
+              }
             >
               {!isOnline ? (
                 <>
@@ -435,7 +464,7 @@ export const AppLayout = () => {
               onClick={() => navigate('/app/watchlists')}
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 hover:text-surface-900 p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
               title="Watchlist alerts"
-              aria-label={`Watchlist alerts${unreadCount>0?` — ${unreadCount} unread`:''}`}
+              aria-label={`Watchlist alerts${unreadCount > 0 ? ` — ${unreadCount} unread` : ''}`}
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
@@ -464,7 +493,10 @@ export const AppLayout = () => {
                   )}
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
+              <DropdownMenuContent
+                align="end"
+                className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0"
+              >
                 <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
                   <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
                     {user?.displayName || user?.email || 'User'}
@@ -474,15 +506,22 @@ export const AppLayout = () => {
                   </p>
                 </div>
                 <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
-                  {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
+                  {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'}{' '}
+                  · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
                 </div>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                <DropdownMenuItem
+                  onClick={() => navigate('/app/profile')}
+                  className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
                   <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
                   <span>Profile &amp; Settings</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error dark:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                <DropdownMenuItem
+                  onClick={handleSignOut}
+                  className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error dark:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
                   <span className="h-4 w-4 shrink-0 text-state-error dark:text-rose-400">🚪</span>
                   <span>Sign Out Session</span>
                 </DropdownMenuItem>
@@ -492,26 +531,34 @@ export const AppLayout = () => {
         </header>
 
         {/* Dynamic Outlet Route Layout rendering */}
-        <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
+        <main
+          id="main-content"
+          role="main"
+          tabIndex={-1}
+          className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200"
+        >
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <ApiErrorBanner />
-            <Suspense fallback={
-              <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
-                <div className="flex flex-col items-center gap-3">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                  <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+            <Suspense
+              fallback={
+                <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                    <span className="text-xs font-mono text-surface-500">
+                      Retrieving spatial workspace...
+                    </span>
+                  </div>
                 </div>
-              </div>
-            }>
+              }
+            >
               <Outlet />
             </Suspense>
           </div>
-          
+
           {/* Spatial compare drawer list slider */}
           <CompareTray />
         </main>
       </div>
-
     </div>
   );
 };

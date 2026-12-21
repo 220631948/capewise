@@ -53,7 +53,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const SECRET_SUFFIX_RE = /(PRIVATE_KEY|SECRET|SERVICE_ACCOUNT|PASSWORD|CONNECTION_STRING|ADMIN_KEY)$/;
+const SECRET_SUFFIX_RE =
+  /(PRIVATE_KEY|SECRET|SERVICE_ACCOUNT|PASSWORD|CONNECTION_STRING|ADMIN_KEY)$/;
 // Only declaration-shaped occurrences (`NAME=`). Prose that names a removed
 // variable is documentation, not a declaration, and must stay writable.
 const VITE_DECLARATION_RE = /\b(VITE_[A-Z0-9_]+)\s*=/g;
@@ -116,7 +117,9 @@ const files = collectFiles();
 const findings = files.flatMap(scanFile);
 
 if (findings.length > 0) {
-  console.error('Secret-shaped VITE_ variable names found (Vite inlines these into the browser bundle):');
+  console.error(
+    'Secret-shaped VITE_ variable names found (Vite inlines these into the browser bundle):'
+  );
   for (const finding of findings) {
     console.error(`  ${finding.file}:${finding.line}  ${finding.name}`);
   }

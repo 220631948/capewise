@@ -84,7 +84,6 @@ export interface Drawing {
   };
 }
 
-
 export function useDrawings(projectId?: string) {
   const { user } = useAuth();
   const [drawings, setDrawings] = useState<Drawing[]>([]);
@@ -96,26 +95,23 @@ export function useDrawings(projectId?: string) {
     setIsLoading(true);
     setError(null);
     try {
-      let q = query(
-        collection(db, 'drawings'),
-        where('tenantId', '==', user.tenantId || user.uid)
-      );
+      let q = query(collection(db, 'drawings'), where('tenantId', '==', user.tenantId || user.uid));
       if (projectId) {
         q = query(q, where('projectId', '==', projectId));
       }
       const snap = await withFirestoreRetry(() => getDocs(q));
-      const data = snap.docs.map(doc => {
+      const data = snap.docs.map((doc) => {
         const docData = doc.data();
         let geom = docData.geometry;
         if (typeof geom === 'string') {
           try {
             geom = JSON.parse(geom);
-          } catch(e) {}
+          } catch (e) {}
         }
-        return { 
-          id: doc.id, 
-          ...docData, 
-          geometry: geom 
+        return {
+          id: doc.id,
+          ...docData,
+          geometry: geom,
         } as Drawing;
       });
 
@@ -123,11 +119,19 @@ export function useDrawings(projectId?: string) {
         const orderA = a.order ?? Number.MAX_SAFE_INTEGER;
         const orderB = b.order ?? Number.MAX_SAFE_INTEGER;
         if (orderA !== orderB) return orderA - orderB;
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        const timeA = a.updatedAt?.toMillis
+          ? a.updatedAt.toMillis()
+          : a.updatedAt?.seconds
+            ? a.updatedAt.seconds * 1000
+            : 0;
+        const timeB = b.updatedAt?.toMillis
+          ? b.updatedAt.toMillis()
+          : b.updatedAt?.seconds
+            ? b.updatedAt.seconds * 1000
+            : 0;
         return timeB - timeA;
       });
-      
+
       setDrawings(data);
     } catch (err: any) {
       if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
@@ -149,10 +153,15 @@ export function useDrawings(projectId?: string) {
     }
   }, [user?.uid, user?.tenantId, projectId, fetchDrawings]);
 
-  const createDrawing = async (drawing: Omit<Drawing, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId' | 'parcelId'> & { projectId?: string | null, parcelId?: string | null }) => {
-    if (!user) throw new Error("Must be logged in.");
+  const createDrawing = async (
+    drawing: Omit<
+      Drawing,
+      'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId' | 'parcelId'
+    > & { projectId?: string | null; parcelId?: string | null }
+  ) => {
+    if (!user) throw new Error('Must be logged in.');
     const id = crypto.randomUUID();
-     
+
     const newDrawing = {
       ...drawing,
       geometry: drawing.geometry ? JSON.stringify(drawing.geometry) : null,
@@ -164,8 +173,7 @@ export function useDrawings(projectId?: string) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    
-     
+
     await setDoc(doc(db, 'drawings', id), newDrawing);
     await fetchDrawings();
     return id;
@@ -175,12 +183,12 @@ export function useDrawings(projectId?: string) {
     if (!user) return;
     const payload: any = {
       ...updates,
-      updatedAt: serverTimestamp()
+      updatedAt: serverTimestamp(),
     };
     if (updates.geometry) {
       payload.geometry = JSON.stringify(updates.geometry);
     }
-     
+
     await updateDoc(doc(db, 'drawings', id), payload);
     await fetchDrawings();
   };
@@ -193,9 +201,9 @@ export function useDrawings(projectId?: string) {
 
   const reorderDrawings = async (orderedIds: string[]) => {
     if (!user) return;
-    
+
     // Optimistic update
-    setDrawings(prev => {
+    setDrawings((prev) => {
       const copy = [...prev];
       copy.sort((a, b) => {
         const indexA = orderedIds.indexOf(a.id);
@@ -214,7 +222,7 @@ export function useDrawings(projectId?: string) {
     // but safeFirestore doesn't have a batch equivalent exposed directly. We'll do multiple updateDocs.
     try {
       await Promise.all(
-        orderedIds.map((id, index) => 
+        orderedIds.map((id, index) =>
           updateDoc(doc(db, 'drawings', id), { order: index, updatedAt: serverTimestamp() })
         )
       );
@@ -224,5 +232,14 @@ export function useDrawings(projectId?: string) {
     }
   };
 
-  return { drawings, isLoading, error, fetchDrawings, createDrawing, updateDrawing, deleteDrawing, reorderDrawings };
+  return {
+    drawings,
+    isLoading,
+    error,
+    fetchDrawings,
+    createDrawing,
+    updateDrawing,
+    deleteDrawing,
+    reorderDrawings,
+  };
 }

@@ -135,7 +135,9 @@ describe('AddressPointLayer viewport query debounce + abort', () => {
       await act(async () => {
         await sleep(QUERY_DEBOUNCE_MS - 80);
       });
-      const insideWindow = calls.filter((c) => c.at - mountedAt < QUERY_DEBOUNCE_MS - EARLY_SLACK_MS);
+      const insideWindow = calls.filter(
+        (c) => c.at - mountedAt < QUERY_DEBOUNCE_MS - EARLY_SLACK_MS
+      );
       assert.equal(insideWindow.length, 0, 'query fired inside the 500ms debounce window');
 
       // Cross the debounce: exactly one query for the first viewport.
@@ -145,7 +147,10 @@ describe('AddressPointLayer viewport query debounce + abort', () => {
       assert.equal(calls.length, 1, 'expected exactly one debounced query');
       const first = calls[0];
       assert.match(first.url, /\/api\/proxy\?url=/);
-      assert.ok(first.at - mountedAt >= QUERY_DEBOUNCE_MS - EARLY_SLACK_MS, 'first query must be debounced');
+      assert.ok(
+        first.at - mountedAt >= QUERY_DEBOUNCE_MS - EARLY_SLACK_MS,
+        'first query must be debounced'
+      );
       assert.ok(first.signal, 'query must pass an AbortSignal');
       assert.equal(first.signal.aborted, false);
 
@@ -154,7 +159,11 @@ describe('AddressPointLayer viewport query debounce + abort', () => {
         React.createElement(AddressPointLayer, { visible: true, center: CENTER_B, radiusM: 2000 })
       );
       const rerenderedAt = performance.now();
-      assert.equal(first.signal.aborted, true, 'superseded query must be aborted on viewport change');
+      assert.equal(
+        first.signal.aborted,
+        true,
+        'superseded query must be aborted on viewport change'
+      );
 
       await act(async () => {
         await sleep(QUERY_DEBOUNCE_MS + 200);
@@ -162,7 +171,10 @@ describe('AddressPointLayer viewport query debounce + abort', () => {
       assert.equal(calls.length, 2, 'second viewport must issue exactly one new query');
       const second = calls[1];
       assert.notEqual(second.url, first.url, 'new center must produce a different upstream query');
-      assert.ok(second.at - rerenderedAt >= QUERY_DEBOUNCE_MS - EARLY_SLACK_MS, 'second query must be debounced');
+      assert.ok(
+        second.at - rerenderedAt >= QUERY_DEBOUNCE_MS - EARLY_SLACK_MS,
+        'second query must be debounced'
+      );
       assert.equal(second.signal?.aborted, false, 'live query must not be aborted');
     });
 

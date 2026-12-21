@@ -15,8 +15,29 @@ async function testCollapsedLeft() {
       isSuperAdmin: true,
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'super_admin', tenantId: null, organizationName: 'CapeWise Platform', activeTenantId: null, permissions: ['*'] }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'super_admin',
+        tenantId: null,
+        organizationName: 'CapeWise Platform',
+        activeTenantId: null,
+        permissions: ['*'],
+      })
+    );
     localStorage.setItem('capewise_active_role', 'super_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'general');

@@ -76,7 +76,7 @@ export function calculateRentalEstimate(
   const sources: string[] = [];
 
   // Algorithm configuration
-  const validRentals = (recentRentalsNearby || []).filter(r => r.monthlyRent > 0);
+  const validRentals = (recentRentalsNearby || []).filter((r) => r.monthlyRent > 0);
 
   if (validRentals.length > 0) {
     // Basic Comparable Similarity Scoring
@@ -89,10 +89,10 @@ export function calculateRentalEstimate(
 
     const dataVolumeScore = Math.min((validRentals.length / 5) * 40, 40);
     // Proxy scores
-    const recencyScore = 20; 
+    const recencyScore = 20;
     const distanceScore = 20;
-    const similarityScore = (propertyType || bedrooms) ? 15 : 5;
-    
+    const similarityScore = propertyType || bedrooms ? 15 : 5;
+
     score = Math.round(dataVolumeScore + recencyScore + distanceScore + similarityScore);
   } else {
     // Missing comparables must fail closed instead of guessing via a hardcoded yield %
@@ -110,6 +110,6 @@ export function calculateRentalEstimate(
     confidenceScore: score > 0 ? score : null,
     confidenceCategory: category,
     estimationTimestamp: timestamp,
-    dataSources: sources
+    dataSources: sources,
   };
 }

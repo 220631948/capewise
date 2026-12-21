@@ -64,7 +64,12 @@ interface CreateUserModalProps {
   isSuperAdmin: boolean;
 }
 
-export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuccess, fixedTenantId, isSuperAdmin }) => {
+export const CreateUserModal: React.FC<CreateUserModalProps> = ({
+  onClose,
+  onSuccess,
+  fixedTenantId,
+  isSuperAdmin,
+}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -76,7 +81,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password || !displayName) {
-      setError("Please fill all required fields.");
+      setError('Please fill all required fields.');
       return;
     }
 
@@ -87,20 +92,20 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${await (window as any).firebaseAuthToken}` // Ideally we pass the token from auth context, but since this is an example, assuming we fetch server safely in real setup.
+          Authorization: `Bearer ${await (window as any).firebaseAuthToken}`, // Ideally we pass the token from auth context, but since this is an example, assuming we fetch server safely in real setup.
         },
         body: JSON.stringify({
           email,
           password,
           displayName,
           role,
-          tenantId: fixedTenantId || tenantId
-        })
+          tenantId: fixedTenantId || tenantId,
+        }),
       });
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || "Failed to create user.");
+        throw new Error(data.error || 'Failed to create user.');
       }
 
       onSuccess();
@@ -120,7 +125,11 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             <UserPlus className="w-5 h-5 text-emerald-600" />
             <h2 className="text-lg font-bold text-surface-900">Create New Workspace User</h2>
           </div>
-          <button onClick={onClose} aria-label="Close dialog" className="text-surface-400 hover:text-surface-600">
+          <button
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="text-surface-400 hover:text-surface-600"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -133,13 +142,18 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           )}
 
           <div>
-            <label htmlFor="create-user-display-name" className="block text-xs font-semibold text-surface-700 mb-1">Full Name</label>
-            <input 
+            <label
+              htmlFor="create-user-display-name"
+              className="block text-xs font-semibold text-surface-700 mb-1"
+            >
+              Full Name
+            </label>
+            <input
               id="create-user-display-name"
               name="createUserDisplayName"
-              type="text" 
+              type="text"
               value={displayName}
-              onChange={e => setDisplayName(e.target.value)}
+              onChange={(e) => setDisplayName(e.target.value)}
               placeholder="e.g. Jane Doe"
               aria-label="Full Name"
               className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500"
@@ -147,13 +161,18 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           </div>
 
           <div>
-            <label htmlFor="create-user-email" className="block text-xs font-semibold text-surface-700 mb-1">Email Address</label>
-            <input 
+            <label
+              htmlFor="create-user-email"
+              className="block text-xs font-semibold text-surface-700 mb-1"
+            >
+              Email Address
+            </label>
+            <input
               id="create-user-email"
               name="createUserEmail"
-              type="email" 
+              type="email"
               value={email}
-              onChange={e => setEmail(e.target.value)}
+              onChange={(e) => setEmail(e.target.value)}
               placeholder="e.g. user@domain.gov.za"
               aria-label="Email Address"
               className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500"
@@ -161,14 +180,19 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           </div>
 
           <div>
-            <label htmlFor="create-user-password" className="block text-xs font-semibold text-surface-700 mb-1">Temporary Password</label>
+            <label
+              htmlFor="create-user-password"
+              className="block text-xs font-semibold text-surface-700 mb-1"
+            >
+              Temporary Password
+            </label>
             <div className="relative">
-              <input 
+              <input
                 id="create-user-password"
                 name="createUserPassword"
-                type="password" 
+                type="password"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={(e) => setPassword(e.target.value)}
                 placeholder="Required for local login"
                 aria-label="Temporary Password"
                 className="w-full px-3 py-2 pl-9 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500"
@@ -179,13 +203,18 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
 
           {isSuperAdmin && !fixedTenantId && (
             <div>
-              <label htmlFor="create-user-tenant-id" className="block text-xs font-semibold text-surface-700 mb-1">Assign to Tenant (ID)</label>
-              <input 
+              <label
+                htmlFor="create-user-tenant-id"
+                className="block text-xs font-semibold text-surface-700 mb-1"
+              >
+                Assign to Tenant (ID)
+              </label>
+              <input
                 id="create-user-tenant-id"
                 name="createUserTenantId"
-                type="text" 
+                type="text"
                 value={tenantId}
-                onChange={e => setTenantId(e.target.value)}
+                onChange={(e) => setTenantId(e.target.value)}
                 placeholder="tenant_coct_statutory"
                 aria-label="Assign to Tenant (ID)"
                 className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500 font-mono text-xs"
@@ -194,12 +223,17 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           )}
 
           <div>
-            <label htmlFor="create-user-role" className="block text-xs font-semibold text-surface-700 mb-1">Role</label>
-            <select 
+            <label
+              htmlFor="create-user-role"
+              className="block text-xs font-semibold text-surface-700 mb-1"
+            >
+              Role
+            </label>
+            <select
               id="create-user-role"
               name="createUserRole"
               value={role}
-              onChange={e => setRole(e.target.value)}
+              onChange={(e) => setRole(e.target.value)}
               aria-label="Role"
               className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500"
             >
@@ -210,7 +244,9 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           </div>
 
           <div className="flex justify-end gap-2 pt-4 border-t border-surface-200 mt-2">
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
             <Button type="submit" disabled={loading} className="gap-2">
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               Create User

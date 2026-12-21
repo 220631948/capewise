@@ -56,15 +56,22 @@ function arg(name, fallback) {
  * perf-matrix.mjs, which audits through chrome-launcher on the same binary.
  */
 function systemChrome() {
-  for (const p of ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+  for (const p of [
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ]) {
     if (fs.existsSync(p)) return p;
   }
   return null;
 }
 
 const BASE = (process.env.BASE_URL || arg('base', 'http://localhost:4179')).replace(/\/$/, '');
-const ROUTES = arg('routes', '/sign-up,/sources').split(',').map((s) => s.trim()).filter(Boolean);
+const ROUTES = arg('routes', '/sign-up,/sources')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 const SETTLE_MS = Number(arg('settle', 3500));
 const VIEWPORTS = {
   mobile: { width: 412, height: 915 },
@@ -89,8 +96,10 @@ async function launchBrowser() {
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
     });
   } catch (e) {
-    console.error(`ERROR: cannot launch a browser (${EXECUTABLE || 'playwright bundled chromium'}). ` +
-      `Install one with \`npx playwright install chromium\` or pass --executablePath. Detail: ${e.message.split('\n')[0]}`);
+    console.error(
+      `ERROR: cannot launch a browser (${EXECUTABLE || 'playwright bundled chromium'}). ` +
+        `Install one with \`npx playwright install chromium\` or pass --executablePath. Detail: ${e.message.split('\n')[0]}`
+    );
     process.exit(2);
   }
 }
@@ -100,7 +109,11 @@ async function probeRoute(browser, route) {
   const page = await ctx.newPage();
   if (THEME) {
     await page.addInitScript((t) => {
-      try { localStorage.setItem('vite-ui-theme', t); } catch { /* storage disabled: theme stays default */ }
+      try {
+        localStorage.setItem('vite-ui-theme', t);
+      } catch {
+        /* storage disabled: theme stays default */
+      }
     }, THEME);
   }
   const errs = [];
@@ -109,19 +122,32 @@ async function probeRoute(browser, route) {
   try {
     await page.goto(BASE + route, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForTimeout(SETTLE_MS);
-    const res = await new AxeBuilder({ page })
-      .withRules(['color-contrast'])
-      .analyze();
+    const res = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
     violations = res.violations.flatMap((v) => v.nodes || []);
     for (const n of violations) {
       const d = n.any?.[0]?.data || {};
       // axe-core 4.13 keys: expectedContrastRatio ("4.5:1"), not a threshold field;
       // the node label lives on n.html, not in the check data.
-      console.log(route, '|', String(n.target).slice(0, 46),
-        '| ratio', d.contrastRatio, 'need', d.expectedContrastRatio,
-        '| fg', d.fgColor, 'bg', d.bgColor,
-        '|', d.fontSize, d.fontWeight,
-        '|', String(n.html || '').replace(/\s+/g, ' ').slice(0, 40));
+      console.log(
+        route,
+        '|',
+        String(n.target).slice(0, 46),
+        '| ratio',
+        d.contrastRatio,
+        'need',
+        d.expectedContrastRatio,
+        '| fg',
+        d.fgColor,
+        'bg',
+        d.bgColor,
+        '|',
+        d.fontSize,
+        d.fontWeight,
+        '|',
+        String(n.html || '')
+          .replace(/\s+/g, ' ')
+          .slice(0, 40)
+      );
     }
     // Translucent-background compositing pass (LPD-013, 2026-10-13). axe's
     // color-contrast check reads a single computed background and is blind to
@@ -132,7 +158,13 @@ async function probeRoute(browser, route) {
     // images and blend modes stay UNMEASURED (reported, never passed) — a
     // diagnostic that silently skips a class of nodes must say so, not fail
     // open. Exit code counts only resolvable flat-colour failures axe missed.
-    const axeSeen = new Set(violations.map((n) => String(n.html || '').replace(/\s+/g, ' ').slice(0, 60)));
+    const axeSeen = new Set(
+      violations.map((n) =>
+        String(n.html || '')
+          .replace(/\s+/g, ' ')
+          .slice(0, 60)
+      )
+    );
     const translucent = await page.evaluate(() => {
       const parse = (c) => {
         const m = c.match(/rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[, /]+([\d.]+))?\)/);
@@ -145,7 +177,10 @@ async function probeRoute(browser, route) {
         a: 1,
       });
       const lum = ({ r, g, b }) => {
-        const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        const f = (v) => {
+          v /= 255;
+          return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        };
         return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
       };
       const ratio = (a, b) => {
@@ -158,7 +193,10 @@ async function probeRoute(browser, route) {
       const seen = new Set();
       while (walker.nextNode()) {
         const el = walker.currentNode;
-        const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join('');
+        const text = [...el.childNodes]
+          .filter((n) => n.nodeType === 3)
+          .map((n) => n.textContent.trim())
+          .join('');
         if (!text || seen.has(el)) continue;
         seen.add(el);
         const cs = getComputedStyle(el);
@@ -172,15 +210,24 @@ async function probeRoute(browser, route) {
           const s = getComputedStyle(node);
           const bg = parse(s.backgroundColor);
           const bgImage = s.backgroundImage;
-          if (bgImage && bgImage !== 'none') { base = { unresolvable: true }; break; }
+          if (bgImage && bgImage !== 'none') {
+            base = { unresolvable: true };
+            break;
+          }
           if (bg && bg.a > 0) {
-            if (bg.a >= 1) { base = bg; break; }
+            if (bg.a >= 1) {
+              base = bg;
+              break;
+            }
             stack.push(bg);
           }
           node = node.parentElement;
         }
         if (base === null) continue; // page background undefined: skip, axe still ran
-        if (base.unresolvable) { out.unmeasured += 1; continue; }
+        if (base.unresolvable) {
+          out.unmeasured += 1;
+          continue;
+        }
         let composed = base;
         for (let i = stack.length - 1; i >= 0; i--) composed = blend(stack[i], composed);
         const fg = parse(cs.color);
@@ -192,10 +239,16 @@ async function probeRoute(browser, route) {
         const r = ratio(fg, composed);
         if (r < need) {
           out.fail.push({
-            tag: el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(/\s+/).slice(0, 3).join('.') : ''),
+            tag:
+              el.tagName.toLowerCase() +
+              (el.className && typeof el.className === 'string'
+                ? '.' + el.className.split(/\s+/).slice(0, 3).join('.')
+                : ''),
             text: text.slice(0, 40),
-            fg: rgb(fg), bg: rgb(composed),
-            ratio: Math.round(r * 100) / 100, need,
+            fg: rgb(fg),
+            bg: rgb(composed),
+            ratio: Math.round(r * 100) / 100,
+            need,
           });
         }
       }
@@ -204,10 +257,30 @@ async function probeRoute(browser, route) {
     for (const f of translucent.fail) {
       const sig = `${f.tag} ${f.text}`;
       if ([...axeSeen].some((h) => h.includes(f.text.slice(0, 25)))) continue; // axe already flagged this node
-      console.log(route, `| TRANSLUCENT-FAIL | ${f.tag} | ratio ${f.ratio} need ${f.need} | fg ${f.fg} bg(composed) ${f.bg} | "${f.text}" | axe-miss`);
-      violations.push({ any: [{ data: { contrastRatio: f.ratio, expectedContrastRatio: `${f.need}:1`, fgColor: f.fg, bgColor: f.bg + ' (composed)', fontSize: 'translucent-pass' } }], html: sig });
+      console.log(
+        route,
+        `| TRANSLUCENT-FAIL | ${f.tag} | ratio ${f.ratio} need ${f.need} | fg ${f.fg} bg(composed) ${f.bg} | "${f.text}" | axe-miss`
+      );
+      violations.push({
+        any: [
+          {
+            data: {
+              contrastRatio: f.ratio,
+              expectedContrastRatio: `${f.need}:1`,
+              fgColor: f.fg,
+              bgColor: f.bg + ' (composed)',
+              fontSize: 'translucent-pass',
+            },
+          },
+        ],
+        html: sig,
+      });
     }
-    if (translucent.unmeasured) console.log(route, `| ${translucent.unmeasured} text node(s) over gradients/images: UNMEASURED by this probe`);
+    if (translucent.unmeasured)
+      console.log(
+        route,
+        `| ${translucent.unmeasured} text node(s) over gradients/images: UNMEASURED by this probe`
+      );
     if (errs.length) console.log(route, 'PAGEERRORS', errs.join(';').slice(0, 150));
     console.log(`${route} [${VP}]: ${violations.length} contrast-violating node(s)`);
     return violations.length;
@@ -231,7 +304,9 @@ async function main() {
   } finally {
     await browser.close();
   }
-  console.log(total ? `FAIL: ${total} color-contrast node(s) remain` : 'PASS: no color-contrast violations');
+  console.log(
+    total ? `FAIL: ${total} color-contrast node(s) remain` : 'PASS: no color-contrast violations'
+  );
   process.exit(total ? 1 : 0);
 }
 

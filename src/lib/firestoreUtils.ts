@@ -38,7 +38,7 @@ export function sanitizeForFirestore<T>(data: T): T {
   if (data === null || typeof data !== 'object') return data;
 
   if (Array.isArray(data)) {
-    return data.map(item => sanitizeForFirestore(item)) as any;
+    return data.map((item) => sanitizeForFirestore(item)) as any;
   }
 
   const sanitized: any = {};

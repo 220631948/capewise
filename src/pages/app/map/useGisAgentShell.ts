@@ -56,10 +56,15 @@ export function useGisAgentShell() {
   const [gisAgentState, setGisAgentState] = useState<any>(null);
 
   return {
-    pendingGisAgentQuery, setPendingGisAgentQuery,
-    showSpatialBuilder, setShowSpatialBuilder,
-    showGisAgent, setShowGisAgent,
-    rightRailTab, setRightRailTab,
-    gisAgentState, setGisAgentState,
+    pendingGisAgentQuery,
+    setPendingGisAgentQuery,
+    showSpatialBuilder,
+    setShowSpatialBuilder,
+    showGisAgent,
+    setShowGisAgent,
+    rightRailTab,
+    setRightRailTab,
+    gisAgentState,
+    setGisAgentState,
   };
 }

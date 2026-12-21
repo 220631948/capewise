@@ -56,52 +56,56 @@ import {
 
 type Calls = { getUser: string[]; collection: string[]; limit: number[] };
 
-function makeDeps(opts: {
-  admin?: unknown;
-  db?: unknown;
-  expected?: { email: string; uid: string }[];
-  getUser?: (uid: string) => Promise<any>;
-  parseEnvThrows?: Error;
-  queryThrows?: Error;
-  empty?: boolean;
-} = {}) {
+function makeDeps(
+  opts: {
+    admin?: unknown;
+    db?: unknown;
+    expected?: { email: string; uid: string }[];
+    getUser?: (uid: string) => Promise<any>;
+    parseEnvThrows?: Error;
+    queryThrows?: Error;
+    empty?: boolean;
+  } = {}
+) {
   const calls: Calls = { getUser: [], collection: [], limit: [] };
 
-  const db = opts.db !== undefined
-    ? opts.db
-    : {
-        collection: (name: string) => {
-          calls.collection.push(name);
-          return {
-            limit: (n: number) => {
-              calls.limit.push(n);
-              return {
-                get: async () => {
-                  if (opts.queryThrows) throw opts.queryThrows;
-                  return { empty: opts.empty ?? true };
-                },
-              };
-            },
-          };
-        },
-      };
-
-  const adminApp = opts.admin !== undefined
-    ? opts.admin
-    : {
-        auth: () => ({
-          getUser: async (uid: string) => {
-            calls.getUser.push(uid);
-            if (opts.getUser) return opts.getUser(uid);
-            return { email: `${uid}@example.test` };
+  const db =
+    opts.db !== undefined
+      ? opts.db
+      : {
+          collection: (name: string) => {
+            calls.collection.push(name);
+            return {
+              limit: (n: number) => {
+                calls.limit.push(n);
+                return {
+                  get: async () => {
+                    if (opts.queryThrows) throw opts.queryThrows;
+                    return { empty: opts.empty ?? true };
+                  },
+                };
+              },
+            };
           },
-        }),
-      };
+        };
+
+  const adminApp =
+    opts.admin !== undefined
+      ? opts.admin
+      : {
+          auth: () => ({
+            getUser: async (uid: string) => {
+              calls.getUser.push(uid);
+              if (opts.getUser) return opts.getUser(uid);
+              return { email: `${uid}@example.test` };
+            },
+          }),
+        };
 
   const deps: AuthDiagnosticsRouteDependencies = {
     getDb: () => db,
     getAdminApp: () => adminApp,
-    parseJsonArrayEnv: (<T,>(key: string): T[] => {
+    parseJsonArrayEnv: (<T>(key: string): T[] => {
       if (opts.parseEnvThrows) throw opts.parseEnvThrows;
       assert.equal(key, 'DIAGNOSTIC_EXPECTED_USERS');
       return (opts.expected ?? []) as unknown as T[];
@@ -149,7 +153,9 @@ test('diagnostics with no expected users reports an empty list and calls auth() 
     assert.equal(status, 200);
     assert.deepEqual(body, { diagnostics: [] });
     assert.deepEqual(calls.getUser, [], 'no lookup may run for an empty list');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('diagnostics reports authExists and an email match computed against the Admin record', async () => {
@@ -164,7 +170,9 @@ test('diagnostics reports authExists and an email match computed against the Adm
       diagnostics: [{ email: 'a@example.test', uid: 'u-1', authExists: true, match: true }],
     });
     assert.deepEqual(calls.getUser, ['u-1'], 'lookup is keyed on the uid, not the email');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('diagnostics marks match false when the Admin email differs from the expected email', async () => {
@@ -177,7 +185,9 @@ test('diagnostics marks match false when the Admin email differs from the expect
     const { body } = await get('/api/admin/auth-diagnostics');
     assert.equal(body.diagnostics[0].authExists, true);
     assert.equal(body.diagnostics[0].match, false);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('diagnostics reports authExists false per user without failing the whole request', async () => {
@@ -198,18 +208,26 @@ test('diagnostics reports authExists false per user without failing the whole re
     assert.equal(body.diagnostics.length, 2);
     assert.equal(body.diagnostics[1].authExists, false);
     assert.deepEqual(calls.getUser, ['u-1', 'u-missing']);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('leak surface: an Error thrown per user serializes to {}, but a non-Error passes through in full', async () => {
   const cases = [
     { label: 'Error', thrown: new Error('secret-project-reference'), expected: {} as unknown },
-    { label: 'plain object', thrown: { code: 'auth/ConfigurationError', message: 'raw sdk detail' }, expected: { code: 'auth/ConfigurationError', message: 'raw sdk detail' } },
+    {
+      label: 'plain object',
+      thrown: { code: 'auth/ConfigurationError', message: 'raw sdk detail' },
+      expected: { code: 'auth/ConfigurationError', message: 'raw sdk detail' },
+    },
   ];
   for (const c of cases) {
     const { deps } = makeDeps({
       expected: [{ email: 'a@example.test', uid: 'u-1' }],
-      getUser: async () => { throw c.thrown; },
+      getUser: async () => {
+        throw c.thrown;
+      },
     });
     await start(deps);
     try {
@@ -217,32 +235,43 @@ test('leak surface: an Error thrown per user serializes to {}, but a non-Error p
       assert.deepEqual(
         body.diagnostics[0].error,
         c.expected,
-        `${c.label}: this is the CURRENT behavior, pinned so a change to it is a decision`,
+        `${c.label}: this is the CURRENT behavior, pinned so a change to it is a decision`
       );
-    } finally { stop(); }
+    } finally {
+      stop();
+    }
   }
 });
 
 test('a malformed DIAGNOSTIC_EXPECTED_USERS value is a 500, not a crash', async () => {
-  const { deps, calls } = makeDeps({ parseEnvThrows: new Error('DIAGNOSTIC_EXPECTED_USERS is not valid JSON') });
+  const { deps, calls } = makeDeps({
+    parseEnvThrows: new Error('DIAGNOSTIC_EXPECTED_USERS is not valid JSON'),
+  });
   await start(deps);
   try {
     const { status, body } = await get('/api/admin/auth-diagnostics');
     assert.equal(status, 500);
     assert.deepEqual(body, { error: 'DIAGNOSTIC_EXPECTED_USERS is not valid JSON' });
     assert.deepEqual(calls.getUser, [], 'the env read happens before any lookup');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('fail-closed: adminApp null answers 500 and reads neither the env nor the Admin SDK', async () => {
-  const { deps, calls } = makeDeps({ admin: null, expected: [{ email: 'a@example.test', uid: 'u-1' }] });
+  const { deps, calls } = makeDeps({
+    admin: null,
+    expected: [{ email: 'a@example.test', uid: 'u-1' }],
+  });
   await start(deps);
   try {
     const { status, body } = await get('/api/admin/auth-diagnostics');
     assert.equal(status, 500);
     assert.deepEqual(body, { error: 'Firebase Admin not initialized' });
     assert.deepEqual(calls.getUser, []);
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -258,7 +287,9 @@ test('status answers a generic ok for an empty users collection using a bounded 
     assert.deepEqual(body, { status: 'ok' });
     assert.deepEqual(calls.collection, ['users']);
     assert.deepEqual(calls.limit, [1], 'the probe must stay bounded to one document');
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('status answers the same generic ok when a user document exists', async () => {
@@ -266,8 +297,14 @@ test('status answers the same generic ok when a user document exists', async () 
   await start(deps);
   try {
     const { body } = await get('/api/auth/status');
-    assert.deepEqual(body, { status: 'ok' }, 'response must not distinguish an existing user from an empty database');
-  } finally { stop(); }
+    assert.deepEqual(
+      body,
+      { status: 'ok' },
+      'response must not distinguish an existing user from an empty database'
+    );
+  } finally {
+    stop();
+  }
 });
 
 test('status never exposes an existence oracle', async () => {
@@ -275,8 +312,14 @@ test('status never exposes an existence oracle', async () => {
   await start(deps);
   try {
     const { body } = await get('/api/auth/status');
-    assert.deepEqual(Object.keys(body).sort(), ['status'], 'no exists flag, email, uid or count may be exposed by a public probe');
-  } finally { stop(); }
+    assert.deepEqual(
+      Object.keys(body).sort(),
+      ['status'],
+      'no exists flag, email, uid or count may be exposed by a public probe'
+    );
+  } finally {
+    stop();
+  }
 });
 
 test('fail-closed: db null answers 500 with the Firestore-specific message', async () => {
@@ -288,9 +331,11 @@ test('fail-closed: db null answers 500 with the Firestore-specific message', asy
     assert.deepEqual(
       body,
       { error: 'Firestore down' },
-      'this route does NOT share the "Firebase Admin not initialized" contract',
+      'this route does NOT share the "Firebase Admin not initialized" contract'
     );
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 test('status surfaces a query failure as 500 with the service message', async () => {
@@ -300,7 +345,9 @@ test('status surfaces a query failure as 500 with the service message', async ()
     const { status, body } = await get('/api/auth/status');
     assert.equal(status, 500);
     assert.deepEqual(body, { error: 'unavailable' });
-  } finally { stop(); }
+  } finally {
+    stop();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -319,10 +366,18 @@ test('POSITIVE CONTROL: a diagnostics handler that skips the adminApp guard is d
   srv.listen(0);
   await new Promise<void>((r) => srv.once('listening', r));
   try {
-    const res = await realFetch(`http://127.0.0.1:${(srv.address() as { port: number }).port}/api/admin/auth-diagnostics`);
+    const res = await realFetch(
+      `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/admin/auth-diagnostics`
+    );
     assert.deepEqual(looked, ['reached-without-adminApp']);
-    assert.notEqual(res.status, 500, 'reaching the SDK instead of failing closed is what the guard test forbids');
-  } finally { srv.close(); }
+    assert.notEqual(
+      res.status,
+      500,
+      'reaching the SDK instead of failing closed is what the guard test forbids'
+    );
+  } finally {
+    srv.close();
+  }
 });
 
 test('POSITIVE CONTROL: the email-match predicate flags a handler that always reports match true', async () => {
@@ -333,13 +388,22 @@ test('POSITIVE CONTROL: the email-match predicate flags a handler that always re
   });
   const mutated: AuthDiagnosticsRouteDependencies = {
     ...deps,
-    getAdminApp: () => ({ auth: () => ({ getUser: async () => ({ email: 'ignored@example.test' }) }) }),
+    getAdminApp: () => ({
+      auth: () => ({ getUser: async () => ({ email: 'ignored@example.test' }) }),
+    }),
   };
   const app = express();
   app.get('/api/admin/auth-diagnostics', async (_req, res) => {
     const adminApp = mutated.getAdminApp();
-    const users = mutated.parseJsonArrayEnv<{ email: string; uid: string }>('DIAGNOSTIC_EXPECTED_USERS');
-    const diagnostics = users.map((u) => ({ email: u.email, uid: u.uid, authExists: true, match: true }));
+    const users = mutated.parseJsonArrayEnv<{ email: string; uid: string }>(
+      'DIAGNOSTIC_EXPECTED_USERS'
+    );
+    const diagnostics = users.map((u) => ({
+      email: u.email,
+      uid: u.uid,
+      authExists: true,
+      match: true,
+    }));
     res.json({ diagnostics });
     void adminApp;
   });
@@ -347,19 +411,27 @@ test('POSITIVE CONTROL: the email-match predicate flags a handler that always re
   srv.listen(0);
   await new Promise<void>((r) => srv.once('listening', r));
   try {
-    const res = await realFetch(`http://127.0.0.1:${(srv.address() as { port: number }).port}/api/admin/auth-diagnostics`);
+    const res = await realFetch(
+      `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/admin/auth-diagnostics`
+    );
     const body: any = await res.json();
     assert.equal(
       body.diagnostics[0].match,
       true,
-      'the mutant must report a match the real handler would report as false, otherwise the match test is vacuous',
+      'the mutant must report a match the real handler would report as false, otherwise the match test is vacuous'
     );
     const { body: real } = await (async () => {
       await start(deps);
-      try { return await get('/api/admin/auth-diagnostics'); } finally { stop(); }
+      try {
+        return await get('/api/admin/auth-diagnostics');
+      } finally {
+        stop();
+      }
     })();
     assert.equal(real.diagnostics[0].match, false, 'the real handler disagrees with the mutant');
-  } finally { srv.close(); }
+  } finally {
+    srv.close();
+  }
 });
 
 test('POSITIVE CONTROL: the exists predicate flags a handler that hardcodes true', async () => {
@@ -370,12 +442,20 @@ test('POSITIVE CONTROL: the exists predicate flags a handler that hardcodes true
   await new Promise<void>((r) => srv.once('listening', r));
   try {
     const { deps, calls } = makeDeps({ empty: true });
-    const res = await realFetch(`http://127.0.0.1:${(srv.address() as { port: number }).port}/api/auth/status`);
+    const res = await realFetch(
+      `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/auth/status`
+    );
     const mutant: any = await res.json();
     await start(deps);
     let real: any;
-    try { real = (await get('/api/auth/status')).body; } finally { stop(); }
+    try {
+      real = (await get('/api/auth/status')).body;
+    } finally {
+      stop();
+    }
     assert.notDeepEqual(mutant, real, 'the mutant must disagree with the empty-collection reality');
     assert.deepEqual(calls.limit, [1]);
-  } finally { srv.close(); }
+  } finally {
+    srv.close();
+  }
 });

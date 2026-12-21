@@ -97,7 +97,7 @@ function toLngLat(feature: GeoJSON.Feature): [number, number] | undefined {
       return (geom as GeoJSON.Point).coordinates as [number, number];
     }
     const centroid = turf.centroid(feature as unknown as GeoJSON.Feature);
-    return (centroid.geometry.coordinates as [number, number]);
+    return centroid.geometry.coordinates as [number, number];
   } catch {
     return undefined;
   }
@@ -127,7 +127,7 @@ export function useSpatialSelection() {
   const selectionCollection = useMemo<GeoJSON.FeatureCollection>(() => {
     return {
       type: 'FeatureCollection',
-      features: selectedFeatures.map((s) => s.feature)
+      features: selectedFeatures.map((s) => s.feature),
     };
   }, [selectedFeatures]);
 
@@ -219,16 +219,19 @@ export function useSpatialSelection() {
     [replaceWithMany]
   );
 
-  const removeOne = useCallback((id: string) => {
-    const key = String(id);
-    setSelected((prev) => {
-      if (!prev.has(key)) return prev;
-      const next = new Map(prev);
-      next.delete(key);
-      return next;
-    });
-    if (lastSelectedId === key) setLastSelectedId(null);
-  }, [lastSelectedId]);
+  const removeOne = useCallback(
+    (id: string) => {
+      const key = String(id);
+      setSelected((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+      if (lastSelectedId === key) setLastSelectedId(null);
+    },
+    [lastSelectedId]
+  );
 
   const clear = useCallback(() => {
     setSelected(new Map());
@@ -272,6 +275,6 @@ export function useSpatialSelection() {
     removeOne,
     clear,
     selectByPolygon,
-    lastSelectedId
+    lastSelectedId,
   };
 }

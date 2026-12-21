@@ -56,13 +56,10 @@ export interface ParcelLookupInput {
   lngLat?: LngLat;
 }
 
-export function createParcelLookupTool(
-  deps: AgentEngineDeps
-): CapeWiseTool<ParcelLookupInput> {
+export function createParcelLookupTool(deps: AgentEngineDeps): CapeWiseTool<ParcelLookupInput> {
   return {
     name: 'parcel_lookup',
-    description:
-      'Look up a single Cape Town land parcel by erf number or [lng, lat] coordinates.',
+    description: 'Look up a single Cape Town land parcel by erf number or [lng, lat] coordinates.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -74,10 +71,7 @@ export function createParcelLookupTool(
     costEstimateCent: 0,
     requiresAuth: true,
     egress: ['services6.arcgis.com', 'esapqa.capetown.gov.za'],
-    handler: async (
-      input,
-      ctx: AgentToolContext
-    ): Promise<ToolResult> => {
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
       if (!deps.parcelLookup) {
         throw new Error('parcel_lookup is not wired: deps.parcelLookup is missing');
       }
@@ -105,9 +99,7 @@ export function createParcelLookupTool(
         geometryType: 'polygon',
         confidence: 'high',
         tier: 1,
-        assertions: [
-          `Resolved parcel via ${input.erfNo ? `erf ${input.erfNo}` : 'point lookup'}`,
-        ],
+        assertions: [`Resolved parcel via ${input.erfNo ? `erf ${input.erfNo}` : 'point lookup'}`],
       };
       return {
         content: [{ type: 'json', data: feature }],

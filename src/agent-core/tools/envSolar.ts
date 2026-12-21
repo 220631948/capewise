@@ -56,7 +56,13 @@ export const envSolarTool: CapeWiseTool<EnvSolarInput> = {
   inputSchema: {
     type: 'object',
     properties: {
-      center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[lon,lat] EPSG:4326' },
+      center: {
+        type: 'array',
+        items: { type: 'number' },
+        minItems: 2,
+        maxItems: 2,
+        description: '[lon,lat] EPSG:4326',
+      },
       radiusMeters: { type: 'number', default: 0 },
     },
     required: ['center'],
@@ -67,22 +73,31 @@ export const envSolarTool: CapeWiseTool<EnvSolarInput> = {
   egress: ['solar.googleapis.com'],
   handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {
     const [lon, lat] = input.center;
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+    if (
+      !Number.isFinite(lon) ||
+      !Number.isFinite(lat) ||
+      lon < -180 ||
+      lon > 180 ||
+      lat < -90 ||
+      lat > 90
+    ) {
       throw new Error('SpatialBoundaryFailure: env_solar center out of EPSG:4326 range.');
     }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
     }
     return {
-      content: [{
-        type: 'json',
-        data: {
-          center: [lon, lat],
-          status: 'not-executed',
-          endpoint: '/api/maps/solar',
-          note: 'No solar lookup is performed in agent-core; resolve via POST /api/maps/solar. No evidence is emitted until a provider response is obtained.',
+      content: [
+        {
+          type: 'json',
+          data: {
+            center: [lon, lat],
+            status: 'not-executed',
+            endpoint: '/api/maps/solar',
+            note: 'No solar lookup is performed in agent-core; resolve via POST /api/maps/solar. No evidence is emitted until a provider response is obtained.',
+          },
         },
-      }],
+      ],
       evidence: [],
     };
   },

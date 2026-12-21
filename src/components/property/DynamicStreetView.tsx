@@ -37,18 +37,27 @@ interface StreetViewPanoramaInstance {
   setPov: (pov: { heading: number; pitch: number }) => void;
 }
 
-export function DynamicStreetView({ location, heading, pitch }: { location: {lat: number, lng: number}, heading?: number, pitch?: number }) {
+export function DynamicStreetView({
+  location,
+  heading,
+  pitch,
+}: {
+  location: { lat: number; lng: number };
+  heading?: number;
+  pitch?: number;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   return (
-    <div ref={containerRef} className="w-full h-full rounded-md bg-surface-200 dark:bg-surface-800 flex items-center justify-center text-surface-400 text-xs">
+    <div
+      ref={containerRef}
+      className="w-full h-full rounded-md bg-surface-200 dark:bg-surface-800 flex items-center justify-center text-surface-400 text-xs"
+    >
       Street View not available
     </div>
   );
 }
 
 export function GoogleStreetViewWrapper(props: any) {
-  return (
-    <DynamicStreetView {...props} />
-  );
+  return <DynamicStreetView {...props} />;
 }

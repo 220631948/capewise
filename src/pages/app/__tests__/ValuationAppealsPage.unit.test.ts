@@ -36,15 +36,14 @@ console.log('✔ ValuationAppealsPage exports valid React component');
 
 // 2. Test Residential Statutory Rates Calculation (AGENTS.md §5)
 // Residential: (Market Value - R300,000 rebate) * 0.0063 / 12
-const resRoll = ValuationAppealService.computeValuationRollRecord(
-  'GV2025',
-  2300000,
-  500,
-  'SR1'
-);
+const resRoll = ValuationAppealService.computeValuationRollRecord('GV2025', 2300000, 500, 'SR1');
 assert.strictEqual(resRoll.isCommercial, false, 'SR1 zoning must be classified as residential');
 assert.strictEqual(resRoll.exemptValueZar, 300000, 'Residential rebate must be exactly R300,000');
-assert.strictEqual(resRoll.taxableValueZar, 2000000, 'Taxable value must be Market Value - R300,000');
+assert.strictEqual(
+  resRoll.taxableValueZar,
+  2000000,
+  'Taxable value must be Market Value - R300,000'
+);
 // (2,000,000 * 0.0063) / 12 = 12,600 / 12 = 1,050
 assert.strictEqual(resRoll.monthlyRatesZar, 1050, 'Monthly rates must equal R1,050');
 assert.strictEqual(resRoll.annualRatesZar, 12600, 'Annual rates must equal R12,600');
@@ -53,19 +52,24 @@ assert.strictEqual(
   coctFY2025(2300000, 'SR1').band.residentialRateFactor,
   'Residential roll rateFactor must be single-sourced from coctFY2025()'
 );
-console.log('✔ Statutory residential rates math satisfies AGENTS.md §5 (R300k rebate + 0.0063 factor)');
+console.log(
+  '✔ Statutory residential rates math satisfies AGENTS.md §5 (R300k rebate + 0.0063 factor)'
+);
 
 // 3. Test Commercial Statutory Rates Calculation (AGENTS.md §5)
 // Commercial: Market Value * 0.0126 / 12, 0 rebate
-const commRoll = ValuationAppealService.computeValuationRollRecord(
-  'GV2025',
-  5000000,
-  1200,
-  'GB1'
-);
+const commRoll = ValuationAppealService.computeValuationRollRecord('GV2025', 5000000, 1200, 'GB1');
 assert.strictEqual(commRoll.isCommercial, true, 'GB1 zoning must be classified as commercial');
-assert.strictEqual(commRoll.exemptValueZar, 0, 'Commercial properties receive 0 statutory residential rebate');
-assert.strictEqual(commRoll.taxableValueZar, 5000000, 'Commercial taxable value equals full market value');
+assert.strictEqual(
+  commRoll.exemptValueZar,
+  0,
+  'Commercial properties receive 0 statutory residential rebate'
+);
+assert.strictEqual(
+  commRoll.taxableValueZar,
+  5000000,
+  'Commercial taxable value equals full market value'
+);
 // (5,000,000 * 0.0126) / 12 = 63,000 / 12 = 5,250
 assert.strictEqual(commRoll.monthlyRatesZar, 5250, 'Commercial monthly rates must equal R5,250');
 assert.strictEqual(commRoll.annualRatesZar, 63000, 'Commercial annual rates must equal R63,000');
@@ -91,12 +95,23 @@ const testParcel = {
 const anomaly = ValuationAppealService.analyzeParcelValuationAnomaly(
   testParcel,
   1200000, // GV2022 baseline
-  1500000  // Proposed value
+  1500000 // Proposed value
 );
 
-assert.ok(anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100, 'Anomaly score must be normalized 0-100');
-assert.strictEqual(anomaly.currentRoll.marketValueZar, 1850000, 'Current roll valuation must match parcel valuation');
-assert.strictEqual(anomaly.previousRoll.marketValueZar, 1200000, 'Previous roll valuation must match override');
+assert.ok(
+  anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100,
+  'Anomaly score must be normalized 0-100'
+);
+assert.strictEqual(
+  anomaly.currentRoll.marketValueZar,
+  1850000,
+  'Current roll valuation must match parcel valuation'
+);
+assert.strictEqual(
+  anomaly.previousRoll.marketValueZar,
+  1200000,
+  'Previous roll valuation must match override'
+);
 assert.ok(anomaly.statutoryGrounds.length >= 3, 'Must provide statutory grounds for objection');
 assert.ok(anomaly.comparableEvidence.length > 0, 'Must provide comparable market evidence');
 console.log('✔ Anomaly detection engine computes valid severity score, grounds, and comparables');

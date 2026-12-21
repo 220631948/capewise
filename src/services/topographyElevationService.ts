@@ -41,11 +41,7 @@
  * ============================================================
  */
 
-import type {
-  TopographicTransect,
-  TransectSample,
-  TransectStats
-} from '@/types/simulation3d';
+import type { TopographicTransect, TransectSample, TransectStats } from '@/types/simulation3d';
 
 /**
  * Topographic geographic landmarks in the Cape Peninsula
@@ -66,15 +62,15 @@ const CAPE_LANDFORMS: LandformAnchor[] = [
     lng: 18.4241,
     peakElevationM: 1086,
     radiusKm: 2.8,
-    falloffPower: 1.8
+    falloffPower: 1.8,
   },
   {
     name: "Devil's Peak",
-    lat: -33.9550,
-    lng: 18.4410,
+    lat: -33.955,
+    lng: 18.441,
     peakElevationM: 1000,
     radiusKm: 1.6,
-    falloffPower: 2.2
+    falloffPower: 2.2,
   },
   {
     name: "Lion's Head",
@@ -82,56 +78,56 @@ const CAPE_LANDFORMS: LandformAnchor[] = [
     lng: 18.3892,
     peakElevationM: 669,
     radiusKm: 1.2,
-    falloffPower: 2.5
+    falloffPower: 2.5,
   },
   {
-    name: "Signal Hill",
+    name: 'Signal Hill',
     lat: -33.9177,
     lng: 18.4027,
     peakElevationM: 350,
     radiusKm: 1.5,
-    falloffPower: 2.0
+    falloffPower: 2.0,
   },
   {
-    name: "Twelve Apostles Buttresses",
-    lat: -33.9850,
-    lng: 18.3750,
+    name: 'Twelve Apostles Buttresses',
+    lat: -33.985,
+    lng: 18.375,
     peakElevationM: 780,
     radiusKm: 3.5,
-    falloffPower: 1.6
+    falloffPower: 1.6,
   },
   {
-    name: "Constantiaberg",
-    lat: -34.0540,
-    lng: 18.3850,
+    name: 'Constantiaberg',
+    lat: -34.054,
+    lng: 18.385,
     peakElevationM: 927,
     radiusKm: 3.2,
-    falloffPower: 1.7
+    falloffPower: 1.7,
   },
   {
     name: "Chapman's Peak",
-    lat: -34.0880,
-    lng: 18.3610,
+    lat: -34.088,
+    lng: 18.361,
     peakElevationM: 593,
     radiusKm: 2.0,
-    falloffPower: 2.1
+    falloffPower: 2.1,
   },
   {
-    name: "Silvermine Plateau",
-    lat: -34.0750,
-    lng: 18.4100,
+    name: 'Silvermine Plateau',
+    lat: -34.075,
+    lng: 18.41,
     peakElevationM: 550,
     radiusKm: 3.0,
-    falloffPower: 1.5
+    falloffPower: 1.5,
   },
   {
-    name: "Tygerberg Hills",
-    lat: -33.8750,
-    lng: 18.5950,
+    name: 'Tygerberg Hills',
+    lat: -33.875,
+    lng: 18.595,
     peakElevationM: 452,
     radiusKm: 2.8,
-    falloffPower: 2.0
-  }
+    falloffPower: 2.0,
+  },
 ];
 
 /**
@@ -146,7 +142,7 @@ interface PrecomputedLandformAnchor extends LandformAnchor {
   maxLngDelta: number;
 }
 
-const PRECOMPUTED_LANDFORMS: PrecomputedLandformAnchor[] = CAPE_LANDFORMS.map(l => {
+const PRECOMPUTED_LANDFORMS: PrecomputedLandformAnchor[] = CAPE_LANDFORMS.map((l) => {
   const maxRadiusKm = l.radiusKm * 1.5;
   const latRad = (l.lat * Math.PI) / 180;
   const lngRad = (l.lng * Math.PI) / 180;
@@ -161,7 +157,7 @@ const PRECOMPUTED_LANDFORMS: PrecomputedLandformAnchor[] = CAPE_LANDFORMS.map(l 
     cosLat,
     maxRadiusKm,
     maxLatDelta,
-    maxLngDelta
+    maxLngDelta,
   };
 });
 
@@ -192,7 +188,10 @@ export function calculateHaversineDistanceKm(
  * Optimized with pre-computed landform radians, bounding box filtering,
  * and hoisted trig conversions (~6x performance gain for topographic sampling).
  */
-export function sampleCapeTownElevation(lat: number, lng: number): { elevationM: number; dominantLandmark?: string } {
+export function sampleCapeTownElevation(
+  lat: number,
+  lng: number
+): { elevationM: number; dominantLandmark?: string } {
   let elevation = 12; // Baseline coastal plain elevation
   let dominantLandmark: string | undefined;
   let highestContribution = 0;
@@ -223,7 +222,7 @@ export function sampleCapeTownElevation(lat: number, lng: number): { elevationM:
       const normalizedDist = distKm / landform.radiusKm;
       const factor = Math.max(0, 1 - Math.pow(Math.min(1, normalizedDist), landform.falloffPower));
       const contrib = landform.peakElevationM * factor;
-      
+
       if (contrib > highestContribution) {
         highestContribution = contrib;
         if (distKm < 0.4) {
@@ -241,7 +240,7 @@ export function sampleCapeTownElevation(lat: number, lng: number): { elevationM:
 
   return {
     elevationM: Math.round(elevation),
-    dominantLandmark
+    dominantLandmark,
   };
 }
 
@@ -259,7 +258,7 @@ export function computeTransectStats(samples: TransectSample[]): TransectStats {
       maxSlopePercent: 0,
       avgSlopePercent: 0,
       totalDistanceKm: 0,
-      peakCount: 0
+      peakCount: 0,
     };
   }
 
@@ -304,7 +303,7 @@ export function computeTransectStats(samples: TransectSample[]): TransectStats {
     maxSlopePercent: Number(maxSlope.toFixed(1)),
     avgSlopePercent: avgSlope,
     totalDistanceKm: Number(totalDist.toFixed(2)),
-    peakCount
+    peakCount,
   };
 }
 
@@ -345,7 +344,9 @@ export function generateCustomTransect(
       const distDeltaM = Math.max(1, (distanceKm - prev.distanceKm) * 1000);
       const elevDeltaM = elevationM - prev.elevationM;
       slopePercent = Math.abs(Number(((elevDeltaM / distDeltaM) * 100).toFixed(1)));
-      slopeDegrees = Number(((Math.atan2(Math.abs(elevDeltaM), distDeltaM) * 180) / Math.PI).toFixed(1));
+      slopeDegrees = Number(
+        ((Math.atan2(Math.abs(elevDeltaM), distDeltaM) * 180) / Math.PI).toFixed(1)
+      );
     }
 
     samples.push({
@@ -355,7 +356,7 @@ export function generateCustomTransect(
       lng: Number(lng.toFixed(5)),
       slopePercent,
       slopeDegrees,
-      landmark: dominantLandmark
+      landmark: dominantLandmark,
     });
   }
 
@@ -377,10 +378,14 @@ export function generateCustomTransect(
     name,
     precinct: 'Cape Peninsula',
     description,
-    startPoint: { lat: startPoint.lat, lng: startPoint.lng, name: startPoint.name || 'Start Vector' },
+    startPoint: {
+      lat: startPoint.lat,
+      lng: startPoint.lng,
+      name: startPoint.name || 'Start Vector',
+    },
     endPoint: { lat: endPoint.lat, lng: endPoint.lng, name: endPoint.name || 'End Vector' },
     samples,
-    stats
+    stats,
   };
 }
 
@@ -390,50 +395,50 @@ export function generateCustomTransect(
 export const ICONIC_CAPE_TOWN_TRANSECTS: TopographicTransect[] = [
   generateCustomTransect(
     { lat: -33.9348, lng: 18.3892, name: "Lion's Head Summit" },
-    { lat: -33.9188, lng: 18.4350, name: "Table Bay Foreshore" },
+    { lat: -33.9188, lng: 18.435, name: 'Table Bay Foreshore' },
     60,
     'transect-lions-head-citybowl',
     "Lion's Head to City Bowl & Foreshore",
     "Iconic traverse from Lion's Head peak (669m) down Kloof Nek across the CBD core to Table Bay."
   ),
   generateCustomTransect(
-    { lat: -33.9510, lng: 18.3770, name: "Camps Bay Beach" },
+    { lat: -33.951, lng: 18.377, name: 'Camps Bay Beach' },
     { lat: -33.9573, lng: 18.4241, name: "Table Mountain (Maclear's Beacon)" },
     60,
     'transect-campsbay-tablemountain',
-    "Atlantic Coast (Camps Bay) to Table Mountain Ridge",
+    'Atlantic Coast (Camps Bay) to Table Mountain Ridge',
     "Steep coastal escarpment rising from 0m sea level across the Twelve Apostles to Maclear's Beacon (1086m)."
   ),
   generateCustomTransect(
-    { lat: -34.1080, lng: 18.4720, name: "Muizenberg Beach (False Bay)" },
-    { lat: -34.0450, lng: 18.3500, name: "Hout Bay Coastline" },
+    { lat: -34.108, lng: 18.472, name: 'Muizenberg Beach (False Bay)' },
+    { lat: -34.045, lng: 18.35, name: 'Hout Bay Coastline' },
     60,
     'transect-falsebay-houtbay',
-    "False Bay to Hout Bay (Peninsula Cross-Section)",
-    "Panoramic trans-peninsula cut through Silvermine Plateau (550m) and Constantiaberg."
+    'False Bay to Hout Bay (Peninsula Cross-Section)',
+    'Panoramic trans-peninsula cut through Silvermine Plateau (550m) and Constantiaberg.'
   ),
   generateCustomTransect(
-    { lat: -33.9177, lng: 18.4027, name: "Signal Hill" },
-    { lat: -33.9015, lng: 18.4190, name: "V&A Waterfront" },
+    { lat: -33.9177, lng: 18.4027, name: 'Signal Hill' },
+    { lat: -33.9015, lng: 18.419, name: 'V&A Waterfront' },
     50,
     'transect-signalhill-waterfront',
-    "Signal Hill to V&A Waterfront",
-    "Descent from the scenic ridge of Signal Hill across Green Point common to the historic harbour."
+    'Signal Hill to V&A Waterfront',
+    'Descent from the scenic ridge of Signal Hill across Green Point common to the historic harbour.'
   ),
   generateCustomTransect(
-    { lat: -33.8750, lng: 18.5950, name: "Tygerberg Hills" },
-    { lat: -33.8990, lng: 18.6300, name: "Bellville CBD & Rail Transit" },
+    { lat: -33.875, lng: 18.595, name: 'Tygerberg Hills' },
+    { lat: -33.899, lng: 18.63, name: 'Bellville CBD & Rail Transit' },
     50,
     'transect-tygerberg-bellville',
-    "Tygerberg Nature Reserve to Bellville Metro",
-    "Northern corridor topographic transition from Tygerberg ridge down to the Voortrekker urban spine."
-  )
+    'Tygerberg Nature Reserve to Bellville Metro',
+    'Northern corridor topographic transition from Tygerberg ridge down to the Voortrekker urban spine.'
+  ),
 ];
 
 /**
  * Retrieves a transect by its ID
  */
 export function getTransectById(id: string): TopographicTransect {
-  const found = ICONIC_CAPE_TOWN_TRANSECTS.find(t => t.id === id);
+  const found = ICONIC_CAPE_TOWN_TRANSECTS.find((t) => t.id === id);
   return found || ICONIC_CAPE_TOWN_TRANSECTS[0];
 }

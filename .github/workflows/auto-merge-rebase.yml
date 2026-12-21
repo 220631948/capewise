@@ -26,10 +26,10 @@ jobs:
         uses: pascalgn/automerge-action@v0.16.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MERGE_METHOD: "squash"
-          MERGE_LABELS: "auto-merge"
-          MERGE_REMOVE_LABELS: "auto-merge"
-          MERGE_RETRY_SLEEP: "30000"
-          MERGE_RETRIES: "6"
-          UPDATE_METHOD: "rebase"
-          UPDATE_LABELS: "auto-update"
+          MERGE_METHOD: 'squash'
+          MERGE_LABELS: 'auto-merge'
+          MERGE_REMOVE_LABELS: 'auto-merge'
+          MERGE_RETRY_SLEEP: '30000'
+          MERGE_RETRIES: '6'
+          UPDATE_METHOD: 'rebase'
+          UPDATE_LABELS: 'auto-update'

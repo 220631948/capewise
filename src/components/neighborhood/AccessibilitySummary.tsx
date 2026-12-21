@@ -79,7 +79,7 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
   summaries,
   className = '',
 }) => {
-  const transitSummary = summaries.find(s => s.category === 'public_transport');
+  const transitSummary = summaries.find((s) => s.category === 'public_transport');
 
   return (
     <div className={`space-y-4 ${className}`}>
@@ -92,11 +92,12 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
           </h5>
         </div>
         <p className="text-xs text-surface-500 dark:text-surface-400 mb-3 leading-relaxed">
-          Straight-line geodesic distance computed via Turf.js on WGS84 coordinates. No weighted composite score is computed in v1 to ensure transparent, audit-ready indicators.
+          Straight-line geodesic distance computed via Turf.js on WGS84 coordinates. No weighted
+          composite score is computed in v1 to ensure transparent, audit-ready indicators.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {indicators.map(ind => {
+          {indicators.map((ind) => {
             const Icon = CATEGORY_ICONS[ind.category] || Info;
             return (
               <div
@@ -131,7 +132,9 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
       <div className="flex items-start gap-2.5 p-3 rounded-lg bg-surface-100 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300">
         <Route className="w-4 h-4 text-surface-400 shrink-0 mt-0.5" />
         <div className="text-xs leading-relaxed">
-          <span className="font-semibold text-surface-800 dark:text-surface-200">Route Distance:</span>{' '}
+          <span className="font-semibold text-surface-800 dark:text-surface-200">
+            Route Distance:
+          </span>{' '}
           Turn-by-turn route calculations are currently unconfigured on this environment (
           <code className="px-1 py-0.5 bg-surface-200 dark:bg-surface-700 rounded text-[10px]">
             routes_api_unconfigured

@@ -56,7 +56,7 @@ import {
   ShieldAlert,
   Loader2,
   CalendarCheck,
-  Calculator
+  Calculator,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSiteReport } from '@/hooks/useSiteReport';
@@ -116,18 +116,18 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     return new Intl.NumberFormat('en-ZA', {
       style: 'currency',
       currency: 'ZAR',
-      maximumFractionDigits: 0
+      maximumFractionDigits: 0,
     }).format(val);
   };
 
   if (isLoading) {
     return (
-      <div className={cn("space-y-4", className)}>
+      <div className={cn('space-y-4', className)}>
         {/* Loading tiles */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
-            <div 
-              key={i} 
+            <div
+              key={i}
               className="bg-surface-900/45 border border-surface-900 rounded-2xl p-5 h-32 flex flex-col justify-between items-start animate-pulse"
             >
               <div className="flex justify-between w-full">
@@ -150,7 +150,8 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
         <Receipt className="w-6 h-6 text-surface-400 mx-auto" />
         <p className="text-xs font-semibold">Insufficient Verified Valuation for Rates Scorecard</p>
         <p className="text-[11px] text-surface-400">
-          Select a parcel with a verified GV2025 municipal value or model a custom valuation in the Rates Calculator.
+          Select a parcel with a verified GV2025 municipal value or model a custom valuation in the
+          Rates Calculator.
         </p>
         {onOpenRatesCalculator ? (
           <button
@@ -201,7 +202,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       bgColor: 'bg-surface-900/70 border-surface-800 hover:border-primary-500/50',
       formula: ratesMatrix.isCommercial
         ? `Valuation x ${activeRateFactor} factor`
-        : `(Valuation - ${formatZar(activeExemptZar)} exemption) x ${activeRateFactor} factor`
+        : `(Valuation - ${formatZar(activeExemptZar)} exemption) x ${activeRateFactor} factor`,
     },
     {
       id: 'water',
@@ -210,7 +211,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       icon: Droplet,
       color: 'text-primary-400',
       bgColor: 'bg-surface-900/70 border-surface-800',
-      formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF'
+      formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF',
     },
     {
       id: 'electricity',
@@ -219,7 +220,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       icon: Zap,
       color: 'text-state-warning',
       bgColor: 'bg-surface-900/70 border-surface-800',
-      formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF'
+      formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF',
     },
     {
       id: 'solid-waste',
@@ -228,13 +229,12 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       icon: Trash2,
       color: 'text-state-error',
       bgColor: 'bg-surface-900/70 border-surface-800',
-      formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF'
-    }
+      formula: utilitiesVerified ? 'Annexure 6 Verified Tariff' : 'Pending Primary Annexure 6 PDF',
+    },
   ];
 
   return (
-    <div className={cn("space-y-4", className)}>
-      
+    <div className={cn('space-y-4', className)}>
       {/* Assessment Year selection headers */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-surface-900/40 p-3.5 border border-surface-900 rounded-2xl select-none">
         <div className="flex items-center gap-2.5">
@@ -242,21 +242,25 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             <CalendarCheck className="w-3.5 h-3.5" />
           </div>
           <div className="text-left">
-            <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">CoCT Statutory Tariffs</h4>
-            <p className="text-[9px] text-surface-500">Tariffs shift dynamically on July 1st annually</p>
+            <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">
+              CoCT Statutory Tariffs
+            </h4>
+            <p className="text-[9px] text-surface-500">
+              Tariffs shift dynamically on July 1st annually
+            </p>
           </div>
         </div>
-        
+
         <div className="flex items-center gap-1 self-stretch sm:self-auto bg-surface-900/60 p-0.5 border border-surface-800 rounded-lg">
           {['2024', '2025', '2026'].map((yr) => (
             <button
               key={yr}
               onClick={() => setSelectedYear(yr)}
               className={cn(
-                "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
+                'flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer',
                 selectedYear === yr
-                  ? "bg-cyan-500 text-surface-900 font-bold shadow-sm"
-                  : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40"
+                  ? 'bg-cyan-500 text-surface-900 font-bold shadow-sm'
+                  : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40'
               )}
             >
               FY{yr}
@@ -264,24 +268,26 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           ))}
         </div>
       </div>
-      
+
       {/* 4-Tile Responsive Grid Layout */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {breakdownBlocks.map((item) => {
           const Icon = item.icon;
           return (
-            <div 
-              key={item.id} 
+            <div
+              key={item.id}
               className={cn(
-                "p-4.5 border rounded-2xl flex flex-col justify-between transition-all duration-300 bg-surface-900/70 shadow-lg hover:translate-y-[-2px] hover:shadow-cyan-950/10",
+                'p-4.5 border rounded-2xl flex flex-col justify-between transition-all duration-300 bg-surface-900/70 shadow-lg hover:translate-y-[-2px] hover:shadow-cyan-950/10',
                 item.bgColor
               )}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black text-surface-400 uppercase tracking-widest leading-none">{item.name}</span>
-                <Icon className={cn("w-4 h-4 shrink-0", item.color)} />
+                <span className="text-[10px] font-black text-surface-400 uppercase tracking-widest leading-none">
+                  {item.name}
+                </span>
+                <Icon className={cn('w-4 h-4 shrink-0', item.color)} />
               </div>
-              
+
               <div className="mt-5 space-y-1 select-none">
                 <span className="text-xl md:text-2xl font-mono font-black tracking-tight text-surface-100 block">
                   {formatZar(item.value)}
@@ -289,7 +295,10 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
                     <span className="text-xs font-normal text-surface-500 font-sans"> /mo</span>
                   )}
                 </span>
-                <span className="text-[8px] font-mono text-surface-500 block truncate" title={item.formula}>
+                <span
+                  className="text-[8px] font-mono text-surface-500 block truncate"
+                  title={item.formula}
+                >
                   {item.formula}
                 </span>
               </div>
@@ -304,7 +313,9 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-surface-100 flex items-center gap-1.5">
               <Receipt className="w-4 h-4 text-primary-400" />
-              {selectedYear === '2026' ? 'FY2026/27 Post-SAPOA Uniform Tariff' : ratesMatrix.band.name}
+              {selectedYear === '2026'
+                ? 'FY2026/27 Post-SAPOA Uniform Tariff'
+                : ratesMatrix.band.name}
             </span>
             <span className="text-[9px] font-black px-2 py-0.5 rounded-full border border-primary-700 bg-primary-950/50 text-primary-300 uppercase tracking-wider font-mono">
               {selectedYear === '2026' ? 'Uniform Rate' : `Tier: ${ratesMatrix.band.tier}`}
@@ -314,7 +325,8 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             {selectedYear === '2026'
               ? 'Post-SAPOA FY2026/27 uniform property rates schedule.'
               : ratesMatrix.band.description}
-            {activeExemptZar > 0 && ` Exemption offset applies on the initial ${formatZar(activeExemptZar)} value (Net Taxable: ${formatZar(activeTaxableZar)}).`}
+            {activeExemptZar > 0 &&
+              ` Exemption offset applies on the initial ${formatZar(activeExemptZar)} value (Net Taxable: ${formatZar(activeTaxableZar)}).`}
           </p>
         </div>
 
@@ -325,7 +337,9 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               {utilitiesVerified ? 'Aggregate Monthly Bill' : 'Rates Only (Utilities Pending PDF)'}
             </span>
             <span className="block text-lg font-black text-primary-400 mt-0.5">
-              {formatZar(selectedYear === '2026' ? postSapoa.totalMonthlyInclVatZar : activeMonthlyRates)}
+              {formatZar(
+                selectedYear === '2026' ? postSapoa.totalMonthlyInclVatZar : activeMonthlyRates
+              )}
               <span className="text-xs font-normal text-surface-500 font-sans"> /mo</span>
             </span>
           </div>
@@ -349,9 +363,9 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             </Link>
           )}
 
-          <a 
-            href="https://www.capetown.gov.za/Family%20and%20home/Residential-utility-services/Residential-billing-and-payments/tariffs-and-charges" 
-            target="_blank" 
+          <a
+            href="https://www.capetown.gov.za/Family%20and%20home/Residential-utility-services/Residential-billing-and-payments/tariffs-and-charges"
+            target="_blank"
             rel="noopener noreferrer"
             className="px-3 py-2 min-h-[44px] bg-surface-800 hover:bg-surface-700 border border-surface-700 hover:border-surface-500 text-surface-200 hover:text-surface-50 rounded-lg text-[10px] flex items-center gap-1.5 font-bold transition-all shrink-0 cursor-pointer"
           >
@@ -365,10 +379,13 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal select-none">
         <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
-          <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership structures are fully scrubbed in alignment with Section 18 of the South African Protection of Personal Information Act. Rates estimates are strictly advisory, computed on typical municipal tariff schedules for standard utility footprints in CCT. Consumption variables may affect billing.
+          <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership structures are fully
+          scrubbed in alignment with Section 18 of the South African Protection of Personal
+          Information Act. Rates estimates are strictly advisory, computed on typical municipal
+          tariff schedules for standard utility footprints in CCT. Consumption variables may affect
+          billing.
         </p>
       </div>
-
     </div>
   );
 };

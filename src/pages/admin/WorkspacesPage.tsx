@@ -22,14 +22,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import {
-  Building2,
-  Users,
-  CreditCard,
-  Search,
-  CheckCircle2,
-  Lock,
-} from 'lucide-react';
+import { Building2, Users, CreditCard, Search, CheckCircle2, Lock } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
@@ -111,7 +104,9 @@ export const WorkspacesPage: React.FC = () => {
               seatCount: data.seatCount || 1,
               maxSeats: data.maxSeats || 5,
               adminEmail: data.adminEmail || 'admin@workspace.co.za',
-              createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : '2025-01-01',
+              createdAt: data.createdAt?.toDate
+                ? data.createdAt.toDate().toISOString()
+                : '2025-01-01',
               status: data.status || 'active',
             };
           });
@@ -215,7 +210,9 @@ export const WorkspacesPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Total Workspaces</span>
+            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+              Total Workspaces
+            </span>
             <span className="text-2xl font-bold text-surface-900 dark:text-surface-100 mt-1 block">
               {workspaces.length}
             </span>
@@ -225,7 +222,9 @@ export const WorkspacesPage: React.FC = () => {
 
         <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Active Seats</span>
+            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+              Active Seats
+            </span>
             <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 block">
               {workspaces.reduce((acc, w) => acc + w.seatCount, 0)}
             </span>
@@ -235,7 +234,9 @@ export const WorkspacesPage: React.FC = () => {
 
         <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Total Capacity</span>
+            <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+              Total Capacity
+            </span>
             <span className="text-2xl font-bold text-primary-600 dark:text-primary-400 mt-1 block">
               {workspaces.reduce((acc, w) => acc + w.maxSeats, 0)}
             </span>
@@ -275,7 +276,10 @@ export const WorkspacesPage: React.FC = () => {
             {filtered.map((ws) => {
               const utilPercent = Math.round((ws.seatCount / ws.maxSeats) * 100);
               return (
-                <tr key={ws.id} className="hover:bg-surface-100/50 dark:hover:bg-surface-800/40 transition-colors">
+                <tr
+                  key={ws.id}
+                  className="hover:bg-surface-100/50 dark:hover:bg-surface-800/40 transition-colors"
+                >
                   <td className="px-4 py-3.5 font-medium text-surface-900 dark:text-surface-100">
                     <div className="flex items-center gap-2">
                       <Building2 className="w-4 h-4 text-primary-600 shrink-0" />
@@ -290,7 +294,9 @@ export const WorkspacesPage: React.FC = () => {
                   <td className="px-4 py-3.5 text-surface-700 dark:text-surface-300">
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
-                        <span>{ws.seatCount} / {ws.maxSeats} seats</span>
+                        <span>
+                          {ws.seatCount} / {ws.maxSeats} seats
+                        </span>
                         <span className="font-semibold text-surface-500">{utilPercent}%</span>
                       </div>
                       <div className="w-32 h-1.5 rounded-full bg-surface-200 dark:bg-surface-700 overflow-hidden">
@@ -335,11 +341,15 @@ export const WorkspacesPage: React.FC = () => {
               Adjust Seat Allocation
             </h2>
             <p className="text-xs text-surface-600 dark:text-surface-400">
-              Set the maximum licensed user seat count for <strong>{selectedWorkspace.name}</strong>.
+              Set the maximum licensed user seat count for <strong>{selectedWorkspace.name}</strong>
+              .
             </p>
 
             <div className="space-y-2">
-              <label htmlFor="seat-count-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300 block">
+              <label
+                htmlFor="seat-count-input"
+                className="text-xs font-semibold text-surface-700 dark:text-surface-300 block"
+              >
                 Total Allocated Seats (Minimum {selectedWorkspace.seatCount})
               </label>
               <input
@@ -348,7 +358,9 @@ export const WorkspacesPage: React.FC = () => {
                 min={selectedWorkspace.seatCount}
                 max={500}
                 value={editingSeats}
-                onChange={(e) => setEditingSeats(parseInt(e.target.value, 10) || selectedWorkspace.seatCount)}
+                onChange={(e) =>
+                  setEditingSeats(parseInt(e.target.value, 10) || selectedWorkspace.seatCount)
+                }
                 className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
               />
             </div>

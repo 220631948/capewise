@@ -58,7 +58,12 @@ type Collector = {
 };
 
 function setupCollectors(page: Page): Collector {
-  const c: Collector = { consoleErrors: [], pageErrors: [], unhandledRejections: [], networkFails: [] };
+  const c: Collector = {
+    consoleErrors: [],
+    pageErrors: [],
+    unhandledRejections: [],
+    networkFails: [],
+  };
   const isBenign = (text: string) =>
     text.includes('Firestore backend. Connection failed') ||
     text.includes('Could not reach Cloud Firestore backend') ||
@@ -90,7 +95,10 @@ function setupCollectors(page: Page): Collector {
     const status = res.status();
     if (status >= 400) {
       if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
-      const isTile = /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url);
+      const isTile =
+        /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(
+          url
+        );
       if (isTile) return;
       c.networkFails.push(`${status} ${url}`);
     }
@@ -106,9 +114,13 @@ test.describe('Live public routes — no auth required', () => {
       await page.waitForTimeout(1000);
       const hasCrash = collector.pageErrors.length > 0;
       const hasUnhandled = collector.unhandledRejections.length > 0;
-      console.log(`[public/${r.label}] url=${page.url()} pageErrors=${collector.pageErrors.length} unhandled=${collector.unhandledRejections.length} networkFails=${collector.networkFails.length}`);
-      if (collector.consoleErrors.length) console.log(`[public/${r.label}] consoleErrors:`, collector.consoleErrors.slice(0, 3));
-      if (collector.networkFails.length) console.log(`[public/${r.label}] networkFails:`, collector.networkFails.slice(0, 6));
+      console.log(
+        `[public/${r.label}] url=${page.url()} pageErrors=${collector.pageErrors.length} unhandled=${collector.unhandledRejections.length} networkFails=${collector.networkFails.length}`
+      );
+      if (collector.consoleErrors.length)
+        console.log(`[public/${r.label}] consoleErrors:`, collector.consoleErrors.slice(0, 3));
+      if (collector.networkFails.length)
+        console.log(`[public/${r.label}] networkFails:`, collector.networkFails.slice(0, 6));
       expect(hasCrash).toBe(false);
       expect(hasUnhandled).toBe(false);
       if (r.label === 'landing') {

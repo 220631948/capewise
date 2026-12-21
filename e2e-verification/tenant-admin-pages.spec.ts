@@ -97,7 +97,10 @@ function setupCollectors(page: Page): Collector {
     const status = res.status();
     if (status >= 400) {
       if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
-      const isTile = /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url);
+      const isTile =
+        /tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(
+          url
+        );
       if (isTile) return;
       c.networkFails.push(`${status} ${url}`);
     }
@@ -112,7 +115,11 @@ async function screenshotOnFailure(page: Page, label: string): Promise<string | 
     await page.screenshot({ path: file, timeout: 15_000, animations: 'disabled' });
     return file;
   } catch (e) {
-    console.log(`  screenshot skipped for ${label}: ${String((e as Error).message).split('\n')[0].slice(0, 80)}`);
+    console.log(
+      `  screenshot skipped for ${label}: ${String((e as Error).message)
+        .split('\n')[0]
+        .slice(0, 80)}`
+    );
     return null;
   }
 }
@@ -152,12 +159,15 @@ test.describe('Tenant Admin authenticated pages', () => {
 
       console.log(
         `[tenant-admin/${p.label}] url=${finalUrl} redirected=${redirected} ` +
-        `pageErrors=${collector.pageErrors.length} consoleErrors=${collector.consoleErrors.length} ` +
-        `networkFails=${collector.networkFails.length}`,
+          `pageErrors=${collector.pageErrors.length} consoleErrors=${collector.consoleErrors.length} ` +
+          `networkFails=${collector.networkFails.length}`
       );
-      if (collector.consoleErrors.length) console.log(`  consoleErrors:`, collector.consoleErrors.slice(0, 5));
-      if (collector.networkFails.length) console.log(`  networkFails:`, collector.networkFails.slice(0, 5));
-      if (collector.pageErrors.length) console.log(`  pageErrors:`, collector.pageErrors.slice(0, 5));
+      if (collector.consoleErrors.length)
+        console.log(`  consoleErrors:`, collector.consoleErrors.slice(0, 5));
+      if (collector.networkFails.length)
+        console.log(`  networkFails:`, collector.networkFails.slice(0, 5));
+      if (collector.pageErrors.length)
+        console.log(`  pageErrors:`, collector.pageErrors.slice(0, 5));
 
       // Header renders: look for a nav/app shell element.
       const headerPresent = await page
@@ -175,8 +185,14 @@ test.describe('Tenant Admin authenticated pages', () => {
         console.log(`  ${redirected ? 'ROLE_REDIRECT' : 'FAIL'} -> screenshot: ${shot || 'none'}`);
       }
 
-      expect(crash, `uncaught page errors on ${p.path}: ${JSON.stringify(collector.pageErrors.slice(0, 3))}`).toBe(false);
-      expect(hardFail, `4xx/5xx network failures on ${p.path}: ${JSON.stringify(collector.networkFails.slice(0, 5))}`).toBe(false);
+      expect(
+        crash,
+        `uncaught page errors on ${p.path}: ${JSON.stringify(collector.pageErrors.slice(0, 3))}`
+      ).toBe(false);
+      expect(
+        hardFail,
+        `4xx/5xx network failures on ${p.path}: ${JSON.stringify(collector.networkFails.slice(0, 5))}`
+      ).toBe(false);
       expect(headerPresent, `no header/app shell rendered on ${p.path}`).toBe(true);
     });
   }

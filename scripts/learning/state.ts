@@ -169,11 +169,11 @@ export function loadState(options: LoadStateOptions = {}): LearningState {
         `Could not back up corrupt learning state at ${statePath}: ${
           renameError instanceof Error ? renameError.message : String(renameError)
         }. Original load error: ${originalError}`,
-        { cause: renameError },
+        { cause: renameError }
       );
     }
     options.warn?.(
-      `Learning state was corrupt; moved it to ${backupPath} and started a fresh state.`,
+      `Learning state was corrupt; moved it to ${backupPath} and started a fresh state.`
     );
     return createEmptyState(now);
   }

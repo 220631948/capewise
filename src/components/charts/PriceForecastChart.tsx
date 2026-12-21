@@ -38,14 +38,7 @@
  */
 import { useState, useEffect, useMemo } from 'react';
 import React from 'react';
-import { 
-  AreaChart, 
-  Area, 
-  XAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer 
-} from 'recharts';
+import { AreaChart, Area, XAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 interface ForecastPoint {
   year: string;
@@ -59,7 +52,11 @@ interface PriceForecastChartProps {
   className?: string;
 }
 
-export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentValue, growthRate = 0.045, className = '' }) => {
+export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({
+  currentValue,
+  growthRate = 0.045,
+  className = '',
+}) => {
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
 
@@ -74,56 +71,76 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
       list.push({
         year: year.toString(),
         value: Math.round(currentValue * multiplier),
-        type: i <= 0 ? 'historical' : 'projected'
+        type: i <= 0 ? 'historical' : 'projected',
       });
     }
     return list;
   }, [currentValue, growthRate]);
 
-  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
+  if (!isMounted)
+    return (
+      <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>
+    );
 
-  const formatCurrency = (value: number) => 
-    new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value);
+  const formatCurrency = (value: number) =>
+    new Intl.NumberFormat('en-ZA', {
+      style: 'currency',
+      currency: 'ZAR',
+      maximumFractionDigits: 0,
+    }).format(value);
 
   return (
-    <div className={`h-48 w-full min-h-[192px] min-w-0 relative select-none ${className}`} style={{ width: '100%', height: '192px', minHeight: '192px' }}>
-      <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 320, height: 192 }}>
+    <div
+      className={`h-48 w-full min-h-[192px] min-w-0 relative select-none ${className}`}
+      style={{ width: '100%', height: '192px', minHeight: '192px' }}
+    >
+      <ResponsiveContainer
+        width="100%"
+        height="100%"
+        minHeight={1}
+        minWidth={1}
+        initialDimension={{ width: 320, height: 192 }}
+      >
         <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="priceForecastGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.1}/>
-              <stop offset="95%" stopColor="#4f46e5" stopOpacity={0}/>
+              <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.1} />
+              <stop offset="95%" stopColor="#4f46e5" stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-          <XAxis 
-            dataKey="year" 
-            ticks={data.map(d => d.year)}
-            axisLine={false} 
-            tickLine={false} 
+          <XAxis
+            dataKey="year"
+            ticks={data.map((d) => d.year)}
+            axisLine={false}
+            tickLine={false}
             tick={{ fontSize: 10, fill: '#94a3b8' }}
           />
-          <Tooltip 
+          <Tooltip
             content={({ active, payload }) => {
               if (active && payload && payload.length) {
                 const item = payload[0].payload as ForecastPoint;
                 return (
                   <div className="bg-surface-50 border border-surface-200 p-2 shadow-xl rounded-lg text-[10px]">
-                    <p className="font-bold text-surface-900 mb-1">{item.year} {item.type === 'projected' ? '(Est.)' : ''}</p>
-                    <p className="text-primary-600 font-mono font-bold leading-none">{formatCurrency(item.value)}</p>
+                    <p className="font-bold text-surface-900 mb-1">
+                      {item.year} {item.type === 'projected' ? '(Est.)' : ''}
+                    </p>
+                    <p className="text-primary-600 font-mono font-bold leading-none">
+                      {formatCurrency(item.value)}
+                    </p>
                   </div>
                 );
               }
               return null;
             }}
           />
-          <Area 
-            type="monotone" 
-            dataKey="value" 
-            stroke="#4f46e5" 
+          <Area
+            type="monotone"
+            dataKey="value"
+            stroke="#4f46e5"
             strokeWidth={2}
-            fillOpacity={1} 
-            fill="url(#priceForecastGradient)" 
+            fillOpacity={1}
+            fill="url(#priceForecastGradient)"
             isAnimationActive={false}
           />
         </AreaChart>

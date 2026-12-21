@@ -127,22 +127,35 @@ function isHeritageReviewTriggered(input: PermissionsInput): boolean {
 /**
  * Builds recommended next steps based on the assessment outcome.
  */
-function buildNextSteps(input: PermissionsInput, checklist: Partial<SolarPermissionsChecklist>): string[] {
+function buildNextSteps(
+  input: PermissionsInput,
+  checklist: Partial<SolarPermissionsChecklist>
+): string[] {
   const steps: string[] = [];
   if (checklist.ssegApplicationRequired) {
-    steps.push('Submit SSEG application to the City of Cape Town Electricity Generation and Distribution Department.');
+    steps.push(
+      'Submit SSEG application to the City of Cape Town Electricity Generation and Distribution Department.'
+    );
   }
   if (checklist.requiresCityApproval) {
-    steps.push('Obtain City of Cape Town electrical compliance certificate before grid connection.');
+    steps.push(
+      'Obtain City of Cape Town electrical compliance certificate before grid connection.'
+    );
   }
   if (checklist.heritageReviewTriggered) {
-    steps.push('Submit Heritage Western Cape Section 34 notice for structures over 60 years or HPOZ properties.');
+    steps.push(
+      'Submit Heritage Western Cape Section 34 notice for structures over 60 years or HPOZ properties.'
+    );
   }
   if (input.offGrid) {
-    steps.push('Off-grid systems do not require SSEG registration; confirm local fire and building bylaw compliance.');
+    steps.push(
+      'Off-grid systems do not require SSEG registration; confirm local fire and building bylaw compliance.'
+    );
   }
   if (steps.length === 0) {
-    steps.push('Confirm distributor requirements with your electricity supplier before installation.');
+    steps.push(
+      'Confirm distributor requirements with your electricity supplier before installation.'
+    );
   }
   return steps;
 }
@@ -150,7 +163,10 @@ function buildNextSteps(input: PermissionsInput, checklist: Partial<SolarPermiss
 /**
  * Assembles the official references list, all marked PROPOSED_REFERENCE (D-31).
  */
-function buildOfficialReferences(input: PermissionsInput, checklist: Partial<SolarPermissionsChecklist>): SolarPermissionsChecklist['officialReferences'] {
+function buildOfficialReferences(
+  input: PermissionsInput,
+  checklist: Partial<SolarPermissionsChecklist>
+): SolarPermissionsChecklist['officialReferences'] {
   const refs: SolarPermissionsChecklist['officialReferences'] = [COCT_SSEG_GUIDELINES, MPBL_BYLAWS];
   if (checklist.heritageReviewTriggered) {
     refs.push(HERITAGE_WESTERN_CAPE_SECTION_34);
@@ -181,8 +197,8 @@ export function assessPermissions(input: PermissionsInput): SolarPermissionsChec
       ? input.heritageProtectionZone
         ? 'Property is located in a Heritage Protection Overlay Zone (HPOZ).'
         : input.structureAgeYears !== undefined && input.structureAgeYears > 60
-        ? `Structure is ${input.structureAgeYears} years old, exceeding the 60-year Section 34 threshold.`
-        : 'Heritage review trigger conditions met.'
+          ? `Structure is ${input.structureAgeYears} years old, exceeding the 60-year Section 34 threshold.`
+          : 'Heritage review trigger conditions met.'
       : undefined,
     recommendedNextSteps: buildNextSteps(input, {
       ssegApplicationRequired,

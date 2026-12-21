@@ -79,18 +79,28 @@ interface ImportJob {
 const importJobs = new Map<string, ImportJob>();
 
 // Cleanup stale jobs periodically.
-setInterval(() => {
-  const now = Date.now();
-  for (const [jobId, job] of importJobs.entries()) {
-    if (now - job.updatedAt > JOB_TTL_MS) importJobs.delete(jobId);
-  }
-}, 5 * 60 * 1000).unref();
+setInterval(
+  () => {
+    const now = Date.now();
+    for (const [jobId, job] of importJobs.entries()) {
+      if (now - job.updatedAt > JOB_TTL_MS) importJobs.delete(jobId);
+    }
+  },
+  5 * 60 * 1000
+).unref();
 
 const isNullIsland = ([lng, lat]: [number, number]): boolean => lng === 0 && lat === 0;
 
 const isValidLngLat = ([lng, lat]: [number, number]): boolean =>
-  Number.isFinite(lng) && Number.isFinite(lat) && !Number.isNaN(lng) && !Number.isNaN(lat) &&
-  lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90 && !isNullIsland([lng, lat]);
+  Number.isFinite(lng) &&
+  Number.isFinite(lat) &&
+  !Number.isNaN(lng) &&
+  !Number.isNaN(lat) &&
+  lng >= -180 &&
+  lng <= 180 &&
+  lat >= -90 &&
+  lat <= 90 &&
+  !isNullIsland([lng, lat]);
 
 /** Minimal WKT point parser: "POINT (lng lat)" or "POINT(lat lng)" handled as lng-first. */
 const parseWktPoint = (wkt: string): { lng: number; lat: number } | null => {
@@ -123,7 +133,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
   const router = Router();
 
   const csvSchema = z.object({
-    rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))).min(1).max(MAX_ROWS_PER_IMPORT),
+    rows: z
+      .array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])))
+      .min(1)
+      .max(MAX_ROWS_PER_IMPORT),
   });
 
   // POST /api/import/csv — validate rows and persist valid parcels.
@@ -131,7 +144,11 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     const parse = csvSchema.safeParse(req.body ?? {});
     if (!parse.success) {
       return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid import request', details: parse.error.issues },
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid import request',
+          details: parse.error.issues,
+        },
       });
     }
 
@@ -154,19 +171,30 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     importJobs.set(jobId, job);
 
     // ---- Phase 1: validate every row (no Firestore needed) ----
-    const validParcels: Array<{ id: string; geojson: GeoJSON.FeatureCollection; ownerId: string; tenantId: string }> = [];
+    const validParcels: Array<{
+      id: string;
+      geojson: GeoJSON.FeatureCollection;
+      ownerId: string;
+      tenantId: string;
+    }> = [];
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const rowNum = i + 1;
       const objKeys = Object.keys(row);
       if (objKeys.length > MAX_FIELDS_PER_ROW) {
-        job.errorRows.push({ row: rowNum, field: null, reason: `Too many fields (max ${MAX_FIELDS_PER_ROW})` });
+        job.errorRows.push({
+          row: rowNum,
+          field: null,
+          reason: `Too many fields (max ${MAX_FIELDS_PER_ROW})`,
+        });
         job.processedRows++;
         continue;
       }
 
-      const erfNumber = String(row.erfNumber || row.erf_no || row.ERF_NUMBER || row.id || '').trim();
+      const erfNumber = String(
+        row.erfNumber || row.erf_no || row.ERF_NUMBER || row.id || ''
+      ).trim();
       if (!erfNumber) {
         job.errorRows.push({ row: rowNum, field: 'erfNumber', reason: 'Missing erfNumber / id' });
         job.processedRows++;
@@ -179,12 +207,20 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       if (wktRaw && typeof wktRaw === 'string') {
         const pt = parseWktPoint(wktRaw);
         if (!pt) {
-          job.errorRows.push({ row: rowNum, field: 'wkt', reason: 'Invalid WKT point; expected POINT(lng lat)' });
+          job.errorRows.push({
+            row: rowNum,
+            field: 'wkt',
+            reason: 'Invalid WKT point; expected POINT(lng lat)',
+          });
           job.processedRows++;
           continue;
         }
         if (!isValidLngLat([pt.lng, pt.lat])) {
-          job.errorRows.push({ row: rowNum, field: 'wkt', reason: 'Coordinate out of range or null-island [0,0]' });
+          job.errorRows.push({
+            row: rowNum,
+            field: 'wkt',
+            reason: 'Coordinate out of range or null-island [0,0]',
+          });
           job.processedRows++;
           continue;
         }
@@ -204,13 +240,21 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
           });
         }
         if (bad) {
-          job.errorRows.push({ row: rowNum, field: 'geojson', reason: 'Coordinate out of range or null-island [0,0]' });
+          job.errorRows.push({
+            row: rowNum,
+            field: 'geojson',
+            reason: 'Coordinate out of range or null-island [0,0]',
+          });
           job.processedRows++;
           continue;
         }
         geometry = geom;
       } else {
-        job.errorRows.push({ row: rowNum, field: 'geometry', reason: 'Missing wkt or geojson geometry field' });
+        job.errorRows.push({
+          row: rowNum,
+          field: 'geometry',
+          reason: 'Missing wkt or geojson geometry field',
+        });
         job.processedRows++;
         continue;
       }
@@ -218,14 +262,25 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       // Turf validity check via SpatialComputationService.
       const topo = SpatialComputationService.validateGeometry(geometry);
       if (!topo.isValid) {
-        job.errorRows.push({ row: rowNum, field: 'geometry', reason: topo.errorReason || 'Invalid geometry (self-intersecting or malformed)' });
+        job.errorRows.push({
+          row: rowNum,
+          field: 'geometry',
+          reason: topo.errorReason || 'Invalid geometry (self-intersecting or malformed)',
+        });
         job.processedRows++;
         continue;
       }
 
       const props: Record<string, unknown> = {};
       for (const k of objKeys) {
-        if (k === 'wkt' || k === 'geojson' || k === 'geometry' || k === 'geom' || k === 'geometry_wkt') continue;
+        if (
+          k === 'wkt' ||
+          k === 'geojson' ||
+          k === 'geometry' ||
+          k === 'geom' ||
+          k === 'geometry_wkt'
+        )
+          continue;
         props[k] = row[k];
       }
       props.erfNumber = erfNumber;
@@ -266,27 +321,33 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       const layerId = `import-layer-${jobId}`;
       if (validParcels.length > 0) {
         const allFeatures = validParcels.flatMap((p) => p.geojson.features);
-        await db.collection('imported_geojson').doc(layerId).set({
-          id: layerId,
-          ownerId: callerUid,
-          tenantId: callerTenantId || callerUid,
-          title: `CSV import ${new Date().toISOString().slice(0, 10)}`,
-          description: `Imported ${validParcels.length} parcel(s) from CSV`,
-          source: 'csv-import',
-          jobId,
-          featureCount: allFeatures.length,
-          status: 'processed',
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
+        await db
+          .collection('imported_geojson')
+          .doc(layerId)
+          .set({
+            id: layerId,
+            ownerId: callerUid,
+            tenantId: callerTenantId || callerUid,
+            title: `CSV import ${new Date().toISOString().slice(0, 10)}`,
+            description: `Imported ${validParcels.length} parcel(s) from CSV`,
+            source: 'csv-import',
+            jobId,
+            featureCount: allFeatures.length,
+            status: 'processed',
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
 
         const batch = db.batch();
         allFeatures.forEach((f, idx) => {
-          batch.set(db.collection('imported_geojson').doc(layerId).collection('features').doc(`f-${idx}`), {
-            id: `f-${idx}`,
-            feature: f,
-            createdAt: FieldValue.serverTimestamp(),
-          });
+          batch.set(
+            db.collection('imported_geojson').doc(layerId).collection('features').doc(`f-${idx}`),
+            {
+              id: `f-${idx}`,
+              feature: f,
+              createdAt: FieldValue.serverTimestamp(),
+            }
+          );
         });
         await batch.commit();
 
@@ -318,7 +379,9 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     const { jobId } = req.params;
     const job = importJobs.get(Array.isArray(jobId) ? jobId[0] : jobId);
     if (!job) {
-      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+      return res
+        .status(404)
+        .json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
     }
     return res.json({
       jobId,

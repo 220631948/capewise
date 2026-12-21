@@ -80,7 +80,10 @@ function testRepresentativePointExtraction() {
 
   // Direct coordinate pair [lon, lat]
   const ptCoord = extractRepresentativePoint([18.4241, -33.9249]);
-  assert(ptCoord[0] === 18.4241 && ptCoord[1] === -33.9249, 'Extracts coordinate from direct [lon, lat] array');
+  assert(
+    ptCoord[0] === 18.4241 && ptCoord[1] === -33.9249,
+    'Extracts coordinate from direct [lon, lat] array'
+  );
 
   // GeoJSON Polygon (Cape Town City Hall parcel box)
   const polygonFeature: Feature<Polygon> = {
@@ -90,11 +93,11 @@ function testRepresentativePointExtraction() {
       type: 'Polygon',
       coordinates: [
         [
-          [18.4240, -33.9250],
-          [18.4260, -33.9250],
-          [18.4260, -33.9260],
-          [18.4240, -33.9260],
-          [18.4240, -33.9250],
+          [18.424, -33.925],
+          [18.426, -33.925],
+          [18.426, -33.926],
+          [18.424, -33.926],
+          [18.424, -33.925],
         ],
       ],
     },
@@ -102,8 +105,10 @@ function testRepresentativePointExtraction() {
 
   const polyPoint = extractRepresentativePoint(polygonFeature);
   assert(
-    polyPoint[0] >= 18.4240 && polyPoint[0] <= 18.4260 &&
-    polyPoint[1] >= -33.9260 && polyPoint[1] <= -33.9250,
+    polyPoint[0] >= 18.424 &&
+      polyPoint[0] <= 18.426 &&
+      polyPoint[1] >= -33.926 &&
+      polyPoint[1] <= -33.925,
     'Representative point lies within Polygon boundary box'
   );
 
@@ -116,18 +121,21 @@ function testRepresentativePointExtraction() {
       coordinates: [
         [
           [
-            [18.4240, -33.9250],
-            [18.4260, -33.9250],
-            [18.4260, -33.9260],
-            [18.4240, -33.9260],
-            [18.4240, -33.9250],
+            [18.424, -33.925],
+            [18.426, -33.925],
+            [18.426, -33.926],
+            [18.424, -33.926],
+            [18.424, -33.925],
           ],
         ],
       ],
     },
   };
   const multiPoint = extractRepresentativePoint(multiPolyFeature);
-  assert(Number.isFinite(multiPoint[0]) && Number.isFinite(multiPoint[1]), 'Extracts valid point from MultiPolygon');
+  assert(
+    Number.isFinite(multiPoint[0]) && Number.isFinite(multiPoint[1]),
+    'Extracts valid point from MultiPolygon'
+  );
 }
 
 // 2. Search Buffer Circle Generation
@@ -138,7 +146,10 @@ function testBufferCircleGeneration() {
   const circle800 = generateSearchBufferCircle(center, 800);
   assert(circle800.type === 'Feature', 'Returns a GeoJSON Feature');
   assert(circle800.geometry.type === 'Polygon', 'Geometry is a Polygon');
-  assert(circle800.geometry.coordinates[0].length > 20, 'Polygon has smooth circle coordinates ring');
+  assert(
+    circle800.geometry.coordinates[0].length > 20,
+    'Polygon has smooth circle coordinates ring'
+  );
   assert(circle800.properties?.radiusMeters === 800, 'Carries radiusMeters property');
 
   const circle1500 = generateSearchBufferCircle(center, 1500);
@@ -165,7 +176,10 @@ function testDistanceCalculations() {
   const station: [number, number] = [18.4262, -33.9224];
 
   const distMeters = calculateStraightLineDistanceMeters(cityHall, station);
-  assert(distMeters >= 300 && distMeters <= 450, `Calculates accurate distance (~370m, got ${distMeters}m)`);
+  assert(
+    distMeters >= 300 && distMeters <= 450,
+    `Calculates accurate distance (~370m, got ${distMeters}m)`
+  );
 
   // Same point distance is 0
   const zeroDist = calculateStraightLineDistanceMeters(cityHall, cityHall);
@@ -179,17 +193,29 @@ function testCategorySummariesAndNearestIndicators() {
   const center: [number, number] = [18.4241, -33.9249];
 
   // Convert raw fixtures to PlaceRecord array
-  const samplePlaces: PlaceRecord[] = CAPE_TOWN_RECORDED_PLACES.map(p => {
-    const dist = calculateStraightLineDistanceMeters(center, [p.location.longitude, p.location.latitude]);
-    const cat = p.primaryType === 'secondary_school' || p.primaryType === 'school' ? 'education'
-      : p.primaryType === 'hospital' || p.primaryType === 'pharmacy' ? 'healthcare'
-      : p.primaryType === 'train_station' || p.primaryType === 'bus_station' ? 'public_transport'
-      : p.primaryType === 'park' ? 'parks'
-      : p.primaryType === 'supermarket' || p.primaryType === 'shopping_mall' ? 'shopping'
-      : p.primaryType === 'cafe' ? 'food'
-      : p.primaryType === 'city_hall' ? 'government'
-      : p.primaryType === 'gym' ? 'recreation'
-      : 'emergency_services';
+  const samplePlaces: PlaceRecord[] = CAPE_TOWN_RECORDED_PLACES.map((p) => {
+    const dist = calculateStraightLineDistanceMeters(center, [
+      p.location.longitude,
+      p.location.latitude,
+    ]);
+    const cat =
+      p.primaryType === 'secondary_school' || p.primaryType === 'school'
+        ? 'education'
+        : p.primaryType === 'hospital' || p.primaryType === 'pharmacy'
+          ? 'healthcare'
+          : p.primaryType === 'train_station' || p.primaryType === 'bus_station'
+            ? 'public_transport'
+            : p.primaryType === 'park'
+              ? 'parks'
+              : p.primaryType === 'supermarket' || p.primaryType === 'shopping_mall'
+                ? 'shopping'
+                : p.primaryType === 'cafe'
+                  ? 'food'
+                  : p.primaryType === 'city_hall'
+                    ? 'government'
+                    : p.primaryType === 'gym'
+                      ? 'recreation'
+                      : 'emergency_services';
 
     return {
       id: p.id,
@@ -212,18 +238,33 @@ function testCategorySummariesAndNearestIndicators() {
   const summaries = buildCategorySummaries(center, samplePlaces);
   assert(summaries.length === 9, 'Builds summaries for all 9 canonical categories');
 
-  const eduSummary = summaries.find(s => s.category === 'education');
+  const eduSummary = summaries.find((s) => s.category === 'education');
   assert(Boolean(eduSummary && eduSummary.count > 0), 'Education category has places');
   assert(Boolean(eduSummary?.nearestPlace), 'Identifies nearest education place');
-  assert(eduSummary?.nearestStraightLineDistanceMeters !== null, 'Calculates nearest straight-line distance');
+  assert(
+    eduSummary?.nearestStraightLineDistanceMeters !== null,
+    'Calculates nearest straight-line distance'
+  );
 
   // Nearest Category Indicators (v1 has no composite score)
   const indicators = buildNearestCategoryIndicators(summaries);
   assert(indicators.length === 9, 'Returns indicators for all 9 categories');
-  assert((indicators[0] as any).compositeScore === undefined, 'Does NOT contain compositeScore property');
-  assert((indicators[0] as any).walkabilityScore === undefined, 'Does NOT contain walkabilityScore property');
-  assert(indicators.every(i => i.routeDistanceMeters === null), 'Every indicator has routeDistanceMeters: null');
-  assert(indicators.every(i => i.routeUnavailableReason === 'routes_api_unconfigured'), 'Every indicator has routeUnavailableReason');
+  assert(
+    (indicators[0] as any).compositeScore === undefined,
+    'Does NOT contain compositeScore property'
+  );
+  assert(
+    (indicators[0] as any).walkabilityScore === undefined,
+    'Does NOT contain walkabilityScore property'
+  );
+  assert(
+    indicators.every((i) => i.routeDistanceMeters === null),
+    'Every indicator has routeDistanceMeters: null'
+  );
+  assert(
+    indicators.every((i) => i.routeUnavailableReason === 'routes_api_unconfigured'),
+    'Every indicator has routeUnavailableReason'
+  );
 }
 
 // 5. Route Semantics Enforcement
@@ -235,8 +276,14 @@ function testRouteSemanticsEnforcement() {
 
   assert(profile.parcelId === 'ERF_9999', 'Carries correct parcelId');
   assert(profile.radiusMeters === 1500, 'Carries radiusMeters 1500');
-  assert(profile.nearestIndicators.every(ind => ind.routeDistanceMeters === null), 'Strictly null route distance across all indicators');
-  assert(profile.categories.every(cat => cat.routeDistanceMeters === null), 'Strictly null route distance across all category summaries');
+  assert(
+    profile.nearestIndicators.every((ind) => ind.routeDistanceMeters === null),
+    'Strictly null route distance across all indicators'
+  );
+  assert(
+    profile.categories.every((cat) => cat.routeDistanceMeters === null),
+    'Strictly null route distance across all category summaries'
+  );
 }
 
 // 6. MapLibre GeoJSON Point FeatureCollection Generation
@@ -264,7 +311,10 @@ function testMapLibreGeoJsonGeneration() {
   assert(geoJson.features[0].geometry.type === 'Point', 'Geometry is a Point');
   assert(geoJson.features[0].geometry.coordinates[0] === 18.4284, 'Coordinates are [lon, lat]');
   assert(geoJson.features[0].properties.category === 'healthcare', 'Properties include category');
-  assert(geoJson.features[0].properties.routeDistanceMeters === null, 'Properties maintain routeDistanceMeters: null');
+  assert(
+    geoJson.features[0].properties.routeDistanceMeters === null,
+    'Properties maintain routeDistanceMeters: null'
+  );
 }
 
 // 7. Structured Evidence Emission
@@ -277,7 +327,7 @@ function testEvidenceEmission() {
     name: 'Test Academy',
     category: 'education',
     primaryType: 'school',
-    location: [18.4245, -33.9250],
+    location: [18.4245, -33.925],
     straightLineDistanceMeters: 80,
     routeDistanceMeters: null,
     routeDurationMinutes: null,
@@ -286,15 +336,24 @@ function testEvidenceEmission() {
     fetchedAt: new Date().toISOString(),
   };
 
-  const profile = calculateNeighborhoodProfile('ERF_TEST', center, 1500, [samplePlace], 'google-places');
+  const profile = calculateNeighborhoodProfile(
+    'ERF_TEST',
+    center,
+    1500,
+    [samplePlace],
+    'google-places'
+  );
 
-  assert(profile.evidence.length >= 2, 'Emits at least Tier-0 distance and provider amenity evidence');
+  assert(
+    profile.evidence.length >= 2,
+    'Emits at least Tier-0 distance and provider amenity evidence'
+  );
 
-  const straightLineEvidence = profile.evidence.find(e => e.id.includes('ev-straightline'));
+  const straightLineEvidence = profile.evidence.find((e) => e.id.includes('ev-straightline'));
   assert(straightLineEvidence?.tier === 0, 'Straight-line calculation is Tier-0 evidence');
   assert(straightLineEvidence?.source === 'computed-turf', 'Straight-line source is computed-turf');
 
-  const amenityEvidence = profile.evidence.find(e => e.id.includes('ev-amenity-education'));
+  const amenityEvidence = profile.evidence.find((e) => e.id.includes('ev-amenity-education'));
   assert(amenityEvidence?.tier === 'provider', "Google Places amenity is tier: 'provider'");
   assert(amenityEvidence?.source === 'google-places', 'Amenity source is google-places');
   assert(Boolean(amenityEvidence?.claim.includes('Test Academy')), 'Claim mentions Test Academy');

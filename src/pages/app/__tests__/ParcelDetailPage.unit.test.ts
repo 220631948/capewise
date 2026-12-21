@@ -30,7 +30,7 @@ function parseParcelId(parcelId: string | undefined): {
   error: string | null;
 } {
   if (!parcelId) {
-    return { isCctOrWcgp: false, objectId: null, error: "No parcel identifier provided." };
+    return { isCctOrWcgp: false, objectId: null, error: 'No parcel identifier provided.' };
   }
 
   const isCct = parcelId.startsWith('cct-');
@@ -60,7 +60,7 @@ async function simulateFetchParcelData(
         return {
           parcelData: null,
           isLoading: false,
-          error: "The requested parcel record could not be found in the live cadastre registry.",
+          error: 'The requested parcel record could not be found in the live cadastre registry.',
         };
       }
       return { parcelData: null, isLoading: false, error: null };
@@ -71,7 +71,8 @@ async function simulateFetchParcelData(
       return {
         parcelData: null,
         isLoading: false,
-        error: "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.",
+        error:
+          'Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.',
       };
     }
     return { parcelData: null, isLoading: false, error: null };
@@ -102,10 +103,14 @@ function handleCompareToggle(
 
 function riskBandColor(band: string) {
   switch (band) {
-    case 'Low': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'Moderate': return 'bg-amber-50 text-amber-700 border-amber-200';
-    case 'High': return 'bg-rose-50 text-rose-700 border-rose-200';
-    default: return 'bg-surface-50 text-surface-700 border-surface-200';
+    case 'Low':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    case 'Moderate':
+      return 'bg-amber-50 text-amber-700 border-amber-200';
+    case 'High':
+      return 'bg-rose-50 text-rose-700 border-rose-200';
+    default:
+      return 'bg-surface-50 text-surface-700 border-surface-200';
   }
 }
 
@@ -144,7 +149,7 @@ async function runTests() {
     const emptyParsed = parseParcelId(undefined);
     assert.strictEqual(emptyParsed.isCctOrWcgp, false);
     assert.strictEqual(emptyParsed.objectId, null);
-    assert.strictEqual(emptyParsed.error, "No parcel identifier provided.");
+    assert.strictEqual(emptyParsed.error, 'No parcel identifier provided.');
 
     console.log('PASS: Parcel ID parameter parsing & prefix normalization');
   }
@@ -172,7 +177,7 @@ async function runTests() {
     assert.strictEqual(notFoundResult.isLoading, false);
     assert.strictEqual(
       notFoundResult.error,
-      "The requested parcel record could not be found in the live cadastre registry."
+      'The requested parcel record could not be found in the live cadastre registry.'
     );
 
     // Case 2c: Network connection failure
@@ -183,7 +188,7 @@ async function runTests() {
     assert.strictEqual(errorResult.isLoading, false);
     assert.strictEqual(
       errorResult.error,
-      "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
+      'Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.'
     );
 
     console.log('PASS: Live cadastre data fetching & error handling');
@@ -215,14 +220,16 @@ async function runTests() {
       allotmentArea: 'Cape Town',
     };
     const officialRollValueNull = recordMissingValue.properties.OFFICIAL_VALUE ?? undefined;
-    const valuationNull = recordMissingValue ? calculatePropertyValuation(
-      recordMissingValue.properties.SHAPE_Area,
-      recordMissingValue.zoning,
-      recordMissingValue.allotmentArea,
-      undefined,
-      officialRollValueNull,
-      undefined
-    ) : null;
+    const valuationNull = recordMissingValue
+      ? calculatePropertyValuation(
+          recordMissingValue.properties.SHAPE_Area,
+          recordMissingValue.zoning,
+          recordMissingValue.allotmentArea,
+          undefined,
+          officialRollValueNull,
+          undefined
+        )
+      : null;
 
     assert.ok(valuationNull !== null);
     assert.strictEqual(
@@ -232,7 +239,9 @@ async function runTests() {
     );
     assert.strictEqual(valuationNull.valuationMethod, 'Estimated value not available');
 
-    console.log('PASS: P0 TRUST valuation invariant (missing roll value yields null estimatedValue)');
+    console.log(
+      'PASS: P0 TRUST valuation invariant (missing roll value yields null estimatedValue)'
+    );
   }
 
   // Test 4: Compare State Toggle Interaction
@@ -288,7 +297,10 @@ async function runTests() {
     assert.strictEqual(riskBandColor('Low'), 'bg-emerald-50 text-emerald-700 border-emerald-200');
     assert.strictEqual(riskBandColor('Moderate'), 'bg-amber-50 text-amber-700 border-amber-200');
     assert.strictEqual(riskBandColor('High'), 'bg-rose-50 text-rose-700 border-rose-200');
-    assert.strictEqual(riskBandColor('Unknown'), 'bg-surface-50 text-surface-700 border-surface-200');
+    assert.strictEqual(
+      riskBandColor('Unknown'),
+      'bg-surface-50 text-surface-700 border-surface-200'
+    );
 
     console.log('PASS: Risk band color styling utility mapping');
   }

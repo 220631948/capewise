@@ -61,9 +61,7 @@
       "parcelCount": 1,
       "classifiedCount": 0,
       "excludedCount": 1,
-      "exclusionReasons": [
-        "zoning does not permit additional dwelling"
-      ],
+      "exclusionReasons": ["zoning does not permit additional dwelling"],
       "classifiedPct": 0,
       "sufficientEvidence": false,
       "shareWithAdditionalDwelling": null,
@@ -99,9 +97,7 @@
       "parcelCount": 1,
       "classifiedCount": 0,
       "excludedCount": 1,
-      "exclusionReasons": [
-        "zoning does not permit additional dwelling"
-      ],
+      "exclusionReasons": ["zoning does not permit additional dwelling"],
       "classifiedPct": 0,
       "sufficientEvidence": false,
       "shareWithAdditionalDwelling": null,
@@ -120,9 +116,7 @@
       "parcelCount": 1,
       "classifiedCount": 0,
       "excludedCount": 1,
-      "exclusionReasons": [
-        "zoning does not permit additional dwelling"
-      ],
+      "exclusionReasons": ["zoning does not permit additional dwelling"],
       "classifiedPct": 0,
       "sufficientEvidence": false,
       "shareWithAdditionalDwelling": null,

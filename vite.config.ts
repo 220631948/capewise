@@ -73,12 +73,12 @@
  *   - 2026-09-08 HMR stability: added comprehensive ignored glob list to server.watch to prevent non-source file changes (worktrees, artifacts, logs, .mcp.json) from triggering Vite full page reloads.
  *   - 2026-09-05 PERF TRACK: removed the @deck.gl/* branch from the vendor-geo
  *     condition; deck.gl is no longer a dependency (see package.json).
-  *   - 2026-09-14 Task-2 perf: wrapped manualChunks in codeSplitting.groups
-  *     with a priority-10 `/\/@turf\//` pin so shared turf leaves
-  *     (helpers/meta/clone/projection, imported by mapbox-gl-draw's
-  *     create_midpoint) stay in vendor-turf. Rolldown otherwise absorbs them
-  *     into vendor-draw, forcing an eager modulepreload of the deferred draw
-  *     chunk on /app/map. All other ids route through manualChunks unchanged.
+ *   - 2026-09-14 Task-2 perf: wrapped manualChunks in codeSplitting.groups
+ *     with a priority-10 `/\/@turf\//` pin so shared turf leaves
+ *     (helpers/meta/clone/projection, imported by mapbox-gl-draw's
+ *     create_midpoint) stay in vendor-turf. Rolldown otherwise absorbs them
+ *     into vendor-draw, forcing an eager modulepreload of the deferred draw
+ *     chunk on /app/map. All other ids route through manualChunks unchanged.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -87,10 +87,10 @@
  *   - Vite 6 uses rollupOptions.output.manualChunks (function form); the
  *     `advancedChunks` object form is Rolldown/Vite-7 era, not applicable here.
  *     Do not migrate without a Vite major bump.
-  *   - 2026-09-14 Task-2 correction: repo is on Vite 8 (Rolldown core), where
-  *     manualChunks(fn) is sugar for codeSplitting.groups[{name: fn}]; the
-  *     Task-2 pin above uses codeSplitting.groups directly with priority.
-  *     Keep the pin when touching chunk rules (see CHANGE NOTES).
+ *   - 2026-09-14 Task-2 correction: repo is on Vite 8 (Rolldown core), where
+ *     manualChunks(fn) is sugar for codeSplitting.groups[{name: fn}]; the
+ *     Task-2 pin above uses codeSplitting.groups directly with priority.
+ *     Keep the pin when touching chunk rules (see CHANGE NOTES).
  *   - Animation standard: `motion/react` is canonical; `framer-motion` is
  *     legacy-preserved. Never remove either package (PERF TRACK preserve rule).
  *   - Do not add raw hex/surface colors here; the design token source of truth
@@ -101,7 +101,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
@@ -121,17 +121,11 @@ function manualChunks(id: string): string | undefined {
     return 'vendor-react';
   }
   // ── Drawing tools (vendor-draw) ────────────────────────────────────────────
-  if (
-    id.includes('/mapbox-gl-draw') ||
-    id.includes('/mapbox__mapbox-gl-draw/')
-  ) {
+  if (id.includes('/mapbox-gl-draw') || id.includes('/mapbox__mapbox-gl-draw/')) {
     return 'vendor-draw';
   }
   // ── Modular Turf Geospatial (vendor-turf) ───────────────────────────────────
-  if (
-    id.includes('/@turf/') ||
-    id.includes('/turf/')
-  ) {
+  if (id.includes('/@turf/') || id.includes('/turf/')) {
     return 'vendor-turf';
   }
   // ── Map rendering & Geospatial (vendor-gis) ────────────────────────────────
@@ -145,24 +139,15 @@ function manualChunks(id: string): string | undefined {
     return 'vendor-gis';
   }
   // ── D3 scales & color interpolation (vendor-d3) ─────────────────────────────
-  if (
-    id.includes('/d3/') ||
-    id.includes('/d3-')
-  ) {
+  if (id.includes('/d3/') || id.includes('/d3-')) {
     return 'vendor-d3';
   }
   // ── Firebase client SDK ────────────────────────────────────────────────────
-  if (
-    id.includes('/firebase/') ||
-    id.includes('/@firebase/')
-  ) {
+  if (id.includes('/firebase/') || id.includes('/@firebase/')) {
     return 'vendor-firebase';
   }
   // ── Algolia search ─────────────────────────────────────────────────────────
-  if (
-    id.includes('/algoliasearch/') ||
-    id.includes('/react-instantsearch/')
-  ) {
+  if (id.includes('/algoliasearch/') || id.includes('/react-instantsearch/')) {
     return 'vendor-algolia';
   }
   // ── UI primitives & icons (Radix, Lucide, styling, motion) ────────────────
@@ -178,22 +163,19 @@ function manualChunks(id: string): string | undefined {
     return 'vendor-ui';
   }
   // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
-  if (
-    id.includes('/pdf-lib/') ||
-    id.includes('pdf-lib')
-  ) {
+  if (id.includes('/pdf-lib/') || id.includes('pdf-lib')) {
     return 'vendor-pdf';
   }
   return undefined;
 }
 
-export default defineConfig(({mode}) => {
+export default defineConfig(({ mode }) => {
   // Landing page specific MapLibre optimizations
   const isLandingBuild = mode === 'development' || !process.env.VITE_BUILDING_APP;
-  
+
   // Load environment variables
   const env = loadEnv(mode, '.', '');
-  
+
   // Base configuration
   return {
     base: '/',
@@ -224,19 +206,27 @@ export default defineConfig(({mode}) => {
         },
       },
     },
-    define: {
-    },
+    define: {},
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, './src'),
       },
     },
-    server: { 
+    server: {
       // clientPort must follow the Express host port (server.ts:319 = Number(process.env.PORT) || 3000),
       // otherwise running `PORT=3005 npx tsx server.ts` leaves the HMR client dialling a dead 3000.
-      hmr: process.env.DISABLE_HMR === 'true' ? false : { overlay: false, clientPort: process.env.CLIENT_PORT ? parseInt(process.env.CLIENT_PORT, 10) : (Number(process.env.PORT) || 3000), timeout: 120000 }, 
-      watch: { 
-        usePolling: true, 
+      hmr:
+        process.env.DISABLE_HMR === 'true'
+          ? false
+          : {
+              overlay: false,
+              clientPort: process.env.CLIENT_PORT
+                ? parseInt(process.env.CLIENT_PORT, 10)
+                : Number(process.env.PORT) || 3000,
+              timeout: 120000,
+            },
+      watch: {
+        usePolling: true,
         interval: 1000,
         ignored: [
           '**/.git/**',
@@ -260,7 +250,12 @@ export default defineConfig(({mode}) => {
         ],
       },
       proxy: {
-        '/api/cct-cadastre': { target: 'https://citymaps.capetown.gov.za', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/cct-cadastre/, '') }, '/api': {
+        '/api/cct-cadastre': {
+          target: 'https://citymaps.capetown.gov.za',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api\/cct-cadastre/, ''),
+        },
+        '/api': {
           target: 'http://localhost:3000',
           changeOrigin: true,
           secure: false,

@@ -58,7 +58,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- projectMaskGeoJson holds a user project's mask geometry, preserved verbatim from MapPage */
 import { useState } from 'react';
 import type { MapSessionSeed } from './useMapSessionBinding';
-import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from '@/components/map/TimeSeriesSliderHUD';
+import type {
+  TimeSeriesTargetMode,
+  TimeSeriesFilterStrategy,
+} from '@/components/map/TimeSeriesSliderHUD';
 
 export const INITIAL_VIEW_STATE = {
   longitude: 18.4241, // City of Cape Town center (City Bowl / Table Bay)
@@ -85,24 +88,38 @@ export function useMapViewportState(initialSession: MapSessionSeed) {
   const [historicalYear, setHistoricalYear] = useState<number | null>(null);
   const [isTimeSeriesOpen, setIsTimeSeriesOpen] = useState(false);
   const [timeSeriesMode, setTimeSeriesMode] = useState<TimeSeriesTargetMode>('all');
-  const [timeSeriesFilterStrategy, setTimeSeriesFilterStrategy] = useState<TimeSeriesFilterStrategy>('exact');
+  const [timeSeriesFilterStrategy, setTimeSeriesFilterStrategy] =
+    useState<TimeSeriesFilterStrategy>('exact');
   const [layerPanelOpen, setLayerPanelOpen] = useState(false);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
   return {
-    viewState, setViewState,
-    viewportBBox, setViewportBBox,
-    mapTheme, setMapTheme,
-    layerOpacities, setLayerOpacities,
-    showHillshade, setShowHillshade,
-    projectMaskGeoJson, setProjectMaskGeoJson,
-    historicalYear, setHistoricalYear,
-    isTimeSeriesOpen, setIsTimeSeriesOpen,
-    timeSeriesMode, setTimeSeriesMode,
-    timeSeriesFilterStrategy, setTimeSeriesFilterStrategy,
-    layerPanelOpen, setLayerPanelOpen,
-    selectedLayerId, setSelectedLayerId,
-    filterPanelOpen, setFilterPanelOpen,
+    viewState,
+    setViewState,
+    viewportBBox,
+    setViewportBBox,
+    mapTheme,
+    setMapTheme,
+    layerOpacities,
+    setLayerOpacities,
+    showHillshade,
+    setShowHillshade,
+    projectMaskGeoJson,
+    setProjectMaskGeoJson,
+    historicalYear,
+    setHistoricalYear,
+    isTimeSeriesOpen,
+    setIsTimeSeriesOpen,
+    timeSeriesMode,
+    setTimeSeriesMode,
+    timeSeriesFilterStrategy,
+    setTimeSeriesFilterStrategy,
+    layerPanelOpen,
+    setLayerPanelOpen,
+    selectedLayerId,
+    setSelectedLayerId,
+    filterPanelOpen,
+    setFilterPanelOpen,
   };
 }

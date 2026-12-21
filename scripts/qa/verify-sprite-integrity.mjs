@@ -108,7 +108,9 @@ function verifyAtlas(dir, failures, notes) {
 
   const names = Object.keys(icons);
   if (names.length === 0) {
-    failures.push(`${label}: sprite.json is an empty object — every icon reference resolves to nothing`);
+    failures.push(
+      `${label}: sprite.json is an empty object — every icon reference resolves to nothing`
+    );
     return null;
   }
 
@@ -125,12 +127,16 @@ function verifyAtlas(dir, failures, notes) {
   }
 
   if (existsSync(atxJsonPath) !== existsSync(atxPngPath)) {
-    failures.push(`${label}: the @2x pair is incomplete (json=${existsSync(atxJsonPath)} png=${existsSync(atxPngPath)})`);
+    failures.push(
+      `${label}: the @2x pair is incomplete (json=${existsSync(atxJsonPath)} png=${existsSync(atxPngPath)})`
+    );
   }
   if (existsSync(atxPngPath)) {
     const atx = pngDimensions(atxPngPath);
     if (!atx || atx.width <= 1 || atx.height <= 1) {
-      failures.push(`${label}: sprite@2x.png is a ${atx ? `${atx.width}x${atx.height}` : 'unreadable'} placeholder`);
+      failures.push(
+        `${label}: sprite@2x.png is a ${atx ? `${atx.width}x${atx.height}` : 'unreadable'} placeholder`
+      );
     }
   }
 
@@ -154,7 +160,9 @@ function verifyAtlas(dir, failures, notes) {
     );
   }
 
-  console.log(`ATLAS ${label} icons=${names.length} atlas=${atlas.width}x${atlas.height} @2x=${existsSync(atxPngPath)}`);
+  console.log(
+    `ATLAS ${label} icons=${names.length} atlas=${atlas.width}x${atlas.height} @2x=${existsSync(atxPngPath)}`
+  );
   return icons;
 }
 
@@ -164,8 +172,12 @@ function main() {
 
   if (!existsSync(SPRITES_ROOT)) {
     console.log('SUMMARY atlases=0 failures=0 skipped=1');
-    console.log('SKIP no public/assets/sprites directory — nothing is self-hosted, so nothing to verify.');
-    console.log('This is not a pass for localization: it means the app depends on a remote sprite.');
+    console.log(
+      'SKIP no public/assets/sprites directory — nothing is self-hosted, so nothing to verify.'
+    );
+    console.log(
+      'This is not a pass for localization: it means the app depends on a remote sprite.'
+    );
     return 0;
   }
 
@@ -197,7 +209,9 @@ function main() {
     `SUMMARY atlases=${dirs.length} referenced_icons=${referenced.length} failures=${failures.length} notes=${notes.length}`
   );
   if (failures.length > 0) return 1;
-  console.log('PASS — every self-hosted sprite is a populated atlas whose icons fit its own bitmap.');
+  console.log(
+    'PASS — every self-hosted sprite is a populated atlas whose icons fit its own bitmap.'
+  );
   return 0;
 }
 

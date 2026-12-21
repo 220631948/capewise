@@ -123,7 +123,9 @@ describe('VQ-007 static sweep - no new raw error detail in response bodies', () 
           /res\.(status\([^)]*\)\.)?json\(\s*\{/.test(line) ||
           /res\.json\(\s*\{/.test(line) ||
           // multi-line object literal opened a few lines above
-          lines.slice(Math.max(0, i - 4), i).some((l) => /res\.(status\([^)]*\)\.)?json\(\s*\{/.test(l));
+          lines
+            .slice(Math.max(0, i - 4), i)
+            .some((l) => /res\.(status\([^)]*\)\.)?json\(\s*\{/.test(l));
         if (!isResponse) continue;
 
         const context = lines.slice(Math.max(0, i - 12), i + 12).join('\n');

@@ -47,9 +47,9 @@
  *   - Do not revert polling to 5x50ms; must cover 6s claims polling
  * ============================================================
  */
-import { 
-  setDoc as fsSetDoc, 
-  addDoc as fsAddDoc, 
+import {
+  setDoc as fsSetDoc,
+  addDoc as fsAddDoc,
   updateDoc as fsUpdateDoc,
   deleteDoc as fsDeleteDoc,
   getDoc as fsGetDoc,
@@ -58,7 +58,7 @@ import {
   CollectionReference,
   WithFieldValue,
   SetOptions,
-  UpdateData
+  UpdateData,
 } from 'firebase/firestore';
 /* eslint-enable no-restricted-imports */
 import { sanitizeForFirestore } from './firestoreUtils';
@@ -92,7 +92,7 @@ export interface FirestoreErrorInfo {
       providerId?: string | null;
       email?: string | null;
     }[];
-  }
+  };
 }
 
 export function getEffectiveUser(): any {
@@ -110,16 +110,24 @@ export async function waitForAuthToBeReady(timeoutMs = 7000) {
   const start = Date.now();
   let attempts = 0;
   while (!getEffectiveUser() && attempts < 58 && Date.now() - start < timeoutMs) {
-    await new Promise(resolve => setTimeout(resolve, 120));
+    await new Promise((resolve) => setTimeout(resolve, 120));
     attempts++;
   }
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+) {
   const errMsg = error instanceof Error ? error.message : String(error);
   const currentUser = getEffectiveUser();
 
-  if (errMsg.includes('Unauthenticated') || errMsg.includes('unauthenticated') || errMsg.includes('auth/')) {
+  if (
+    errMsg.includes('Unauthenticated') ||
+    errMsg.includes('unauthenticated') ||
+    errMsg.includes('auth/')
+  ) {
     try {
       currentUser?.getIdToken?.(true).catch(() => {
         // Token background fetch error ignored
@@ -128,10 +136,12 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
       // Synchronous getIdToken execution error ignored
     }
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('auth-required', { detail: { operationType, path, error: errMsg } }));
+      window.dispatchEvent(
+        new CustomEvent('auth-required', { detail: { operationType, path, error: errMsg } })
+      );
     }
   }
-  
+
   // Try to parse out cached custom claims and token generation time if available
   let claims: Record<string, any> = {};
   let tokenAgeMs: number | null = null;
@@ -140,8 +150,11 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     if (st) {
       tokenAgeMs = Date.now() - parseInt(st, 10);
     }
-    claims = readCachedClaimsForUid(localStorage.getItem('capewise_cached_claims'), currentUser?.uid);
-  } catch(e) {
+    claims = readCachedClaimsForUid(
+      localStorage.getItem('capewise_cached_claims'),
+      currentUser?.uid
+    );
+  } catch (e) {
     // Ignore parse errors from localStorage silently
   }
 
@@ -155,13 +168,14 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
       tenantId: (currentUser as any)?.tenantId,
       claims,
       tokenAgeMs,
-      providerInfo: currentUser?.providerData?.map((provider: any) => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
+      providerInfo:
+        currentUser?.providerData?.map((provider: any) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
     },
     operationType,
-    path
+    path,
   };
 
   // Update global diagnostic hook state
@@ -171,7 +185,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
       operationType,
       status: 'permission-denied',
       error: errMsg,
-      timestamp: new Date().toLocaleTimeString()
+      timestamp: new Date().toLocaleTimeString(),
     };
   }
 
@@ -181,13 +195,15 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 
 // Emulator/local-dev gate mirroring src/lib/firebase.ts's emulator-connect condition.
 const IS_DEV_EMULATOR_MODE =
-  Boolean(import.meta.env) &&
-  import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
+  Boolean(import.meta.env) && import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
 
 // S2-005 (2026-10-18 QA): the claims cache is identity-bound. Claims written for one uid
 // must never authorize reads attributed to another account (a stale tenant_admin cache
 // leaked across sign-out previously). Empty object = no usable cache for this identity.
-function readCachedClaimsForUid(claimsStr: string | null, uid?: string | null): Record<string, any> {
+function readCachedClaimsForUid(
+  claimsStr: string | null,
+  uid?: string | null
+): Record<string, any> {
   if (!claimsStr || !uid) return {};
   try {
     const parsed = JSON.parse(claimsStr);
@@ -217,16 +233,18 @@ function checkIsSuperAdmin(user: any): boolean {
     effectiveUser.uid
   );
 
-  const isSuperClaim = effectiveUser.superadmin === true || 
-                       effectiveUser.role === 'super_admin' || 
-                       effectiveUser.role === 'superadmin' ||
-                       claims.role === 'super_admin' ||
-                       claims.role === 'superadmin' ||
-                       claims.superadmin === true ||
-                       claims.isSuperAdmin === true;
+  const isSuperClaim =
+    effectiveUser.superadmin === true ||
+    effectiveUser.role === 'super_admin' ||
+    effectiveUser.role === 'superadmin' ||
+    claims.role === 'super_admin' ||
+    claims.role === 'superadmin' ||
+    claims.superadmin === true ||
+    claims.isSuperAdmin === true;
   // S2-001: email-derived super-admin is an emulator/local-dev convenience only;
   // against live backends, custom claims are the only authority (AGENTS.md §6).
-  const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(effectiveUser.email) || isAdminEmail(claims.email));
+  const emailIsAdmin =
+    IS_DEV_EMULATOR_MODE && (isAdminEmail(effectiveUser.email) || isAdminEmail(claims.email));
   return isSuperClaim || emailIsAdmin;
 }
 
@@ -238,13 +256,15 @@ export const setDoc = async <T extends import('firebase/firestore').DocumentData
   await waitForAuthToBeReady();
   const currentUser = getEffectiveUser();
   const tenantId = getEffectiveTenantId(currentUser);
-  
+
   if (!currentUser) {
     throw new Error(`[SafeFirestore] Unauthenticated. Blocked write to ${reference.path}`);
   }
 
   const sanitizedData = sanitizeForFirestore(data);
-  console.log(`[safeFirestore] setDoc write start on path: "${reference.path}" | User UID: "${currentUser?.uid}" | Tenant ID Claim: "${tenantId || 'none'}"`);
+  console.log(
+    `[safeFirestore] setDoc write start on path: "${reference.path}" | User UID: "${currentUser?.uid}" | Tenant ID Claim: "${tenantId || 'none'}"`
+  );
   try {
     let result;
     if (options) {
@@ -259,7 +279,7 @@ export const setDoc = async <T extends import('firebase/firestore').DocumentData
         operationType: OperationType.WRITE,
         status: 'success',
         error: null,
-        timestamp: new Date().toLocaleTimeString()
+        timestamp: new Date().toLocaleTimeString(),
       };
     }
 
@@ -282,17 +302,19 @@ export const addDoc = async <T extends import('firebase/firestore').DocumentData
   }
 
   const sanitizedData = sanitizeForFirestore(data);
-  console.log(`[safeFirestore] addDoc write start on path: "${reference.path}" | User UID: "${currentUser?.uid}" | Tenant ID Claim: "${tenantId || 'none'}"`);
+  console.log(
+    `[safeFirestore] addDoc write start on path: "${reference.path}" | User UID: "${currentUser?.uid}" | Tenant ID Claim: "${tenantId || 'none'}"`
+  );
   try {
     const result = await fsAddDoc(reference, sanitizedData as any);
-    
+
     if (typeof window !== 'undefined') {
       (window as any).lastFirestoreOp = {
         path: reference.path,
         operationType: OperationType.CREATE,
         status: 'success',
         error: null,
-        timestamp: new Date().toLocaleTimeString()
+        timestamp: new Date().toLocaleTimeString(),
       };
     }
 
@@ -315,7 +337,9 @@ export const updateDoc = async <T extends import('firebase/firestore').DocumentD
   }
 
   const sanitizedData = sanitizeForFirestore(data);
-  console.log(`[safeFirestore] updateDoc write start on path: "${reference.path}" | User UID: "${currentUser?.uid}" | Tenant ID Claim: "${tenantId || 'none'}"`);
+  console.log(
+    `[safeFirestore] updateDoc write start on path: "${reference.path}" | User UID: "${currentUser?.uid}" | Tenant ID Claim: "${tenantId || 'none'}"`
+  );
   try {
     const result = await fsUpdateDoc(reference, sanitizedData);
 
@@ -325,7 +349,7 @@ export const updateDoc = async <T extends import('firebase/firestore').DocumentD
         operationType: OperationType.UPDATE,
         status: 'success',
         error: null,
-        timestamp: new Date().toLocaleTimeString()
+        timestamp: new Date().toLocaleTimeString(),
       };
     }
 
@@ -335,7 +359,7 @@ export const updateDoc = async <T extends import('firebase/firestore').DocumentD
   }
 };
 
-const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
+const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
 async function withExponentialBackoff<T>(
   operation: () => Promise<T>,
@@ -348,13 +372,14 @@ async function withExponentialBackoff<T>(
       return await operation();
     } catch (error: any) {
       const errMsg = error?.message || String(error);
-      const isTransient = errMsg.includes('offline') || 
-                          errMsg.includes('Could not reach') || 
-                          errMsg.includes('unavailable') ||
-                          errMsg.includes('Unauthenticated') ||
-                          errMsg.includes('unauthenticated') ||
-                          errMsg.includes('permission-denied') ||
-                          errMsg.includes('permission');
+      const isTransient =
+        errMsg.includes('offline') ||
+        errMsg.includes('Could not reach') ||
+        errMsg.includes('unavailable') ||
+        errMsg.includes('Unauthenticated') ||
+        errMsg.includes('unauthenticated') ||
+        errMsg.includes('permission-denied') ||
+        errMsg.includes('permission');
 
       if (!isTransient || retries >= maxRetries) {
         throw error;
@@ -367,9 +392,7 @@ async function withExponentialBackoff<T>(
   }
 }
 
-export const deleteDoc = async (
-  reference: DocumentReference<any>
-): Promise<void> => {
+export const deleteDoc = async (reference: DocumentReference<any>): Promise<void> => {
   await waitForAuthToBeReady();
   const currentUser = getEffectiveUser();
 
@@ -417,4 +440,3 @@ export const getDocs = async <T extends import('firebase/firestore').DocumentDat
     handleFirestoreError(error, OperationType.GET, 'query');
   }
 };
-

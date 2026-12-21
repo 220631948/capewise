@@ -59,10 +59,23 @@ import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/lib/firebase';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { collection, getDocs } from 'firebase/firestore';
-import { Search, Play, Building, Mail, RefreshCw, AlertTriangle, ShieldCheck, CheckCircle2, ShieldAlert } from 'lucide-react';
+import {
+  Search,
+  Play,
+  Building,
+  Mail,
+  RefreshCw,
+  AlertTriangle,
+  ShieldCheck,
+  CheckCircle2,
+  ShieldAlert,
+} from 'lucide-react';
 import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
-import { UserAuthSqlMismatchPanel, MismatchReportResponse } from '@/components/admin/UserAuthSqlMismatchPanel';
+import {
+  UserAuthSqlMismatchPanel,
+  MismatchReportResponse,
+} from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useToast } from '@/components/ui/useToast';
 import { Skeleton } from '@/components/ui/Skeleton';
 
@@ -90,12 +103,12 @@ export const SuperAdminUsersPage: React.FC = () => {
     try {
       // 1. Fetch Firestore user profiles
       const snap = await getDocs(collection(db, 'user_profiles'));
-      const items = snap.docs.map(doc => ({
+      const items = snap.docs.map((doc) => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data(),
       }));
       // Deduplicate by ID
-      const uniqueItems = Array.from(new Map(items.map(item => [item.id, item])).values());
+      const uniqueItems = Array.from(new Map(items.map((item) => [item.id, item])).values());
       setUsers(uniqueItems);
 
       // 2. Fetch diagnostic mismatch report
@@ -105,7 +118,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         setMismatchReport(reportData);
       }
     } catch (err: any) {
-      console.warn("Failed to fetch user directory or diagnostics:", err);
+      console.warn('Failed to fetch user directory or diagnostics:', err);
     } finally {
       setLoading(false);
     }
@@ -118,7 +131,7 @@ export const SuperAdminUsersPage: React.FC = () => {
       const res = await fetchWithAuthRetry('/api/admin/sync-user-roles', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetUid })
+        body: JSON.stringify({ targetUid }),
       });
 
       const data = await res.json();
@@ -128,9 +141,9 @@ export const SuperAdminUsersPage: React.FC = () => {
       await fetchUsersAndDiagnostics();
     } catch (err: any) {
       toast({
-        title: "Role Sync Error",
+        title: 'Role Sync Error',
         description: err.message,
-        variant: "destructive"
+        variant: 'destructive',
       });
     } finally {
       setSyncingUid(null);
@@ -144,19 +157,21 @@ export const SuperAdminUsersPage: React.FC = () => {
       const res = await fetchWithAuthRetry('/api/admin/sync-user-roles', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify({}),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to sync all user roles');
 
-      setSyncMessage(data.message || 'Successfully synchronized all user roles across Auth, SQL, and Firestore.');
+      setSyncMessage(
+        data.message || 'Successfully synchronized all user roles across Auth, SQL, and Firestore.'
+      );
       await fetchUsersAndDiagnostics();
     } catch (err: any) {
       toast({
-        title: "Sync Error",
+        title: 'Sync Error',
         description: err.message,
-        variant: "destructive"
+        variant: 'destructive',
       });
     } finally {
       setSyncingAll(false);
@@ -166,9 +181,9 @@ export const SuperAdminUsersPage: React.FC = () => {
   const startImpersonating = async (targetUid: string, targetEmail: string) => {
     if (isImpersonating) {
       toast({
-        title: "Impersonation Blocked",
-        description: "You are already impersonating a user. Stop current impersonation first.",
-        variant: "warning"
+        title: 'Impersonation Blocked',
+        description: 'You are already impersonating a user. Stop current impersonation first.',
+        variant: 'warning',
       });
       return;
     }
@@ -178,9 +193,9 @@ export const SuperAdminUsersPage: React.FC = () => {
       navigate('/app/tenant-dashboard');
     } catch (err: any) {
       toast({
-        title: "Impersonation Error",
+        title: 'Impersonation Error',
         description: `Could not impersonate ${targetEmail}: ${err.message}`,
-        variant: "destructive"
+        variant: 'destructive',
       });
     } finally {
       setImpingUid(null);
@@ -193,11 +208,12 @@ export const SuperAdminUsersPage: React.FC = () => {
     }
   }, [isAuthReady]);
 
-  const filteredUsers = users.filter(u => 
-    u.fullName?.toLowerCase().includes(search.toLowerCase()) ||
-    u.email?.toLowerCase().includes(search.toLowerCase()) ||
-    u.role?.toLowerCase().includes(search.toLowerCase()) ||
-    u.tenantName?.toLowerCase().includes(search.toLowerCase())
+  const filteredUsers = users.filter(
+    (u) =>
+      u.fullName?.toLowerCase().includes(search.toLowerCase()) ||
+      u.email?.toLowerCase().includes(search.toLowerCase()) ||
+      u.role?.toLowerCase().includes(search.toLowerCase()) ||
+      u.tenantName?.toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -211,7 +227,7 @@ export const SuperAdminUsersPage: React.FC = () => {
             Global directories, role delegations, and administrative session impersonation portals.
           </p>
         </div>
-        
+
         <div className="flex items-center gap-2">
           <button
             onClick={handleSyncAllUserRoles}
@@ -220,7 +236,10 @@ export const SuperAdminUsersPage: React.FC = () => {
             title="Sync all roles between Firebase Auth, SQL database, and Firestore"
             aria-label="Sync All Roles: reconcile Firebase Auth, SQL database, and Firestore"
           >
-            <ShieldCheck className={`w-4 h-4 ${syncingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <ShieldCheck
+              className={`w-4 h-4 ${syncingAll ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
             <span>{syncingAll ? 'Syncing All Roles...' : 'Sync All Roles'}</span>
           </button>
 
@@ -231,7 +250,10 @@ export const SuperAdminUsersPage: React.FC = () => {
             title="Sync Profiles: reload users and diagnostics"
             aria-label="Sync Profiles: reload users and diagnostics"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
             <span>Sync Profiles</span>
           </button>
         </div>
@@ -243,13 +265,20 @@ export const SuperAdminUsersPage: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{syncMessage}</span>
           </div>
-          <button onClick={() => setSyncMessage(null)} className="text-xs text-emerald-600 hover:underline">Dismiss</button>
+          <button
+            onClick={() => setSyncMessage(null)}
+            className="text-xs text-emerald-600 hover:underline"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
       {/* Control Panel */}
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 focus-within:border-emerald-500 shadow-xs transition-all">
-        <label htmlFor="admin-users-search-input" className="sr-only">Filter platform users by name, email, tenant, or role</label>
+        <label htmlFor="admin-users-search-input" className="sr-only">
+          Filter platform users by name, email, tenant, or role
+        </label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
           id="admin-users-search-input"
@@ -257,7 +286,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           type="text"
           placeholder="Filter platform users by name, email, tenant, or role..."
           value={search}
-          onChange={e => setSearch(e.target.value)}
+          onChange={(e) => setSearch(e.target.value)}
           aria-label="Filter platform users by name, email, tenant, or role"
           className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
@@ -273,19 +302,32 @@ export const SuperAdminUsersPage: React.FC = () => {
           aria-label="Platform users directory, scrollable"
         >
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
-            <caption className="sr-only">Platform users with organization, role integrity status and administrative actions.</caption>
+            <caption className="sr-only">
+              Platform users with organization, role integrity status and administrative actions.
+            </caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
-                <th scope="col" className="py-3 px-4">User Details</th>
-                <th scope="col" className="py-3 px-4">Organization / Tenant</th>
-                <th scope="col" className="py-3 px-4">Role & Identity Integrity</th>
-                <th scope="col" className="py-3 px-4 text-right">Administrative Actions</th>
+                <th scope="col" className="py-3 px-4">
+                  User Details
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Organization / Tenant
+                </th>
+                <th scope="col" className="py-3 px-4">
+                  Role & Identity Integrity
+                </th>
+                <th scope="col" className="py-3 px-4 text-right">
+                  Administrative Actions
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {loading ? (
                 Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={`loading-skeleton-${i}`} className="border-b border-surface-100 dark:border-surface-900">
+                  <tr
+                    key={`loading-skeleton-${i}`}
+                    className="border-b border-surface-100 dark:border-surface-900"
+                  >
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-2.5">
                         <Skeleton className="w-8 h-8 rounded-full shrink-0" />
@@ -324,18 +366,30 @@ export const SuperAdminUsersPage: React.FC = () => {
               ) : (
                 filteredUsers.map((user, index) => {
                   const isSelf = user.id === profile?.uid;
-                  const isImpEligible = user.role === 'tenant_admin' || user.role === 'admin' || user.role === 'super_admin';
+                  const isImpEligible =
+                    user.role === 'tenant_admin' ||
+                    user.role === 'admin' ||
+                    user.role === 'super_admin';
 
                   // Cross-reference with mismatch report & Auth users
-                  const authUserMatch = mismatchReport?.authUsers?.find(a => 
-                    a.uid === user.id || (a.email && user.email && a.email.toLowerCase() === user.email.toLowerCase())
+                  const authUserMatch = mismatchReport?.authUsers?.find(
+                    (a) =>
+                      a.uid === user.id ||
+                      (a.email && user.email && a.email.toLowerCase() === user.email.toLowerCase())
                   );
-                  const sqlUserMatch = mismatchReport?.sqlUsers?.find(s => 
-                    s.uid === user.id || (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase())
+                  const sqlUserMatch = mismatchReport?.sqlUsers?.find(
+                    (s) =>
+                      s.uid === user.id ||
+                      (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase())
                   );
-                  const specificMismatches = mismatchReport?.mismatches?.filter(m => 
-                    m.targetUidOrId === user.id || (m.email && user.email && m.email.toLowerCase() === user.email.toLowerCase())
-                  ) || [];
+                  const specificMismatches =
+                    mismatchReport?.mismatches?.filter(
+                      (m) =>
+                        m.targetUidOrId === user.id ||
+                        (m.email &&
+                          user.email &&
+                          m.email.toLowerCase() === user.email.toLowerCase())
+                    ) || [];
 
                   const authRole = authUserMatch?.role;
                   const firestoreRole = user.role;
@@ -343,24 +397,27 @@ export const SuperAdminUsersPage: React.FC = () => {
                   const missingInAuth = !authUserMatch;
                   const roleMismatch = authRole && firestoreRole && authRole !== firestoreRole;
 
-                  const hasInconsistency = roleMismatch || missingInSql || missingInAuth || specificMismatches.length > 0;
+                  const hasInconsistency =
+                    roleMismatch || missingInSql || missingInAuth || specificMismatches.length > 0;
 
                   return (
-                    <tr 
-                      key={`${user.id || user.uid || 'user'}-${index}`} 
+                    <tr
+                      key={`${user.id || user.uid || 'user'}-${index}`}
                       className={`transition-colors ${
-                        hasInconsistency 
-                          ? 'bg-amber-500/5 dark:bg-amber-500/10 hover:bg-amber-500/10 border-l-4 border-l-amber-500' 
+                        hasInconsistency
+                          ? 'bg-amber-500/5 dark:bg-amber-500/10 hover:bg-amber-500/10 border-l-4 border-l-amber-500'
                           : 'hover:bg-surface-50 dark:hover:bg-surface-900/10'
                       }`}
                     >
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-2.5">
-                          <div className={`w-8 h-8 rounded-full border flex items-center justify-center font-bold shrink-0 uppercase text-xs ${
-                            hasInconsistency
-                              ? 'bg-amber-100 dark:bg-amber-900/40 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300'
-                              : 'bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-400'
-                          }`}>
+                          <div
+                            className={`w-8 h-8 rounded-full border flex items-center justify-center font-bold shrink-0 uppercase text-xs ${
+                              hasInconsistency
+                                ? 'bg-amber-100 dark:bg-amber-900/40 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300'
+                                : 'bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-400'
+                            }`}
+                          >
                             {user.fullName?.charAt(0) || user.email?.charAt(0) || 'U'}
                           </div>
                           <div className="flex flex-col min-w-0">
@@ -382,20 +439,25 @@ export const SuperAdminUsersPage: React.FC = () => {
                       <td className="py-4 px-4 text-surface-700 dark:text-surface-300">
                         <div className="flex items-center gap-1.5">
                           <Building className="w-3.5 h-3.5 text-surface-400 dark:text-surface-600 shrink-0" />
-                          <span className="font-medium text-xs truncate max-w-[200px]" title={user.tenantName || user.tenantId}>
+                          <span
+                            className="font-medium text-xs truncate max-w-[200px]"
+                            title={user.tenantName || user.tenantId}
+                          >
                             {user.tenantName || user.tenantId || 'Standalone Workspace'}
                           </span>
                         </div>
                       </td>
                       <td className="py-4 px-4">
                         <div className="flex flex-col gap-1 items-start">
-                          <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
-                            user.role === 'super_admin'
-                              ? "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-100 dark:border-rose-500/20"
-                              : user.role === 'tenant_admin'
-                              ? "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-500/20"
-                              : "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-100 dark:border-cyan-500/20"
-                          }`}>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
+                              user.role === 'super_admin'
+                                ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-100 dark:border-rose-500/20'
+                                : user.role === 'tenant_admin'
+                                  ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-500/20'
+                                  : 'bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-100 dark:border-cyan-500/20'
+                            }`}
+                          >
                             {user.role?.toUpperCase()}
                           </span>
 
@@ -443,13 +505,18 @@ export const SuperAdminUsersPage: React.FC = () => {
                             title={`Sync roles for ${user.email}: reconcile Auth custom claims, SQL users, and Firestore`}
                             aria-label={`Sync roles for ${user.email}`}
                           >
-                            <ShieldCheck className={`w-3 h-3 ${syncingUid === user.id ? 'animate-spin' : ''}`} aria-hidden="true" />
+                            <ShieldCheck
+                              className={`w-3 h-3 ${syncingUid === user.id ? 'animate-spin' : ''}`}
+                              aria-hidden="true"
+                            />
                             <span>{syncingUid === user.id ? 'Syncing...' : 'Sync Roles'}</span>
                           </button>
 
                           {/* Impersonate Button */}
                           {isSelf ? (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600 font-mono">Self</span>
+                            <span className="text-[10px] text-surface-400 dark:text-surface-600 font-mono">
+                              Self
+                            </span>
                           ) : isImpEligible ? (
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
@@ -462,7 +529,10 @@ export const SuperAdminUsersPage: React.FC = () => {
                               <span>{impingUid === user.id ? 'Loading...' : 'Impersonate'}</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600" title="SuperAdmins can impersonate Tenant Admins cleanly">
+                            <span
+                              className="text-[10px] text-surface-400 dark:text-surface-600"
+                              title="SuperAdmins can impersonate Tenant Admins cleanly"
+                            >
                               Restricted
                             </span>
                           )}

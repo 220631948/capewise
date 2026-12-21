@@ -53,11 +53,11 @@ async function runDetailedJourney() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 }
+    viewport: { width: 1280, height: 800 },
   });
 
   const page = await context.newPage();
@@ -78,7 +78,7 @@ async function runDetailedJourney() {
       email: 'analyst@capewise.co.za',
       displayName: 'QA Principal Analyst',
       photoURL: null,
-      emailVerified: true
+      emailVerified: true,
     };
     const mockProfile = {
       uid: 'user_qa_suite_01',
@@ -88,7 +88,7 @@ async function runDetailedJourney() {
       tenantId: 'tenant_capewise_default',
       organizationName: 'CapeWise GIS Analytics',
       activeTenantId: 'tenant_capewise_default',
-      permissions: ['*']
+      permissions: ['*'],
     };
     localStorage.setItem('capewise_mock_user', JSON.stringify(mockUser));
     localStorage.setItem('capewise_mock_profile', JSON.stringify(mockProfile));
@@ -97,7 +97,10 @@ async function runDetailedJourney() {
 
   // 1. Navigate to /app/map
   console.log('Step 1: Loading /app/map...');
-  await page.goto('http://localhost:3000/app/map', { waitUntil: 'domcontentloaded', timeout: 20000 });
+  await page.goto('http://localhost:3000/app/map', {
+    waitUntil: 'domcontentloaded',
+    timeout: 20000,
+  });
   await page.waitForTimeout(2000);
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'journey_01_map_loaded.png') });
   console.log('  📸 Captured journey_01_map_loaded.png');
@@ -111,7 +114,9 @@ async function runDetailedJourney() {
 
   // 3. Type Address Query
   console.log('Step 3: Searching for "5 Retreat Road"...');
-  const searchInput = await page.$('input[placeholder*="Search"], input[role="combobox"], input[type="text"]');
+  const searchInput = await page.$(
+    'input[placeholder*="Search"], input[role="combobox"], input[type="text"]'
+  );
   if (searchInput) {
     await searchInput.fill('5 Retreat Road');
     await page.waitForTimeout(1000);
@@ -126,7 +131,10 @@ async function runDetailedJourney() {
 
   // Directly inspect parcel route to ensure detail drawer tabs are verified
   console.log('Step 5: Opening parcel detail route (/app/parcel/wcgp-1029)...');
-  await page.goto('http://localhost:3000/app/parcel/wcgp-1029', { waitUntil: 'domcontentloaded', timeout: 20000 });
+  await page.goto('http://localhost:3000/app/parcel/wcgp-1029', {
+    waitUntil: 'domcontentloaded',
+    timeout: 20000,
+  });
   await page.waitForTimeout(2000);
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'journey_04_parcel_summary.png') });
   console.log('  📸 Captured journey_04_parcel_summary.png');
@@ -144,12 +152,17 @@ async function runDetailedJourney() {
       // tab click ignore
     }
   }
-  await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'journey_05_drawer_tabs_verified.png') });
+  await page.screenshot({
+    path: path.join(SCREENSHOTS_DIR, 'journey_05_drawer_tabs_verified.png'),
+  });
   console.log('  📸 Captured journey_05_drawer_tabs_verified.png');
 
   // 7. Return to /app/map and verify clean unmounted state
   console.log('Step 7: Returning to /app/map and verifying state...');
-  await page.goto('http://localhost:3000/app/map', { waitUntil: 'domcontentloaded', timeout: 20000 });
+  await page.goto('http://localhost:3000/app/map', {
+    waitUntil: 'domcontentloaded',
+    timeout: 20000,
+  });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'journey_06_final_map_verified.png') });
   console.log('  📸 Captured journey_06_final_map_verified.png');

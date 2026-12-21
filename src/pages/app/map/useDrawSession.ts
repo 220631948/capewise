@@ -67,26 +67,45 @@ export function useDrawSession() {
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showCollaborationPanel, setShowCollaborationPanel] = useState(false);
   // Right-click context menu & notification states
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lng: number; lat: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    lng: number;
+    lat: number;
+  } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isMeasuringMode, setIsMeasuringMode] = useState(false);
   const [intersectionError, setIntersectionError] = useState<string | null>(null);
   const [lassoFeedback, setLassoFeedback] = useState<string | null>(null);
 
   return {
-    drawMode, setDrawMode,
-    drawToolsActivated, setDrawToolsActivated,
-    selectedDrawingId, setSelectedDrawingId,
-    mousePos, setMousePos,
-    showStyleEditor, setShowStyleEditor,
-    showAnnotationEditor, setShowAnnotationEditor,
-    showExportDialog, setShowExportDialog,
-    showCollaborationPanel, setShowCollaborationPanel,
-    contextMenu, setContextMenu,
-    toastMsg, setToastMsg,
-    isMeasuringMode, setIsMeasuringMode,
-    intersectionError, setIntersectionError,
-    lassoFeedback, setLassoFeedback,
-    drawEpoch, setDrawEpoch,
+    drawMode,
+    setDrawMode,
+    drawToolsActivated,
+    setDrawToolsActivated,
+    selectedDrawingId,
+    setSelectedDrawingId,
+    mousePos,
+    setMousePos,
+    showStyleEditor,
+    setShowStyleEditor,
+    showAnnotationEditor,
+    setShowAnnotationEditor,
+    showExportDialog,
+    setShowExportDialog,
+    showCollaborationPanel,
+    setShowCollaborationPanel,
+    contextMenu,
+    setContextMenu,
+    toastMsg,
+    setToastMsg,
+    isMeasuringMode,
+    setIsMeasuringMode,
+    intersectionError,
+    setIntersectionError,
+    lassoFeedback,
+    setLassoFeedback,
+    drawEpoch,
+    setDrawEpoch,
   };
 }

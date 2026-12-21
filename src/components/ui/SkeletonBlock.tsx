@@ -47,18 +47,18 @@ interface SkeletonBlockProps {
   lines?: number;
 }
 
-export const SkeletonBlock = ({ 
-  className, 
-  width, 
-  height, 
+export const SkeletonBlock = ({
+  className,
+  width,
+  height,
   rounded = 'md',
-  lines = 0
+  lines = 0,
 }: SkeletonBlockProps) => {
   const prefersReducedMotion = useReducedMotion();
-  
+
   const baseClasses = cn(
-    "bg-surface-200 dark:bg-surface-800", 
-    !prefersReducedMotion && "animate-pulse",
+    'bg-surface-200 dark:bg-surface-800',
+    !prefersReducedMotion && 'animate-pulse',
     {
       'rounded-sm': rounded === 'sm',
       'rounded-md': rounded === 'md',
@@ -74,9 +74,9 @@ export const SkeletonBlock = ({
     return (
       <div className="flex flex-col gap-2 w-full">
         {Array.from({ length: lines }).map((_, i) => (
-          <div 
-            key={i} 
-            className={cn(baseClasses, "h-4", i === lines - 1 ? "w-2/3" : "w-full")}
+          <div
+            key={i}
+            className={cn(baseClasses, 'h-4', i === lines - 1 ? 'w-2/3' : 'w-full')}
             style={style}
           />
         ))}
@@ -84,10 +84,5 @@ export const SkeletonBlock = ({
     );
   }
 
-  return (
-    <div
-      className={baseClasses}
-      style={style}
-    />
-  );
+  return <div className={baseClasses} style={style} />;
 };

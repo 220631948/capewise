@@ -45,10 +45,7 @@ import {
   type PqIntegrityStatus,
   scrubSectionalTitleFeed,
 } from '@/types/sectionalTitle';
-import {
-  SectionalTitleStore,
-  sectionalTitleStore,
-} from '@/services/property/SectionalTitleStore';
+import { SectionalTitleStore, sectionalTitleStore } from '@/services/property/SectionalTitleStore';
 
 export const SCHEME_NUMBER_REGEX = /^SS\s+[0-9]{1,6}\/[0-9]{4}$/;
 
@@ -74,7 +71,9 @@ export class SectionalTitleIngestService {
   private assertSameTenant(schemeId: string, tenantId: string, what: string): string {
     const owningTenant = this.store.getOwningTenantId(schemeId);
     if (owningTenant && owningTenant !== tenantId) {
-      const err = new Error(`TENANT_MISMATCH: ${what} is already owned by tenant "${owningTenant}"`);
+      const err = new Error(
+        `TENANT_MISMATCH: ${what} is already owned by tenant "${owningTenant}"`
+      );
       (err as any).code = 'TENANT_MISMATCH';
       throw err;
     }
@@ -93,7 +92,8 @@ export class SectionalTitleIngestService {
       throw err;
     }
 
-    const { schemeNumber, parentErfId, idempotencyKey, provenance, dataPayload, tenantId } = payload;
+    const { schemeNumber, parentErfId, idempotencyKey, provenance, dataPayload, tenantId } =
+      payload;
     const { scheme: schemeData, sections: sectionsData } = dataPayload;
 
     // Guard: ingestion always runs under a real tenant context. A missing
@@ -128,10 +128,10 @@ export class SectionalTitleIngestService {
     const isDraft = schemeData?.status === 'DRAFT';
 
     // Bounded PQ tolerance window: [0.9990, 1.0010]
-    if (!isDraft && (pqSum < 0.9990 || pqSum > 1.0010)) {
+    if (!isDraft && (pqSum < 0.999 || pqSum > 1.001)) {
       const err = new Error(
         `PQ_SUM_INTEGRITY_VIOLATION: Scheme ${schemeNumber} sections sum to PQ ${pqSum.toFixed(4)}, ` +
-        `outside statutory tolerance window [0.9990, 1.0010] per Section 32 of Sectional Titles Act 95 of 1986`
+          `outside statutory tolerance window [0.9990, 1.0010] per Section 32 of Sectional Titles Act 95 of 1986`
       );
       (err as any).code = 'PQ_SUM_INTEGRITY_VIOLATION';
       (err as any).pqSum = pqSum;
@@ -141,7 +141,7 @@ export class SectionalTitleIngestService {
     let pqIntegrityStatus: PqIntegrityStatus = 'BALANCED';
     const warnings: string[] = [];
 
-    if (Math.abs(pqSum - 1.0000) > 0.00005) {
+    if (Math.abs(pqSum - 1.0) > 0.00005) {
       pqIntegrityStatus = 'PQ_ROUNDING_DISCREPANCY';
       warnings.push(
         `Scheme ${schemeNumber} PQ sum ${pqSum.toFixed(4)} deviates from unity within allowable Deeds Office rounding band [0.9990, 1.0010].`
@@ -184,11 +184,7 @@ export class SectionalTitleIngestService {
     if (!schemeId) {
       const collidingErfId = this.store.getSchemeIdByParentErf(parentErfId);
       if (collidingErfId) {
-        schemeId = this.assertSameTenant(
-          collidingErfId,
-          tenantId,
-          `parent erf "${parentErfId}"`
-        );
+        schemeId = this.assertSameTenant(collidingErfId, tenantId, `parent erf "${parentErfId}"`);
       }
     }
 

@@ -128,7 +128,8 @@ export class SectionalTitleStore {
         doorNumber: `Unit ${100 + i}`,
         floorAreaM2: i === totalSections ? 120.0 : 85.0,
         participationQuota: pq,
-        floorLevel: i <= 10 ? 'Ground Floor' : i <= 25 ? '1st Floor' : i <= 38 ? '2nd Floor' : 'Penthouse',
+        floorLevel:
+          i <= 10 ? 'Ground Floor' : i <= 25 ? '1st Floor' : i <= 38 ? '2nd Floor' : 'Penthouse',
         useType: 'residential',
         valuationZar: i === totalSections ? 4500000 : 3200000,
         municipalValuationZar: i === totalSections ? 4500000 : 3200000,
@@ -243,7 +244,8 @@ export class SectionalTitleStore {
         doorNumber: `Unit ${100 + i}`,
         floorAreaM2: i === totalSections ? 120.0 : 85.0,
         participationQuota: pq,
-        floorLevel: i <= 10 ? 'Ground Floor' : i <= 25 ? '1st Floor' : i <= 38 ? '2nd Floor' : 'Penthouse',
+        floorLevel:
+          i <= 10 ? 'Ground Floor' : i <= 25 ? '1st Floor' : i <= 38 ? '2nd Floor' : 'Penthouse',
         useType: 'residential',
         valuationZar: i === totalSections ? 4500000 : 3200000,
         municipalValuationZar: i === totalSections ? 4500000 : 3200000,
@@ -297,7 +299,10 @@ export class SectionalTitleStore {
     );
   }
 
-  public getSchemeByParentErf(parentErfId: string, tenantId?: string): SectionalSchemeRecord | null {
+  public getSchemeByParentErf(
+    parentErfId: string,
+    tenantId?: string
+  ): SectionalSchemeRecord | null {
     if (!parentErfId || !tenantId) return null;
     const id = this.resolveSchemeIdByErf(parentErfId, tenantId.trim());
     if (!id) return null;
@@ -338,7 +343,7 @@ export class SectionalTitleStore {
    */
   public getOwningTenantId(id: string): string | null {
     const scheme = this.schemesById.get(id.trim());
-    return scheme ? (scheme.tenantId || null) : null;
+    return scheme ? scheme.tenantId || null : null;
   }
 
   public upsertScheme(scheme: SectionalSchemeRecord, idempotencyKey?: string): void {

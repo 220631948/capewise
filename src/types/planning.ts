@@ -67,7 +67,8 @@ import { Evidence } from './evidence-model';
 // 1. AI-Assisted Development Application Pre-Screening (Feature 1)
 // ---------------------------------------------------------------------------
 
-export type ScreeningStatus = 'clear' | 'review_required' | 'constraint_identified' | 'insufficient_data';
+export type ScreeningStatus =
+  'clear' | 'review_required' | 'constraint_identified' | 'insufficient_data';
 
 export interface DevelopmentProposalInput {
   proposedLandUse: string; // e.g., 'Residential Multi-Unit', 'Commercial Office', 'Mixed Use'
@@ -85,7 +86,13 @@ export interface StatutoryRuleEvaluation {
   ruleId: string;
   ruleName: string;
   ruleVersion: string;
-  category: 'zoning_envelope' | 'parking' | 'heritage' | 'environmental' | 'infrastructure_access' | 'servitude';
+  category:
+    | 'zoning_envelope'
+    | 'parking'
+    | 'heritage'
+    | 'environmental'
+    | 'infrastructure_access'
+    | 'servitude';
   status: ScreeningStatus;
   thresholdValue: string | number;
   proposedValue: string | number;
@@ -113,15 +120,16 @@ export interface ScreeningAssessment {
 // 2. Automated Urban-Growth & Settlement-Change Detection (Feature 2)
 // ---------------------------------------------------------------------------
 
-export type ChangeCategory = 
-  | 'new_structure' 
-  | 'increased_density' 
-  | 'settlement_expansion' 
-  | 'land_clearing' 
-  | 'infrastructure_corridor' 
+export type ChangeCategory =
+  | 'new_structure'
+  | 'increased_density'
+  | 'settlement_expansion'
+  | 'land_clearing'
+  | 'infrastructure_corridor'
   | 'uncertain_artefact';
 
-export type VerificationStatus = 'unverified' | 'confirmed_by_planner' | 'false_positive' | 'flagged_for_fieldwork';
+export type VerificationStatus =
+  'unverified' | 'confirmed_by_planner' | 'false_positive' | 'flagged_for_fieldwork';
 
 export interface UrbanChangeObservation {
   id: string;
@@ -208,18 +216,18 @@ export interface FifteenMinuteCityProfile {
 
 export interface HousingSuitabilityWeights {
   publicLandFeasibility: number; // 0 to 10
-  parcelExtent: number;          // 0 to 10
-  zoningCompatibility: number;  // 0 to 10
-  transportProximity: number;   // 0 to 10
+  parcelExtent: number; // 0 to 10
+  zoningCompatibility: number; // 0 to 10
+  transportProximity: number; // 0 to 10
   socialInfrastructure: number; // 0 to 10
   environmentalSlopeSafety: number; // 0 to 10
-  climateRiskBuffer: number;    // 0 to 10
+  climateRiskBuffer: number; // 0 to 10
   spatialTransformationIndex: number; // 0 to 10
 }
 
 export interface CriteriaBreakdown {
   criterion: keyof HousingSuitabilityWeights;
-  rawScore: number;       // 0 to 100
+  rawScore: number; // 0 to 100
   weight: number;
   weightedScore: number;
   contributionNote: string;
@@ -259,12 +267,12 @@ export interface HousingSuitabilityScenario {
 // ---------------------------------------------------------------------------
 
 export interface UtilityDemandCoefficients {
-  potableWaterLpdPerCapita: number;     // e.g. 150 litres/person/day
-  sanitationFlowLpdPerCapita: number;   // e.g. 120 litres/person/day
-  electricityPeakKvaPerUnit: number;    // e.g. 3.5 kVA/household
+  potableWaterLpdPerCapita: number; // e.g. 150 litres/person/day
+  sanitationFlowLpdPerCapita: number; // e.g. 120 litres/person/day
+  electricityPeakKvaPerUnit: number; // e.g. 3.5 kVA/household
   solidWasteKgPerWeekPerHousehold: number; // e.g. 15 kg/week
-  schoolSeatsPer100Households: number;  // e.g. 45 children/100 households
-  clinicVisitsPerCapitaAnnual: number;  // e.g. 2.8 visits/person/year
+  schoolSeatsPer100Households: number; // e.g. 45 children/100 households
+  clinicVisitsPerCapitaAnnual: number; // e.g. 2.8 visits/person/year
 }
 
 export interface InfrastructureScenarioInput {
@@ -288,7 +296,12 @@ export interface InfrastructureDemandMetrics {
   requiredSchoolClassrooms: number;
   requiredPrimaryHealthCareHoursWeekly: number;
   bottlenecksIdentified: Array<{
-    network: 'water_reticulation' | 'bulk_sewer' | 'electrical_substation' | 'road_capacity' | 'social_amenity';
+    network:
+      | 'water_reticulation'
+      | 'bulk_sewer'
+      | 'electrical_substation'
+      | 'road_capacity'
+      | 'social_amenity';
     severity: 'low' | 'moderate' | 'critical';
     description: string;
     suggestedCapitalProject: string;
@@ -315,13 +328,13 @@ export interface InfrastructureScenarioResult {
 // 6. Flood, Fire & Climate-Resilience Planning (Feature 6)
 // ---------------------------------------------------------------------------
 
-export type ClimateHazardType = 
-  | 'pluvial_flood' 
-  | 'riverine_flood' 
-  | 'coastal_storm_surge' 
-  | 'wildland_fire_wui' 
-  | 'urban_heat_island' 
-  | 'drought_water_stress' 
+export type ClimateHazardType =
+  | 'pluvial_flood'
+  | 'riverine_flood'
+  | 'coastal_storm_surge'
+  | 'wildland_fire_wui'
+  | 'urban_heat_island'
+  | 'drought_water_stress'
   | 'slope_instability';
 
 export interface HazardRiskFactor {
@@ -371,7 +384,7 @@ export interface ServiceHotspotCluster {
   requestCount30Days: number;
   requestCount90Days: number;
   trendVelocityPct: number; // e.g. +45% increase
-  recurrenceScore: number;  // 0 to 100
+  recurrenceScore: number; // 0 to 100
   maintenancePriority: 'Normal' | 'Elevated' | 'Urgent' | 'Emergency Priority';
   anonymisedDescription: string;
   evidenceRef: string;
@@ -440,7 +453,8 @@ export type CivicFeedbackCategory =
   | 'community_facility_need'
   | 'informal_public_pathway';
 
-export type ModerationState = 'pending_review' | 'published' | 'hidden_inappropriate' | 'actioned_by_council';
+export type ModerationState =
+  'pending_review' | 'published' | 'hidden_inappropriate' | 'actioned_by_council';
 
 export interface ParticipatorySubmission {
   id: string;
@@ -467,7 +481,8 @@ export interface ObservatoryMetric {
   id: string;
   indicatorKey: string;
   title: string;
-  category: 'demographics' | 'housing' | 'infrastructure' | 'climate' | 'mobility' | 'service_delivery';
+  category:
+    'demographics' | 'housing' | 'infrastructure' | 'climate' | 'mobility' | 'service_delivery';
   currentValue: number;
   unit: string;
   historicalTrendPct: number;
@@ -480,7 +495,11 @@ export interface ObservatoryMetric {
 
 export interface AutomatedPlanningReport {
   id: string;
-  reportType: 'parcel_pre_feasibility' | 'suburb_resilience_audit' | 'housing_suitability_brief' | 'district_infrastructure_scan';
+  reportType:
+    | 'parcel_pre_feasibility'
+    | 'suburb_resilience_audit'
+    | 'housing_suitability_brief'
+    | 'district_infrastructure_scan';
   title: string;
   targetGeography: string;
   generatedByUserId: string;
@@ -491,7 +510,12 @@ export interface AutomatedPlanningReport {
   spatialFindings: string[];
   statutoryRuleSummary: string;
   mitigationMatrix: Array<{ item: string; priority: string; action: string }>;
-  evidenceCitations: Array<{ sourceName: string; custodian: string; date: string; license: string }>;
+  evidenceCitations: Array<{
+    sourceName: string;
+    custodian: string;
+    date: string;
+    license: string;
+  }>;
   status: 'ready' | 'generating' | 'failed';
   downloadPdfUrl?: string;
 }
@@ -500,23 +524,23 @@ export interface AutomatedPlanningReport {
 // Bounded Planning Agent & Background Job Models
 // ---------------------------------------------------------------------------
 
-export type PlanningJobType = 
-  | 'run_development_prescreen' 
-  | 'detect_urban_growth' 
-  | 'compute_15min_isochrones' 
-  | 'evaluate_housing_mcda' 
-  | 'simulate_infrastructure_demand' 
-  | 'assess_climate_resilience' 
-  | 'aggregate_service_hotspots' 
+export type PlanningJobType =
+  | 'run_development_prescreen'
+  | 'detect_urban_growth'
+  | 'compute_15min_isochrones'
+  | 'evaluate_housing_mcda'
+  | 'simulate_infrastructure_demand'
+  | 'assess_climate_resilience'
+  | 'aggregate_service_hotspots'
   | 'generate_planning_report';
 
-export type PlanningJobStatus = 
-  | 'queued' 
-  | 'running' 
-  | 'validating' 
-  | 'completed' 
-  | 'completed_with_warnings' 
-  | 'failed' 
+export type PlanningJobStatus =
+  | 'queued'
+  | 'running'
+  | 'validating'
+  | 'completed'
+  | 'completed_with_warnings'
+  | 'failed'
   | 'cancelled';
 
 export interface PlanningJobRecord {

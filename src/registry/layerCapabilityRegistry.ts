@@ -56,7 +56,9 @@ import {
  * existing imports (`@/registry/layerCapabilityRegistry`) keep
  * working without a breaking change.
  */
-export const layerCapabilityRegistry: LayerCapabilities[] = MAP_LAYER_REGISTRY.map(l => l.capabilities);
+export const layerCapabilityRegistry: LayerCapabilities[] = MAP_LAYER_REGISTRY.map(
+  (l) => l.capabilities
+);
 
 export function getLayerCapabilities(layerId: string): LayerCapabilities | undefined {
   const canonical = resolveCanonicalId(layerId);
@@ -64,9 +66,12 @@ export function getLayerCapabilities(layerId: string): LayerCapabilities | undef
   return (
     getCanonicalCapabilities(canonical) ??
     getCanonicalLayer(layerId)?.capabilities ??
-    layerCapabilityRegistry.find(c => c.layerId === layerId)
+    layerCapabilityRegistry.find((c) => c.layerId === layerId)
   );
 }
 
 // Re-export canonical helpers for incremental migration
-export { MAP_LAYER_REGISTRY as canonicalRegistry, resolveCanonicalId as resolveLayerId } from './mapLayerRegistry';
+export {
+  MAP_LAYER_REGISTRY as canonicalRegistry,
+  resolveCanonicalId as resolveLayerId,
+} from './mapLayerRegistry';

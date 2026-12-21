@@ -52,12 +52,17 @@ async function main() {
     console.log('[TEST 1] Verifying guest access to /app/appeals...');
     const guestContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const guestPage = await guestContext.newPage();
-    await guestPage.goto(`${BASE_URL}/app/appeals`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    await guestPage.goto(`${BASE_URL}/app/appeals`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 20000,
+    });
     await guestPage.waitForTimeout(2000); // Allow TenantAuthGuard to redirect
     const guestLandedPath = new URL(guestPage.url()).pathname;
     console.log(`[TEST 1] Guest landed on: ${guestLandedPath}`);
     if (guestLandedPath === '/sign-in') {
-      console.log('✔ [TEST 1 PASS] Guest was properly denied and redirected to /sign-in (EXPECTED_DENIAL)');
+      console.log(
+        '✔ [TEST 1 PASS] Guest was properly denied and redirected to /sign-in (EXPECTED_DENIAL)'
+      );
     } else {
       throw new Error(`Expected guest to land on /sign-in, but landed on ${guestLandedPath}`);
     }
@@ -74,12 +79,17 @@ async function main() {
     await userPage.fill('#email', process.env.DEV_TEST_USER_EMAIL || 'dev-user@example.local');
     await userPage.fill('#password', process.env.DEV_TEST_USER_PASSWORD || 'CHANGE_ME_USER');
     await userPage.click('button[type="submit"]');
-    await userPage.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), { timeout: 20000 });
+    await userPage.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), {
+      timeout: 20000,
+    });
     await userPage.waitForTimeout(2000);
 
     // Navigate to /app/appeals
     console.log('[TEST 2] Navigating to /app/appeals as authenticated user...');
-    await userPage.goto(`${BASE_URL}/app/appeals`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    await userPage.goto(`${BASE_URL}/app/appeals`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 20000,
+    });
     await userPage.waitForTimeout(2000);
 
     const userLandedPath = new URL(userPage.url()).pathname;
@@ -103,7 +113,9 @@ async function main() {
     // Test mobile reflow (375x812)
     await userPage.setViewportSize({ width: 375, height: 812 });
     await userPage.waitForTimeout(1000);
-    const hasOverflow = await userPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    const hasOverflow = await userPage.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
     console.log(`[TEST 2 MOBILE] Horizontal overflow: ${hasOverflow}`);
     if (hasOverflow) {
       throw new Error('Horizontal layout overflow detected on mobile viewport (375x812)');
@@ -118,7 +130,11 @@ async function main() {
     await userPage.goto(`${BASE_URL}/app/map`, { waitUntil: 'domcontentloaded', timeout: 25000 });
     await userPage.waitForTimeout(3000); // Allow map to settle
 
-    const appealsLink = userPage.locator('a[aria-label="MPRA Section 49 Valuation Appeals"], a[title="MPRA Section 49 Valuation Appeals"]').first();
+    const appealsLink = userPage
+      .locator(
+        'a[aria-label="MPRA Section 49 Valuation Appeals"], a[title="MPRA Section 49 Valuation Appeals"]'
+      )
+      .first();
     const isVisible = await appealsLink.isVisible();
     console.log(`[TEST 3] Appeals link visible in LeftDiscoveryRail: ${isVisible}`);
     if (!isVisible) {
@@ -126,8 +142,12 @@ async function main() {
     }
 
     await appealsLink.click();
-    await userPage.waitForURL((url) => new URL(url.href).pathname === '/app/appeals', { timeout: 10000 });
-    console.log(`✔ [TEST 3 PASS] Clicking LeftDiscoveryRail quick-jump link navigated directly to ${userPage.url()}!`);
+    await userPage.waitForURL((url) => new URL(url.href).pathname === '/app/appeals', {
+      timeout: 10000,
+    });
+    console.log(
+      `✔ [TEST 3 PASS] Clicking LeftDiscoveryRail quick-jump link navigated directly to ${userPage.url()}!`
+    );
 
     await userContext.close();
     console.log('\n=============================================');

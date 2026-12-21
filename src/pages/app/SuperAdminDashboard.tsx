@@ -49,7 +49,16 @@
  */
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Building2, Users, Database, Radio, RefreshCw, Activity, ShieldAlert, UserPlus } from 'lucide-react';
+import {
+  Building2,
+  Users,
+  Database,
+  Radio,
+  RefreshCw,
+  Activity,
+  ShieldAlert,
+  UserPlus,
+} from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, query, limit, orderBy } from 'firebase/firestore';
 import { SuperAdminAuditDashboard } from '@/components/audit/SuperAdminAuditDashboard';
@@ -80,13 +89,13 @@ export const SuperAdminDashboard: React.FC = () => {
     try {
       const q = query(collection(db, 'diagnostics'), orderBy('timestamp', 'desc'), limit(10));
       const snap = await getDocs(q);
-      const items = snap.docs.map(doc => ({
+      const items = snap.docs.map((doc) => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data(),
       }));
       setLogs(items);
     } catch (e) {
-      console.warn("Failed to fetch diagnostics logs:", e);
+      console.warn('Failed to fetch diagnostics logs:', e);
       // No fabricated rows. An unreadable diagnostics collection must surface as an
       // unavailable state, not as plausible-looking traffic the operator did not request.
       setLogsError(true);
@@ -113,7 +122,7 @@ export const SuperAdminDashboard: React.FC = () => {
         </div>
         <div className="flex gap-2">
           {isSuperAdmin && (
-             <button
+            <button
               onClick={() => setShowCreateModal(true)}
               title="Create Tenant Account"
               aria-label="Create Tenant Account"
@@ -138,10 +147,38 @@ export const SuperAdminDashboard: React.FC = () => {
       {/* Stats Grid — TRACK R10: headline stats are DEMO placeholders; diagnostics log table below is live Firestore. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Registered Tenants', value: stats.totalTenants, icon: Building2, desc: 'Enterprise organizations', color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20' },
-          { label: 'Active Users', value: stats.totalUsers, icon: Users, desc: 'Across all workspaces', color: 'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-500/10 border-cyan-100 dark:border-cyan-500/20' },
-          { label: 'Indexed Parcels', value: stats.activeMeters, icon: Database, desc: 'Live GIS coordinate buffers', color: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20' },
-          { label: 'System Uptime Status', value: stats.syncHealth, icon: Activity, desc: 'Zero-fault connection index', color: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-100 dark:border-rose-500/20' },
+          {
+            label: 'Registered Tenants',
+            value: stats.totalTenants,
+            icon: Building2,
+            desc: 'Enterprise organizations',
+            color:
+              'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20',
+          },
+          {
+            label: 'Active Users',
+            value: stats.totalUsers,
+            icon: Users,
+            desc: 'Across all workspaces',
+            color:
+              'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-500/10 border-cyan-100 dark:border-cyan-500/20',
+          },
+          {
+            label: 'Indexed Parcels',
+            value: stats.activeMeters,
+            icon: Database,
+            desc: 'Live GIS coordinate buffers',
+            color:
+              'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20',
+          },
+          {
+            label: 'System Uptime Status',
+            value: stats.syncHealth,
+            icon: Activity,
+            desc: 'Zero-fault connection index',
+            color:
+              'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-100 dark:border-rose-500/20',
+          },
         ].map((item, index) => (
           <motion.div
             key={item.label}
@@ -153,7 +190,9 @@ export const SuperAdminDashboard: React.FC = () => {
             <div className="space-y-1.5 min-w-0">
               <h2 className="text-[11px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-medium">
                 {item.label}
-                <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
+                <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-amber-800">
+                  DEMO
+                </span>
               </h2>
               <p className="text-2xl font-bold text-surface-900 dark:text-surface-300 tracking-tight">
                 {item.value}
@@ -185,7 +224,9 @@ export const SuperAdminDashboard: React.FC = () => {
             <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2">
                 <Radio className="w-4.5 h-4.5 text-emerald-500 animate-pulse" />
-                <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">Centralized API Request Interceptor (Diagnostics Log)</h2>
+                <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">
+                  Centralized API Request Interceptor (Diagnostics Log)
+                </h2>
               </div>
               <span className="text-[10px] font-mono bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
                 firestore-active
@@ -194,13 +235,24 @@ export const SuperAdminDashboard: React.FC = () => {
 
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
-                <caption className="sr-only">Centralized API request interceptor diagnostics log with status, method, latency and registration time.</caption>
+                <caption className="sr-only">
+                  Centralized API request interceptor diagnostics log with status, method, latency
+                  and registration time.
+                </caption>
                 <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
                   <tr>
-                    <th scope="col" className="py-2.5 px-3">Status</th>
-                    <th scope="col" className="py-2.5 px-3">Method / Endpoint</th>
-                    <th scope="col" className="py-2.5 px-3">Latency</th>
-                    <th scope="col" className="py-2.5 px-3 text-right">Registered At</th>
+                    <th scope="col" className="py-2.5 px-3">
+                      Status
+                    </th>
+                    <th scope="col" className="py-2.5 px-3">
+                      Method / Endpoint
+                    </th>
+                    <th scope="col" className="py-2.5 px-3">
+                      Latency
+                    </th>
+                    <th scope="col" className="py-2.5 px-3 text-right">
+                      Registered At
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
@@ -223,21 +275,32 @@ export const SuperAdminDashboard: React.FC = () => {
                       </td>
                     </tr>
                   ) : (
-                    logs.map(log => {
+                    logs.map((log) => {
                       const isErr = log.status >= 400 || log.status === 0 || log.error;
                       return (
-                        <tr key={log.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
+                        <tr
+                          key={log.id}
+                          className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors"
+                        >
                           <td className="py-3 px-3">
-                            <span className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
-                              isErr 
-                                ? "bg-red-500/10 text-red-500 dark:text-red-400 border border-red-500/20" 
-                                : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                            }`}>
+                            <span
+                              className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
+                                isErr
+                                  ? 'bg-red-500/10 text-red-500 dark:text-red-400 border border-red-500/20'
+                                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                              }`}
+                            >
                               {log.status === 0 ? 'FAIL' : log.status}
                             </span>
                           </td>
-                          <td className="py-3 px-3 max-w-[220px] truncate font-mono text-[11px] text-surface-800 dark:text-surface-300" title={log.url}>
-                            {log.method} <span className="text-surface-400 dark:text-surface-500">{log.url}</span>
+                          <td
+                            className="py-3 px-3 max-w-[220px] truncate font-mono text-[11px] text-surface-800 dark:text-surface-300"
+                            title={log.url}
+                          >
+                            {log.method}{' '}
+                            <span className="text-surface-400 dark:text-surface-500">
+                              {log.url}
+                            </span>
                             {log.error && (
                               <span className="block text-[10px] text-red-500 dark:text-red-400 italic font-sans mt-0.5 max-w-full truncate">
                                 Error: {log.error}
@@ -265,19 +328,32 @@ export const SuperAdminDashboard: React.FC = () => {
           <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
               <ShieldAlert className="w-5 h-5 text-amber-500" />
-              <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">System Security Gatekeeper</h2>
+              <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">
+                System Security Gatekeeper
+              </h2>
             </div>
 
             <div className="text-xs space-y-3.5">
               <div className="space-y-1">
-                <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">Security Rule Profile</span>
-                <p className="text-surface-800 dark:text-surface-300 font-medium">Standard Tenant Isolation (ABAC)</p>
-                <p className="text-[11px] text-surface-400 dark:text-surface-500">Cross-tenant queries are forcefully restricted at the Firestore layer.</p>
+                <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">
+                  Security Rule Profile
+                </span>
+                <p className="text-surface-800 dark:text-surface-300 font-medium">
+                  Standard Tenant Isolation (ABAC)
+                </p>
+                <p className="text-[11px] text-surface-400 dark:text-surface-500">
+                  Cross-tenant queries are forcefully restricted at the Firestore layer.
+                </p>
               </div>
 
               <div className="space-y-1">
-                <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">Authorized SuperAdmins</span>
-                <span className="font-mono text-[11px] text-surface-500 dark:text-surface-400 block italic">Configured server-side (ADMIN_EMAILS env var); client authorization derives from verified claims only.</span>
+                <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">
+                  Authorized SuperAdmins
+                </span>
+                <span className="font-mono text-[11px] text-surface-500 dark:text-surface-400 block italic">
+                  Configured server-side (ADMIN_EMAILS env var); client authorization derives from
+                  verified claims only.
+                </span>
               </div>
 
               <div className="p-3 bg-surface-50 dark:bg-surface-900/40 border border-surface-200 dark:border-surface-800 rounded-lg space-y-1.5">
@@ -285,7 +361,9 @@ export const SuperAdminDashboard: React.FC = () => {
                   <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping" />
                   Service Connection status
                 </span>
-                <p className="text-[11px] text-surface-400 dark:text-surface-500">Google Workspace Scopes and Firebase Integration verified operational.</p>
+                <p className="text-[11px] text-surface-400 dark:text-surface-500">
+                  Google Workspace Scopes and Firebase Integration verified operational.
+                </p>
               </div>
             </div>
           </div>
@@ -297,9 +375,9 @@ export const SuperAdminDashboard: React.FC = () => {
           onClose={() => setShowCreateModal(false)}
           onSuccess={() => {
             toast({
-              title: "Success",
-              description: "Tenant/User successfully created.",
-              variant: "success"
+              title: 'Success',
+              description: 'Tenant/User successfully created.',
+              variant: 'success',
             });
             fetchLogs();
           }}

@@ -33,10 +33,7 @@
 import fs from 'fs';
 import path from 'path';
 
-const ARTEFACT_PATH = path.resolve(
-  process.cwd(),
-  'scripts/build-output/suburb-headroom-v1.json'
-);
+const ARTEFACT_PATH = path.resolve(process.cwd(), 'scripts/build-output/suburb-headroom-v1.json');
 
 interface HeadroomArtefact {
   version: string;
@@ -84,7 +81,9 @@ function loadArtefact(): void {
   if (artefact !== null && loadError === null && now - lastLoadMs < ARTEFACT_CACHE_TTL_MS) return;
   try {
     if (!fs.existsSync(ARTEFACT_PATH)) {
-      loadError = new Error(`Headroom artefact not found at ${ARTEFACT_PATH}. Run scripts/build-suburb-headroom.ts first.`);
+      loadError = new Error(
+        `Headroom artefact not found at ${ARTEFACT_PATH}. Run scripts/build-suburb-headroom.ts first.`
+      );
       artefact = null;
       lastLoadMs = now;
       return;

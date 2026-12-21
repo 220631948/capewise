@@ -51,16 +51,16 @@
  * ============================================================
  */
 
-import { test, expect, type Page } from "@playwright/test";
-import * as path from "path";
-import { signInViaUi } from "./helpers/auth";
+import { test, expect, type Page } from '@playwright/test';
+import * as path from 'path';
+import { signInViaUi } from './helpers/auth';
 
 const BASE =
   process.env.BASE_URL ||
   process.env.PLAYWRIGHT_BASE_URL ||
   process.env.APP_MAP_BASE_URL ||
-  "http://localhost:3000";
-const SCREENSHOT_DIR = path.resolve("docs/testing/screenshots");
+  'http://localhost:3000';
+const SCREENSHOT_DIR = path.resolve('docs/testing/screenshots');
 
 type ErrorCollector = {
   consoleErrors: string[];
@@ -73,21 +73,21 @@ function setupErrorCollector(page: Page): ErrorCollector {
     pageErrors: [],
   };
 
-  page.on("console", (msg) => {
-    if (msg.type() === "error") {
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
       const text = msg.text();
       // Ignore known benign external 404s/favicons
       if (
-        !text.includes("favicon.ico") &&
-        !text.includes("ERR_CONNECTION_REFUSED") &&
-        !text.includes("net::ERR_FAILED")
+        !text.includes('favicon.ico') &&
+        !text.includes('ERR_CONNECTION_REFUSED') &&
+        !text.includes('net::ERR_FAILED')
       ) {
         c.consoleErrors.push(text);
       }
     }
   });
 
-  page.on("pageerror", (err) => {
+  page.on('pageerror', (err) => {
     c.pageErrors.push(err.message);
   });
 
@@ -99,22 +99,20 @@ function setupErrorCollector(page: Page): ErrorCollector {
 // capewise_dev_user bypass was dead — AuthContext.tsx purges the legacy forged key on
 // mount — so the session now comes from the actual sign-in form.
 async function injectAuth(page: Page): Promise<void> {
-  await signInViaUi(page, "super_admin", {
+  await signInViaUi(page, 'super_admin', {
     capewise_map_session_state: JSON.stringify({
       center: { lat: -33.9249, lng: 18.4241 },
       zoom: 14,
       pitch: 0,
       bearing: 0,
-      activeLayers: ["erf_boundaries", "zoning_dms"],
-      baseMap: "roadmap",
+      activeLayers: ['erf_boundaries', 'zoning_dms'],
+      baseMap: 'roadmap',
     }),
   });
 }
 
-test.describe("CapeWise Map Workstation Composition & QA Audit", () => {
-  test("S0 through S12 Visual Regression and Zero-Error Audit", async ({
-    page,
-  }) => {
+test.describe('CapeWise Map Workstation Composition & QA Audit', () => {
+  test('S0 through S12 Visual Regression and Zero-Error Audit', async ({ page }) => {
     test.setTimeout(120000);
     const collector = setupErrorCollector(page);
 
@@ -122,37 +120,35 @@ test.describe("CapeWise Map Workstation Composition & QA Audit", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Navigate to /app/map
-    await page.goto(`${BASE}/app/map`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
 
     // Wait for the workspace scaffold to mount
-    const rootContainer = page.locator("#app-root-container");
+    const rootContainer = page.locator('#app-root-container');
     await expect(rootContainer).toBeVisible({ timeout: 25000 });
 
     // Ensure map container renders
     const mapContainer = page.locator(
-      '#unified-map-wrapper, #map-canvas, [data-zone="map-canvas"]',
+      '#unified-map-wrapper, #map-canvas, [data-zone="map-canvas"]'
     );
     await expect(mapContainer.first()).toBeVisible({ timeout: 20000 });
 
     // S0: Default 2D map view
     await page.waitForTimeout(2000);
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "s0_default.png"),
+      path: path.join(SCREENSHOT_DIR, 's0_default.png'),
       fullPage: false,
     });
 
     // S1: Left Discovery Rail open
     const expandLeftButton = page
-      .locator(
-        'button[aria-label="Expand and show layers"], button[title="Expand Panel"]',
-      )
+      .locator('button[aria-label="Expand and show layers"], button[title="Expand Panel"]')
       .first();
     if (await expandLeftButton.isVisible()) {
       await expandLeftButton.click();
       await page.waitForTimeout(800);
     }
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "s1_left_dock.png"),
+      path: path.join(SCREENSHOT_DIR, 's1_left_dock.png'),
     });
 
     // S4: OmniSearch Command Palette open
@@ -163,37 +159,33 @@ test.describe("CapeWise Map Workstation Composition & QA Audit", () => {
       await searchAffordance.click();
       await page.waitForTimeout(800);
       await page.screenshot({
-        path: path.join(SCREENSHOT_DIR, "s4_search_focused.png"),
+        path: path.join(SCREENSHOT_DIR, 's4_search_focused.png'),
       });
-      await page.keyboard.press("Escape");
+      await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
     }
 
     // S6: Buffer Tool active (Parametric Buffer HUD)
-    const bufferToolsBtn = page
-      .locator('button:has-text("Buffer Tools")')
-      .first();
+    const bufferToolsBtn = page.locator('button:has-text("Buffer Tools")').first();
     if (await bufferToolsBtn.isVisible()) {
       await bufferToolsBtn.click();
       await page.waitForTimeout(800);
       await page.screenshot({
-        path: path.join(SCREENSHOT_DIR, "s6_buffer_active.png"),
+        path: path.join(SCREENSHOT_DIR, 's6_buffer_active.png'),
       });
-      await page.keyboard.press("Escape");
+      await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
     }
 
     // S7: Measure Tool active
-    const measureBtn = page
-      .locator('button:has-text("Measure")')
-      .first();
+    const measureBtn = page.locator('button:has-text("Measure")').first();
     if (await measureBtn.isVisible()) {
       await measureBtn.click();
       await page.waitForTimeout(800);
       await page.screenshot({
-        path: path.join(SCREENSHOT_DIR, "s7_measure_active.png"),
+        path: path.join(SCREENSHOT_DIR, 's7_measure_active.png'),
       });
-      await page.keyboard.press("Escape");
+      await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
     }
 
@@ -205,7 +197,7 @@ test.describe("CapeWise Map Workstation Composition & QA Audit", () => {
       await legendButton.click();
       await page.waitForTimeout(500);
       await page.screenshot({
-        path: path.join(SCREENSHOT_DIR, "s8_legend_open.png"),
+        path: path.join(SCREENSHOT_DIR, 's8_legend_open.png'),
       });
     }
 
@@ -215,21 +207,25 @@ test.describe("CapeWise Map Workstation Composition & QA Audit", () => {
       await openDataBtn.click();
       await page.waitForTimeout(800);
       await page.screenshot({
-        path: path.join(SCREENSHOT_DIR, "s9_table_modal.png"),
+        path: path.join(SCREENSHOT_DIR, 's9_table_modal.png'),
       });
-      await page.keyboard.press("Escape");
+      await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
     }
 
     // S10: 3D Mode toggle
-    const toggle3D = page.locator('button[aria-label*="Switch to 3D view"], button:has-text("2D")').first();
+    const toggle3D = page
+      .locator('button[aria-label*="Switch to 3D view"], button:has-text("2D")')
+      .first();
     if (await toggle3D.isVisible()) {
       await toggle3D.click();
       await page.waitForTimeout(1000);
       await page.screenshot({
-        path: path.join(SCREENSHOT_DIR, "s10_3d_mode.png"),
+        path: path.join(SCREENSHOT_DIR, 's10_3d_mode.png'),
       });
-      const toggle2D = page.locator('button[aria-label*="Switch to 2D view"], button:has-text("3D")').first();
+      const toggle2D = page
+        .locator('button[aria-label*="Switch to 2D view"], button:has-text("3D")')
+        .first();
       if (await toggle2D.isVisible()) {
         await toggle2D.click();
         await page.waitForTimeout(800);
@@ -239,45 +235,49 @@ test.describe("CapeWise Map Workstation Composition & QA Audit", () => {
     // S2: RightDetailDrawer via synthetic property inspection
     await page.evaluate(() => {
       window.dispatchEvent(
-        new CustomEvent("omni:select-property", {
+        new CustomEvent('omni:select-property', {
           detail: {
-            id: "erf-12345-dev",
-            erfNumber: "12345",
-            suburb: "CITY BOWL",
-            lisKey: "00012345",
+            id: 'erf-12345-dev',
+            erfNumber: '12345',
+            suburb: 'CITY BOWL',
+            lisKey: '00012345',
             valuation: 6500000,
             ratesEstimate: 4200,
-            zoning: "GB5",
+            zoning: 'GB5',
             extentM2: 850,
             coordinates: [18.4241, -33.9249],
             properties: {
-              ERF_NO: "12345",
-              ALLOTMENT: "CAPE TOWN",
+              ERF_NO: '12345',
+              ALLOTMENT: 'CAPE TOWN',
               VALUATION: 6500000,
-              ZONING: "GB5",
+              ZONING: 'GB5',
               AREA_M2: 850,
             },
           },
-        }),
+        })
       );
     });
     await page.waitForTimeout(1200);
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "s2_right_drawer_expanded.png"),
+      path: path.join(SCREENSHOT_DIR, 's2_right_drawer_expanded.png'),
     });
 
     // S3: 3D Massing tab in RightDetailDrawer
-    const massingTab = page.locator('#right-detail-drawer button:has-text("3D Massing"), button[role="tab"]:has-text("3D Massing")').first();
+    const massingTab = page
+      .locator(
+        '#right-detail-drawer button:has-text("3D Massing"), button[role="tab"]:has-text("3D Massing")'
+      )
+      .first();
     if (await massingTab.isVisible()) {
       await massingTab.click();
       await page.waitForTimeout(800);
       await page.screenshot({
-        path: path.join(SCREENSHOT_DIR, "s3_3d_massing_tab.png"),
+        path: path.join(SCREENSHOT_DIR, 's3_3d_massing_tab.png'),
       });
     }
 
     // Close RightDetailDrawer
-    await page.keyboard.press("Escape");
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(500);
 
     // S11: Analytical Load (Legend + Buffer active simultaneously)
@@ -290,16 +290,16 @@ test.describe("CapeWise Map Workstation Composition & QA Audit", () => {
       await page.waitForTimeout(600);
     }
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "s11_analytical_load.png"),
+      path: path.join(SCREENSHOT_DIR, 's11_analytical_load.png'),
     });
-    await page.keyboard.press("Escape");
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
 
     // S12: Mobile view (390x844) - Sheet exclusivity
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(1000);
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "s12_mobile_layout.png"),
+      path: path.join(SCREENSHOT_DIR, 's12_mobile_layout.png'),
     });
 
     // Assert zero uncaught page errors

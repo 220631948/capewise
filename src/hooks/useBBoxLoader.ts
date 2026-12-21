@@ -45,7 +45,7 @@ export function useBBoxLoader(baseUrl: string) {
   const mapContext = useMap();
   const map = mapContext.current || Object.values(mapContext)[0];
   const [url, setUrl] = useState<string>(baseUrl);
-  
+
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const prevBBoxKey = useRef<string>('');
@@ -57,7 +57,7 @@ export function useBBoxLoader(baseUrl: string) {
 
     const [minLng, minLat, maxLng, maxLat] = bbox;
     const bboxParam = `${minLng},${minLat},${maxLng},${maxLat}`;
-    
+
     if (prevBBoxKey.current === bboxParam) return;
     prevBBoxKey.current = bboxParam;
 
@@ -96,7 +96,7 @@ export function useBBoxLoader(baseUrl: string) {
     };
 
     maplibreMap.on('moveend', onMoveEnd);
-    
+
     return () => {
       maplibreMap.off('moveend', onMoveEnd);
       if (timeoutRef.current) clearTimeout(timeoutRef.current);

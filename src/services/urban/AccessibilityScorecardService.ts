@@ -26,11 +26,7 @@ import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import { point } from '@turf/helpers';
 import type { OsmTransportProvider } from '../geospatialProviders/OsmTransportProvider';
 import { validateAndSanitizeFeature, ValidationError } from '../spatial-validation.service';
-import {
-  isValidWgs84Coord,
-  nullIslandGuard,
-  type Wgs84Coord
-} from '../../types/spatial';
+import { isValidWgs84Coord, nullIslandGuard, type Wgs84Coord } from '../../types/spatial';
 import type {
   AccessibilityAmenity,
   AccessibilityAmenityCounts,
@@ -39,7 +35,7 @@ import type {
   AccessibilityNetworkRequest,
   AccessibilityScorecard,
   NetworkContourResult,
-  NetworkContourSet
+  NetworkContourSet,
 } from '../../types/accessibilityScorecard';
 
 const MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
@@ -57,7 +53,7 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
       return {
         status: 'unavailable',
         reason: 'Network routing provider is unavailable; no network contour was generated.',
-        networkVersion: DEFAULT_NETWORK_VERSION
+        networkVersion: DEFAULT_NETWORK_VERSION,
       };
     }
 
@@ -67,12 +63,16 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
       const result = await Promise.race([
         this.provider.getContours(boundedRequest),
         new Promise<NetworkContourResult>((resolve) => {
-          timer = setTimeout(() => resolve({
-            status: 'timeout',
-            reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
-            networkVersion: DEFAULT_NETWORK_VERSION
-          }), boundedRequest.timeoutMs);
-        })
+          timer = setTimeout(
+            () =>
+              resolve({
+                status: 'timeout',
+                reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
+                networkVersion: DEFAULT_NETWORK_VERSION,
+              }),
+            boundedRequest.timeoutMs
+          );
+        }),
       ]);
       return result;
     } finally {
@@ -116,7 +116,7 @@ export class AccessibilityScorecardService {
       origin,
       minutes: MINUTES,
       mode: 'walking',
-      timeoutMs: this.timeoutMs
+      timeoutMs: this.timeoutMs,
     });
 
     if (result.status !== 'available') {
@@ -129,9 +129,9 @@ export class AccessibilityScorecardService {
         isochroneContours: null,
         provenance: {
           networkVersion: result.networkVersion ?? DEFAULT_NETWORK_VERSION,
-          evidenceTier: 'unavailable'
+          evidenceTier: 'unavailable',
         },
-        unavailableReason: result.reason
+        unavailableReason: result.reason,
       };
     }
 
@@ -143,16 +143,13 @@ export class AccessibilityScorecardService {
       parcelSg26,
       status: 'available',
       walkScore15Min: Math.min(100, total * 10),
-      transitScore15Min: Math.min(
-        100,
-        counts.mycitiBusStops * 20 + counts.railStations * 30
-      ),
+      transitScore15Min: Math.min(100, counts.mycitiBusStops * 20 + counts.railStations * 30),
       amenitiesWithin15MinWalk: counts,
       isochroneContours: contours,
       provenance: {
         networkVersion: contours.networkVersion,
-        evidenceTier: 'Tier 0'
-      }
+        evidenceTier: 'Tier 0',
+      },
     };
   }
 }
@@ -192,17 +189,17 @@ function emptyAmenityCounts(): AccessibilityAmenityCounts {
     groceryRetail: 0,
     publicParks: 0,
     mycitiBusStops: 0,
-    railStations: 0
+    railStations: 0,
   };
 }
 
 function isAmenityPoint(amenity: AccessibilityAmenity): boolean {
   return Boolean(
     amenity &&
-      typeof amenity.id === 'string' &&
-      Object.prototype.hasOwnProperty.call(emptyAmenityCounts(), amenity.category) &&
-      amenity.geometry?.type === 'Feature' &&
-      amenity.geometry.geometry?.type === 'Point'
+    typeof amenity.id === 'string' &&
+    Object.prototype.hasOwnProperty.call(emptyAmenityCounts(), amenity.category) &&
+    amenity.geometry?.type === 'Feature' &&
+    amenity.geometry.geometry?.type === 'Point'
   );
 }
 
@@ -210,14 +207,16 @@ function validateContourSet(contours: NetworkContourSet): NetworkContourSet {
   const fields: Array<keyof Omit<NetworkContourSet, 'networkVersion'>> = [
     'minutes5',
     'minutes10',
-    'minutes15'
+    'minutes15',
   ];
   for (const field of fields) {
     const feature = contours[field];
     if (!feature || feature.type !== 'Feature' || feature.geometry?.type !== 'Polygon') {
       throw new ValidationError(`${field} must be a GeoJSON Polygon Feature.`, 'invalid-contour');
     }
-    validateAndSanitizeFeature(feature as unknown as Parameters<typeof validateAndSanitizeFeature>[0]);
+    validateAndSanitizeFeature(
+      feature as unknown as Parameters<typeof validateAndSanitizeFeature>[0]
+    );
   }
   if (!contours.networkVersion) {
     throw new ValidationError('networkVersion is required.', 'invalid-network-version');

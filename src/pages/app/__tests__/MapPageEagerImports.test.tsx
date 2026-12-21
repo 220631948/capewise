@@ -124,7 +124,10 @@ const ENVELOPE_CORNER: [number, number] = [18.471, -33.919];
  *  only so the test can show what it produced. Not used by the implementation. */
 function envelopeCorner(geometry: any): [number, number] {
   const coords = geometry.coordinates[0];
-  let minLng = coords[0][0], maxLng = coords[0][0], minLat = coords[0][1], maxLat = coords[0][1];
+  let minLng = coords[0][0],
+    maxLng = coords[0][0],
+    minLat = coords[0][1],
+    maxLat = coords[0][1];
   for (let i = 1; i < coords.length; i++) {
     if (coords[i][0] < minLng) minLng = coords[i][0];
     if (coords[i][0] > maxLng) maxLng = coords[i][0];
@@ -151,14 +154,18 @@ test('1. concave L-shaped parcel anchors ON the lot — not the centroid, not th
   assert.equal(
     booleanPointInPolygon(asPoint(coords), asFeature(L_SHAPED_POLYGON), { ignoreBoundary: false }),
     true,
-    `marker anchor ${coords.join(',')} is not on its own parcel`,
+    `marker anchor ${coords.join(',')} is not on its own parcel`
   );
   assert.notDeepEqual(
     coords,
     centroid(asFeature(L_SHAPED_POLYGON)).geometry.coordinates,
-    'the centroid oracle is off-lot for this ring; matching it would mean the fix regressed',
+    'the centroid oracle is off-lot for this ring; matching it would mean the fix regressed'
   );
-  assert.notDeepEqual(coords, envelopeCorner(L_SHAPED_POLYGON), 'marker anchor must NOT be the bbox corner center');
+  assert.notDeepEqual(
+    coords,
+    envelopeCorner(L_SHAPED_POLYGON),
+    'marker anchor must NOT be the bbox corner center'
+  );
 });
 
 test('2. the shipped envelope-corner anchor sat off the lot and could not see the parcel shape', () => {
@@ -167,9 +174,11 @@ test('2. the shipped envelope-corner anchor sat off the lot and could not see th
   // (a) The envelope corner is NOT on this parcel: the annotation marker landed on the
   //     neighbouring erf. This is the user-visible misinformation the fix removes.
   assert.equal(
-    booleanPointInPolygon(asPoint(ENVELOPE_CORNER), L_SHAPED_POLYGON as any, { ignoreBoundary: true }),
+    booleanPointInPolygon(asPoint(ENVELOPE_CORNER), L_SHAPED_POLYGON as any, {
+      ignoreBoundary: true,
+    }),
     false,
-    'the bbox corner of a concave parcel falls outside the parcel — this is the bug being pinned',
+    'the bbox corner of a concave parcel falls outside the parcel — this is the bug being pinned'
   );
 
   // (b) The miss is material, not sub-pixel: visible at street zoom.
@@ -183,16 +192,17 @@ test('2. the shipped envelope-corner anchor sat off the lot and could not see th
   assert.notDeepEqual(
     markerFor(BOUNDING_RECTANGLE, 'drawing-rect').geometry.coordinates,
     coords,
-    'two different parcels must not share one annotation anchor',
+    'two different parcels must not share one annotation anchor'
   );
 
   // (d) Convex sanity check, so (a) is not mistaken for "centroids are always inside":
   //     for an uncomplicated erf both anchors are on the lot.
-  const rectCoords: [number, number] = markerFor(BOUNDING_RECTANGLE, 'drawing-rect').geometry.coordinates;
+  const rectCoords: [number, number] = markerFor(BOUNDING_RECTANGLE, 'drawing-rect').geometry
+    .coordinates;
   assert.equal(
     booleanPointInPolygon(asPoint(rectCoords), BOUNDING_RECTANGLE as any, { ignoreBoundary: true }),
     true,
-    'a convex parcel anchor stays on its own lot',
+    'a convex parcel anchor stays on its own lot'
   );
 });
 
@@ -204,22 +214,33 @@ test('3. every Drawing.geometryType yields a marker (Point / LineString / MultiP
   assert.deepEqual(
     markerFor(pointGeom, 'drawing-point').geometry.coordinates,
     [18.4729, -33.9183],
-    'a Point drawing must anchor on its own coordinate',
+    'a Point drawing must anchor on its own coordinate'
   );
 
-  const lineGeom = { type: 'LineString', coordinates: [[18.47, -33.92], [18.472, -33.918]] };
+  const lineGeom = {
+    type: 'LineString',
+    coordinates: [
+      [18.47, -33.92],
+      [18.472, -33.918],
+    ],
+  };
   const lineAnchor = markerFor(lineGeom, 'drawing-line').geometry.coordinates as [number, number];
   assert.ok(
-    Math.abs(pointToLineDistance(asPoint(lineAnchor), asFeature(lineGeom) as any, { units: 'meters' })) < 1,
-    `line anchor ${lineAnchor.join(',')} is not on the line it annotates`,
+    Math.abs(
+      pointToLineDistance(asPoint(lineAnchor), asFeature(lineGeom) as any, { units: 'meters' })
+    ) < 1,
+    `line anchor ${lineAnchor.join(',')} is not on the line it annotates`
   );
 
   const multiGeom = { type: 'MultiPolygon', coordinates: [L_SHAPED_POLYGON.coordinates] };
-  const multiAnchor = markerFor(multiGeom, 'drawing-multi').geometry.coordinates as [number, number];
+  const multiAnchor = markerFor(multiGeom, 'drawing-multi').geometry.coordinates as [
+    number,
+    number,
+  ];
   assert.equal(
     booleanPointInPolygon(asPoint(multiAnchor), asFeature(multiGeom), { ignoreBoundary: false }),
     true,
-    `MultiPolygon anchor ${multiAnchor.join(',')} must sit on one of its parts, not between them`,
+    `MultiPolygon anchor ${multiAnchor.join(',')} must sit on one of its parts, not between them`
   );
 });
 
@@ -247,13 +268,34 @@ test('5. a geometry resolving to Null Island is rejected, structured and loud', 
   });
 
   const fc = buildDrawingAnnotationMarkers([
-    { id: 'origin-point', geometry: { type: 'Point', coordinates: [0, 0] }, imageUrl: 'https://example.test/x.png', title: 'Origin' },
+    {
+      id: 'origin-point',
+      geometry: { type: 'Point', coordinates: [0, 0] },
+      imageUrl: 'https://example.test/x.png',
+      title: 'Origin',
+    },
   ] as any);
 
-  assert.equal(fc.features.length, 0, 'a Null-Island marker must be dropped, not rendered at [0,0]');
-  assert.equal(spy.mock.calls.length, 1, 'the rejection must be logged, never swallowed by an empty catch');
-  assert.equal((logged[0][1] as any)?.code, 'NULL_ISLAND_REJECTED', 'structured, greppable failure code');
-  assert.equal((logged[0][1] as any)?.drawingId, 'origin-point', 'the failing drawing must be identifiable');
+  assert.equal(
+    fc.features.length,
+    0,
+    'a Null-Island marker must be dropped, not rendered at [0,0]'
+  );
+  assert.equal(
+    spy.mock.calls.length,
+    1,
+    'the rejection must be logged, never swallowed by an empty catch'
+  );
+  assert.equal(
+    (logged[0][1] as any)?.code,
+    'NULL_ISLAND_REJECTED',
+    'structured, greppable failure code'
+  );
+  assert.equal(
+    (logged[0][1] as any)?.drawingId,
+    'origin-point',
+    'the failing drawing must be identifiable'
+  );
 });
 
 test('6. malformed geometry fails loud and keeps every other marker', (t) => {
@@ -263,8 +305,18 @@ test('6. malformed geometry fails loud and keeps every other marker', (t) => {
   });
 
   const fc = buildDrawingAnnotationMarkers([
-    { id: 'broken', geometry: '{ not json', imageUrl: 'https://example.test/x.png', title: 'Broken' },
-    { id: 'good', geometry: L_SHAPED_POLYGON, imageUrl: 'https://example.test/y.png', title: 'Good' },
+    {
+      id: 'broken',
+      geometry: '{ not json',
+      imageUrl: 'https://example.test/x.png',
+      title: 'Broken',
+    },
+    {
+      id: 'good',
+      geometry: L_SHAPED_POLYGON,
+      imageUrl: 'https://example.test/y.png',
+      title: 'Good',
+    },
   ] as any);
 
   assert.equal(fc.features.length, 1, 'one bad drawing must not evict the healthy marker');
@@ -296,7 +348,11 @@ test('7. empty and image-less drawings short-circuit to an empty collection', ()
  * itself would fail the assertion.
  */
 const CHROME_BOUNDARIES = [
-  { key: 'MapLegend' as const, moduleName: 'MapLegend', load: () => import('@/components/map/MapLegend') },
+  {
+    key: 'MapLegend' as const,
+    moduleName: 'MapLegend',
+    load: () => import('@/components/map/MapLegend'),
+  },
   {
     key: 'SpatialDiagnosticsOverlay' as const,
     moduleName: 'SpatialDiagnosticsOverlay',
@@ -322,12 +378,15 @@ test('8. the four deferred chrome components contribute NOTHING at first paint',
     assert.equal(
       (Lazy as any)?.$$typeof,
       Symbol.for('react.lazy'),
-      `${boundary.key} must be a lazy boundary, not an eagerly-parsed component`,
+      `${boundary.key} must be a lazy boundary, not an eagerly-parsed component`
     );
 
-    const fallback = React.createElement('div', { 'data-slot': boundary.key, className: 'animate-pulse' });
+    const fallback = React.createElement('div', {
+      'data-slot': boundary.key,
+      className: 'animate-pulse',
+    });
     const deferred = renderToStaticMarkup(
-      React.createElement(Suspense, { fallback }, React.createElement(Lazy as any, {})),
+      React.createElement(Suspense, { fallback }, React.createElement(Lazy as any, {}))
     );
 
     // Comparing against the fallback's own markup means any leak from the component fails,
@@ -335,7 +394,7 @@ test('8. the four deferred chrome components contribute NOTHING at first paint',
     assert.equal(
       deferred,
       renderToStaticMarkup(fallback),
-      `${boundary.key} must suspend to its placeholder; the deferred render leaked component markup`,
+      `${boundary.key} must suspend to its placeholder; the deferred render leaked component markup`
     );
     t.diagnostic(`${boundary.key} deferred render: ${deferred}`);
   }
@@ -347,17 +406,19 @@ test('9. the same chrome is PRESENT once its chunk resolves', async () => {
     assert.equal(
       typeof mod[boundary.moduleName],
       'function',
-      `${boundary.key} must resolve to a real component after the trigger`,
+      `${boundary.key} must resolve to a real component after the trigger`
     );
   }
 
   // Concretely close the loop on the one boundary that is renderable without a DOM or a
   // React context provider: the same slot that held the placeholder now holds the legend.
   const { MapLegend } = await import('@/components/map/MapLegend');
-  const resolved = renderToStaticMarkup(React.createElement(MapLegend, { activeLayers: ['cadastre'] }));
+  const resolved = renderToStaticMarkup(
+    React.createElement(MapLegend, { activeLayers: ['cadastre'] })
+  );
   assert.ok(
     resolved.includes('data-overlay-id="map-legend"'),
-    'the resolved legend must actually render its own markup',
+    'the resolved legend must actually render its own markup'
   );
 });
 
@@ -366,7 +427,7 @@ test('10. the planning-overlay services are ABSENT before the activation gate fi
   assert.equal(
     peekPlanningOverlayServices(),
     null,
-    'planning services must not be materialised until a planning layer is activated',
+    'planning services must not be materialised until a planning layer is activated'
   );
 });
 
@@ -380,10 +441,18 @@ test('11. the activation gate loads them once, and they actually work', async ()
   ]);
 
   // Present after the trigger, and observable through the same probe used before it.
-  assert.equal(peekPlanningOverlayServices(), services, 'the loaded set must be cached, not rebuilt');
+  assert.equal(
+    peekPlanningOverlayServices(),
+    services,
+    'the loaded set must be cached, not rebuilt'
+  );
 
   // Memoised: a second call hands back the identical object rather than re-importing.
-  await assert.equal(await loadPlanningOverlayServices(), services, 'concurrent/repeat loads must share one promise');
+  await assert.equal(
+    await loadPlanningOverlayServices(),
+    services,
+    'concurrent/repeat loads must share one promise'
+  );
 
   // The deferred module is functional, not merely reachable: isochrones are computed
   // synchronously once the chunk is there, on a real Cape Town centre in [lng, lat] order.
@@ -409,9 +478,13 @@ test('12. MapRightRail stays mounted only while visible, so its chunk waits for 
       showGisAgent: false,
       showMarketChat: false,
       onClose: () => {},
-    } as any),
+    } as any)
   );
-  assert.equal(html, '', 'hidden rail already rendered nothing, so gating its mount changes no output');
+  assert.equal(
+    html,
+    '',
+    'hidden rail already rendered nothing, so gating its mount changes no output'
+  );
 });
 
 /**
@@ -425,28 +498,56 @@ test('12. MapRightRail stays mounted only while visible, so its chunk waits for 
  */
 const U_SHAPED_PARCEL = {
   type: 'Polygon',
-  coordinates: [[
-    [18.4700, -33.9210], [18.4730, -33.9210], [18.4730, -33.9180], [18.4722, -33.9180],
-    [18.4722, -33.9202], [18.4708, -33.9202], [18.4708, -33.9180], [18.4700, -33.9180],
-    [18.4700, -33.9210],
-  ]],
+  coordinates: [
+    [
+      [18.47, -33.921],
+      [18.473, -33.921],
+      [18.473, -33.918],
+      [18.4722, -33.918],
+      [18.4722, -33.9202],
+      [18.4708, -33.9202],
+      [18.4708, -33.918],
+      [18.47, -33.918],
+      [18.47, -33.921],
+    ],
+  ],
 } as const;
 
 const TWO_SQUARES_WITH_A_GAP = {
   type: 'MultiPolygon',
-  coordinates: [[
-    [[18.4700, -33.9210], [18.4708, -33.9210], [18.4708, -33.9202], [18.4700, -33.9202], [18.4700, -33.9210]],
-  ], [
-    [[18.4730, -33.9210], [18.4738, -33.9210], [18.4738, -33.9202], [18.4730, -33.9202], [18.4730, -33.9210]],
-  ]],
+  coordinates: [
+    [
+      [
+        [18.47, -33.921],
+        [18.4708, -33.921],
+        [18.4708, -33.9202],
+        [18.47, -33.9202],
+        [18.47, -33.921],
+      ],
+    ],
+    [
+      [
+        [18.473, -33.921],
+        [18.4738, -33.921],
+        [18.4738, -33.9202],
+        [18.473, -33.9202],
+        [18.473, -33.921],
+      ],
+    ],
+  ],
 } as const;
 
 const CONVEX_PARCEL = {
   type: 'Polygon',
-  coordinates: [[
-    [18.4700, -33.9210], [18.4708, -33.9210], [18.4708, -33.9202], [18.4700, -33.9202],
-    [18.4700, -33.9210],
-  ]],
+  coordinates: [
+    [
+      [18.47, -33.921],
+      [18.4708, -33.921],
+      [18.4708, -33.9202],
+      [18.47, -33.9202],
+      [18.47, -33.921],
+    ],
+  ],
 } as const;
 
 const anchorFor = (geometry: unknown) => {
@@ -463,31 +564,37 @@ const isOnTheLot = (coordinate: [number, number], geometry: unknown) =>
 test('13. a concave U-shaped parcel anchors ON the lot, not in its notch', () => {
   const coordinate = anchorFor(U_SHAPED_PARCEL);
   // Proves the assertion discriminates: the centroid this test replaces is off-lot.
-  const centroidCoordinate = centroid(asFeature(U_SHAPED_PARCEL)).geometry.coordinates as [number, number];
+  const centroidCoordinate = centroid(asFeature(U_SHAPED_PARCEL)).geometry.coordinates as [
+    number,
+    number,
+  ];
   assert.equal(
     isOnTheLot(centroidCoordinate, U_SHAPED_PARCEL),
     false,
-    'guard for the guard: centroid must be off-lot here, else this test proves nothing',
+    'guard for the guard: centroid must be off-lot here, else this test proves nothing'
   );
   assert.equal(
     isOnTheLot(coordinate, U_SHAPED_PARCEL),
     true,
-    `marker anchor ${coordinate.join(',')} is not on its own parcel`,
+    `marker anchor ${coordinate.join(',')} is not on its own parcel`
   );
 });
 
 test('14. a MultiPolygon anchors on one of its parts, never in the gap between them', () => {
   const coordinate = anchorFor(TWO_SQUARES_WITH_A_GAP);
-  const centroidCoordinate = centroid(asFeature(TWO_SQUARES_WITH_A_GAP)).geometry.coordinates as [number, number];
+  const centroidCoordinate = centroid(asFeature(TWO_SQUARES_WITH_A_GAP)).geometry.coordinates as [
+    number,
+    number,
+  ];
   assert.equal(
     isOnTheLot(centroidCoordinate, TWO_SQUARES_WITH_A_GAP),
     false,
-    'guard for the guard: the MultiPolygon centroid must fall in the gap here',
+    'guard for the guard: the MultiPolygon centroid must fall in the gap here'
   );
   assert.equal(
     isOnTheLot(coordinate, TWO_SQUARES_WITH_A_GAP),
     true,
-    `marker anchor ${coordinate.join(',')} falls between the parts instead of on one`,
+    `marker anchor ${coordinate.join(',')} falls between the parts instead of on one`
   );
 });
 
@@ -495,7 +602,7 @@ test('15. a convex parcel still anchors identically, so the change moves nothing
   const coordinate = anchorFor(CONVEX_PARCEL);
   assert.equal(isOnTheLot(coordinate, CONVEX_PARCEL), true);
   assert.ok(
-    Math.abs(coordinate[0] - 18.4704) < 1e-6 && Math.abs(coordinate[1] - (-33.9206)) < 1e-6,
-    `convex anchor drifted to ${coordinate.join(',')}`,
+    Math.abs(coordinate[0] - 18.4704) < 1e-6 && Math.abs(coordinate[1] - -33.9206) < 1e-6,
+    `convex anchor drifted to ${coordinate.join(',')}`
   );
 });

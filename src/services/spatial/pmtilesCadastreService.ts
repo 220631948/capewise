@@ -70,8 +70,14 @@ export function serializePmtilesHeader(header: PmtilesHeader): Buffer {
   buf.writeBigUInt64LE(BigInt(header.numTileContents), 83);
 
   buf.writeUInt8(header.clustered ? 1 : 0, 91);
-  buf.writeUInt8(header.internalCompression === 'gzip' ? 1 : header.internalCompression === 'zstd' ? 2 : 0, 92);
-  buf.writeUInt8(header.tileCompression === 'gzip' ? 1 : header.tileCompression === 'zstd' ? 2 : 0, 93);
+  buf.writeUInt8(
+    header.internalCompression === 'gzip' ? 1 : header.internalCompression === 'zstd' ? 2 : 0,
+    92
+  );
+  buf.writeUInt8(
+    header.tileCompression === 'gzip' ? 1 : header.tileCompression === 'zstd' ? 2 : 0,
+    93
+  );
   buf.writeUInt8(header.tileType === 'mvt' ? 1 : header.tileType === 'png' ? 2 : 0, 94);
 
   buf.writeUInt8(header.minZoom, 95);
@@ -97,7 +103,7 @@ export function parsePmtilesHeader(buf: Uint8Array | Buffer): PmtilesHeader {
   if (buf.length < PMTILES_HEADER_SIZE_BYTES) {
     throw new PmtilesValidationError(
       `PMTiles header too short: expected ${PMTILES_HEADER_SIZE_BYTES} bytes, got ${buf.length}`,
-      'PMTILES_CORRUPT_HEADER',
+      'PMTILES_CORRUPT_HEADER'
     );
   }
 
@@ -107,7 +113,7 @@ export function parsePmtilesHeader(buf: Uint8Array | Buffer): PmtilesHeader {
   if (b[0] !== 0x50 || b[1] !== 0x4d) {
     throw new PmtilesValidationError(
       `Invalid PMTiles magic bytes: expected 0x50 0x4D, got 0x${b[0]?.toString(16)} 0x${b[1]?.toString(16)}`,
-      'PMTILES_CORRUPT_HEADER',
+      'PMTILES_CORRUPT_HEADER'
     );
   }
 
@@ -115,7 +121,7 @@ export function parsePmtilesHeader(buf: Uint8Array | Buffer): PmtilesHeader {
   if (specVersion !== PMTILES_VERSION) {
     throw new PmtilesValidationError(
       `Unsupported PMTiles spec version: expected ${PMTILES_VERSION}, got ${specVersion}`,
-      'PMTILES_CORRUPT_HEADER',
+      'PMTILES_CORRUPT_HEADER'
     );
   }
 
@@ -191,7 +197,7 @@ export function zxyToTileId(z: number, x: number, y: number): bigint {
   if (z < 0 || z > 30 || x < 0 || y < 0 || x >= Math.pow(2, z) || y >= Math.pow(2, z)) {
     throw new PmtilesValidationError(
       `Invalid tile coordinates: z=${z}, x=${x}, y=${y}`,
-      'INVALID_TILE_COORDINATES',
+      'INVALID_TILE_COORDINATES'
     );
   }
 
@@ -232,7 +238,10 @@ export function tileIdToZxy(tileId: bigint | number): TileCoordinates {
     remaining -= countAtZoom;
     z++;
     if (z > 30) {
-      throw new PmtilesValidationError(`tileId exceeds zoom 30: ${tileId}`, 'INVALID_TILE_COORDINATES');
+      throw new PmtilesValidationError(
+        `tileId exceeds zoom 30: ${tileId}`,
+        'INVALID_TILE_COORDINATES'
+      );
     }
   }
 
@@ -266,7 +275,7 @@ export class MockBlobRangeSource {
     if (offset < 0 || length < 0 || offset >= this.buffer.length) {
       throw new PmtilesValidationError(
         `Range Not Satisfiable: offset=${offset}, length=${length}, totalSize=${this.buffer.length}`,
-        'RANGE_NOT_SATISFIABLE',
+        'RANGE_NOT_SATISFIABLE'
       );
     }
     const end = Math.min(offset + length, this.buffer.length);
@@ -278,42 +287,47 @@ export class MockBlobRangeSource {
  * Zero-PII sanitization for cadastre features extracted from tile properties.
  */
 export function sanitizeCadastreAttributes(raw: Record<string, unknown>): CadastreTileFeature {
-  const sg26 = typeof raw.sg26 === 'string' ? raw.sg26 : typeof raw.SG26 === 'string' ? raw.SG26 : 'UNKNOWN_SG26';
+  const sg26 =
+    typeof raw.sg26 === 'string'
+      ? raw.sg26
+      : typeof raw.SG26 === 'string'
+        ? raw.SG26
+        : 'UNKNOWN_SG26';
   const erfNumber =
     typeof raw.erfNumber === 'string'
       ? raw.erfNumber
       : typeof raw.ERF_NO === 'string'
-      ? raw.ERF_NO
-      : typeof raw.erf_no === 'string'
-      ? raw.erf_no
-      : undefined;
+        ? raw.ERF_NO
+        : typeof raw.erf_no === 'string'
+          ? raw.erf_no
+          : undefined;
 
   const zoning =
     typeof raw.zoning === 'string'
       ? raw.zoning
       : typeof raw.ZONING === 'string'
-      ? raw.ZONING
-      : typeof raw.dms_zoning === 'string'
-      ? raw.dms_zoning
-      : undefined;
+        ? raw.ZONING
+        : typeof raw.dms_zoning === 'string'
+          ? raw.dms_zoning
+          : undefined;
 
   const suburb =
     typeof raw.suburb === 'string'
       ? raw.suburb
       : typeof raw.SUBURB === 'string'
-      ? raw.SUBURB
-      : typeof raw.suburb_name === 'string'
-      ? raw.suburb_name
-      : undefined;
+        ? raw.SUBURB
+        : typeof raw.suburb_name === 'string'
+          ? raw.suburb_name
+          : undefined;
 
   const areaM2 =
     typeof raw.areaM2 === 'number'
       ? raw.areaM2
       : typeof raw.AREA_M2 === 'number'
-      ? raw.AREA_M2
-      : typeof raw.calc_area === 'number'
-      ? raw.calc_area
-      : undefined;
+        ? raw.AREA_M2
+        : typeof raw.calc_area === 'number'
+          ? raw.calc_area
+          : undefined;
 
   // Strict assurance: zero PII fields are copied over (no ownerName, telephone, idNumber, email)
   return {
@@ -395,7 +409,10 @@ export class PmtilesCadastreService {
     const header = await this.getHeader();
 
     if (this.rangeSource && header.jsonMetadataLength > 0) {
-      const metaBytes = await this.rangeSource.getBytes(header.jsonMetadataOffset, header.jsonMetadataLength);
+      const metaBytes = await this.rangeSource.getBytes(
+        header.jsonMetadataOffset,
+        header.jsonMetadataLength
+      );
       try {
         const text = Buffer.from(metaBytes).toString('utf8');
         this.cachedMetadata = JSON.parse(text) as PmtilesMetadata;
@@ -442,7 +459,7 @@ export class PmtilesCadastreService {
     if (z < header.minZoom || z > header.maxZoom) {
       throw new PmtilesValidationError(
         `Zoom level ${z} outside archive bounds [${header.minZoom}, ${header.maxZoom}]`,
-        'OUT_OF_BOUNDS_TILE',
+        'OUT_OF_BOUNDS_TILE'
       );
     }
 
@@ -454,7 +471,7 @@ export class PmtilesCadastreService {
     if (!isWithinCadastreBounds(lon, lat)) {
       throw new PmtilesValidationError(
         `Tile (${z}, ${x}, ${y}) center [${lon.toFixed(4)}, ${lat.toFixed(4)}] is outside Cape Town bounds`,
-        'OUT_OF_BOUNDS_TILE',
+        'OUT_OF_BOUNDS_TILE'
       );
     }
 
@@ -464,7 +481,10 @@ export class PmtilesCadastreService {
     }
 
     // Read mock tile data at offset
-    const tileBytes = await this.rangeSource.getBytes(header.tileDataOffset, Math.min(1024, header.tileDataLength));
+    const tileBytes = await this.rangeSource.getBytes(
+      header.tileDataOffset,
+      Math.min(1024, header.tileDataLength)
+    );
     return tileBytes;
   }
 }

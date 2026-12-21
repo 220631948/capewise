@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateBlendedAsIsBulk, mergeParcelGeometries } from '../src/services/siteAssemblyService.ts';
+import {
+  calculateBlendedAsIsBulk,
+  mergeParcelGeometries,
+} from '../src/services/siteAssemblyService.ts';
 import type { AssembledParcel } from '../src/types/siteAssembly.ts';
 
 describe('Multi-Parcel Site Assembly Feasibility (PBI-009)', () => {

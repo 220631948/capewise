@@ -80,35 +80,37 @@ export function useGoogleMapTiles(mapType: GoogleMapType = 'satellite') {
         }
         const apiMapType = mapType;
         const res = await fetch('/api/maps/session', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({ mapType: apiMapType }),
-            signal: controller.signal
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ mapType: apiMapType }),
+          signal: controller.signal,
         });
         if (!res.ok) {
-            console.warn(`Google Maps Tile Session API returned status: ${res.status}. ` +
-              `If this persists, enable the Map Tiles API and billing for the key's Google Cloud project.`);
-            failedSessionCache.set(mapType, Date.now());
-            return;
+          console.warn(
+            `Google Maps Tile Session API returned status: ${res.status}. ` +
+              `If this persists, enable the Map Tiles API and billing for the key's Google Cloud project.`
+          );
+          failedSessionCache.set(mapType, Date.now());
+          return;
         }
         const contentType = res.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {
-            const data = await res.json();
-            if (isMounted && data.session) {
-                setSession(data.session);
-            }
+          const data = await res.json();
+          if (isMounted && data.session) {
+            setSession(data.session);
+          }
         } else {
-            console.error("Expected JSON response for tile session but got:", await res.text());
+          console.error('Expected JSON response for tile session but got:', await res.text());
         }
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') {
           return; // Expected cleanup
         }
         if (isMounted) {
-          console.error("Failed to fetch Google Maps Tile Session", err);
+          console.error('Failed to fetch Google Maps Tile Session', err);
         }
       }
     };

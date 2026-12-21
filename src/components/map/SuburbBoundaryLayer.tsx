@@ -67,13 +67,7 @@ export const SUBURB_BOUNDARY_LAYER_IDS = {
   hover: 'suburb-boundaries-hover',
 } as const;
 
-export type SuburbBoundaryStatus =
-  | 'idle'
-  | 'loading'
-  | 'ready'
-  | 'partial'
-  | 'empty'
-  | 'error';
+export type SuburbBoundaryStatus = 'idle' | 'loading' | 'ready' | 'partial' | 'empty' | 'error';
 
 export interface SuburbBoundaryLayerProps {
   visible: boolean;
@@ -81,7 +75,10 @@ export interface SuburbBoundaryLayerProps {
   bbox?: [number, number, number, number];
   /** Theme identity; change re-resolves paint tokens so dark mode is honoured. */
   themeKey?: string;
-  onStatusChange?: (status: SuburbBoundaryStatus, detail?: { featureCount?: number; message?: string }) => void;
+  onStatusChange?: (
+    status: SuburbBoundaryStatus,
+    detail?: { featureCount?: number; message?: string }
+  ) => void;
 }
 
 /** ArcGIS refuses envelopes this wide; keep requests to a sane viewport. */
@@ -132,14 +129,13 @@ export default function SuburbBoundaryLayer({
   const [geometry, setGeometry] = useState<FeatureCollection>(EMPTY_COLLECTION);
   const tokens = useMemo(() => readMapPaintTokens(), [themeKey]);
   const statusRef = useRef<SuburbBoundaryStatus>('idle');
-  const {
-    addSuburb,
-    activeSuburbs,
-    isInScope,
-  } = useGeographicScope();
+  const { addSuburb, activeSuburbs, isInScope } = useGeographicScope();
   const [hoveredWardId, setHoveredWardId] = useState<string | null>(null);
 
-  const publishStatus = (next: SuburbBoundaryStatus, detail?: { featureCount?: number; message?: string }) => {
+  const publishStatus = (
+    next: SuburbBoundaryStatus,
+    detail?: { featureCount?: number; message?: string }
+  ) => {
     statusRef.current = next;
     onStatusChange?.(next, detail);
   };
@@ -157,16 +153,30 @@ export default function SuburbBoundaryLayer({
       .then((collection) => {
         if (cancelled) return;
         const rawFeatures = Array.isArray(collection?.features) ? collection.features : [];
-        const features = rawFeatures.filter((f) => isRenderableSuburbGeometry((f as { geometry?: unknown })?.geometry));
-        const truncated = (collection as { exceededTransferLimit?: boolean } | undefined)?.exceededTransferLimit === true;
+        const features = rawFeatures.filter((f) =>
+          isRenderableSuburbGeometry((f as { geometry?: unknown })?.geometry)
+        );
+        const truncated =
+          (collection as { exceededTransferLimit?: boolean } | undefined)?.exceededTransferLimit ===
+          true;
 
         setGeometry({ type: 'FeatureCollection', features } as FeatureCollection);
 
         if (features.length === 0) {
-          publishStatus(truncated ? 'partial' : 'empty', { featureCount: 0, message: truncated ? 'Suburb geometry request exceeded the source transfer limit' : undefined });
+          publishStatus(truncated ? 'partial' : 'empty', {
+            featureCount: 0,
+            message: truncated
+              ? 'Suburb geometry request exceeded the source transfer limit'
+              : undefined,
+          });
           return;
         }
-        publishStatus(truncated ? 'partial' : 'ready', { featureCount: features.length, message: truncated ? 'Suburb geometry request exceeded the source transfer limit' : undefined });
+        publishStatus(truncated ? 'partial' : 'ready', {
+          featureCount: features.length,
+          message: truncated
+            ? 'Suburb geometry request exceeded the source transfer limit'
+            : undefined,
+        });
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -191,9 +201,10 @@ export default function SuburbBoundaryLayer({
       const features = mapInstance.queryRenderedFeatures(e.point, {
         layers: [SUBURB_BOUNDARY_LAYER_IDS.fill],
       });
-      const props = features.length > 0
-        ? (features[0].properties as { objectId?: number; WARD_NAME?: string })
-        : null;
+      const props =
+        features.length > 0
+          ? (features[0].properties as { objectId?: number; WARD_NAME?: string })
+          : null;
       const wardId = props ? `ward-${props.objectId}` : null;
 
       if (wardId !== hoveredWardId) {

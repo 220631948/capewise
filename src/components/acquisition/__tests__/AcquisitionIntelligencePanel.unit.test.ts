@@ -46,7 +46,7 @@ describe('Acquisition Intelligence Engine Tests', () => {
         zoning: 'Single Residential 1',
         areaSqm: 510,
         valuationZar: 3600000,
-        lng: 18.4250,
+        lng: 18.425,
         lat: -33.9255,
       },
       {
@@ -56,8 +56,8 @@ describe('Acquisition Intelligence Engine Tests', () => {
         zoning: 'General Business 5',
         areaSqm: 5000,
         valuationZar: 45000000,
-        lng: 18.5500,
-        lat: -33.8000,
+        lng: 18.55,
+        lat: -33.8,
       },
     ];
 

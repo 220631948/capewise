@@ -55,9 +55,7 @@ export function useMapChromeState() {
   // slide-over threshold) and collapsed on smaller viewports so the map
   // and toolbar controls are usable on load (app-map QA Gate 1 P2).
   const [isPanelExpanded, setIsPanelExpanded] = useState<boolean>(() =>
-    typeof window === 'undefined'
-      ? true
-      : window.matchMedia('(min-width: 1024px)').matches
+    typeof window === 'undefined' ? true : window.matchMedia('(min-width: 1024px)').matches
   );
   const [panelWidth, setPanelWidth] = useState(320);
   const [isToolsOpen, setIsToolsOpen] = useState(false);

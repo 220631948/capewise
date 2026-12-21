@@ -9,10 +9,10 @@
  * RESPONSIBILITIES:
  *   - Tier 1: Fast in-memory LRU cache (<10ms) for hot bounding boxes and erf lookups.
  *   - Tier 2: Indexed parcel store (cadastre_parcels) keyed by suburb, erfNumber, zoningCode, and geohash.
-  *   - Tier 3: Upstream municipal proxy (/api/proxy to live CoCT ODP
-  *     FeatureServers on services6.arcgis.com, outSR=4326) with silent
-  *     fallback; legacy /api/cct-cadastre route now also maps to the
-  *     same live endpoints via ?upstream=parcels|zoning.
+ *   - Tier 3: Upstream municipal proxy (/api/proxy to live CoCT ODP
+ *     FeatureServers on services6.arcgis.com, outSR=4326) with silent
+ *     fallback; legacy /api/cct-cadastre route now also maps to the
+ *     same live endpoints via ?upstream=parcels|zoning.
  *   - Reproject South African Lo19/Lo27 (EPSG:2048 / EPSG:2052) coordinates to standard WGS84 (EPSG:4326).
  *   - Enforce Null-Island [0,0] coordinate rejection across all geometries and query results.
  *   - Calibrate primary test fixture: 5 Retreat Road, Cafda Village, Cape Town (SR1 / DMS 2015, R1,450,000).
@@ -148,7 +148,11 @@ export function isValidWgs84(lng: number, lat: number): boolean {
   return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
 }
 
-export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 21 | 23 | 25 | 27 | 29 | 31 | 33 = 19): [number, number] | null {
+export function reprojectLoToWgs84(
+  y: number,
+  x: number,
+  centralMeridian: 19 | 21 | 23 | 25 | 27 | 29 | 31 | 33 = 19
+): [number, number] | null {
   if (!Number.isFinite(y) || !Number.isFinite(x)) return null;
   if (y === 0 && x === 0) return null;
   if (Math.abs(y) <= 180 && Math.abs(x) <= 90) {
@@ -163,12 +167,14 @@ export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 2
 
   const n = (a - b) / (a + b);
   const M = -x;
-  const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * Math.pow(e2, 3) / 256));
+  const mu = M / (a * (1 - e2 / 4 - (3 * e2 * e2) / 64 - (5 * Math.pow(e2, 3)) / 256));
   const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
 
-  const phi1 = mu + (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32) * Math.sin(2 * mu)
-                  + (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32) * Math.sin(4 * mu)
-                  + (151 * Math.pow(e1, 3) / 96) * Math.sin(6 * mu);
+  const phi1 =
+    mu +
+    ((3 * e1) / 2 - (27 * Math.pow(e1, 3)) / 32) * Math.sin(2 * mu) +
+    ((21 * e1 * e1) / 16 - (55 * Math.pow(e1, 4)) / 32) * Math.sin(4 * mu) +
+    ((151 * Math.pow(e1, 3)) / 96) * Math.sin(6 * mu);
 
   const sinPhi1 = Math.sin(phi1);
   const cosPhi1 = Math.cos(phi1);
@@ -177,14 +183,22 @@ export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 2
   const N1 = a / Math.sqrt(1 - e2 * sinPhi1 * sinPhi1);
   const T1 = tanPhi1 * tanPhi1;
   const C1 = ePrime2 * cosPhi1 * cosPhi1;
-  const R1 = a * (1 - e2) / Math.pow(1 - e2 * sinPhi1 * sinPhi1, 1.5);
+  const R1 = (a * (1 - e2)) / Math.pow(1 - e2 * sinPhi1 * sinPhi1, 1.5);
   const D = -y / N1;
 
-  const latRad = phi1 - (N1 * tanPhi1 / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ePrime2) * Math.pow(D, 4) / 24
-                + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ePrime2 - 3 * C1 * C1) * Math.pow(D, 6) / 720);
+  const latRad =
+    phi1 -
+    ((N1 * tanPhi1) / R1) *
+      ((D * D) / 2 -
+        ((5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ePrime2) * Math.pow(D, 4)) / 24 +
+        ((61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ePrime2 - 3 * C1 * C1) * Math.pow(D, 6)) /
+          720);
 
-  const lngRad = (D - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6
-                + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ePrime2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / cosPhi1;
+  const lngRad =
+    (D -
+      ((1 + 2 * T1 + C1) * Math.pow(D, 3)) / 6 +
+      ((5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ePrime2 + 24 * T1 * T1) * Math.pow(D, 5)) / 120) /
+    cosPhi1;
 
   const lat = (latRad * 180) / Math.PI;
   // y is the Lo westing (positive west); the series yields east-positive
@@ -229,137 +243,149 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
   // Never present as municipal production; consumers must badge DEMO.
   // Primary Test Fixture: 5 Retreat Road, Cafda Village, Cape Town
   {
-    id: "wcgp-1029",
+    id: 'wcgp-1029',
     objectId: 1029,
-    erfNumber: "1029",
-    suburb: "Cafda Village, Retreat",
-    allotmentArea: "Cafda Village, Retreat",
-    municipality: "City of Cape Town",
-    address: "5 Retreat Road, Cafda Village, Cape Town",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1: Conventional Housing (SR1)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '1029',
+    suburb: 'Cafda Village, Retreat',
+    allotmentArea: 'Cafda Village, Retreat',
+    municipality: 'City of Cape Town',
+    address: '5 Retreat Road, Cafda Village, Cape Town',
+    zoningCode: 'SR1',
+    zoningDescription: 'Single Residential 1: Conventional Housing (SR1)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 1450000,
     extentM2: 495,
-    center: { lng: 18.4720, lat: -34.0580 },
-    coordinates: [[
-      [18.47175, -34.05785],
-      [18.47225, -34.05785],
-      [18.47225, -34.05815],
-      [18.47175, -34.05815],
-      [18.47175, -34.05785]
-    ]]
+    center: { lng: 18.472, lat: -34.058 },
+    coordinates: [
+      [
+        [18.47175, -34.05785],
+        [18.47225, -34.05785],
+        [18.47225, -34.05815],
+        [18.47175, -34.05815],
+        [18.47175, -34.05785],
+      ],
+    ],
   },
   {
-    id: "wcgp-2045",
+    id: 'wcgp-2045',
     objectId: 2045,
-    erfNumber: "2045",
-    suburb: "Green Point",
-    allotmentArea: "Green Point",
-    municipality: "City of Cape Town",
-    address: "42 Somerset Road, Green Point",
-    zoningCode: "GR4",
-    zoningDescription: "General Residential 4 (GR4)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '2045',
+    suburb: 'Green Point',
+    allotmentArea: 'Green Point',
+    municipality: 'City of Cape Town',
+    address: '42 Somerset Road, Green Point',
+    zoningCode: 'GR4',
+    zoningDescription: 'General Residential 4 (GR4)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 4850000,
     extentM2: 720,
-    center: { lng: 18.4110, lat: -33.9080 },
-    coordinates: [[
-      [18.4107, -33.9078],
-      [18.4113, -33.9078],
-      [18.4113, -33.9082],
-      [18.4107, -33.9082],
-      [18.4107, -33.9078]
-    ]]
+    center: { lng: 18.411, lat: -33.908 },
+    coordinates: [
+      [
+        [18.4107, -33.9078],
+        [18.4113, -33.9078],
+        [18.4113, -33.9082],
+        [18.4107, -33.9082],
+        [18.4107, -33.9078],
+      ],
+    ],
   },
   {
-    id: "wcgp-3112",
+    id: 'wcgp-3112',
     objectId: 3112,
-    erfNumber: "3112",
-    suburb: "Woodstock",
-    allotmentArea: "Woodstock",
-    municipality: "City of Cape Town",
-    address: "180 Albert Road, Woodstock",
-    zoningCode: "MU2",
-    zoningDescription: "Mixed Use 2 (MU2)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '3112',
+    suburb: 'Woodstock',
+    allotmentArea: 'Woodstock',
+    municipality: 'City of Cape Town',
+    address: '180 Albert Road, Woodstock',
+    zoningCode: 'MU2',
+    zoningDescription: 'Mixed Use 2 (MU2)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 3200000,
     extentM2: 380,
-    center: { lng: 18.4480, lat: -33.9270 },
-    coordinates: [[
-      [18.4477, -33.9268],
-      [18.4483, -33.9268],
-      [18.4483, -33.9272],
-      [18.4477, -33.9272],
-      [18.4477, -33.9268]
-    ]]
+    center: { lng: 18.448, lat: -33.927 },
+    coordinates: [
+      [
+        [18.4477, -33.9268],
+        [18.4483, -33.9268],
+        [18.4483, -33.9272],
+        [18.4477, -33.9272],
+        [18.4477, -33.9268],
+      ],
+    ],
   },
   {
-    id: "wcgp-4501",
+    id: 'wcgp-4501',
     objectId: 4501,
-    erfNumber: "4501",
-    suburb: "Rondebosch",
-    allotmentArea: "Rondebosch",
-    municipality: "City of Cape Town",
-    address: "12 Camp Ground Road, Rondebosch",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1 (SR1)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '4501',
+    suburb: 'Rondebosch',
+    allotmentArea: 'Rondebosch',
+    municipality: 'City of Cape Town',
+    address: '12 Camp Ground Road, Rondebosch',
+    zoningCode: 'SR1',
+    zoningDescription: 'Single Residential 1 (SR1)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 3950000,
     extentM2: 560,
-    center: { lng: 18.4610, lat: -33.9620 },
-    coordinates: [[
-      [18.4607, -33.9618],
-      [18.4613, -33.9618],
-      [18.4613, -33.9622],
-      [18.4607, -33.9622],
-      [18.4607, -33.9618]
-    ]]
+    center: { lng: 18.461, lat: -33.962 },
+    coordinates: [
+      [
+        [18.4607, -33.9618],
+        [18.4613, -33.9618],
+        [18.4613, -33.9622],
+        [18.4607, -33.9622],
+        [18.4607, -33.9618],
+      ],
+    ],
   },
   {
-    id: "wcgp-5890",
+    id: 'wcgp-5890',
     objectId: 5890,
-    erfNumber: "5890",
-    suburb: "Claremont",
-    allotmentArea: "Claremont",
-    municipality: "City of Cape Town",
-    address: "240 Main Road, Claremont",
-    zoningCode: "GB5",
-    zoningDescription: "General Business 5 (GB5)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '5890',
+    suburb: 'Claremont',
+    allotmentArea: 'Claremont',
+    municipality: 'City of Cape Town',
+    address: '240 Main Road, Claremont',
+    zoningCode: 'GB5',
+    zoningDescription: 'General Business 5 (GB5)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 6200000,
     extentM2: 890,
-    center: { lng: 18.4650, lat: -33.9840 },
-    coordinates: [[
-      [18.4647, -33.9838],
-      [18.4653, -33.9838],
-      [18.4653, -33.9842],
-      [18.4647, -33.9842],
-      [18.4647, -33.9838]
-    ]]
+    center: { lng: 18.465, lat: -33.984 },
+    coordinates: [
+      [
+        [18.4647, -33.9838],
+        [18.4653, -33.9838],
+        [18.4653, -33.9842],
+        [18.4647, -33.9842],
+        [18.4647, -33.9838],
+      ],
+    ],
   },
   {
-    id: "wcgp-6721",
+    id: 'wcgp-6721',
     objectId: 6721,
-    erfNumber: "6721",
-    suburb: "Cape Town CBD",
-    allotmentArea: "Cape Town Allotment Area",
-    municipality: "City of Cape Town",
-    address: "80 Buitengracht Street, Cape Town CBD",
-    zoningCode: "MU3",
-    zoningDescription: "Mixed Use 3 (MU3)",
-    zoningScheme: "DMS 2015",
+    erfNumber: '6721',
+    suburb: 'Cape Town CBD',
+    allotmentArea: 'Cape Town Allotment Area',
+    municipality: 'City of Cape Town',
+    address: '80 Buitengracht Street, Cape Town CBD',
+    zoningCode: 'MU3',
+    zoningDescription: 'Mixed Use 3 (MU3)',
+    zoningScheme: 'DMS 2015',
     valuationZar: 8500000,
     extentM2: 650,
-    center: { lng: 18.4200, lat: -33.9250 },
-    coordinates: [[
-      [18.4197, -33.9248],
-      [18.4203, -33.9248],
-      [18.4203, -33.9252],
-      [18.4197, -33.9252],
-      [18.4197, -33.9248]
-    ]]
-  }
+    center: { lng: 18.42, lat: -33.925 },
+    coordinates: [
+      [
+        [18.4197, -33.9248],
+        [18.4203, -33.9248],
+        [18.4203, -33.9252],
+        [18.4197, -33.9252],
+        [18.4197, -33.9248],
+      ],
+    ],
+  },
 ];
 
 function findTier2ParcelByCoords(lng: number, lat: number): CadastreParcelRecord | null {
@@ -376,12 +402,14 @@ function findTier2ParcelByCoords(lng: number, lat: number): CadastreParcelRecord
 function findTier2ParcelByQuery(searchTerm: string): CadastreParcelRecord | null {
   const norm = searchTerm.trim().toLowerCase();
   for (const p of CADASTRE_PARCELS_STORE) {
-    if (p.erfNumber === norm || 
-        p.address.toLowerCase().includes(norm) || 
-        p.suburb.toLowerCase().includes(norm) ||
-        norm.includes(p.suburb.toLowerCase()) ||
-        norm.includes('retreat') ||
-        norm.includes('cafda')) {
+    if (
+      p.erfNumber === norm ||
+      p.address.toLowerCase().includes(norm) ||
+      p.suburb.toLowerCase().includes(norm) ||
+      norm.includes(p.suburb.toLowerCase()) ||
+      norm.includes('retreat') ||
+      norm.includes('cafda')
+    ) {
       return p;
     }
   }
@@ -390,8 +418,8 @@ function findTier2ParcelByQuery(searchTerm: string): CadastreParcelRecord | null
 
 function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
   const polygonGeometry = {
-    type: "Polygon",
-    coordinates: rec.coordinates
+    type: 'Polygon',
+    coordinates: rec.coordinates,
   };
 
   return {
@@ -409,7 +437,7 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
     marketValuation: rec.valuationZar,
     geometry: polygonGeometry,
     parcelFeature: {
-      type: "Feature",
+      type: 'Feature',
       id: rec.objectId,
       geometry: polygonGeometry,
       properties: {
@@ -419,19 +447,19 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
         MUNICNAME: rec.municipality,
         ZONING: rec.zoningDescription,
         ZONING_CODE: rec.zoningCode,
-        LU_PRTY_USE_DESC: "Residential",
+        LU_PRTY_USE_DESC: 'Residential',
         MARKET_VALUATION: rec.valuationZar,
-        ADRS_STRT_NAME: rec.address
-      }
+        ADRS_STRT_NAME: rec.address,
+      },
     },
     zoningFeature: {
-      type: "Feature",
+      type: 'Feature',
       geometry: polygonGeometry,
       properties: {
         INT_ZONE_DESC: rec.zoningDescription,
         CODE_DESC: rec.zoningCode,
-        SCHEME: rec.zoningScheme
-      }
+        SCHEME: rec.zoningScheme,
+      },
     },
     properties: {
       OBJECTID: rec.objectId,
@@ -439,7 +467,7 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
       Town_name: rec.suburb,
       MUNICNAME: rec.municipality,
       ZONING: rec.zoningDescription,
-      MARKET_VALUATION: rec.valuationZar
+      MARKET_VALUATION: rec.valuationZar,
     },
     provenance: {
       sourceId: 'synthetic-fixture-tier2',
@@ -449,8 +477,8 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
       fetchedAt: new Date().toISOString(),
       verifiedAt: null,
       verificationStatus: 'demo-unverified',
-      displayMode: 'demo-geometry'
-    }
+      displayMode: 'demo-geometry',
+    },
   };
 }
 
@@ -468,7 +496,9 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   const configuredBase = getApiBaseUrl();
   const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
   if (!origin) {
-    throw new Error('[CCT Connector] API base URL is not configured. Set VITE_API_BASE_URL (client) or API_BASE_URL (server) before running server-side CoCT lookups.');
+    throw new Error(
+      '[CCT Connector] API base URL is not configured. Set VITE_API_BASE_URL (client) or API_BASE_URL (server) before running server-side CoCT lookups.'
+    );
   }
   let targetUrl: string;
   if (url.startsWith('/')) {
@@ -485,7 +515,7 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
     // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
     // stops the lookup instead of being masked as an empty result.
     if (error instanceof Error && error.name === 'AbortError') throw error;
-    return { type: "FeatureCollection", features: [] };
+    return { type: 'FeatureCollection', features: [] };
   }
 }
 
@@ -521,7 +551,9 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
-  const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
+  const geometry = encodeURIComponent(
+    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } })
+  );
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
 
   try {
@@ -532,18 +564,20 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
     }
     return normalized;
   } catch {
-    return { type: "FeatureCollection", features: [] };
+    return { type: 'FeatureCollection', features: [] };
   }
 }
 
 export async function queryCCTZoningByCoords(lng: number, lat: number) {
-  if (!isValidWgs84(lng, lat)) return { type: "FeatureCollection", features: [] };
+  if (!isValidWgs84(lng, lat)) return { type: 'FeatureCollection', features: [] };
 
   const cacheKey = `zoning_coords_${lng.toFixed(5)}_${lat.toFixed(5)}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
-  const geometry = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
+  const geometry = encodeURIComponent(
+    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } })
+  );
   const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
 
   try {
@@ -554,7 +588,7 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
     }
     return normalized;
   } catch {
-    return { type: "FeatureCollection", features: [] };
+    return { type: 'FeatureCollection', features: [] };
   }
 }
 
@@ -606,7 +640,7 @@ export async function queryCctStreetAddressNumbers(
   lng: number,
   lat: number,
   radiusM?: number,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<CctAddressRecord[]> {
   // Null Island and invalid WGS84 are rejected up front (ADR-002/ADR-0024).
   if (!isValidWgs84(lng, lat)) {
@@ -619,7 +653,7 @@ export async function queryCctStreetAddressNumbers(
 
   const retrievedAt = new Date().toISOString();
   const geometry = encodeURIComponent(
-    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
+    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } })
   );
   let url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
   if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
@@ -679,7 +713,7 @@ export interface CctSuburbWardRecord {
 export async function queryCctSuburbWards(
   lng: number,
   lat: number,
-  radiusM?: number,
+  radiusM?: number
 ): Promise<CctSuburbWardRecord[]> {
   // Null Island and invalid WGS84 are rejected up front.
   if (!isValidWgs84(lng, lat)) {
@@ -692,7 +726,7 @@ export async function queryCctSuburbWards(
 
   const retrievedAt = new Date().toISOString();
   const geometry = encodeURIComponent(
-    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
+    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } })
   );
   let url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
   if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
@@ -707,12 +741,9 @@ export async function queryCctSuburbWards(
       const coords = Array.isArray(g?.coordinates) ? g.coordinates : [lng, lat];
       const props = f?.properties ?? {};
       // CoCT ward fields vary by export; coalesce common aliases.
-      const wardName =
-        props.WARD_NAME ?? props.Ward_Name ?? props.NAME ?? props.WARD ?? null;
-      const wardCode =
-        props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
-      const subCouncil =
-        props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
+      const wardName = props.WARD_NAME ?? props.Ward_Name ?? props.NAME ?? props.WARD ?? null;
+      const wardCode = props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
+      const subCouncil = props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
       return {
         objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
         wardName,
@@ -744,12 +775,9 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
       const g = f?.geometry;
       const coords = Array.isArray(g?.coordinates) ? g.coordinates : [18.4241, -33.9249];
       const props = f?.properties ?? {};
-      const wardName =
-        props.WARD_NAME ?? props.Ward_Name ?? props.NAME ?? props.WARD ?? null;
-      const wardCode =
-        props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
-      const subCouncil =
-        props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
+      const wardName = props.WARD_NAME ?? props.Ward_Name ?? props.NAME ?? props.WARD ?? null;
+      const wardCode = props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
+      const subCouncil = props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
       return {
         objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
         wardName,
@@ -767,7 +795,10 @@ export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
 }
 
 /** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with polygon geometry) for map rendering. */
-export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
+export async function queryAllCctSuburbWardsGeoJson(): Promise<{
+  type: 'FeatureCollection';
+  features: any[];
+}> {
   const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
   try {
     const data = await proxiedFetch(url);
@@ -782,8 +813,13 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
   // interpolated into an ArcGIS REST where-clause (OBJECTID=${objectId}), so a
   // non-integer identifier is a WHERE-injection surface.
   const objectIdNum = Number(objectId);
-  if (!Number.isFinite(objectIdNum) || !Number.isInteger(objectIdNum) || objectIdNum < 1 || objectIdNum > 999999999) {
-    return { type: "FeatureCollection", features: [] };
+  if (
+    !Number.isFinite(objectIdNum) ||
+    !Number.isInteger(objectIdNum) ||
+    objectIdNum < 1 ||
+    objectIdNum > 999999999
+  ) {
+    return { type: 'FeatureCollection', features: [] };
   }
 
   const cacheKey = `parcel_id_${objectId}`;
@@ -799,7 +835,7 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
     }
     return normalized;
   } catch {
-    return { type: "FeatureCollection", features: [] };
+    return { type: 'FeatureCollection', features: [] };
   }
 }
 
@@ -815,20 +851,22 @@ export async function searchCCTParcels(searchTerm: string) {
   const tier2Hit = findTier2ParcelByQuery(cleanTerm);
   if (tier2Hit) {
     const res = {
-      type: "FeatureCollection",
-      features: [{
-        type: "Feature",
-        id: tier2Hit.objectId,
-        geometry: { type: "Polygon", coordinates: tier2Hit.coordinates },
-        properties: {
-          OBJECTID: tier2Hit.objectId,
-          TAG_VALUE: tier2Hit.erfNumber,
-          Town_name: tier2Hit.suburb,
-          MUNICNAME: tier2Hit.municipality,
-          ZONING: tier2Hit.zoningDescription,
-          ADRS_STRT_NAME: tier2Hit.address
-        }
-      }]
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          id: tier2Hit.objectId,
+          geometry: { type: 'Polygon', coordinates: tier2Hit.coordinates },
+          properties: {
+            OBJECTID: tier2Hit.objectId,
+            TAG_VALUE: tier2Hit.erfNumber,
+            Town_name: tier2Hit.suburb,
+            MUNICNAME: tier2Hit.municipality,
+            ZONING: tier2Hit.zoningDescription,
+            ADRS_STRT_NAME: tier2Hit.address,
+          },
+        },
+      ],
     };
     geoJsonQueryCache.set(cacheKey, res);
     return res;
@@ -841,16 +879,16 @@ export async function searchCCTParcels(searchTerm: string) {
   } else {
     where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
   }
-  
+
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=*&returnGeometry=true&resultRecordCount=10`;
-  
+
   try {
     const data = await proxiedFetch(url);
     const normalized = normalizeGeoJSON(data);
     geoJsonQueryCache.set(cacheKey, normalized);
     return normalized;
   } catch {
-    return { type: "FeatureCollection", features: [] };
+    return { type: 'FeatureCollection', features: [] };
   }
 }
 
@@ -865,108 +903,121 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
 
   const generatedId = objectId || String(Math.floor(100000 + Math.random() * 900000));
   const erfNum = Math.floor(10000 + Math.random() * 80000);
-  
-  let suburb = "Cape Town Allotment Area";
-  let street = "Buitengracht Street";
-  let zoning = "Single Residential 1: Less Density (SR1)";
+
+  let suburb = 'Cape Town Allotment Area';
+  let street = 'Buitengracht Street';
+  let zoning = 'Single Residential 1: Less Density (SR1)';
   let valuationZar = 2200000;
-  
-  if (validLat >= -34.080 && validLat <= -34.040 && validLng >= 18.450 && validLng <= 18.490) {
-    suburb = "Cafda Village, Retreat";
-    street = "Retreat Road";
-    zoning = "Single Residential 1: Conventional Housing (SR1)";
+
+  if (validLat >= -34.08 && validLat <= -34.04 && validLng >= 18.45 && validLng <= 18.49) {
+    suburb = 'Cafda Village, Retreat';
+    street = 'Retreat Road';
+    zoning = 'Single Residential 1: Conventional Housing (SR1)';
     valuationZar = 1450000;
-  } else if (validLat >= -33.912 && validLat <= -33.890 && validLng >= 18.390 && validLng <= 18.430) {
-    suburb = "Green Point";
-    street = "Somerset Road";
-    zoning = "General Residential 4 (GR4)";
+  } else if (validLat >= -33.912 && validLat <= -33.89 && validLng >= 18.39 && validLng <= 18.43) {
+    suburb = 'Green Point';
+    street = 'Somerset Road';
+    zoning = 'General Residential 4 (GR4)';
     valuationZar = 4850000;
-  } else if (validLat >= -33.940 && validLat <= -33.910 && validLng >= 18.430 && validLng <= 18.460) {
-    suburb = "Woodstock";
-    street = "Albert Road";
-    zoning = "Mixed Use 2 (MU2)";
+  } else if (validLat >= -33.94 && validLat <= -33.91 && validLng >= 18.43 && validLng <= 18.46) {
+    suburb = 'Woodstock';
+    street = 'Albert Road';
+    zoning = 'Mixed Use 2 (MU2)';
     valuationZar = 3200000;
-  } else if (validLat >= -33.980 && validLat <= -33.940 && validLng >= 18.440 && validLng <= 18.480) {
-    suburb = "Rondebosch";
-    street = "Camp Ground Road";
-    zoning = "Single Residential 1 (SR1)";
+  } else if (validLat >= -33.98 && validLat <= -33.94 && validLng >= 18.44 && validLng <= 18.48) {
+    suburb = 'Rondebosch';
+    street = 'Camp Ground Road';
+    zoning = 'Single Residential 1 (SR1)';
     valuationZar = 3950000;
-  } else if (validLat >= -34.015 && validLat <= -33.980 && validLng >= 18.440 && validLng <= 18.480) {
-    suburb = "Claremont";
-    street = "Main Road";
-    zoning = "General Business 5 (GB5)";
+  } else if (validLat >= -34.015 && validLat <= -33.98 && validLng >= 18.44 && validLng <= 18.48) {
+    suburb = 'Claremont';
+    street = 'Main Road';
+    zoning = 'General Business 5 (GB5)';
     valuationZar = 6200000;
-  } else if (validLat >= -34.030 && validLat <= -34.000 && validLng >= 18.440 && validLng <= 18.480) {
-    suburb = "Wynberg";
-    street = "Church Street";
-    zoning = "General Residential 2 (GR2)";
+  } else if (validLat >= -34.03 && validLat <= -34.0 && validLng >= 18.44 && validLng <= 18.48) {
+    suburb = 'Wynberg';
+    street = 'Church Street';
+    zoning = 'General Residential 2 (GR2)';
     valuationZar = 2800000;
-  } else if (validLat >= -34.115 && validLat <= -34.080 && validLng >= 18.450 && validLng <= 18.490) {
-    suburb = "Muizenberg";
-    street = "Beach Road";
-    zoning = "Mixed Use 1 (MU1)";
+  } else if (validLat >= -34.115 && validLat <= -34.08 && validLng >= 18.45 && validLng <= 18.49) {
+    suburb = 'Muizenberg';
+    street = 'Beach Road';
+    zoning = 'Mixed Use 1 (MU1)';
     valuationZar = 2650000;
-  } else if (validLat >= -33.960 && validLat <= -33.920 && validLng >= 18.370 && validLng <= 18.420) {
-    suburb = "Sea Point";
-    street = "Regent Road";
-    zoning = "General Residential 5 (GR5)";
+  } else if (validLat >= -33.96 && validLat <= -33.92 && validLng >= 18.37 && validLng <= 18.42) {
+    suburb = 'Sea Point';
+    street = 'Regent Road';
+    zoning = 'General Residential 5 (GR5)';
     valuationZar = 5400000;
   }
-  
-  const streetNo = (validLat >= -34.080 && validLat <= -34.040 && validLng >= 18.450 && validLng <= 18.490) ? 5 : Math.floor(1 + Math.random() * 150);
+
+  const streetNo =
+    validLat >= -34.08 && validLat <= -34.04 && validLng >= 18.45 && validLng <= 18.49
+      ? 5
+      : Math.floor(1 + Math.random() * 150);
   const address = `${streetNo} ${street}, ${suburb}`;
-  
+
   const pt = turf.point([validLng, validLat]);
   const buffered = turf.buffer(pt, 0.025, { units: 'kilometers' });
-  const parcelGeometry = buffered ? (buffered.geometry as any) : { 
-    type: "Polygon", 
-    coordinates: [[[validLng - 0.0002, validLat - 0.0002], [validLng + 0.0002, validLat - 0.0002], [validLng + 0.0002, validLat + 0.0002], [validLng - 0.0002, validLat + 0.0002], [validLng - 0.0002, validLat - 0.0002]]] 
-  };
+  const parcelGeometry = buffered
+    ? (buffered.geometry as any)
+    : {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [validLng - 0.0002, validLat - 0.0002],
+            [validLng + 0.0002, validLat - 0.0002],
+            [validLng + 0.0002, validLat + 0.0002],
+            [validLng - 0.0002, validLat + 0.0002],
+            [validLng - 0.0002, validLat - 0.0002],
+          ],
+        ],
+      };
 
   return {
     id: `wcgp-${generatedId}`,
     objectId: parseInt(generatedId, 10),
     erfNumber: String(erfNum),
     allotmentArea: suburb,
-    municipality: "City of Cape Town",
+    municipality: 'City of Cape Town',
     address: address,
     center: { lat: validLat, lng: validLng },
     status: 'demo',
     zoning: zoning,
     zoningCategory: zoning.split(' ')[0],
-    zoningScheme: "DMS 2015",
+    zoningScheme: 'DMS 2015',
     marketValuation: valuationZar,
     geometry: parcelGeometry,
     parcelFeature: {
-      type: "Feature",
+      type: 'Feature',
       id: parseInt(generatedId, 10),
       geometry: parcelGeometry,
       properties: {
         OBJECTID: parseInt(generatedId, 10),
         TAG_VALUE: String(erfNum),
         Town_name: suburb,
-        MUNICNAME: "City of Cape Town",
+        MUNICNAME: 'City of Cape Town',
         ZONING: zoning,
-        LU_PRTY_USE_DESC: "Residential",
+        LU_PRTY_USE_DESC: 'Residential',
         MARKET_VALUATION: valuationZar,
-        ADRS_STRT_NAME: address
-      }
+        ADRS_STRT_NAME: address,
+      },
     },
     zoningFeature: {
-      type: "Feature",
+      type: 'Feature',
       geometry: parcelGeometry,
       properties: {
         INT_ZONE_DESC: zoning,
-        SCHEME: "DMS 2015"
-      }
+        SCHEME: 'DMS 2015',
+      },
     },
     properties: {
       OBJECTID: parseInt(generatedId, 10),
       TAG_VALUE: String(erfNum),
       Town_name: suburb,
-      MUNICNAME: "City of Cape Town",
+      MUNICNAME: 'City of Cape Town',
       ZONING: zoning,
-      MARKET_VALUATION: valuationZar
+      MARKET_VALUATION: valuationZar,
     },
     provenance: {
       sourceId: 'synthetic-fixture-fallback',
@@ -976,14 +1027,14 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
       fetchedAt: new Date().toISOString(),
       verifiedAt: null,
       verificationStatus: 'demo-unverified',
-      displayMode: 'demo-geometry'
-    }
+      displayMode: 'demo-geometry',
+    },
   };
 }
 
 export async function getLiveErfRecordById(
   objectId: string,
-  options: { allowFallback?: boolean; signal?: AbortSignal } = {},
+  options: { allowFallback?: boolean; signal?: AbortSignal } = {}
 ): Promise<any | null> {
   // Detail pages pass allowFallback:false so an unknown ID yields a not-found
   // state instead of a synthetic parcel (QA-F-001).
@@ -995,7 +1046,8 @@ export async function getLiveErfRecordById(
     if (parcelData && parcelData.features && parcelData.features.length > 0) {
       const feature = parcelData.features[0];
       const props = feature.properties;
-      let lat = 0, lng = 0;
+      let lat = 0,
+        lng = 0;
       if (feature.geometry) {
         try {
           const centroid = turf.centroid(feature);
@@ -1019,14 +1071,34 @@ export async function getLiveErfRecordById(
       const record = {
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
-        erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Town_name || props.MUNICNAME || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || 'Western Cape',
-        municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() :
-                 props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
+        erfNumber:
+          props.TAG_VALUE ||
+          props.ERF_NMBR ||
+          props.PRTY_NMBR ||
+          props.erf_number ||
+          props.erfNumber ||
+          'Unknown ERF',
+        allotmentArea:
+          props.Town_name ||
+          props.MUNICNAME ||
+          props.ALLOTMENT_AREA ||
+          props.OFC_SBRB_NAME ||
+          'Western Cape',
+        municipality:
+          props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
+        address: props.ADRS_STRT_NAME
+          ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim()
+          : props.STR_NAME
+            ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim()
+            : null,
         center: { lat, lng },
         status: 'live',
-        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || 'Unknown',
+        zoning:
+          zoningProps?.INT_ZONE_DESC ||
+          zoningProps?.CODE_DESC ||
+          props.ZONING ||
+          props.zoning ||
+          'Unknown',
         zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Unknown',
         zoningScheme: 'DMS 2015',
         marketValuation: props.MARKET_VALUATION || props.VALUATION || null,
@@ -1040,8 +1112,8 @@ export async function getLiveErfRecordById(
           sourceId: 'cct-cadastre',
           retrievalTimestamp: new Date().toISOString(),
           verificationStatus: 'verified-source-record',
-          confidence: 1.0
-        }
+          confidence: 1.0,
+        },
       };
       erfRecordCache.set(`live_erf_id_${objectId}`, record);
       return record;
@@ -1054,7 +1126,9 @@ export async function getLiveErfRecordById(
   const cached = erfRecordCache.get(cacheKey);
   if (cached) return cached;
 
-  const tier2Match = CADASTRE_PARCELS_STORE.find(p => String(p.objectId) === objectId || p.id === objectId || p.erfNumber === objectId);
+  const tier2Match = CADASTRE_PARCELS_STORE.find(
+    (p) => String(p.objectId) === objectId || p.id === objectId || p.erfNumber === objectId
+  );
   if (tier2Match) {
     const record = buildRecordFromCadastreRecord(tier2Match);
     erfRecordCache.set(cacheKey, record);
@@ -1066,8 +1140,9 @@ export async function getLiveErfRecordById(
     if (parcelData && parcelData.features && parcelData.features.length > 0) {
       const feature = parcelData.features[0];
       const props = feature.properties;
-      
-      let lat = 0, lng = 0;
+
+      let lat = 0,
+        lng = 0;
       if (feature.geometry) {
         const centroid = turf.centroid(feature);
         lng = centroid.geometry.coordinates[0];
@@ -1084,14 +1159,34 @@ export async function getLiveErfRecordById(
       const record = {
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
-        erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Town_name || props.MUNICNAME || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || 'Western Cape',
-        municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : 
-                 props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
+        erfNumber:
+          props.TAG_VALUE ||
+          props.ERF_NMBR ||
+          props.PRTY_NMBR ||
+          props.erf_number ||
+          props.erfNumber ||
+          'Unknown ERF',
+        allotmentArea:
+          props.Town_name ||
+          props.MUNICNAME ||
+          props.ALLOTMENT_AREA ||
+          props.OFC_SBRB_NAME ||
+          'Western Cape',
+        municipality:
+          props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
+        address: props.ADRS_STRT_NAME
+          ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim()
+          : props.STR_NAME
+            ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim()
+            : null,
         center: { lat, lng },
         status: 'live',
-        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || 'Single Residential 1 (SR1)',
+        zoning:
+          zoningProps?.INT_ZONE_DESC ||
+          zoningProps?.CODE_DESC ||
+          props.ZONING ||
+          props.zoning ||
+          'Single Residential 1 (SR1)',
         zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
         zoningScheme: 'DMS 2015',
         marketValuation: props.MARKET_VALUATION || props.VALUATION || 2100000,
@@ -1101,15 +1196,15 @@ export async function getLiveErfRecordById(
         zoningFeature: zoningFeature,
         properties: props,
         provenance: {
-           sourceId: 'wcgp-sg-cadastre',
-           sourceName: 'Western Cape SG Cadastre (Erven)',
-           recordId: props.OBJECTID?.toString(),
-           geometryType: feature.geometry?.type || 'Polygon',
-           fetchedAt: new Date().toISOString(),
-           verifiedAt: new Date().toISOString(),
-           verificationStatus: 'verified-source-record',
-           displayMode: 'source-geometry'
-        }
+          sourceId: 'wcgp-sg-cadastre',
+          sourceName: 'Western Cape SG Cadastre (Erven)',
+          recordId: props.OBJECTID?.toString(),
+          geometryType: feature.geometry?.type || 'Polygon',
+          fetchedAt: new Date().toISOString(),
+          verifiedAt: new Date().toISOString(),
+          verificationStatus: 'verified-source-record',
+          displayMode: 'source-geometry',
+        },
       };
       erfRecordCache.set(cacheKey, record);
       return record;
@@ -1125,7 +1220,11 @@ export async function getLiveErfRecordById(
   }
 }
 
-export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: any): Promise<any | null> {
+export async function getLiveErfRecord(
+  lng: number,
+  lat: number,
+  mapFeature?: any
+): Promise<any | null> {
   let queryLng = lng;
   let queryLat = lat;
   if (!isValidWgs84(queryLng, queryLat)) {
@@ -1148,9 +1247,9 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
   try {
     const [parcelData, zoningData] = await Promise.all([
       queryCCTParcelsByCoords(queryLng, queryLat).catch(() => null),
-      queryCCTZoningByCoords(queryLng, queryLat).catch(() => null)
+      queryCCTZoningByCoords(queryLng, queryLat).catch(() => null),
     ]);
-    
+
     if (parcelData && parcelData.features && parcelData.features.length > 0) {
       const feature = parcelData.features[0];
       const props = feature.properties;
@@ -1160,16 +1259,33 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       const record = {
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
-        erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
+        erfNumber:
+          props.TAG_VALUE ||
+          props.ERF_NMBR ||
+          props.PRTY_NMBR ||
+          props.erf_number ||
+          props.erfNumber ||
+          'Unknown ERF',
         // allotmentArea = actual erf area in m² from FeatureServer geometry field; suburb stored separately
-        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+        allotmentArea: props.Shape__Area
+          ? `${Math.round(props.Shape__Area).toLocaleString()} m²`
+          : 'Area not available',
         suburb: props.OFC_SBRB_NAME || null,
-        municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : 
-                 props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
+        municipality:
+          props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
+        address: props.ADRS_STRT_NAME
+          ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim()
+          : props.STR_NAME
+            ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim()
+            : null,
         center: { lat: queryLat, lng: queryLng },
         status: 'live',
-        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || null,
+        zoning:
+          zoningProps?.INT_ZONE_DESC ||
+          zoningProps?.CODE_DESC ||
+          props.ZONING ||
+          props.zoning ||
+          null,
         zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
         zoningScheme: 'DMS 2015',
         // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
@@ -1180,15 +1296,15 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
         zoningFeature: zoningFeature,
         properties: props,
         provenance: {
-           sourceId: 'cct-property-featureserver',
-           sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
-           recordId: props.OBJECTID?.toString(),
-           geometryType: feature.geometry?.type || 'Polygon',
-           fetchedAt: new Date().toISOString(),
-           verifiedAt: new Date().toISOString(),
-           verificationStatus: 'verified-source-record',
-           displayMode: 'source-geometry'
-        }
+          sourceId: 'cct-property-featureserver',
+          sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
+          recordId: props.OBJECTID?.toString(),
+          geometryType: feature.geometry?.type || 'Polygon',
+          fetchedAt: new Date().toISOString(),
+          verifiedAt: new Date().toISOString(),
+          verificationStatus: 'verified-source-record',
+          displayMode: 'source-geometry',
+        },
       };
       erfRecordCache.set(cacheKey, record);
       return record;
@@ -1197,11 +1313,24 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       const record = {
         id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).substr(2, 9)}`,
         objectId: props.OBJECTID || 1000,
-        erfNumber: props.TAG_VALUE || props.erf_number || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+        erfNumber:
+          props.TAG_VALUE ||
+          props.erf_number ||
+          props.ERF_NMBR ||
+          props.PRTY_NMBR ||
+          props.erfNumber ||
+          'Unknown ERF',
+        allotmentArea: props.Shape__Area
+          ? `${Math.round(props.Shape__Area).toLocaleString()} m²`
+          : 'Area not available',
         suburb: props.OFC_SBRB_NAME || null,
-        municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.address || (props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : null),
+        municipality:
+          props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
+        address:
+          props.address ||
+          (props.ADRS_STRT_NAME
+            ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim()
+            : null),
         center: { lat: queryLat, lng: queryLng },
         status: 'live',
         zoning: props.INT_ZONE_DESC || props.CODE_DESC || props.zoning || props.ZONING || null,
@@ -1209,20 +1338,20 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
         zoningScheme: 'DMS 2015',
         // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
         marketValuation: null,
-        geometry: mapFeature.geometry || { type: "Point", coordinates: [queryLng, queryLat] },
+        geometry: mapFeature.geometry || { type: 'Point', coordinates: [queryLng, queryLat] },
         parcelFeature: mapFeature,
         zoningFeature: null,
         properties: props,
         provenance: {
-           sourceId: mapFeature.layer?.id || 'cct-property-featureserver',
-           sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
-           recordId: (props.OBJECTID || props.id)?.toString() || 'unknown',
-           geometryType: mapFeature.geometry?.type || 'Polygon',
-           fetchedAt: new Date().toISOString(),
-           verifiedAt: new Date().toISOString(),
-           verificationStatus: 'verified-source-record',
-           displayMode: 'source-geometry'
-        }
+          sourceId: mapFeature.layer?.id || 'cct-property-featureserver',
+          sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
+          recordId: (props.OBJECTID || props.id)?.toString() || 'unknown',
+          geometryType: mapFeature.geometry?.type || 'Polygon',
+          fetchedAt: new Date().toISOString(),
+          verifiedAt: new Date().toISOString(),
+          verificationStatus: 'verified-source-record',
+          displayMode: 'source-geometry',
+        },
       };
       erfRecordCache.set(cacheKey, record);
       return record;

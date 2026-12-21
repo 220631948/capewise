@@ -149,7 +149,9 @@ function SectionalUnitsLayer({
         .map((u, i) => unitToFeature(u, i))
         .filter((f): f is SectionalFeature => f !== null && f.geometry.type === 'Point');
       if (built.length === 0 && units.length > 0) {
-        setError('No renderable unit coordinates (all features rejected by bounds/Null-Island guard)');
+        setError(
+          'No renderable unit coordinates (all features rejected by bounds/Null-Island guard)'
+        );
       }
       setFeatures(built);
       setError(null);
@@ -254,15 +256,7 @@ function SectionalUnitsLayer({
         500,
         '#075985',
       ],
-      'circle-radius': [
-        'step',
-        ['get', 'point_count'],
-        18,
-        100,
-        26,
-        500,
-        34,
-      ],
+      'circle-radius': ['step', ['get', 'point_count'], 18, 100, 26, 500, 34],
       'circle-stroke-width': 2,
       'circle-stroke-color': tokens.halo ?? '#ffffff',
       'circle-opacity': 0.9,
@@ -291,11 +285,7 @@ function SectionalUnitsLayer({
     id: SECTIONAL_UNITS_LAYER_IDS.markers,
     type: 'circle',
     source: SECTIONAL_UNITS_LAYER_IDS.source,
-    filter: [
-      'all',
-      ['!', ['has', 'point_count']],
-      ['>=', ['zoom'], UNIT_MARKER_MIN_ZOOM],
-    ],
+    filter: ['all', ['!', ['has', 'point_count']], ['>=', ['zoom'], UNIT_MARKER_MIN_ZOOM]],
     paint: {
       'circle-color': tokens.fill ?? '#0e98d9',
       'circle-radius': 7,

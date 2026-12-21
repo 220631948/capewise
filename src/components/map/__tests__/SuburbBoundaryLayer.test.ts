@@ -114,7 +114,10 @@ test('6. accepts a MultiPolygon with one valid and one invalid ring only if all 
     [0, 0],
   ];
   assert.strictEqual(
-    isRenderableSuburbGeometry({ type: 'MultiPolygon', coordinates: [[validRing], [nullIslandRing]] }),
+    isRenderableSuburbGeometry({
+      type: 'MultiPolygon',
+      coordinates: [[validRing], [nullIslandRing]],
+    }),
     false
   );
 });
@@ -124,5 +127,8 @@ test('7. rejects malformed / null geometry', () => {
   assert.strictEqual(isRenderableSuburbGeometry(undefined), false);
   assert.strictEqual(isRenderableSuburbGeometry('Polygon'), false);
   assert.strictEqual(isRenderableSuburbGeometry({ type: 'Polygon' }), false);
-  assert.strictEqual(isRenderableSuburbGeometry({ type: 'MultiLineString', coordinates: [] }), false);
+  assert.strictEqual(
+    isRenderableSuburbGeometry({ type: 'MultiLineString', coordinates: [] }),
+    false
+  );
 });

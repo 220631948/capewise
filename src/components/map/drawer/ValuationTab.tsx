@@ -80,17 +80,17 @@ import { TransactionAnomalyPanel } from '@/components/transactions/TransactionAn
 import { MarketSegmentsPanel } from '@/components/segments/MarketSegmentsPanel';
 import { ForecastPanel } from '@/components/forecast/ForecastPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
-import {
-  computeCoctRates,
-  type CoctRatesCategory,
-} from '@/services/SpatialComputationService';
+import { computeCoctRates, type CoctRatesCategory } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
 function resolveCategoryFromZoning(zoning?: string): CoctRatesCategory {
   const z = String(zoning || '').toUpperCase();
   if (/(?:^|[\s\-_/])(GI|IND)|INDUSTRIAL/i.test(z)) return 'industrial';
-  if (/(?:^|[\s\-_/])(GB|MU|LB|CI|BUS|COM)|COMMERCIAL|BUSINESS/i.test(z) && !/SINGLE RESIDENTIAL/i.test(z)) {
+  if (
+    /(?:^|[\s\-_/])(GB|MU|LB|CI|BUS|COM)|COMMERCIAL|BUSINESS/i.test(z) &&
+    !/SINGLE RESIDENTIAL/i.test(z)
+  ) {
     return 'commercial';
   }
   return 'residential';
@@ -116,13 +116,18 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   onOpenRatesCalculator,
   className,
 }) => {
-  const rawValuationZar = feature.lastValuation ?? feature.landValue ?? valuationResult.estimatedValue ?? null;
+  const rawValuationZar =
+    feature.lastValuation ?? feature.landValue ?? valuationResult.estimatedValue ?? null;
   const hasVerifiedValuation =
     valuationResult.estimatedValue != null &&
     valuationResult.valuationMethod !== 'Pending Calibration';
   const ratesCategory = resolveCategoryFromZoning(feature.zoning);
   const postSapoaRates = React.useMemo(() => {
-    if (typeof rawValuationZar !== 'number' || !Number.isFinite(rawValuationZar) || rawValuationZar <= 0) {
+    if (
+      typeof rawValuationZar !== 'number' ||
+      !Number.isFinite(rawValuationZar) ||
+      rawValuationZar <= 0
+    ) {
       return null;
     }
     try {
@@ -137,7 +142,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   }, [rawValuationZar, ratesCategory]);
 
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn('space-y-4 animate-in fade-in', className)}>
       {/* Statutory Valuation & Rates Summary Banner */}
       <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:bg-primary-500/10 space-y-3 shadow-xs">
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -151,11 +156,17 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
         <div className="flex flex-wrap items-baseline gap-2 pt-1">
           <span className="tabular-nums font-mono text-base font-bold text-surface-900 dark:text-surface-50">
-            Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}
+            Municipal:{' '}
+            {feature.lastValuation || feature.landValue
+              ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}`
+              : '—'}
           </span>
           <span className="text-surface-400">·</span>
           <span className="tabular-nums font-mono text-base font-bold text-state-success">
-            AVM: {hasVerifiedValuation && valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'}
+            AVM:{' '}
+            {hasVerifiedValuation && valuationResult.estimatedValue != null
+              ? `R ${valuationResult.estimatedValue.toLocaleString()}`
+              : '—'}
           </span>
           {hasVerifiedValuation && valuationResult.confidenceCategory && (
             <span className="text-xs text-surface-500 tabular-nums">
@@ -167,9 +178,17 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         {(postSapoaRates || coctRatesResult) && (
           <div className="pt-2 border-t border-primary-500/15 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="min-w-0">
-              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">FY2026/27 Post-SAPOA Monthly Rates:</span>
+              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">
+                FY2026/27 Post-SAPOA Monthly Rates:
+              </span>
               <span className="tabular-nums font-mono font-bold text-primary-700 dark:text-primary-300 text-sm whitespace-nowrap">
-                R {Math.round(postSapoaRates ? postSapoaRates.monthlyRatesZar : coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
+                R{' '}
+                {Math.round(
+                  postSapoaRates
+                    ? postSapoaRates.monthlyRatesZar
+                    : coctRatesResult.monthlyPropertyRatesZar
+                ).toLocaleString()}{' '}
+                / mo
               </span>
               <span className="text-[10px] text-surface-500 block">
                 {postSapoaRates
@@ -178,7 +197,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               </span>
             </div>
             <div className="min-w-0">
-              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Fixed Utility Tariffs:</span>
+              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">
+                Fixed Utility Tariffs:
+              </span>
               <span className="tabular-nums font-mono font-bold text-surface-800 dark:text-surface-200 text-sm whitespace-nowrap">
                 {postSapoaRates?.totalFixedUtilitiesInclVatZar != null
                   ? `R ${postSapoaRates.totalFixedUtilitiesInclVatZar.toLocaleString()} / mo`
@@ -199,7 +220,10 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               type="button"
               onClick={() =>
                 onOpenRatesCalculator({
-                  valuationZar: typeof rawValuationZar === 'number' && rawValuationZar > 0 ? rawValuationZar : undefined,
+                  valuationZar:
+                    typeof rawValuationZar === 'number' && rawValuationZar > 0
+                      ? rawValuationZar
+                      : undefined,
                   category: ratesCategory,
                   label: feature.erfNumber ? `ERF ${feature.erfNumber}` : undefined,
                 })
@@ -223,11 +247,19 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         {/* Statutory MPRA Lifecycle & Rates Policy Disclosure */}
         <div className="mt-2 pt-2 border-t border-primary-500/15 text-[11px] text-surface-600 dark:text-surface-400 space-y-1">
           <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
-            <span>Valuation Date: <strong>1 July 2025 (GV2025)</strong></span>
-            <span>Rates Period: <strong>1 July 2026 – 30 June 2027</strong></span>
+            <span>
+              Valuation Date: <strong>1 July 2025 (GV2025)</strong>
+            </span>
+            <span>
+              Rates Period: <strong>1 July 2026 – 30 June 2027</strong>
+            </span>
           </div>
           <p className="text-[10px] text-surface-500 leading-relaxed">
-            <strong>MPRA Statutory Lifecycle (Act 6 of 2004):</strong> Under s49/50, objections are submitted to the municipal valuer. Under s53, owners have <strong>30 days</strong> to request written reasons. Under s54, appeals to the Valuation Appeal Board (VAB) must be lodged within <strong>30 days</strong> of decision, or <strong>21 days</strong> of receipt of written reasons.
+            <strong>MPRA Statutory Lifecycle (Act 6 of 2004):</strong> Under s49/50, objections are
+            submitted to the municipal valuer. Under s53, owners have <strong>30 days</strong> to
+            request written reasons. Under s54, appeals to the Valuation Appeal Board (VAB) must be
+            lodged within <strong>30 days</strong> of decision, or <strong>21 days</strong> of
+            receipt of written reasons.
           </p>
         </div>
       </div>
@@ -284,7 +316,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       )}
 
       {/* Market Segments & Price Forecast */}
-      {hasVerifiedValuation && marketSegment && <MarketSegmentsPanel segmentation={marketSegment} />}
+      {hasVerifiedValuation && marketSegment && (
+        <MarketSegmentsPanel segmentation={marketSegment} />
+      )}
       {hasVerifiedValuation && priceForecast && <ForecastPanel forecast={priceForecast} />}
 
       {/* Comparable Sales CMA Filter Toolbar */}
@@ -294,12 +328,19 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             <Filter className="h-3.5 w-3.5 text-primary-500" />
             Comparable Sales (CMA Studio)
           </h4>
-          <span className="text-[10px] tabular-nums font-mono text-surface-500 font-semibold">Radius: {compRadiusKm} km</span>
+          <span className="text-[10px] tabular-nums font-mono text-surface-500 font-semibold">
+            Radius: {compRadiusKm} km
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
           <div className="sm:col-span-2 min-w-0">
-            <label htmlFor="cma-radius-km" className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Radius (km)</label>
+            <label
+              htmlFor="cma-radius-km"
+              className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1"
+            >
+              Radius (km)
+            </label>
             <select
               id="cma-radius-km"
               value={compRadiusKm}
@@ -314,7 +355,12 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           <div className="min-w-0">
-            <label htmlFor="cma-zoning-match" className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Zoning Match</label>
+            <label
+              htmlFor="cma-zoning-match"
+              className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1"
+            >
+              Zoning Match
+            </label>
             <select
               id="cma-zoning-match"
               value={compZoningMatchOnly ? 'exact' : 'any'}
@@ -327,7 +373,12 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           <div className="min-w-0">
-            <label htmlFor="cma-date-window" className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Window</label>
+            <label
+              htmlFor="cma-date-window"
+              className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1"
+            >
+              Window
+            </label>
             <select
               id="cma-date-window"
               value={compDateWindowMonths}
@@ -355,9 +406,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             feature={feature}
             coord={
               feature?.center
-                ? (Array.isArray(feature.center)
-                    ? [feature.center[0], feature.center[1]]
-                    : [feature.center.lng, feature.center.lat])
+                ? Array.isArray(feature.center)
+                  ? [feature.center[0], feature.center[1]]
+                  : [feature.center.lng, feature.center.lat]
                 : undefined
             }
           />

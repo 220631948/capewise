@@ -40,8 +40,8 @@ export const NotFoundPage: React.FC = () => {
           Page not found
         </h1>
         <p className="mt-4 text-base leading-relaxed text-surface-600">
-          The address you followed does not match any CapeWise page. It may have moved, or the
-          link may contain a typo.
+          The address you followed does not match any CapeWise page. It may have moved, or the link
+          may contain a typo.
         </p>
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Link

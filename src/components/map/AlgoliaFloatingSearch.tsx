@@ -65,10 +65,14 @@ interface AlgoliaFloatingSearchProps {
  * was removed to enforce ONE search bar in AppLayout header and eliminate duplicate
  * Algolia stacks. It now delegates to OmniSearchPalette for compat.
  */
-export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({ onSelectProperty }) => {
+export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({
+  onSelectProperty,
+}) => {
   if (!warned && typeof window !== 'undefined') {
     warned = true;
-    console.warn('[DEPRECATED] AlgoliaFloatingSearch is deprecated. Use OmniSearchPalette in AppLayout header only.');
+    console.warn(
+      '[DEPRECATED] AlgoliaFloatingSearch is deprecated. Use OmniSearchPalette in AppLayout header only.'
+    );
   }
   // Delegate selection through OmniSearchPalette's normalized ParcelRecord shape
   const handleSelectResult = (hit: any) => {

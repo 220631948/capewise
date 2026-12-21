@@ -51,7 +51,12 @@
  */
 
 import { buildUserBlobPath } from '@/types/storage';
-import type { IdTokenSupplier, StorageProvider, StorageSasResponse, StorageUploadResult } from '@/types/storage';
+import type {
+  IdTokenSupplier,
+  StorageProvider,
+  StorageSasResponse,
+  StorageUploadResult,
+} from '@/types/storage';
 
 function clientEnv(): Record<string, string | undefined> {
   return (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
@@ -85,7 +90,7 @@ async function requestSas(
   blobPath: string,
   operation: 'write' | 'read',
   getIdToken: () => Promise<string>,
-  contentType?: string,
+  contentType?: string
 ): Promise<StorageSasResponse> {
   const res = await fetch(`${apiBase()}/api/storage/azure/sas`, {
     method: 'POST',
@@ -119,7 +124,12 @@ export function toBlobPath(pathOrUrl: string, container = azureContainer()): str
 export const azureStorageProvider: StorageProvider = {
   id: 'azure',
 
-  async upload(uid: string, file: File, namespace: string, opts?: IdTokenSupplier): Promise<StorageUploadResult> {
+  async upload(
+    uid: string,
+    file: File,
+    namespace: string,
+    opts?: IdTokenSupplier
+  ): Promise<StorageUploadResult> {
     const getIdToken = supplierOf(opts);
     const blobPath = buildUserBlobPath(uid, namespace, file.name);
     const contentType = file.type || 'application/octet-stream';

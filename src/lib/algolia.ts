@@ -80,11 +80,13 @@ export async function buildAuthHeaders(): Promise<Record<string, string>> {
   }
 }
 
-// Mock client that gracefully falls back to empty search results 
+// Mock client that gracefully falls back to empty search results
 // when Algolia isn't configured, preventing crashes while letting the UI render.
 // Forwards tenantId via /api/search?tenantId= when caller supplies it in params.filters.
 const mockClient = {
-  search: async (options?: { requests: Array<{ query: string; params?: Record<string, string> }> }) => {
+  search: async (options?: {
+    requests: Array<{ query: string; params?: Record<string, string> }>;
+  }) => {
     const req = options?.requests?.[0] as any;
     const query = req?.query || '';
     const params = req?.params || {};
@@ -103,22 +105,43 @@ const mockClient = {
       if (res.ok) {
         const data = await res.json();
         return {
-          results: [{ hits: data.hits || [], nbHits: data.hits?.length || 0, page: 0, nbPages: 1, hitsPerPage: 10, processingTimeMS: 5, query }]
+          results: [
+            {
+              hits: data.hits || [],
+              nbHits: data.hits?.length || 0,
+              page: 0,
+              nbPages: 1,
+              hitsPerPage: 10,
+              processingTimeMS: 5,
+              query,
+            },
+          ],
         };
       }
     } catch {
       // Graceful fallback to empty results when mock search endpoint is unreachable
     }
     return {
-      results: [{ hits: [], nbHits: 0, page: 0, nbPages: 0, hitsPerPage: 0, processingTimeMS: 0, query: '' }]
+      results: [
+        {
+          hits: [],
+          nbHits: 0,
+          page: 0,
+          nbPages: 0,
+          hitsPerPage: 0,
+          processingTimeMS: 0,
+          query: '',
+        },
+      ],
     };
   },
-  searchForFacetValues: async () => ([{ facetHits: [] }]),
+  searchForFacetValues: async () => [{ facetHits: [] }],
   searchSingleIndex: async () => ({ hits: [] }),
 };
 
 const isDev = (import.meta as any).env?.DEV === true;
 const isPlaceholderApp = !appId || appId === 'VBESLI6BG1' || appId === 'your_algolia_app_id';
-export const searchClient = (appId && apiKey && !isDev && !isPlaceholderApp) ? algoliasearch(appId, apiKey) : mockClient as any;
-
-
+export const searchClient =
+  appId && apiKey && !isDev && !isPlaceholderApp
+    ? algoliasearch(appId, apiKey)
+    : (mockClient as any);

@@ -34,7 +34,9 @@ const serverContent = fs.readFileSync(serverPath, 'utf8');
 
 function extractRouteRegistration(method: string, routePath: string): string | null {
   const escapedPath = routePath.replace(/\//g, '\\/').replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
-  const regex = new RegExp(`app\\.${method}\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`);
+  const regex = new RegExp(
+    `app\\.${method}\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`
+  );
   const match = regex.exec(serverContent);
   return match ? match[1] : null;
 }
@@ -75,7 +77,8 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
       middlewareChain !== null,
       `Route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`
     );
-    const hasGuard = middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole(');
+    const hasGuard =
+      middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole(');
     assert.ok(
       hasGuard,
       `Endpoint ${ep.method.toUpperCase()} ${ep.path} must be registered with requireAuth() or adminRequireRole() guard. Got middleware chain: ${middlewareChain.trim()}`
@@ -104,7 +107,8 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
       middlewareChain !== null,
       `Public route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`
     );
-    const hasGuard = middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole(');
+    const hasGuard =
+      middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole(');
     assert.ok(
       !hasGuard,
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
@@ -113,7 +117,9 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
 });
 
 test('SEC-008: POST /api/maps/session must not use VITE_GOOGLE_MAPS_* client keys on server', () => {
-  const match = serverContent.match(/app\.post\(\s*['"]\/api\/maps\/session['"][\s\S]*?(?=app\.(?:get|post|put|delete|use)|$)/);
+  const match = serverContent.match(
+    /app\.post\(\s*['"]\/api\/maps\/session['"][\s\S]*?(?=app\.(?:get|post|put|delete|use)|$)/
+  );
   assert.ok(match, 'POST /api/maps/session route block must exist in server.ts');
   const handlerBlock = match[0];
   assert.ok(
@@ -134,5 +140,3 @@ test('PBI-015: Administrative scheme ingestion must require adminRequireRole', (
     `POST /api/schemes/ingest must have adminRequireRole guard. Got: ${middlewareChain.trim()}`
   );
 });
-
-

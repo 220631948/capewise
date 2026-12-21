@@ -77,13 +77,12 @@
  * ============================================================
  */
 
-
 async function testUrls() {
   const urls = [
     'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/57?f=json',
-    'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/59?f=json'
+    'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/59?f=json',
   ];
-  
+
   for (const url of urls) {
     console.log(`Testing ${url}...`);
     try {

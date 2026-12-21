@@ -84,7 +84,10 @@ const ROLE_ALIASES: Record<string, CanonicalRole> = {
  */
 export function normalizeRole(raw: unknown): CanonicalRole {
   if (typeof raw !== 'string') return 'standard_user';
-  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const key = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
   return ROLE_ALIASES[key] ?? 'standard_user';
 }
 

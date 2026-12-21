@@ -49,7 +49,15 @@
  *     provisioning is a server-side, explicitly gated operator action.
  * ============================================================
  */
-import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useMemo,
+  useCallback,
+  useRef,
+} from 'react';
 import { useProjects, SavedProject } from '@/hooks/useProjects';
 import { useAuth } from './AuthContext';
 
@@ -72,7 +80,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => {
     return localStorage.getItem('workspace_active_project_id');
   });
-  
+
   const [activeTenantId, setActiveTenantIdState] = useState<string | null>(() => {
     return localStorage.getItem('workspace_active_tenant_id');
   });
@@ -98,12 +106,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     if (!user || projectsLoading) return;
 
     if (projects.length === 0) {
-      const storedId = localStorage.getItem('workspace_active_project_id') || 'proj-default-workspace';
+      const storedId =
+        localStorage.getItem('workspace_active_project_id') || 'proj-default-workspace';
       if (activeProjectId !== storedId) {
         setActiveProjectId(storedId);
       }
     } else {
-      const currentStillExists = activeProjectId && projects.some(p => p.id === activeProjectId);
+      const currentStillExists = activeProjectId && projects.some((p) => p.id === activeProjectId);
       if (!currentStillExists) {
         const firstId = projects[0].id;
         if (activeProjectId !== firstId) {
@@ -114,25 +123,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user?.uid, projectsLoading, projects, activeProjectId]);
 
-  const defaultFallbackProject: SavedProject = useMemo(() => ({
-    id: activeProjectId || 'proj-default-workspace',
-    ownerUid: user?.uid || 'anonymous',
-    tenantId: (user as any)?.tenantId,
-    title: 'Default Workspace',
-    description: 'Workspace',
-    privacy: 'private',
-    status: 'active',
-    tags: [],
-    linkedSavedMapIds: [],
-    bookmarkIds: [],
-    sourceRefs: [],
-    createdAt: null,
-    updatedAt: null,
-  }), [activeProjectId, user]);
+  const defaultFallbackProject: SavedProject = useMemo(
+    () => ({
+      id: activeProjectId || 'proj-default-workspace',
+      ownerUid: user?.uid || 'anonymous',
+      tenantId: (user as any)?.tenantId,
+      title: 'Default Workspace',
+      description: 'Workspace',
+      privacy: 'private',
+      status: 'active',
+      tags: [],
+      linkedSavedMapIds: [],
+      bookmarkIds: [],
+      sourceRefs: [],
+      createdAt: null,
+      updatedAt: null,
+    }),
+    [activeProjectId, user]
+  );
 
   const activeProject = useMemo(() => {
     if (!activeProjectId) return defaultFallbackProject;
-    return projects.find(p => p.id === activeProjectId) || defaultFallbackProject;
+    return projects.find((p) => p.id === activeProjectId) || defaultFallbackProject;
   }, [activeProjectId, projects, defaultFallbackProject]);
 
   const handleSetActive = useCallback((id: string) => {
@@ -140,132 +152,144 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('workspace_active_project_id', id);
   }, []);
 
-  const exportProjectGeoJSON = useCallback((drawings: any[], annotations: any[], selectedParcels: any[]) => {
-    const features: any[] = [];
+  const exportProjectGeoJSON = useCallback(
+    (drawings: any[], annotations: any[], selectedParcels: any[]) => {
+      const features: any[] = [];
 
-    // Add drawings
-    if (Array.isArray(drawings)) {
-      drawings.forEach(d => {
-        if (d && d.geometry) {
-          try {
-            features.push({
-              type: "Feature",
-              id: d.id,
-              geometry: typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry,
-              properties: {
+      // Add drawings
+      if (Array.isArray(drawings)) {
+        drawings.forEach((d) => {
+          if (d && d.geometry) {
+            try {
+              features.push({
+                type: 'Feature',
                 id: d.id,
-                layerType: "drawing",
-                title: d.title || "Drawing",
-                geometryType: d.geometryType,
-                privacy: d.privacy || "private",
-                style: d.style || {},
-                projectId: d.projectId,
-                sourceRefs: d.sourceRefs || [],
-                createdAt: d.createdAt,
-                updatedAt: d.updatedAt
-              }
-            });
-          } catch (e) {
-            console.error("Failed to parse drawing geometry for export:", e);
+                geometry: typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry,
+                properties: {
+                  id: d.id,
+                  layerType: 'drawing',
+                  title: d.title || 'Drawing',
+                  geometryType: d.geometryType,
+                  privacy: d.privacy || 'private',
+                  style: d.style || {},
+                  projectId: d.projectId,
+                  sourceRefs: d.sourceRefs || [],
+                  createdAt: d.createdAt,
+                  updatedAt: d.updatedAt,
+                },
+              });
+            } catch (e) {
+              console.error('Failed to parse drawing geometry for export:', e);
+            }
           }
-        }
-      });
-    }
+        });
+      }
 
-    // Add annotations
-    if (Array.isArray(annotations)) {
-      annotations.forEach(a => {
-        if (a && a.geometry) {
-          try {
-            features.push({
-              type: "Feature",
-              id: a.id,
-              geometry: typeof a.geometry === 'string' ? JSON.parse(a.geometry) : a.geometry,
-              properties: {
+      // Add annotations
+      if (Array.isArray(annotations)) {
+        annotations.forEach((a) => {
+          if (a && a.geometry) {
+            try {
+              features.push({
+                type: 'Feature',
                 id: a.id,
-                layerType: "annotation",
-                title: a.title || "Annotation",
-                body: a.body || "",
-                targetType: a.targetType,
-                targetId: a.targetId,
-                imageUrl: a.imageUrl,
-                projectId: a.projectId,
-                sourceRefs: a.sourceRefs || [],
-                createdAt: a.createdAt,
-                updatedAt: a.updatedAt
-              }
-            });
-          } catch (e) {
-            console.error("Failed to parse annotation geometry for export:", e);
+                geometry: typeof a.geometry === 'string' ? JSON.parse(a.geometry) : a.geometry,
+                properties: {
+                  id: a.id,
+                  layerType: 'annotation',
+                  title: a.title || 'Annotation',
+                  body: a.body || '',
+                  targetType: a.targetType,
+                  targetId: a.targetId,
+                  imageUrl: a.imageUrl,
+                  projectId: a.projectId,
+                  sourceRefs: a.sourceRefs || [],
+                  createdAt: a.createdAt,
+                  updatedAt: a.updatedAt,
+                },
+              });
+            } catch (e) {
+              console.error('Failed to parse annotation geometry for export:', e);
+            }
           }
-        }
-      });
-    }
+        });
+      }
 
-    // Add selected parcels
-    if (Array.isArray(selectedParcels)) {
-      selectedParcels.forEach((p, idx) => {
-        if (p && p.geometry) {
-          try {
-            features.push({
-              type: "Feature",
-              id: p.id || `parcel_${idx}`,
-              geometry: typeof p.geometry === 'string' ? JSON.parse(p.geometry) : p.geometry,
-              properties: {
+      // Add selected parcels
+      if (Array.isArray(selectedParcels)) {
+        selectedParcels.forEach((p, idx) => {
+          if (p && p.geometry) {
+            try {
+              features.push({
+                type: 'Feature',
                 id: p.id || `parcel_${idx}`,
-                layerType: "parcel",
-                title: p.address || p.title || `Parcel ${p.id || idx}`,
-                suburb: p.suburb || p.properties?.SUBURB || "",
-                zoning: p.zoning || p.properties?.ZONING || "",
-                erfNo: p.erfNo || p.properties?.ERF_NO || "",
-                officialValue: p.officialValue || p.properties?.OFC_VAL || p.properties?.OFFICIAL_VALUE || 0,
-                deedNo: p.deedNo || p.properties?.LU_DEED_NO || "",
-                properties: p.properties || {}
-              }
-            });
-          } catch (e) {
-            console.error("Failed to parse parcel geometry for export:", e);
+                geometry: typeof p.geometry === 'string' ? JSON.parse(p.geometry) : p.geometry,
+                properties: {
+                  id: p.id || `parcel_${idx}`,
+                  layerType: 'parcel',
+                  title: p.address || p.title || `Parcel ${p.id || idx}`,
+                  suburb: p.suburb || p.properties?.SUBURB || '',
+                  zoning: p.zoning || p.properties?.ZONING || '',
+                  erfNo: p.erfNo || p.properties?.ERF_NO || '',
+                  officialValue:
+                    p.officialValue || p.properties?.OFC_VAL || p.properties?.OFFICIAL_VALUE || 0,
+                  deedNo: p.deedNo || p.properties?.LU_DEED_NO || '',
+                  properties: p.properties || {},
+                },
+              });
+            } catch (e) {
+              console.error('Failed to parse parcel geometry for export:', e);
+            }
           }
-        }
-      });
-    }
+        });
+      }
 
-    const geojson = {
-      type: "FeatureCollection",
-      name: activeProject ? `${activeProject.title} Export` : "CapeWise Project Export",
-      metadata: {
-        exportTime: new Date().toISOString(),
-        projectId: activeProject?.id || null,
-        projectName: activeProject?.title || null
-      },
-      features
-    };
+      const geojson = {
+        type: 'FeatureCollection',
+        name: activeProject ? `${activeProject.title} Export` : 'CapeWise Project Export',
+        metadata: {
+          exportTime: new Date().toISOString(),
+          projectId: activeProject?.id || null,
+          projectName: activeProject?.title || null,
+        },
+        features,
+      };
 
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(geojson, null, 2));
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute("href", dataStr);
-    const filename = `${activeProject ? activeProject.title.toLowerCase().replace(/\s+/g, '_') : 'project'}_data_export.geojson`;
-    downloadAnchor.setAttribute("download", filename);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-  }, [activeProject]);
-
-  const value = useMemo(() => ({
-    activeProject,
-    setActiveProjectId: handleSetActive,
-    isLoading: projectsLoading,
-    exportProjectGeoJSON,
-    activeTenantId,
-    setActiveTenantId,
-    updateProject
-  }), [activeProject, handleSetActive, projectsLoading, exportProjectGeoJSON, activeTenantId, setActiveTenantId, updateProject]);
-
-  return (
-    <WorkspaceContext.Provider value={value}>
-      {children}
-    </WorkspaceContext.Provider>
+      const dataStr =
+        'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(geojson, null, 2));
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute('href', dataStr);
+      const filename = `${activeProject ? activeProject.title.toLowerCase().replace(/\s+/g, '_') : 'project'}_data_export.geojson`;
+      downloadAnchor.setAttribute('download', filename);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+    },
+    [activeProject]
   );
+
+  const value = useMemo(
+    () => ({
+      activeProject,
+      setActiveProjectId: handleSetActive,
+      isLoading: projectsLoading,
+      exportProjectGeoJSON,
+      activeTenantId,
+      setActiveTenantId,
+      updateProject,
+    }),
+    [
+      activeProject,
+      handleSetActive,
+      projectsLoading,
+      exportProjectGeoJSON,
+      activeTenantId,
+      setActiveTenantId,
+      updateProject,
+    ]
+  );
+
+  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }
 
 export function useWorkspace() {

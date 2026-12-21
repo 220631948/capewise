@@ -83,13 +83,10 @@ export function useTasks() {
     if (!user) return;
     setIsLoading(true);
     try {
-      const q = query(
-        collection(db, 'tasks'),
-        where('ownerUid', '==', user.uid)
-      );
+      const q = query(collection(db, 'tasks'), where('ownerUid', '==', user.uid));
       const snap = await getDocs(q);
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Task));
-      
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as Task);
+
       setTasks(data);
     } catch (err) {
       console.error('Failed to fetch tasks:', err);
@@ -100,7 +97,7 @@ export function useTasks() {
 
   const filteredAndSortedTasks = useMemo(() => {
     return tasks
-      .filter(t => filterPriority === 'all' || t.priority === filterPriority)
+      .filter((t) => filterPriority === 'all' || t.priority === filterPriority)
       .sort((a, b) => {
         if (sortBy === 'priority') {
           const priorityScore = { high: 3, medium: 2, low: 1 };
@@ -120,17 +117,18 @@ export function useTasks() {
   }, [fetchTasks]);
 
   const createTask = async (
-    title: string, 
-    description?: string, 
-    options?: { priority?: 'low' | 'medium' | 'high', dueDate?: string, parentId?: string }
+    title: string,
+    description?: string,
+    options?: { priority?: 'low' | 'medium' | 'high'; dueDate?: string; parentId?: string }
   ) => {
     if (!user) return;
     const id = crypto.randomUUID();
-    
+
     // For order, we separate main tasks and subtasks for consistency
-    const relevantTasks = tasks.filter(t => t.parentId === options?.parentId);
-    const order = relevantTasks.length > 0 ? Math.max(...relevantTasks.map(t => t.order || 0)) + 1 : 0;
-    
+    const relevantTasks = tasks.filter((t) => t.parentId === options?.parentId);
+    const order =
+      relevantTasks.length > 0 ? Math.max(...relevantTasks.map((t) => t.order || 0)) + 1 : 0;
+
     const newTask: Task = {
       id,
       ownerUid: user.uid,
@@ -144,7 +142,7 @@ export function useTasks() {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    
+
     await setDoc(doc(db, 'tasks', id), newTask);
     await fetchTasks();
   };
@@ -153,21 +151,21 @@ export function useTasks() {
     if (!user) return;
     await updateDoc(doc(db, 'tasks', id), {
       ...updates,
-      updatedAt: serverTimestamp()
+      updatedAt: serverTimestamp(),
     });
     // optimistic
-    setTasks(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
   };
 
   const deleteTask = async (id: string) => {
     if (!user) return;
     await deleteDoc(doc(db, 'tasks', id));
-    setTasks(prev => prev.filter(t => t.id !== id));
+    setTasks((prev) => prev.filter((t) => t.id !== id));
   };
 
   const reorderTasks = async (orderedIds: string[]) => {
     if (!user) return;
-    setTasks(prev => {
+    setTasks((prev) => {
       const copy = [...prev];
       copy.sort((a, b) => {
         const indexA = orderedIds.indexOf(a.id);
@@ -182,7 +180,7 @@ export function useTasks() {
 
     try {
       await Promise.all(
-        orderedIds.map((id, index) => 
+        orderedIds.map((id, index) =>
           updateDoc(doc(db, 'tasks', id), { order: index, updatedAt: serverTimestamp() })
         )
       );
@@ -192,17 +190,17 @@ export function useTasks() {
     }
   };
 
-  return { 
-    tasks: filteredAndSortedTasks, 
+  return {
+    tasks: filteredAndSortedTasks,
     rawTasks: tasks,
-    isLoading, 
-    filterPriority, 
-    setFilterPriority, 
-    sortBy, 
-    setSortBy, 
-    createTask, 
-    updateTask, 
-    deleteTask, 
-    reorderTasks 
+    isLoading,
+    filterPriority,
+    setFilterPriority,
+    sortBy,
+    setSortBy,
+    createTask,
+    updateTask,
+    deleteTask,
+    reorderTasks,
   };
 }

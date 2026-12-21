@@ -114,8 +114,15 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
 test('generate-packet delegates statutory rates to coctFY2025', async () => {
   const current = coctFY2025(4850000, 'Single Residential 1');
   const proposed = coctFY2025(3950000, 'Single Residential 1');
-  const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
-  const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
+  const expectedSavings = Math.max(
+    0,
+    current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar
+  );
+  const res = await post({
+    erfNumber: '1042',
+    rollValuationZar: 4850000,
+    proposedValuationZar: 3950000,
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.summary.currentRollValuationZar, 4850000);

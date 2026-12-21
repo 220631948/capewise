@@ -46,11 +46,11 @@
  * ============================================================
  */
 
-import React from "react";
-import { Search, X, PenTool, Ruler, Layers, Filter } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
-import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import React from 'react';
+import { Search, X, PenTool, Ruler, Layers, Filter } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { SpatialCommandBar } from '@/components/ai/SpatialCommandBar';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
 export interface MapSearchZoneProps {
   showSpatialBuilder: boolean;
@@ -67,16 +67,14 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
   children,
 }) => {
   const activePrimaryTool = useOverlayRegistry((s) => s.activePrimaryTool);
-  const setActivePrimaryTool = useOverlayRegistry(
-    (s) => s.setActivePrimaryTool,
-  );
+  const setActivePrimaryTool = useOverlayRegistry((s) => s.setActivePrimaryTool);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
 
   if (isMobileSheetOpen) {
     return null;
   }
 
-  const isToolActive = activePrimaryTool !== "none";
+  const isToolActive = activePrimaryTool !== 'none';
 
   return (
     <div
@@ -91,19 +89,23 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
             <button
               type="button"
               onClick={() =>
-                document.dispatchEvent(
-                  new KeyboardEvent("keydown", { key: "k", metaKey: true }),
-                )
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))
               }
               className="flex items-center gap-2.5 min-h-[44px] px-3 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded-xl"
               title="Search addresses, Erven, or prompt AI (⌘K)"
             >
-              <Search className="w-4 h-4 text-primary-500 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors" aria-hidden="true" />
+              <Search
+                className="w-4 h-4 text-primary-500 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors"
+                aria-hidden="true"
+              />
               <span className="font-medium hidden sm:inline truncate pr-4">
                 Search Erf, address, or natural query
               </span>
               <span className="font-medium sm:hidden">Search GIS</span>
-              <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200/70 dark:border-surface-700/60 bg-surface-100 dark:bg-surface-800 text-[10px] font-mono tabular-nums text-surface-500">
+              <kbd
+                aria-hidden="true"
+                className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200/70 dark:border-surface-700/60 bg-surface-100 dark:bg-surface-800 text-[10px] font-mono tabular-nums text-surface-500"
+              >
                 ⌘K
               </kbd>
             </button>
@@ -115,12 +117,16 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               type="button"
               onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
               className={cn(
-                "flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                'flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 showSpatialBuilder
-                  ? "bg-primary-600 text-surface-50 shadow-sm"
-                  : "text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800",
+                  ? 'bg-primary-600 text-surface-50 shadow-sm'
+                  : 'text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800'
               )}
-              aria-label={showSpatialBuilder ? "AI Query — Close spatial builder" : "AI Query — Toggle AI Spatial Filter"}
+              aria-label={
+                showSpatialBuilder
+                  ? 'AI Query — Close spatial builder'
+                  : 'AI Query — Toggle AI Spatial Filter'
+              }
               title="AI Spatial Filter & Natural Query Builder"
             >
               {/* A plain filter glyph, not a sparkle: the button opens the spatial filter
@@ -134,9 +140,9 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
           /* Mode B: Active Tool Parameter Strip */
           <div className="flex items-center gap-3 px-2 py-1 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
-              {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
-              {activePrimaryTool === "measure" && <Ruler className="w-4 h-4" />}
-              {activePrimaryTool === "buffer" && <Layers className="w-4 h-4" />}
+              {activePrimaryTool === 'draw' && <PenTool className="w-4 h-4" />}
+              {activePrimaryTool === 'measure' && <Ruler className="w-4 h-4" />}
+              {activePrimaryTool === 'buffer' && <Layers className="w-4 h-4" />}
               <span>{activePrimaryTool} Active</span>
             </div>
 
@@ -148,7 +154,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
             {/* Exit Tool Mode Button */}
             <button
               type="button"
-              onClick={() => setActivePrimaryTool("none")}
+              onClick={() => setActivePrimaryTool('none')}
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Exit Tool Mode"
               title="Exit Tool Mode (Escape)"

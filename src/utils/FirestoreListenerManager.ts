@@ -49,7 +49,7 @@ type ErrorCallback = (error: FirestoreError) => void;
 
 class FirestoreListenerManager {
   private static instance: FirestoreListenerManager;
-  private activeSubscriptions = new Map<string, { unsubscribe: () => void; id: string; }>();
+  private activeSubscriptions = new Map<string, { unsubscribe: () => void; id: string }>();
   private readonly MAX_ACTIVE_LISTENERS = 15;
 
   private constructor() {}
@@ -75,14 +75,16 @@ class FirestoreListenerManager {
     // Auth guard: defer unauthenticated subscriptions to avoid Watch stream corruption (b815/ca9).
     // Callers (useSafeFirestoreListener) will re-subscribe when auth becomes available via deps.
     if (!auth.currentUser) {
-      console.warn(`[FirestoreListenerManager] Deferring subscription ${id} — no authenticated user`);
+      console.warn(
+        `[FirestoreListenerManager] Deferring subscription ${id} — no authenticated user`
+      );
       const noop = () => {};
       this.activeSubscriptions.set(id, { unsubscribe: noop, id });
       return () => {
         const entry = this.activeSubscriptions.get(id);
         if (entry) {
-          try { 
-            entry.unsubscribe(); 
+          try {
+            entry.unsubscribe();
           } catch {
             // Unsubscribe failure ignored during cleanup
           }
@@ -92,7 +94,9 @@ class FirestoreListenerManager {
     }
 
     if (this.activeSubscriptions.size >= this.MAX_ACTIVE_LISTENERS) {
-      console.warn(`[FirestoreListenerManager] Max active listeners reached (${this.MAX_ACTIVE_LISTENERS}). Expect potential performance or billing spikes.`);
+      console.warn(
+        `[FirestoreListenerManager] Max active listeners reached (${this.MAX_ACTIVE_LISTENERS}). Expect potential performance or billing spikes.`
+      );
     }
 
     let unsubscribe: () => void;
@@ -108,14 +112,17 @@ class FirestoreListenerManager {
         }
       );
     } catch (err: any) {
-      console.error(`[FirestoreListenerManager] onSnapshot threw synchronously for ${id}:`, err?.message ?? err);
+      console.error(
+        `[FirestoreListenerManager] onSnapshot threw synchronously for ${id}:`,
+        err?.message ?? err
+      );
       const noop = () => {};
       this.activeSubscriptions.set(id, { unsubscribe: noop, id });
       return () => {
         const entry = this.activeSubscriptions.get(id);
         if (entry) {
-          try { 
-            entry.unsubscribe(); 
+          try {
+            entry.unsubscribe();
           } catch {
             // Unsubscribe failure ignored during error cleanup
           }
@@ -129,7 +136,11 @@ class FirestoreListenerManager {
     return () => {
       const entry = this.activeSubscriptions.get(id);
       if (entry) {
-        try { entry.unsubscribe(); } catch (e) { console.warn(`[FirestoreListenerManager] unsubscribe error for ${id}:`, e); }
+        try {
+          entry.unsubscribe();
+        } catch (e) {
+          console.warn(`[FirestoreListenerManager] unsubscribe error for ${id}:`, e);
+        }
         this.activeSubscriptions.delete(id);
       }
     };
@@ -138,7 +149,11 @@ class FirestoreListenerManager {
   clearAll() {
     const subs = Array.from(this.activeSubscriptions.values());
     for (const sub of subs) {
-      try { sub.unsubscribe(); } catch (e) { console.warn(`[FirestoreListenerManager] clearAll unsubscribe error for ${sub.id}:`, e); }
+      try {
+        sub.unsubscribe();
+      } catch (e) {
+        console.warn(`[FirestoreListenerManager] clearAll unsubscribe error for ${sub.id}:`, e);
+      }
     }
     this.activeSubscriptions.clear();
   }

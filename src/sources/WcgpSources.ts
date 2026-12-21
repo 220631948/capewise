@@ -69,16 +69,14 @@ export const WcgpCadastreSource: MapSourceContract = {
   category: 'cadastre',
   status: 'live',
   health: 'healthy',
-  
+
   mapLibreSource: {
     type: 'vector',
-    tiles: [
-      resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf')
-    ],
+    tiles: [resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf')],
     minzoom: 10,
-    maxzoom: 20
+    maxzoom: 20,
   },
-  
+
   mapLibreLayers: [
     {
       id: 'wcgp-cadastre-fill',
@@ -87,8 +85,8 @@ export const WcgpCadastreSource: MapSourceContract = {
       'source-layer': 'properties',
       paint: {
         'fill-color': 'rgba(14, 152, 217, 0.05)',
-        'fill-outline-color': 'rgba(14, 152, 217, 0.4)'
-      }
+        'fill-outline-color': 'rgba(14, 152, 217, 0.4)',
+      },
     },
     {
       id: 'wcgp-cadastre-line',
@@ -97,24 +95,24 @@ export const WcgpCadastreSource: MapSourceContract = {
       'source-layer': 'properties',
       paint: {
         'line-color': '#0e98d9', // primary-500 ocean blue
-        'line-width': 1.5
-      }
-    }
+        'line-width': 1.5,
+      },
+    },
   ],
-  
+
   license: 'Western Cape Open Data License',
   attribution: 'Western Cape Department of Agriculture',
   coverage: 'Western Cape Province',
-  
+
   isRenderable: true,
   isQueryable: true,
-  
+
   userMessages: [
     {
       type: 'info',
-      text: 'Province-wide cadastral boundaries.'
-    }
-  ]
+      text: 'Province-wide cadastral boundaries.',
+    },
+  ],
 };
 
 export const WcgProvincialCadastreSource: MapSourceContract = {
@@ -123,16 +121,14 @@ export const WcgProvincialCadastreSource: MapSourceContract = {
   category: 'cadastre',
   status: 'live',
   health: 'healthy',
-  
+
   mapLibreSource: {
     type: 'vector',
-    tiles: [
-      resolveApiUrl('/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf')
-    ],
+    tiles: [resolveApiUrl('/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf')],
     minzoom: 10,
-    maxzoom: 22
+    maxzoom: 22,
   },
-  
+
   mapLibreLayers: [
     {
       id: 'wcg-provincial-cadastre-fill',
@@ -141,8 +137,8 @@ export const WcgProvincialCadastreSource: MapSourceContract = {
       'source-layer': 'wcg-provincial-cadastre',
       paint: {
         'fill-color': 'rgba(217, 119, 6, 0.08)',
-        'fill-outline-color': 'rgba(217, 119, 6, 0.5)'
-      }
+        'fill-outline-color': 'rgba(217, 119, 6, 0.5)',
+      },
     },
     {
       id: 'wcg-provincial-cadastre-line',
@@ -151,24 +147,24 @@ export const WcgProvincialCadastreSource: MapSourceContract = {
       'source-layer': 'wcg-provincial-cadastre',
       paint: {
         'line-color': '#d97706',
-        'line-width': 1.5
-      }
-    }
+        'line-width': 1.5,
+      },
+    },
   ],
-  
+
   license: 'Western Cape Open Data License',
   attribution: 'Western Cape Government — Department of Agriculture',
   coverage: 'Western Cape Province',
-  
+
   isRenderable: true,
   isQueryable: true,
-  
+
   userMessages: [
     {
       type: 'info',
-      text: 'Western Cape provincial farm portions, agricultural holdings, and rural cadastre (1.2M features).'
-    }
-  ]
+      text: 'Western Cape provincial farm portions, agricultural holdings, and rural cadastre (1.2M features).',
+    },
+  ],
 };
 
 export const WcgpZoningSource: MapSourceContract = {
@@ -177,42 +173,40 @@ export const WcgpZoningSource: MapSourceContract = {
   category: 'zoning',
   status: 'offline',
   health: 'offline',
-  
+
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      'https://gis.westerncape.gov.za/server2/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image'
+      'https://gis.westerncape.gov.za/server2/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image',
     ],
-    tileSize: 256
+    tileSize: 256,
   },
-  
+
   mapLibreLayers: [
     {
       id: 'wcgp-zoning-raster-layer',
       type: 'raster',
       source: 'wcgp-zoning-raster',
       paint: {
-        'raster-opacity': 0.6
-      }
-    }
+        'raster-opacity': 0.6,
+      },
+    },
   ],
-  
+
   license: 'Western Cape Open Data License',
   attribution: 'Western Cape Department of Environmental Affairs and Development Planning',
   coverage: 'Western Cape Province',
-  
+
   isRenderable: false,
   isQueryable: false,
-  
+
   userMessages: [
     {
       type: 'warning',
-      text: 'Province-wide raster zoning endpoint is currently offline. Active vector zoning is provided via City of Cape Town.'
-    }
-  ]
+      text: 'Province-wide raster zoning endpoint is currently offline. Active vector zoning is provided via City of Cape Town.',
+    },
+  ],
 };
-
-
 
 export const WcgpAdminBoundariesSource: MapSourceContract = {
   id: 'wcgp-admin-boundaries',
@@ -223,10 +217,10 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/AfriGIS_MainAdminBoundaries/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:13,17&size=256,256&format=png32&transparent=true&f=image'
+      'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/AfriGIS_MainAdminBoundaries/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:13,17&size=256,256&format=png32&transparent=true&f=image',
     ],
     tileSize: 256,
-    attribution: 'Western Cape Government'
+    attribution: 'Western Cape Government',
   },
   mapLibreLayers: [
     {
@@ -234,12 +228,12 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
       type: 'raster',
       source: 'wcgp-admin-boundaries',
       layout: {
-        visibility: 'visible'
+        visibility: 'visible',
       },
       paint: {
-        'raster-opacity': 0.85
-      }
-    }
+        'raster-opacity': 0.85,
+      },
+    },
   ],
   license: 'Western Cape Open Data License',
   attribution: 'Western Cape Government — AfriGIS',
@@ -249,9 +243,7 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
   userMessages: [
     {
       type: 'info',
-      text: 'Verified Western Cape provincial district councils and local municipalities.'
-    }
-  ]
+      text: 'Verified Western Cape provincial district councils and local municipalities.',
+    },
+  ],
 };
-
-

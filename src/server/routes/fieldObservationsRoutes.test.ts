@@ -119,7 +119,7 @@ async function start(
   handlers: { list: RequestHandler; save: RequestHandler } = {
     list: createListFieldObservationsHandler(deps),
     save: createSaveFieldObservationHandler(deps),
-  },
+  }
 ) {
   const app = express();
   app.use(express.json());
@@ -196,7 +196,11 @@ test('GET scopes reads to the caller uid and denies elevation by default', async
   await get('/api/db/field-observations/ERP123');
   const scope = recordedScope(calls);
   assert.equal(scope.uid, 'uid-a', 'scope must carry the verified caller uid');
-  assert.equal(scope.isSuperAdmin, false, 'a standard_user must never arrive scoped as super_admin');
+  assert.equal(
+    scope.isSuperAdmin,
+    false,
+    'a standard_user must never arrive scoped as super_admin'
+  );
 });
 
 test('GET forwards the propertyId path param unchanged', async () => {
@@ -279,7 +283,9 @@ test('POST returns the success envelope with the saved observation', async () =>
   const { deps } = makeFixture();
   await start(deps, { uid: 'uid-a', isSuperAdmin: false });
 
-  const res = await post('/api/db/field-observations/ERP123', { observationText: 'Roof damage visible' });
+  const res = await post('/api/db/field-observations/ERP123', {
+    observationText: 'Roof damage visible',
+  });
   assert.equal(res.status, 200);
   const body = (await res.json()) as { success: boolean; observation: Record<string, unknown> };
   assert.equal(body.success, true);
@@ -325,7 +331,11 @@ test('POST drops falsy coordinates to undefined rather than storing 0', async ()
 
   await post('/api/db/field-observations/ERP123', { lat: 0, lng: '' });
   const payload = recordedPayload(calls);
-  assert.equal(payload.lat, undefined, 'lat 0 is dropped by the truthiness gate (documented behavior)');
+  assert.equal(
+    payload.lat,
+    undefined,
+    'lat 0 is dropped by the truthiness gate (documented behavior)'
+  );
   assert.equal(payload.lng, undefined);
 });
 
@@ -347,7 +357,11 @@ test('POST stores an empty email when the token carries none', async () => {
   const { deps, calls } = makeFixture();
   await start(deps, { uid: 'uid-a', isSuperAdmin: false });
 
-  await post('/api/db/field-observations/ERP123', { observationText: 'x' }, { 'X-Test-NoEmail': '1' });
+  await post(
+    '/api/db/field-observations/ERP123',
+    { observationText: 'x' },
+    { 'X-Test-NoEmail': '1' }
+  );
   assert.equal(recordedPayload(calls).userEmail, '');
 });
 
@@ -418,14 +432,18 @@ test('POSITIVE CONTROL: a handler that drops the scope fails the tenancy asserti
     await scoped('ERP123', deps.getDb(), undefined);
     res.json([]);
   };
-  await start(deps, { uid: 'uid-a', isSuperAdmin: false }, { list: leaking, save: createSaveFieldObservationHandler(deps) });
+  await start(
+    deps,
+    { uid: 'uid-a', isSuperAdmin: false },
+    { list: leaking, save: createSaveFieldObservationHandler(deps) }
+  );
 
   await get('/api/db/field-observations/ERP123');
   const mutantScope = (calls.getFieldObservations[0] as [string, unknown])[1];
   assert.notDeepEqual(
     mutantScope,
     { uid: 'uid-a', isSuperAdmin: false },
-    'if this passes, the real tenancy assertion above cannot detect a missing scope',
+    'if this passes, the real tenancy assertion above cannot detect a missing scope'
   );
 });
 
@@ -436,13 +454,17 @@ test('POSITIVE CONTROL: a handler that hardcodes super_admin fails the elevation
     await scoped('ERP123', deps.getDb(), { uid: 'uid-a', isSuperAdmin: true });
     res.json([]);
   };
-  await start(deps, { uid: 'uid-a', isSuperAdmin: false }, { list: escalated, save: createSaveFieldObservationHandler(deps) });
+  await start(
+    deps,
+    { uid: 'uid-a', isSuperAdmin: false },
+    { list: escalated, save: createSaveFieldObservationHandler(deps) }
+  );
 
   await get('/api/db/field-observations/ERP123');
   assert.equal(
     (calls.getFieldObservations[0] as [string, { isSuperAdmin: boolean }])[1].isSuperAdmin,
     true,
-    'the mutant must actually elevate, otherwise the control proves nothing',
+    'the mutant must actually elevate, otherwise the control proves nothing'
   );
   // The real handler's assertion (isSuperAdmin === false) fails against this
   // output, which is exactly what makes that assertion non-vacuous.
@@ -454,7 +476,11 @@ test('POSITIVE CONTROL: a fail-open guard returns 200 where the real handler ret
     const scoped = deps.getFieldObservations as any;
     res.json(await scoped('ERP123', null, { uid: 'uid-a', isSuperAdmin: false }));
   };
-  await start(deps, { uid: 'uid-a', isSuperAdmin: false }, { list: failOpen, save: createSaveFieldObservationHandler(deps) });
+  await start(
+    deps,
+    { uid: 'uid-a', isSuperAdmin: false },
+    { list: failOpen, save: createSaveFieldObservationHandler(deps) }
+  );
 
   const res = await get('/api/db/field-observations/ERP123');
   assert.equal(res.status, 200, 'the mutant must skip the guard, proving the 500 tests can fail');

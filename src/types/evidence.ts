@@ -44,9 +44,22 @@
 
 import { LngLatTuple, ValuationMatrixResult } from './spatial';
 
-export type EvidenceType = 'statutory_cadastre' | 'field_observation' | 'spatial_buffer' | 'municipal_valuation' | 'zoning_by_law' | 'imagery' | 'document';
+export type EvidenceType =
+  | 'statutory_cadastre'
+  | 'field_observation'
+  | 'spatial_buffer'
+  | 'municipal_valuation'
+  | 'zoning_by_law'
+  | 'imagery'
+  | 'document';
 
-export type FindingCategory = 'statutory_compliance' | 'spatial_suitability' | 'municipal_rates' | 'environmental_risk' | 'development_density' | 'infrastructure_access';
+export type FindingCategory =
+  | 'statutory_compliance'
+  | 'spatial_suitability'
+  | 'municipal_rates'
+  | 'environmental_risk'
+  | 'development_density'
+  | 'infrastructure_access';
 
 export type PreflightStatus = 'PASSED' | 'FAILED' | 'WARNING';
 

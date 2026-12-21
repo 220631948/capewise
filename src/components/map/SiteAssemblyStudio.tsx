@@ -56,32 +56,32 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
+import {
   Building2,
   Layers,
-  TrendingUp, 
-  Download, 
-  Trash2, 
-  AlertTriangle, 
-  ShieldCheck, 
-  FileText, 
-  Box, 
-  Car, 
-  Home, 
-  Coins, 
+  TrendingUp,
+  Download,
+  Trash2,
+  AlertTriangle,
+  ShieldCheck,
+  FileText,
+  Box,
+  Car,
+  Home,
+  Coins,
   RefreshCw,
-  Clock
+  Clock,
 } from 'lucide-react';
-import { 
-  mergeParcelGeometries, 
-  calculateScenarioBulk, 
-  computeScenarioComparison, 
-  generateStatutoryFeasibility 
+import {
+  mergeParcelGeometries,
+  calculateScenarioBulk,
+  computeScenarioComparison,
+  generateStatutoryFeasibility,
 } from '@/services/siteAssemblyService';
-import type { 
-  AssembledParcel, 
-  BulkScenario, 
-  StatutoryFeasibilityReport 
+import type {
+  AssembledParcel,
+  BulkScenario,
+  StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
 import { useToast } from '@/components/ui/useToast';
 
@@ -93,14 +93,25 @@ interface SiteAssemblyStudioProps {
   is3dEnvelopeActive?: boolean;
 }
 
-const AVAILABLE_ZONING_CODES = ['SR1', 'SR2', 'GR1', 'GR2', 'GR4', 'GB1', 'GB3', 'GB7', 'MU1', 'MU2'];
+const AVAILABLE_ZONING_CODES = [
+  'SR1',
+  'SR2',
+  'GR1',
+  'GR2',
+  'GR4',
+  'GB1',
+  'GB3',
+  'GB7',
+  'MU1',
+  'MU2',
+];
 
 export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   parcels,
   onRemoveParcel,
   onClearAssembly,
   onToggle3dEnvelope,
-  is3dEnvelopeActive = false
+  is3dEnvelopeActive = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'bulk' | 'ai' | 'parcels'>('bulk');
   const [proposedZoning, setProposedZoning] = useState<string>('MU2');
@@ -153,7 +164,12 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const handleRunAiEvaluation = async () => {
     setIsAiLoading(true);
     try {
-      const report = await generateStatutoryFeasibility(parcels, asIsScenario, proposedScenario, comparison);
+      const report = await generateStatutoryFeasibility(
+        parcels,
+        asIsScenario,
+        proposedScenario,
+        comparison
+      );
       setAiReport(report);
       setActiveTab('ai');
     } catch (err) {
@@ -173,7 +189,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           ...mergedGeometry,
           properties: {
             assemblyName: `Site Assembly - ${parcels.length} Parcels`,
-            erven: parcels.map(p => p.erfNumber),
+            erven: parcels.map((p) => p.erfNumber),
             combinedAreaSqm,
             asIsZoning: asIsScenario.zoningCode,
             asIsGlaSqm: asIsScenario.permissibleGlaSqm,
@@ -181,11 +197,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             proposedGlaSqm: proposedScenario.permissibleGlaSqm,
             glaLiftPercent: comparison.glaPercentageLift,
             estimatedUnits: proposedScenario.estimatedResidentialUnits,
-            projectedGdvZar: proposedScenario.estimatedGdvZar
-          }
+            projectedGdvZar: proposedScenario.estimatedGdvZar,
+          },
         },
-        ...parcels.map(p => p.geometry)
-      ]
+        ...parcels.map((p) => p.geometry),
+      ],
     };
 
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
@@ -203,11 +219,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         <div className="w-12 h-12 rounded-full bg-primary-100 dark:bg-primary-950/60 flex items-center justify-center text-primary-500 mb-3">
           <Building2 className="w-6 h-6" />
         </div>
-        <h4 className="text-sm font-semibold text-surface-900 mb-1">
-          No Parcels in Assembly
-        </h4>
+        <h4 className="text-sm font-semibold text-surface-900 mb-1">No Parcels in Assembly</h4>
         <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs mb-4">
-          Select parcels on the map canvas and click <span className="font-semibold text-primary-500">"Add to Assembly"</span> or Shift-Click to merge adjacent cadastral erven.
+          Select parcels on the map canvas and click{' '}
+          <span className="font-semibold text-primary-500">"Add to Assembly"</span> or Shift-Click
+          to merge adjacent cadastral erven.
         </p>
       </div>
     );
@@ -350,9 +366,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             {/* Rezoning Selector Card */}
             <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200 space-y-3">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-surface-700">
-                  Proposed Target Zoning
-                </label>
+                <label className="text-xs font-bold text-surface-700">Proposed Target Zoning</label>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 font-semibold">
                   CoCT Scheme
                 </span>
@@ -370,7 +384,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               >
                 {AVAILABLE_ZONING_CODES.map((code) => (
                   <option key={code} value={code}>
-                    {code} — {code.startsWith('MU') ? 'Mixed Use' : code.startsWith('GB') ? 'General Business' : code.startsWith('GR') ? 'General Residential' : 'Single Residential'}
+                    {code} —{' '}
+                    {code.startsWith('MU')
+                      ? 'Mixed Use'
+                      : code.startsWith('GB')
+                        ? 'General Business'
+                        : code.startsWith('GR')
+                          ? 'General Residential'
+                          : 'Single Residential'}
                   </option>
                 ))}
               </select>
@@ -380,7 +401,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <div>
                   <div className="flex justify-between text-xs mb-1">
                     <span className="text-surface-500">Floor Factor (FAR)</span>
-                    <span className="font-bold text-primary-500">{proposedScenario.far.toFixed(1)}</span>
+                    <span className="font-bold text-primary-500">
+                      {proposedScenario.far.toFixed(1)}
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -397,7 +420,10 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <div>
                   <div className="flex justify-between text-xs mb-1">
                     <span className="text-surface-500">Max Height Envelope</span>
-                    <span className="font-bold text-primary-500">{proposedScenario.maxHeightMeters}m ({proposedScenario.estimatedStoreys} storeys)</span>
+                    <span className="font-bold text-primary-500">
+                      {proposedScenario.maxHeightMeters}m ({proposedScenario.estimatedStoreys}{' '}
+                      storeys)
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -414,7 +440,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <div>
                   <div className="flex justify-between text-xs mb-1">
                     <span className="text-surface-500">Ground Coverage</span>
-                    <span className="font-bold text-primary-500">{proposedScenario.maxCoveragePercent}%</span>
+                    <span className="font-bold text-primary-500">
+                      {proposedScenario.maxCoveragePercent}%
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -474,14 +502,19 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   AI Planning Review Not Generated
                 </h4>
                 <p className="text-[11px] text-surface-500 mb-4">
-                  Run Gemini 2.5 Pro statutory analysis to evaluate CoCT Municipal Planning By-Law risks, bulk infrastructure DC levies, and optimal tenant mix.
+                  Run Gemini 2.5 Pro statutory analysis to evaluate CoCT Municipal Planning By-Law
+                  risks, bulk infrastructure DC levies, and optimal tenant mix.
                 </p>
                 <button
                   onClick={handleRunAiEvaluation}
                   disabled={isAiLoading}
                   className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-surface-50 hover:bg-primary-600 transition-colors disabled:opacity-50"
                 >
-                  {isAiLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                  {isAiLoading ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5" />
+                  )}
                   <span>Generate Feasibility Audit</span>
                 </button>
               </div>
@@ -528,7 +561,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       <div key={idx} className="space-y-1">
                         <div className="flex justify-between text-xs">
                           <span className="text-surface-700">{mix.category}</span>
-                          <span className="font-bold">{mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)</span>
+                          <span className="font-bold">
+                            {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
+                          </span>
                         </div>
                         <div className="h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
                           <div
@@ -560,22 +595,22 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                           )}
                           <span className="text-xs font-bold">{hurdle.title}</span>
                         </div>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
-                          hurdle.severity === 'HIGH'
-                            ? 'bg-red-100 dark:bg-red-950 text-red-600'
-                            : hurdle.severity === 'MEDIUM'
-                            ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning'
-                            : 'bg-state-success/15 dark:bg-state-success/20 text-state-success'
-                        }`}>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                            hurdle.severity === 'HIGH'
+                              ? 'bg-red-100 dark:bg-red-950 text-red-600'
+                              : hurdle.severity === 'MEDIUM'
+                                ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning'
+                                : 'bg-state-success/15 dark:bg-state-success/20 text-state-success'
+                          }`}
+                        >
                           {hurdle.severity}
                         </span>
                       </div>
                       <p className="text-[10px] font-mono text-surface-500">
                         {hurdle.byLawReference}
                       </p>
-                      <p className="text-xs text-surface-600">
-                        {hurdle.description}
-                      </p>
+                      <p className="text-xs text-surface-600">{hurdle.description}</p>
                       <div className="p-2 bg-primary-50 dark:bg-primary-950/40 rounded-lg text-[11px] text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-900">
                         <span className="font-semibold">Mitigation: </span>
                         {hurdle.mitigationStrategy}
@@ -604,7 +639,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-surface-500">
-                    {parcel.suburb} • {parcel.areaSqm.toLocaleString()} m² • R{(parcel.currentValuationZar / 1000000).toFixed(1)}M Val
+                    {parcel.suburb} • {parcel.areaSqm.toLocaleString()} m² • R
+                    {(parcel.currentValuationZar / 1000000).toFixed(1)}M Val
                   </p>
                 </div>
                 <button

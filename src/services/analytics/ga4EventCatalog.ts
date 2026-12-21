@@ -162,10 +162,7 @@ export interface ScrubVerdict {
  * Scrub an outbound payload: reject unknown events, blocklisted keys,
  * off-catalog params, and parcel events missing their hashed linkage.
  */
-export function scrubEventParams(
-  event: GA4EventName,
-  params: GA4EventParams,
-): ScrubVerdict {
+export function scrubEventParams(event: GA4EventName, params: GA4EventParams): ScrubVerdict {
   const definition = GA4_EVENT_DEFINITIONS[event];
   if (!definition) {
     return { ok: false, params: {}, reason: `unregistered event: ${event}` };

@@ -61,16 +61,16 @@ interface DataStatusBannerProps {
   className?: string;
   variant?: 'warning' | 'info' | 'error' | 'success';
   title?: string;
-  status?: string; 
+  status?: string;
   description?: string;
-  sourceId?: string; 
-  globalAlert?: boolean; 
+  sourceId?: string;
+  globalAlert?: boolean;
   activeLayerIds?: string[];
   validationResult?: SchemaValidationResult | null;
 }
 
-export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({ 
-  className, 
+export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
+  className,
   variant,
   title,
   status,
@@ -78,12 +78,18 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
   sourceId,
   globalAlert = false,
   activeLayerIds = [],
-  validationResult
+  validationResult,
 }) => {
   const { services } = useConnectionHealth();
-  
-  const source = sourceId ? ALL_SOURCES.find(s => s.id === sourceId) : null;
-  const activeVariant = variant || (source?.status === 'failed' ? 'error' : source?.status === 'pending-integration' ? 'warning' : 'info');
+
+  const source = sourceId ? ALL_SOURCES.find((s) => s.id === sourceId) : null;
+  const activeVariant =
+    variant ||
+    (source?.status === 'failed'
+      ? 'error'
+      : source?.status === 'pending-integration'
+        ? 'warning'
+        : 'info');
 
   if (validationResult) {
     const { isValid, missingFields } = validationResult;
@@ -93,9 +99,13 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
       <div
         role={isValid ? 'status' : 'alert'}
         aria-live="polite"
-        className={cn("p-3 rounded-lg border text-xs leading-relaxed flex items-start gap-2",
-          isValid ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200" :
-          isCompletelyInvalid ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200" : "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200",
+        className={cn(
+          'p-3 rounded-lg border text-xs leading-relaxed flex items-start gap-2',
+          isValid
+            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+            : isCompletelyInvalid
+              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
+              : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200',
           className
         )}
       >
@@ -108,7 +118,11 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
         )}
         <div>
           <strong className="block mb-0.5 text-current font-semibold">
-            {isValid ? 'Schema Valid' : isCompletelyInvalid ? 'Schema Invalid' : 'Schema Missing Fields'}
+            {isValid
+              ? 'Schema Valid'
+              : isCompletelyInvalid
+                ? 'Schema Invalid'
+                : 'Schema Missing Fields'}
           </strong>
           {!isValid && (
             <span className="block mt-0.5 opacity-90 text-surface-700 dark:text-surface-300">
@@ -128,16 +142,24 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
         role={msg.type === 'error' ? 'alert' : 'status'}
         aria-live="polite"
         className={cn(
-          "flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border",
-          msg.type === 'error' ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200" :
-          msg.type === 'warning' ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200" :
-          "bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200",
+          'flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border',
+          msg.type === 'error'
+            ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
+            : msg.type === 'warning'
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200'
+              : 'bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200',
           className
         )}
       >
-        {msg.type === 'error' ? <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" /> : <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />}
+        {msg.type === 'error' ? (
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+        ) : (
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+        )}
         <div>
-          <strong className="block mb-0.5 font-semibold text-surface-900 dark:text-white">{source.label}</strong>
+          <strong className="block mb-0.5 font-semibold text-surface-900 dark:text-white">
+            {source.label}
+          </strong>
           <span className="text-surface-700 dark:text-surface-200">{msg.text}</span>
         </div>
       </div>
@@ -145,14 +167,18 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
   }
 
   if (globalAlert) {
-    const offlineServices = services.filter(s => s.status === 'offline');
-    const failedSources = ALL_SOURCES.filter(s => s.status === 'failed' || s.health === 'offline');
-    
+    const offlineServices = services.filter((s) => s.status === 'offline');
+    const failedSources = ALL_SOURCES.filter(
+      (s) => s.status === 'failed' || s.health === 'offline'
+    );
+
     // Check WC coverage
     const wcgpLayerIds = ['wcgp-cadastre-vector', 'wcgp-topo', 'wcgp-zoning', 'wcgp-aerial'];
-    const activeWcgpCount = activeLayerIds.filter(id => wcgpLayerIds.includes(id)).length;
-    const wcgpSources = ALL_SOURCES.filter(s => s.id.startsWith('wcgp-'));
-    const availableWcgpCount = wcgpSources.filter(s => s.status === 'live' && s.health === 'healthy').length;
+    const activeWcgpCount = activeLayerIds.filter((id) => wcgpLayerIds.includes(id)).length;
+    const wcgpSources = ALL_SOURCES.filter((s) => s.id.startsWith('wcgp-'));
+    const availableWcgpCount = wcgpSources.filter(
+      (s) => s.status === 'live' && s.health === 'healthy'
+    ).length;
 
     let wcTitle = 'Western Cape Data Pending';
     if (activeWcgpCount > 0) {
@@ -160,14 +186,14 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
     } else if (availableWcgpCount > 0) {
       wcTitle = 'Partial Western Cape Coverage';
     }
-    
+
     if (failedSources.length > 0 || offlineServices.length > 0) {
       return (
         <div
           role="alert"
           aria-live="polite"
           className={cn(
-            "flex flex-col gap-2 p-3 rounded-lg text-xs leading-relaxed border bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200",
+            'flex flex-col gap-2 p-3 rounded-lg text-xs leading-relaxed border bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200',
             className
           )}
         >
@@ -177,10 +203,14 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
               <strong className="block mb-0.5 text-amber-800 dark:text-amber-300 font-semibold">
                 {wcTitle}
               </strong>
-              <span className="block mb-1 text-surface-700 dark:text-surface-200">Some sources are currently unavailable or pending integration.</span>
+              <span className="block mb-1 text-surface-700 dark:text-surface-200">
+                Some sources are currently unavailable or pending integration.
+              </span>
               <ul className="list-disc pl-4 space-y-0.5 text-amber-800 dark:text-amber-200/80 font-medium">
-                {failedSources.map(s => (
-                  <li key={s.id}>{s.label}: {s.userMessages[0]?.text || "Unavailable"}</li>
+                {failedSources.map((s) => (
+                  <li key={s.id}>
+                    {s.label}: {s.userMessages[0]?.text || 'Unavailable'}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -193,7 +223,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
           role="status"
           aria-live="polite"
           className={cn(
-            "flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200",
+            'flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200',
             className
           )}
         >
@@ -202,8 +232,8 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
             <strong className="block mb-0.5 text-primary-800 dark:text-primary-300 font-semibold">
               {wcTitle}
             </strong>
-             <span className="block italic leading-tight text-surface-700 dark:text-surface-200">
-               Verified sources are live. Application is performing normally.
+            <span className="block italic leading-tight text-surface-700 dark:text-surface-200">
+              Verified sources are live. Application is performing normally.
             </span>
           </div>
         </div>
@@ -216,11 +246,14 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
       role={activeVariant === 'error' ? 'alert' : 'status'}
       aria-live="polite"
       className={cn(
-        "flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border",
-        activeVariant === 'warning' ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 shadow-sm" :
-        activeVariant === 'error' ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200" :
-        activeVariant === 'success' ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200" :
-        "bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200",
+        'flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border',
+        activeVariant === 'warning'
+          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 shadow-sm'
+          : activeVariant === 'error'
+            ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
+            : activeVariant === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+              : 'bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200',
         className
       )}
     >
@@ -234,18 +267,26 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
         <Info className="h-4 w-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" />
       )}
       <div>
-        <strong className={cn("block mb-0.5 font-semibold", 
-          activeVariant === 'warning' ? "text-amber-900 dark:text-amber-300" : 
-          activeVariant === 'error' ? "text-rose-900 dark:text-rose-300" :
-          activeVariant === 'success' ? "text-emerald-900 dark:text-emerald-300" :
-          "text-primary-950 dark:text-primary-50"
-        )}>
-          {title || source?.label || "Dataset status"}
+        <strong
+          className={cn(
+            'block mb-0.5 font-semibold',
+            activeVariant === 'warning'
+              ? 'text-amber-900 dark:text-amber-300'
+              : activeVariant === 'error'
+                ? 'text-rose-900 dark:text-rose-300'
+                : activeVariant === 'success'
+                  ? 'text-emerald-900 dark:text-emerald-300'
+                  : 'text-primary-950 dark:text-primary-50'
+          )}
+        >
+          {title || source?.label || 'Dataset status'}
         </strong>
         <div className="leading-tight text-current opacity-90">
           {status || description || (
             <span className="block italic">
-               {source?.status === 'pending-integration' ? "Integration pending commercial approval." : "Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape."}
+              {source?.status === 'pending-integration'
+                ? 'Integration pending commercial approval.'
+                : 'Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape.'}
             </span>
           )}
         </div>
@@ -253,4 +294,3 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
     </div>
   );
 };
-

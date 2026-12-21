@@ -155,9 +155,15 @@ export function isValidSg26(code: string): boolean {
   return /^[A-Za-z0-9]{21,26}$/.test(code.trim());
 }
 
-export function computeDedupeHash(tenantId: string, sg26: string, proposal?: Record<string, unknown>): string {
+export function computeDedupeHash(
+  tenantId: string,
+  sg26: string,
+  proposal?: Record<string, unknown>
+): string {
   const normalizedSg26 = sg26.trim().toUpperCase();
-  const normalizedProposal = proposal ? JSON.stringify(proposal, Object.keys(proposal).sort()) : '{}';
+  const normalizedProposal = proposal
+    ? JSON.stringify(proposal, Object.keys(proposal).sort())
+    : '{}';
   return crypto
     .createHash('sha256')
     .update(`${tenantId}::${normalizedSg26}::${normalizedProposal}`)
@@ -449,7 +455,8 @@ export class PermitwiseJobService {
   ): Promise<void> {
     try {
       const user = (req as Request & { user?: { tenantId?: string } }).user;
-      const callerTenantId = user?.tenantId || (req.headers['x-tenant-id'] as string) || 'default-tenant';
+      const callerTenantId =
+        user?.tenantId || (req.headers['x-tenant-id'] as string) || 'default-tenant';
       const rawJobId = req.params.jobId;
       const jobId = (Array.isArray(rawJobId) ? rawJobId[0] : rawJobId)?.trim();
 

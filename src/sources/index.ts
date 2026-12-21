@@ -66,9 +66,23 @@ import { GoogleMapsPlatformSource, GoogleTrafficSource } from './GoogleMapsSourc
 import { MapSourceContract } from '../contracts/MapSourceContract';
 import { SaDeedsSource, Property24Source } from './DataSources';
 import { CctErfBoundariesSource, CctZoningSource } from './CctSources';
-import { OdpParkingSource, OdpRailwaySource, OdpRoadCenterlineSource, OdpSplitZoningSource, OdpLibrariesSource, OdpHealthSource, OdpMyCitiStopsSource, OdpParksSource } from './OdpAmenitySources';
+import {
+  OdpParkingSource,
+  OdpRailwaySource,
+  OdpRoadCenterlineSource,
+  OdpSplitZoningSource,
+  OdpLibrariesSource,
+  OdpHealthSource,
+  OdpMyCitiStopsSource,
+  OdpParksSource,
+} from './OdpAmenitySources';
 import { EnvironmentalNdviSource } from './EnvironmentalSources';
-import { WcgpCadastreSource, WcgProvincialCadastreSource, WcgpZoningSource, WcgpAdminBoundariesSource } from './WcgpSources';
+import {
+  WcgpCadastreSource,
+  WcgProvincialCadastreSource,
+  WcgpZoningSource,
+  WcgpAdminBoundariesSource,
+} from './WcgpSources';
 import { FloodRiskSource, ComplianceRiskSource } from './RiskSources';
 
 export const ALL_SOURCES: MapSourceContract[] = [
@@ -91,15 +105,15 @@ export const ALL_SOURCES: MapSourceContract[] = [
   WcgProvincialCadastreSource,
   WcgpZoningSource,
   WcgpAdminBoundariesSource,
-  
+
   FloodRiskSource,
-  ComplianceRiskSource
+  ComplianceRiskSource,
 ];
 
 export function getSourceById(id: string): MapSourceContract | undefined {
-  return ALL_SOURCES.find(s => s.id === id);
+  return ALL_SOURCES.find((s) => s.id === id);
 }
 
 export function getSourcesByCategory(category: string): MapSourceContract[] {
-  return ALL_SOURCES.filter(s => s.category === category);
+  return ALL_SOURCES.filter((s) => s.category === category);
 }

@@ -33,9 +33,16 @@
  * ============================================================
  */
 
-import { Toast, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport } from "@/components/ui/Toast";
-import { useToast } from "@/components/ui/useToast";
-import { toastIconMap } from "@/components/ui/Toast";
+import {
+  Toast,
+  ToastClose,
+  ToastDescription,
+  ToastProvider,
+  ToastTitle,
+  ToastViewport,
+} from '@/components/ui/Toast';
+import { useToast } from '@/components/ui/useToast';
+import { toastIconMap } from '@/components/ui/Toast';
 
 export function Toaster() {
   const { toasts } = useToast();

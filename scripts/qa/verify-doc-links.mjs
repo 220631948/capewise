@@ -45,11 +45,18 @@ const STRICT = process.argv.includes('--strict');
 const SHOW_OK = process.argv.includes('--verbose');
 
 const files = [
-  ...execFileSync('git', ['ls-files', '-z', '*.md'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean),
+  ...execFileSync('git', ['ls-files', '-z', '*.md'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean),
   // New documents are written before they are staged, and a hub page is exactly the
   // file most likely to carry a wrong link. `--others --exclude-standard` keeps
   // gitignored scratch out while still scanning an untracked draft.
-  ...execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard', '*.md'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean),
+  ...execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard', '*.md'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })
+    .split('\0')
+    .filter(Boolean),
 ].filter((p) => !p.startsWith('node_modules/'));
 
 /**
@@ -71,7 +78,11 @@ function stripCode(src) {
       out.push('');
       continue;
     }
-    if (m) { fence = m[1][0].repeat(3); out.push(''); continue; }
+    if (m) {
+      fence = m[1][0].repeat(3);
+      out.push('');
+      continue;
+    }
     out.push(/^(\s{4,}|\t)/.test(line) ? '' : line);
   }
   return out.join('\n');
@@ -99,17 +110,21 @@ const ABS_LOCAL = /^(file:\/\/|\/)/i;
  * produces ("📖 Foo" → "#-foo"); trimming would erase exactly the artifact the
  * real anchor contains and break genuine links.
  */
-const slug = (heading) => heading
-  .toLowerCase()
-  .replace(/`/g, '')
-  .replace(/[^\w\s-]/g, '')
-  .replace(/ /g, '-');
+const slug = (heading) =>
+  heading
+    .toLowerCase()
+    .replace(/`/g, '')
+    .replace(/[^\w\s-]/g, '')
+    .replace(/ /g, '-');
 
 function anchorsOf(mdPath) {
   const set = new Set();
   let fence = false;
   for (const line of readFileSync(mdPath, 'utf8').split('\n')) {
-    if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) { fence = !fence; continue; }
+    if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) {
+      fence = !fence;
+      continue;
+    }
     if (fence) continue;
     // Explicit HTML anchors (<a name="x"> / <a id="x">) are valid GitHub fragment
     // targets used across docs/specifications; without them the gate false-fails
@@ -140,7 +155,10 @@ for (const rel of files) {
   while ((m = LINK.exec(src))) {
     const target = m[1];
     if (isExternal(target)) continue;
-    if (ABS_LOCAL.test(target)) { machinePath.push(`${rel}  ->  ${target}`); continue; }
+    if (ABS_LOCAL.test(target)) {
+      machinePath.push(`${rel}  ->  ${target}`);
+      continue;
+    }
     const [pathPart, fragment] = target.split('#');
     if (pathPart === '' || pathPart === '.') {
       if (fragment) {
@@ -152,26 +170,44 @@ for (const rel of files) {
     checked++;
     const absTarget = resolve(dirname(abs), pathPart);
     const candidates = [absTarget, join(absTarget, 'README.md'), join(absTarget, 'index.md')];
-    const ok = candidates.some((c) => existsSync(c) && (pathPart.endsWith('/') ? statSync(c).isDirectory() || c.endsWith('README.md') || c.endsWith('index.md') : true));
+    const ok = candidates.some(
+      (c) =>
+        existsSync(c) &&
+        (pathPart.endsWith('/')
+          ? statSync(c).isDirectory() || c.endsWith('README.md') || c.endsWith('index.md')
+          : true)
+    );
     if (!ok) bucket.push(`${rel}  ->  ${target}`);
   }
 }
 
 const uniq = (a) => [...new Set(a)].sort();
-const B = uniq(broken), H = uniq(historical), V = uniq(vendored), A = uniq(missingAnchor), M = uniq(machinePath);
+const B = uniq(broken),
+  H = uniq(historical),
+  V = uniq(vendored),
+  A = uniq(missingAnchor),
+  M = uniq(machinePath);
 
-console.log(`markdown files scanned : ${files.length}  (tracked + unstaged; node_modules excluded)`);
+console.log(
+  `markdown files scanned : ${files.length}  (tracked + unstaged; node_modules excluded)`
+);
 console.log(`relative links check : ${checked}`);
 console.log(`broken (active)      : ${B.length}`);
 console.log(`absolute local links : ${M.length}  [gating - not portable, AGENTS.md §17]`);
-console.log(`broken (historical)  : ${H.length}${STRICT ? '  [strict: counted as failures]' : '  [not gating]'}`);
-const vendoredNote = STRICT ? '  [strict: counted as failures]' : '  [not gating - upstream skills]';
+console.log(
+  `broken (historical)  : ${H.length}${STRICT ? '  [strict: counted as failures]' : '  [not gating]'}`
+);
+const vendoredNote = STRICT
+  ? '  [strict: counted as failures]'
+  : '  [not gating - upstream skills]';
 console.log(`broken (vendored)    : ${V.length}${vendoredNote}`);
 console.log(`missing same-file anchor: ${A.length}  [advisory]`);
 if (B.length) console.log('\n--- BROKEN LINKS TO FIX ---\n' + B.join('\n'));
 if (M.length) console.log('\n--- ABSOLUTE LOCAL LINKS (rewrite relative) ---\n' + M.join('\n'));
-if (STRICT && (H.length || V.length)) console.log('\n--- NON-GATING BY DEFAULT ---\n' + [...H, ...V].join('\n'));
-if (A.length) console.log('\n--- ADVISORY: anchor not found in this file ---\n' + A.slice(0, 40).join('\n'));
+if (STRICT && (H.length || V.length))
+  console.log('\n--- NON-GATING BY DEFAULT ---\n' + [...H, ...V].join('\n'));
+if (A.length)
+  console.log('\n--- ADVISORY: anchor not found in this file ---\n' + A.slice(0, 40).join('\n'));
 if (SHOW_OK) console.log('\n(no per-link success list in default mode)');
 
 const fails = B.length + M.length + (STRICT ? H.length : 0);

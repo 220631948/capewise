@@ -137,9 +137,30 @@ describe('PBI-048 — Solar & Battery Dispatch Engine', () => {
 
   it('5. enforces strict per-interval energy conservation', () => {
     const intervals: IntervalDispatchInput[] = [
-      { timestamp: '2024-07-01T08:00:00Z', hourOfDay: 8, dayOfWeek: 1, month: 7, pvYieldKwh: 1.0, loadKwh: 2.5 },
-      { timestamp: '2024-07-01T12:00:00Z', hourOfDay: 12, dayOfWeek: 1, month: 7, pvYieldKwh: 4.5, loadKwh: 1.0 },
-      { timestamp: '2024-07-01T20:00:00Z', hourOfDay: 20, dayOfWeek: 1, month: 7, pvYieldKwh: 0.0, loadKwh: 3.0 },
+      {
+        timestamp: '2024-07-01T08:00:00Z',
+        hourOfDay: 8,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 1.0,
+        loadKwh: 2.5,
+      },
+      {
+        timestamp: '2024-07-01T12:00:00Z',
+        hourOfDay: 12,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 4.5,
+        loadKwh: 1.0,
+      },
+      {
+        timestamp: '2024-07-01T20:00:00Z',
+        hourOfDay: 20,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 0.0,
+        loadKwh: 3.0,
+      },
     ];
 
     const result = SolarDispatchEngine.runSimulation({
@@ -151,7 +172,10 @@ describe('PBI-048 — Solar & Battery Dispatch Engine', () => {
     });
 
     assert.equal(result.records.length, 3);
-    assert.ok(result.summary.maxEnergyConservationDeltaKwh < 1e-4, 'Energy conservation delta must be < 1e-4');
+    assert.ok(
+      result.summary.maxEnergyConservationDeltaKwh < 1e-4,
+      'Energy conservation delta must be < 1e-4'
+    );
 
     for (const rec of result.records) {
       // PV balance: yield == toLoad + toBattery + export + curtail
@@ -166,7 +190,14 @@ describe('PBI-048 — Solar & Battery Dispatch Engine', () => {
 
   it('6. strictly enforces zero export revenue when export is unapproved (Eskom branch)', () => {
     const intervals: IntervalDispatchInput[] = [
-      { timestamp: '2024-07-01T12:00:00Z', hourOfDay: 12, dayOfWeek: 1, month: 7, pvYieldKwh: 8.0, loadKwh: 0.5 },
+      {
+        timestamp: '2024-07-01T12:00:00Z',
+        hourOfDay: 12,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 8.0,
+        loadKwh: 0.5,
+      },
     ];
 
     const result = SolarDispatchEngine.runSimulation({
@@ -220,9 +251,30 @@ describe('PBI-048 — Solar & Battery Dispatch Engine', () => {
 
   it('8. produces bit-identical results for deterministic seeded runs', () => {
     const intervals: IntervalDispatchInput[] = [
-      { timestamp: '2024-07-01T10:00:00Z', hourOfDay: 10, dayOfWeek: 1, month: 7, pvYieldKwh: 3.5, loadKwh: 1.2 },
-      { timestamp: '2024-07-01T11:00:00Z', hourOfDay: 11, dayOfWeek: 1, month: 7, pvYieldKwh: 4.2, loadKwh: 1.5 },
-      { timestamp: '2024-07-01T12:00:00Z', hourOfDay: 12, dayOfWeek: 1, month: 7, pvYieldKwh: 4.8, loadKwh: 1.8 },
+      {
+        timestamp: '2024-07-01T10:00:00Z',
+        hourOfDay: 10,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 3.5,
+        loadKwh: 1.2,
+      },
+      {
+        timestamp: '2024-07-01T11:00:00Z',
+        hourOfDay: 11,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 4.2,
+        loadKwh: 1.5,
+      },
+      {
+        timestamp: '2024-07-01T12:00:00Z',
+        hourOfDay: 12,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 4.8,
+        loadKwh: 1.8,
+      },
     ];
 
     const runA = SolarDispatchEngine.runSimulation({
@@ -251,9 +303,30 @@ describe('PBI-048 — Solar & Battery Dispatch Engine', () => {
 describe('PBI-048 — Two-Branch Comparison & Compute Benchmark', () => {
   it('9. computes CoCT and Eskom branches simultaneously with applicableDistributor = null', () => {
     const intervals: IntervalDispatchInput[] = [
-      { timestamp: '2024-07-01T08:00:00Z', hourOfDay: 8, dayOfWeek: 1, month: 7, pvYieldKwh: 2.0, loadKwh: 1.8 },
-      { timestamp: '2024-07-01T12:00:00Z', hourOfDay: 12, dayOfWeek: 1, month: 7, pvYieldKwh: 4.5, loadKwh: 1.2 },
-      { timestamp: '2024-07-01T18:00:00Z', hourOfDay: 18, dayOfWeek: 1, month: 7, pvYieldKwh: 0.0, loadKwh: 2.5 },
+      {
+        timestamp: '2024-07-01T08:00:00Z',
+        hourOfDay: 8,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 2.0,
+        loadKwh: 1.8,
+      },
+      {
+        timestamp: '2024-07-01T12:00:00Z',
+        hourOfDay: 12,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 4.5,
+        loadKwh: 1.2,
+      },
+      {
+        timestamp: '2024-07-01T18:00:00Z',
+        hourOfDay: 18,
+        dayOfWeek: 1,
+        month: 7,
+        pvYieldKwh: 0.0,
+        loadKwh: 2.5,
+      },
     ];
 
     const comparison = TwoBranchComparisonService.compareBranches({
@@ -271,7 +344,11 @@ describe('PBI-048 — Two-Branch Comparison & Compute Benchmark', () => {
     });
 
     // D-24: Neutrality invariant
-    assert.equal(comparison.applicableDistributor, null, 'applicableDistributor must be explicitly null');
+    assert.equal(
+      comparison.applicableDistributor,
+      null,
+      'applicableDistributor must be explicitly null'
+    );
     assert.equal(comparison.provenance, 'MODELLED');
     assert.ok(comparison.coctBranch.causalSummary.totalSavingsZar > 0);
     assert.ok(comparison.eskomBranch.causalSummary.totalSavingsZar > 0);
@@ -283,7 +360,10 @@ describe('PBI-048 — Two-Branch Comparison & Compute Benchmark', () => {
     const benchmark = TwoBranchComparisonService.benchmarkComputePerformance();
 
     assert.equal(benchmark.intervalCount, 8760);
-    assert.ok(benchmark.passedBenchmark, 'Annual 8760-hour 4-pass simulation must complete under SLA');
+    assert.ok(
+      benchmark.passedBenchmark,
+      'Annual 8760-hour 4-pass simulation must complete under SLA'
+    );
     assert.ok(
       benchmark.throughputIntervalsPerSec > 50_000,
       `Throughput (${benchmark.throughputIntervalsPerSec} intervals/sec) must exceed 50,000 intervals/sec`

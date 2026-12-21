@@ -51,7 +51,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
   const [authUsers, setAuthUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  
+
   const { profile } = useProfile();
 
   const fetchAuthUsers = async () => {
@@ -59,18 +59,18 @@ export const FirebaseAuthUsersTable: React.FC = () => {
     setError(null);
     try {
       const user = auth.currentUser;
-      if (!user) throw new Error("Not authenticated");
+      if (!user) throw new Error('Not authenticated');
       const token = await user.getIdToken();
-      
+
       const res = await fetch('/api/admin/firebase-auth-users', {
         headers: {
-          'Authorization': `Bearer ${token}`
-        }
+          Authorization: `Bearer ${token}`,
+        },
       });
-      
+
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Failed to fetch");
+        throw new Error(data.error || 'Failed to fetch');
       }
       setAuthUsers(data.users || []);
     } catch (e: any) {
@@ -94,9 +94,11 @@ export const FirebaseAuthUsersTable: React.FC = () => {
       <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900 mb-4">
         <div className="flex items-center gap-2">
           <Shield className="w-5 h-5 text-primary-500" />
-          <h3 className="font-semibold text-surface-900 dark:text-white">Active Firebase Auth Contexts</h3>
+          <h3 className="font-semibold text-surface-900 dark:text-white">
+            Active Firebase Auth Contexts
+          </h3>
         </div>
-        <button 
+        <button
           onClick={fetchAuthUsers}
           className="text-xs px-3 py-1.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 font-semibold rounded-md hover:bg-primary-100 border border-primary-200 dark:border-primary-800/50"
         >
@@ -126,22 +128,31 @@ export const FirebaseAuthUsersTable: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
-              {authUsers.map(user => (
-                <tr key={user.uid} className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors">
+              {authUsers.map((user) => (
+                <tr
+                  key={user.uid}
+                  className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors"
+                >
                   <td className="py-3 px-4">
                     <div className="flex flex-col min-w-0">
-                      <span className="font-mono font-bold text-surface-900 dark:text-white text-[11px]">{user.uid}</span>
+                      <span className="font-mono font-bold text-surface-900 dark:text-white text-[11px]">
+                        {user.uid}
+                      </span>
                       <span className="text-[10px] text-surface-500 mt-0.5">{user.email}</span>
                     </div>
                   </td>
                   <td className="py-3 px-4">
                     <div className="flex flex-col gap-1 text-[10px]">
-                      <span className={`inline-flex items-center gap-1 w-max px-2 py-0.5 rounded-sm font-bold tracking-wide uppercase border ${user.disabled ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                      <span
+                        className={`inline-flex items-center gap-1 w-max px-2 py-0.5 rounded-sm font-bold tracking-wide uppercase border ${user.disabled ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}
+                      >
                         {user.disabled ? 'Disabled' : 'Active'}
                       </span>
                       <span className="text-surface-400 flex items-center gap-1 mt-0.5">
                         <Clock className="w-3 h-3" />
-                        {user.lastSignInTime ? new Date(user.lastSignInTime).toLocaleDateString() : 'Never'}
+                        {user.lastSignInTime
+                          ? new Date(user.lastSignInTime).toLocaleDateString()
+                          : 'Never'}
                       </span>
                     </div>
                   </td>
@@ -160,7 +171,9 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                     )}
                   </td>
                   <td className="py-3 px-4 text-right text-[10px] text-surface-500 font-mono">
-                    {user.creationTime ? new Date(user.creationTime).toLocaleDateString() : 'Unknown'}
+                    {user.creationTime
+                      ? new Date(user.creationTime).toLocaleDateString()
+                      : 'Unknown'}
                   </td>
                 </tr>
               ))}

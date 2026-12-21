@@ -173,12 +173,10 @@ export function useSpatialToolController(opts: {
           [b[0], b[1]],
           [b[2], b[3]],
         ],
-        { padding: 80, duration: 900, maxZoom: 18 },
+        { padding: 80, duration: 900, maxZoom: 18 }
       );
     } catch {
-      const lngLat = (feature.geometry as GeoJSON.Point)?.coordinates as
-        | LngLatTuple
-        | undefined;
+      const lngLat = (feature.geometry as GeoJSON.Point)?.coordinates as LngLatTuple | undefined;
       if (lngLat) mapRef.current?.flyTo({ center: lngLat, zoom: 17, duration: 900 });
     }
     // Reflect the row click in the selection so the attribute table matches.

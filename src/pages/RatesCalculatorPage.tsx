@@ -88,8 +88,8 @@ export const RatesCalculatorPage: React.FC = () => {
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed max-w-2xl">
             Calculate estimated monthly and annual City of Cape Town property rates under the
-            2026/27 post-SAPOA uniform rating factors, including the R 620,000 statutory
-            residential exemption threshold.
+            2026/27 post-SAPOA uniform rating factors, including the R 620,000 statutory residential
+            exemption threshold.
           </p>
         </header>
 
@@ -105,13 +105,22 @@ export const RatesCalculatorPage: React.FC = () => {
             valuation notices.
           </span>
           <div className="flex flex-wrap items-center gap-4">
-            <Link to="/terms" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link
+              to="/terms"
+              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
+            >
               Terms of Use
             </Link>
-            <Link to="/privacy" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
+            >
               Privacy Policy
             </Link>
-            <Link to="/paia" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link
+              to="/paia"
+              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
+            >
               PAIA Manual
             </Link>
           </div>

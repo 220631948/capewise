@@ -93,7 +93,9 @@ const artefact: Record<string, any> = {
   },
 };
 
-function getHeadroom(slug: string): { data: any; sourceDates: Record<string, string>; limitations: string[] } | null {
+function getHeadroom(
+  slug: string
+): { data: any; sourceDates: Record<string, string>; limitations: string[] } | null {
   const entry = artefact[slug];
   if (!entry) return null;
   if (!entry.sufficientEvidence) return null;
@@ -154,7 +156,10 @@ function makeServer(): http.Server {
   return http.createServer(app);
 }
 
-async function fetchJson(server: http.Server, path: string): Promise<{ status: number; body: any }> {
+async function fetchJson(
+  server: http.Server,
+  path: string
+): Promise<{ status: number; body: any }> {
   return new Promise((resolve) => {
     server.listen(0, () => {
       const port = (server.address() as { port: number }).port;

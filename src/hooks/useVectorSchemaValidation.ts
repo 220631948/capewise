@@ -38,7 +38,10 @@
  * ============================================================
  */
 import { useState, useCallback } from 'react';
-import { validateVectorTileSchema, SchemaValidationResult } from '../utils/validateVectorTileSchema';
+import {
+  validateVectorTileSchema,
+  SchemaValidationResult,
+} from '../utils/validateVectorTileSchema';
 
 export function useVectorSchemaValidation() {
   const [validationResult, setValidationResult] = useState<SchemaValidationResult | null>(null);

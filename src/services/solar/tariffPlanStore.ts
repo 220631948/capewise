@@ -160,11 +160,7 @@ export function resolveElectricitySeason(month: number): ElectricitySeason {
  * dayOfWeek: 0 = Sunday, 1 = Monday, ..., 6 = Saturday.
  * hourOfDay: 0..23.
  */
-export function resolveTouPeriod(
-  month: number,
-  dayOfWeek: number,
-  hourOfDay: number
-): TouPeriod {
+export function resolveTouPeriod(month: number, dayOfWeek: number, hourOfDay: number): TouPeriod {
   // Sunday is always Off-Peak
   if (dayOfWeek === 0) {
     return 'OFF_PEAK';
@@ -231,8 +227,8 @@ export function resolveActiveEnergyRate(
   const touPeriod = resolveTouPeriod(month, dayOfWeek, hourOfDay);
   const schedule =
     season === 'HIGH_DEMAND'
-      ? plan.highDemandTouRates ?? plan.lowDemandTouRates
-      : plan.lowDemandTouRates ?? plan.highDemandTouRates;
+      ? (plan.highDemandTouRates ?? plan.lowDemandTouRates)
+      : (plan.lowDemandTouRates ?? plan.highDemandTouRates);
 
   if (!schedule) {
     return { rateZarPerKwh: plan.flatEnergyRateZarPerKwh ?? 3.0, touPeriod };
@@ -287,9 +283,7 @@ export function getTariffPlanById(id: string): TariffPlan | null {
 }
 
 export function getPlansByDistributor(distributor: DistributorBranch): TariffPlan[] {
-  return Object.values(TARIFF_PLANS_REGISTRY).filter(
-    (p) => p.distributor === distributor
-  );
+  return Object.values(TARIFF_PLANS_REGISTRY).filter((p) => p.distributor === distributor);
 }
 
 export function getDefaultPlanForBranch(
@@ -297,11 +291,7 @@ export function getDefaultPlanForBranch(
   tariffClass: CustomerTariffClass = 'RESIDENTIAL'
 ): TariffPlan {
   if (distributor === 'CITY_OF_CAPE_TOWN') {
-    return tariffClass === 'RESIDENTIAL'
-      ? COCT_RESIDENTIAL_HOME_USER
-      : COCT_COMMERCIAL_SMALL_TOU;
+    return tariffClass === 'RESIDENTIAL' ? COCT_RESIDENTIAL_HOME_USER : COCT_COMMERCIAL_SMALL_TOU;
   }
-  return tariffClass === 'RESIDENTIAL'
-    ? ESKOM_DIRECT_HOMEPOWER
-    : ESKOM_DIRECT_COMMERCIAL_MINIFLEX;
+  return tariffClass === 'RESIDENTIAL' ? ESKOM_DIRECT_HOMEPOWER : ESKOM_DIRECT_COMMERCIAL_MINIFLEX;
 }

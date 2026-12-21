@@ -44,13 +44,7 @@
 import type { FeatureCollection } from 'geojson';
 
 export type OpenDatasetCategory =
-  | 'cadastre'
-  | 'zoning'
-  | 'valuation'
-  | 'environmental'
-  | 'services'
-  | 'infrastructure'
-  | 'civic';
+  'cadastre' | 'zoning' | 'valuation' | 'environmental' | 'services' | 'infrastructure' | 'civic';
 
 export type OpenDatasetGeometryType = 'point' | 'line' | 'polygon' | 'table';
 

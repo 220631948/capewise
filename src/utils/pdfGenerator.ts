@@ -60,18 +60,14 @@ export interface PropertyPDFData {
   properties?: Record<string, any>;
 }
 
-export type PdfValuationState =
-  | { kind: 'official'; value: number }
-  | { kind: 'unknown' };
+export type PdfValuationState = { kind: 'official'; value: number } | { kind: 'unknown' };
 
 /**
  * Resolve the pdf-lib dossier valuation without fallback fabrication:
  * only a finite supplied officialValue counts as official, everything
  * else is unknown.
  */
-export function resolvePdfValuation(
-  officialValue?: number | null,
-): PdfValuationState {
+export function resolvePdfValuation(officialValue?: number | null): PdfValuationState {
   return typeof officialValue === 'number' && Number.isFinite(officialValue)
     ? { kind: 'official', value: officialValue }
     : { kind: 'unknown' };
@@ -86,9 +82,7 @@ export interface PdfTrajectoryPoint {
  * 6-year illustrative trajectory anchored to a genuine official base value.
  * Call ONLY when resolvePdfValuation yields official — never for unknowns.
  */
-export function buildIllustrativeTrajectory(
-  baseValueZar: number,
-): PdfTrajectoryPoint[] {
+export function buildIllustrativeTrajectory(baseValueZar: number): PdfTrajectoryPoint[] {
   const years = [2020, 2021, 2022, 2023, 2024, 2025];
   return years.map((year, idx) => ({
     year,
@@ -182,7 +176,7 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   page.drawRectangle({
     x: margin,
     y: cursorY - 70,
-    width: width - (margin * 2),
+    width: width - margin * 2,
     height: 70,
     color: colorCardBg,
     borderColor: colorBorder,
@@ -259,7 +253,7 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   page.drawRectangle({
     x: margin,
     y: cursorY - 110,
-    width: width - (margin * 2),
+    width: width - margin * 2,
     height: 110,
     color: colorCardBg,
     borderColor: colorBorder,
@@ -315,13 +309,16 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
     color: colorTextDark,
   });
 
-  page.drawText(`Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`, {
-    x: col1X,
-    y: cursorY - 98,
-    size: 8.5,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  page.drawText(
+    `Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`,
+    {
+      x: col1X,
+      y: cursorY - 98,
+      size: 8.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
 
   cursorY -= 130;
 
@@ -338,16 +335,18 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
 
   const valuation = resolvePdfValuation(data.officialValue);
   const formatZar = (val: number) =>
-    new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
+    new Intl.NumberFormat('en-ZA', {
+      style: 'currency',
+      currency: 'ZAR',
+      maximumFractionDigits: 0,
+    }).format(val);
   const formattedVal =
-    valuation.kind === 'official'
-      ? formatZar(valuation.value)
-      : 'Unknown — insufficient data';
+    valuation.kind === 'official' ? formatZar(valuation.value) : 'Unknown — insufficient data';
 
   page.drawRectangle({
     x: margin,
     y: cursorY - 100,
-    width: width - (margin * 2),
+    width: width - margin * 2,
     height: 100,
     color: colorCardBg,
     borderColor: colorBorder,
@@ -374,9 +373,21 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
     const trajectory = buildIllustrativeTrajectory(valuation.value);
     trajectory.forEach((point, idx) => {
       const valStr = formatZar(point.value);
-      const yrX = col1X + (idx * 80);
-      page.drawText(`${point.year}:`, { x: yrX, y: cursorY - 55, size: 8, font: fontHelveticaBold, color: colorTextMuted });
-      page.drawText(valStr, { x: yrX, y: cursorY - 68, size: 7.5, font: fontCourier, color: colorTextDark });
+      const yrX = col1X + idx * 80;
+      page.drawText(`${point.year}:`, {
+        x: yrX,
+        y: cursorY - 55,
+        size: 8,
+        font: fontHelveticaBold,
+        color: colorTextMuted,
+      });
+      page.drawText(valStr, {
+        x: yrX,
+        y: cursorY - 68,
+        size: 7.5,
+        font: fontCourier,
+        color: colorTextDark,
+      });
     });
 
     page.drawText('Trajectory illustrative only; base value from supplied official record.', {
@@ -409,7 +420,7 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
 
   cursorY -= 15;
 
-  const imgBoxWidth = width - (margin * 2);
+  const imgBoxWidth = width - margin * 2;
   const imgBoxHeight = 150;
 
   // Imagery chain: Street View static first, cadastral static-thumbnail second.
@@ -500,23 +511,26 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
     });
 
     page.drawText('GROUND-LEVEL PARCEL FRONTAGE PANORAMA', {
-      x: margin + (imgBoxWidth / 2) - 120,
-      y: cursorY - (imgBoxHeight / 2) + 10,
+      x: margin + imgBoxWidth / 2 - 120,
+      y: cursorY - imgBoxHeight / 2 + 10,
       size: 10,
       font: fontHelveticaBold,
       color: colorPrimary,
     });
 
-    page.drawText(`Coordinates: Latitude ${data.lngLat[1].toFixed(6)}°, Longitude ${data.lngLat[0].toFixed(6)}°`, {
-      x: margin + (imgBoxWidth / 2) - 140,
-      y: cursorY - (imgBoxHeight / 2) - 10,
-      size: 9,
-      font: fontCourier,
-      color: colorTextMuted,
-    });
+    page.drawText(
+      `Coordinates: Latitude ${data.lngLat[1].toFixed(6)}°, Longitude ${data.lngLat[0].toFixed(6)}°`,
+      {
+        x: margin + imgBoxWidth / 2 - 140,
+        y: cursorY - imgBoxHeight / 2 - 10,
+        size: 9,
+        font: fontCourier,
+        color: colorTextMuted,
+      }
+    );
   }
 
-  cursorY -= (imgBoxHeight + 20);
+  cursorY -= imgBoxHeight + 20;
 
   // 7. Disclaimer & Watermark Footer
   page.drawLine({

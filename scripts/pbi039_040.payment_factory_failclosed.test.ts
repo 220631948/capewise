@@ -69,7 +69,10 @@ const checkoutParams: CreateCheckoutParams = {
   cancelUrl: 'https://capewise.co.za/commercial/cancel',
 };
 
-const webhookPayload = (status: WebhookPayload['status'], pspReference: string): WebhookPayload => ({
+const webhookPayload = (
+  status: WebhookPayload['status'],
+  pspReference: string
+): WebhookPayload => ({
   pspReference,
   sessionId: `sess_${pspReference}`,
   amountZar: 199,
@@ -106,7 +109,10 @@ describe('B-T1: single env-aware provider resolution', () => {
   });
 
   test('T1.3 full PayFast pair yields the PayFast provider', () => {
-    const provider = resolvePaymentProvider({ PAYFAST_MERCHANT_ID: 'mid', PAYFAST_MERCHANT_KEY: 'key' });
+    const provider = resolvePaymentProvider({
+      PAYFAST_MERCHANT_ID: 'mid',
+      PAYFAST_MERCHANT_KEY: 'key',
+    });
     assert.ok(provider instanceof PayFastPaymentProvider);
     assert.equal(provider?.name, 'payfast');
   });
@@ -146,13 +152,24 @@ describe('B-T1: single env-aware provider resolution', () => {
 describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
   test('T2.1 provider-less service rejects webhook signatures outright (replaces the old ?? true bypass)', async () => {
     const state: DbState = {};
-    const svc = buildPaymentGatewayService(makeDb(state) as any, { PAYMENT_HMAC_SECRET: 'test-secret' }, {})!;
-    assert.equal(await svc.verifyWebhookSignature({}, { status: 'COMPLETE', pspReference: 'x' }), false);
+    const svc = buildPaymentGatewayService(
+      makeDb(state) as any,
+      { PAYMENT_HMAC_SECRET: 'test-secret' },
+      {}
+    )!;
+    assert.equal(
+      await svc.verifyWebhookSignature({}, { status: 'COMPLETE', pspReference: 'x' }),
+      false
+    );
   });
 
   test('T2.2 provider-less checkout attempt throws instead of silently mocking', async () => {
     const state: DbState = {};
-    const svc = buildPaymentGatewayService(makeDb(state) as any, { PAYMENT_HMAC_SECRET: 'test-secret' }, {})!;
+    const svc = buildPaymentGatewayService(
+      makeDb(state) as any,
+      { PAYMENT_HMAC_SECRET: 'test-secret' },
+      {}
+    )!;
     await assert.rejects(() => svc.createCheckoutSession(checkoutParams), /PSP_NOT_CONFIGURED/);
   });
 
@@ -170,7 +187,9 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
     assert.equal(result.entitlementToken, undefined);
     assert.equal(state['commercial_transactions/pf_t23_failed'], undefined);
 
-    const cancelled = await svc.processWebhookPayment(webhookPayload('CANCELLED', 'pf_t23_cancelled'));
+    const cancelled = await svc.processWebhookPayment(
+      webhookPayload('CANCELLED', 'pf_t23_cancelled')
+    );
     assert.equal(cancelled.success, false);
     assert.equal(state['commercial_transactions/pf_t23_cancelled'], undefined);
   });
@@ -204,13 +223,20 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
       MOCK_PAYFAST: 'true',
       COMMERCIAL_SECRET_KEY: 'shared-secret',
     })!;
-    const token = svcA.issueEntitlementToken({ sealId: 'seal_t25', buyerEmail: 'buyer@example.com' });
+    const token = svcA.issueEntitlementToken({
+      sealId: 'seal_t25',
+      buyerEmail: 'buyer@example.com',
+    });
     assert.equal(svcB.verifyEntitlementToken(token).valid, true);
   });
 
   test('T2.6 concierge founder wedge works with no provider configured (not money-moving)', async () => {
     const state: DbState = {};
-    const svc = buildPaymentGatewayService(makeDb(state) as any, { PAYMENT_HMAC_SECRET: 'test-secret' }, {})!;
+    const svc = buildPaymentGatewayService(
+      makeDb(state) as any,
+      { PAYMENT_HMAC_SECRET: 'test-secret' },
+      {}
+    )!;
     const result = await svc.fulfillConciergeOrder({
       adminUserId: 'admin_t26',
       buyerEmail: 'vip@example.co.za',

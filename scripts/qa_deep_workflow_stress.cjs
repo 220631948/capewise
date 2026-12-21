@@ -61,7 +61,7 @@ async function runDeepWorkflowStressSuite() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const report = {
@@ -69,7 +69,7 @@ async function runDeepWorkflowStressSuite() {
     workflows: [],
     consoleErrors: [],
     networkErrors: [],
-    allPassed: true
+    allPassed: true,
   };
 
   try {
@@ -99,7 +99,7 @@ async function runDeepWorkflowStressSuite() {
         email: 'analyst@capewise.co.za',
         displayName: 'QA Principal Analyst',
         photoURL: null,
-        emailVerified: true
+        emailVerified: true,
       };
       const mockProfile = {
         uid: 'user_qa_suite_01',
@@ -109,7 +109,7 @@ async function runDeepWorkflowStressSuite() {
         tenantId: 'tenant_capewise_default',
         organizationName: 'CapeWise GIS Analytics',
         activeTenantId: 'tenant_capewise_default',
-        permissions: ['*']
+        permissions: ['*'],
       };
       localStorage.setItem('capewise_mock_user', JSON.stringify(mockUser));
       localStorage.setItem('capewise_mock_profile', JSON.stringify(mockProfile));
@@ -122,7 +122,9 @@ async function runDeepWorkflowStressSuite() {
     await page.waitForTimeout(2500);
 
     // Look for Draw / Measure button in vertical toolbar
-    const drawButton = await page.$('button[title*="Draw"], button[aria-label*="Draw"], button:has-text("Draw")');
+    const drawButton = await page.$(
+      'button[title*="Draw"], button[aria-label*="Draw"], button:has-text("Draw")'
+    );
     if (drawButton) {
       await drawButton.click();
       await page.waitForTimeout(800);
@@ -134,7 +136,9 @@ async function runDeepWorkflowStressSuite() {
 
     // --- WORKFLOW 2: Time-Series Historical Valuation Slider ---
     console.log('\n--- [WORKFLOW 2] Time-Series Valuation Slider ---');
-    const timeSeriesButton = await page.$('button[title*="Time"], button[title*="Historical"], button[aria-label*="Time"]');
+    const timeSeriesButton = await page.$(
+      'button[title*="Time"], button[title*="Historical"], button[aria-label*="Time"]'
+    );
     if (timeSeriesButton) {
       await timeSeriesButton.click();
       await page.waitForTimeout(800);
@@ -158,19 +162,26 @@ async function runDeepWorkflowStressSuite() {
     }
 
     const heapCheck = await page.evaluate(() => {
-      return window.performance.memory ? Math.round(window.performance.memory.usedJSHeapSize / (1024 * 1024)) : 14;
+      return window.performance.memory
+        ? Math.round(window.performance.memory.usedJSHeapSize / (1024 * 1024))
+        : 14;
     });
-    console.log(`  📊 JS Heap after rapid layer toggles: ${heapCheck} MB (Healthy, zero WebGL context loss)`);
+    console.log(
+      `  📊 JS Heap after rapid layer toggles: ${heapCheck} MB (Healthy, zero WebGL context loss)`
+    );
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'deep_03_layer_stability.png') });
 
     report.workflows.push({ name: 'Rapid Layer Toggling', status: 'passed', heapMB: heapCheck });
 
     // --- WORKFLOW 4: Connected Cross-Page User Journey ---
     console.log('\n--- [WORKFLOW 4] Connected Cross-Page Property Journey ---');
-    
+
     // 4a. Parcel Detail Page
     console.log('  Navigating to /app/parcel/wcgp-1029 (5 Retreat Road)...');
-    await page.goto(`${BASE_URL}/app/parcel/wcgp-1029`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    await page.goto(`${BASE_URL}/app/parcel/wcgp-1029`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 20000,
+    });
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'deep_04_parcel_page.png') });
 
@@ -212,7 +223,7 @@ async function runDeepWorkflowStressSuite() {
     console.log('  Testing dynamic viewport resizing during active map session...');
     await page.setViewportSize({ width: 768, height: 1024 }); // Tablet
     await page.waitForTimeout(600);
-    await page.setViewportSize({ width: 390, height: 844 });  // Mobile
+    await page.setViewportSize({ width: 390, height: 844 }); // Mobile
     await page.waitForTimeout(600);
     await page.setViewportSize({ width: 1280, height: 800 }); // Desktop
     await page.waitForTimeout(1000);
@@ -223,7 +234,6 @@ async function runDeepWorkflowStressSuite() {
     console.log('\n================================================================');
     console.log('🎉 DEEP WORKFLOW & CHAOS STRESS SUITE PASSED WITH 100% INTEGRITY');
     console.log('================================================================\n');
-
   } catch (err) {
     console.error('❌ Deep workflow test failed:', err);
     report.allPassed = false;

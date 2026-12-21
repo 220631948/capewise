@@ -1,12 +1,6 @@
 {
   "name": "Cape Town Urban Property Intelligence",
   "description": "Enterprise-grade spatial analysis platform integrating City of Cape Town Open Data with Google Maps Platform intelligence, Firebase RBAC, and geospatial analytics.",
-  "requestFramePermissions": [
-    "geolocation",
-    "camera",
-    "microphone"
-  ],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "requestFramePermissions": ["geolocation", "camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

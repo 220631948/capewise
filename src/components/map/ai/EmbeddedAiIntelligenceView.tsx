@@ -50,13 +50,7 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
-import { 
-  Send, 
-  Trash2, 
-  Check, 
-  Copy, 
-  Loader2
-} from 'lucide-react';
+import { Send, Trash2, Check, Copy, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ErfRecord } from '@/hooks/useErfSearch';
 import { geminiService } from '@/services/geminiService';
@@ -79,10 +73,26 @@ interface Message {
 }
 
 const PRESET_PROMPTS = [
-  { label: 'Zoning & DMS Rights', query: 'Analyze statutory zoning rights, permissible height, floor factor, and setbacks under the Cape Town DMS 2015 for this parcel.' },
-  { label: 'Valuation & Appeal', query: 'Evaluate the GV2025 municipal valuation against recent comparable market transactions. Is there ground for an MPRA Section 49 objection?' },
-  { label: 'Stormwater & Hazard', query: 'Check stormwater low-lying hazard indicators, flood risks, and environmental sensitivity for this stand.' },
-  { label: 'UDZ Tax Incentive', query: 'Explain the SARS Section 13quad Urban Development Zone (UDZ) tax incentive eligibility and potential depreciation benefit.' },
+  {
+    label: 'Zoning & DMS Rights',
+    query:
+      'Analyze statutory zoning rights, permissible height, floor factor, and setbacks under the Cape Town DMS 2015 for this parcel.',
+  },
+  {
+    label: 'Valuation & Appeal',
+    query:
+      'Evaluate the GV2025 municipal valuation against recent comparable market transactions. Is there ground for an MPRA Section 49 objection?',
+  },
+  {
+    label: 'Stormwater & Hazard',
+    query:
+      'Check stormwater low-lying hazard indicators, flood risks, and environmental sensitivity for this stand.',
+  },
+  {
+    label: 'UDZ Tax Incentive',
+    query:
+      'Explain the SARS Section 13quad Urban Development Zone (UDZ) tax incentive eligibility and potential depreciation benefit.',
+  },
 ];
 
 export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProps> = ({
@@ -139,7 +149,7 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
         : 'General Cape Town GIS Viewport';
 
       const promptWithContext = `${contextSummary}\n\nUser Question: ${query}`;
-      
+
       const assistantId = `assistant-${Date.now()}`;
       setMessages((prev) => [...prev, { id: assistantId, role: 'assistant', content: '' }]);
 

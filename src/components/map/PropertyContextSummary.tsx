@@ -75,63 +75,80 @@ export const PropertyContextSummary: React.FC<PropertyContextSummaryProps> = ({
   amenitiesCount,
   accessibilityScore,
   countsUnavailable = false,
-  className
+  className,
 }) => {
   const hasAccessibilityScore = !countsUnavailable && accessibilityScore > 0;
   const hasAmenitiesCount = !countsUnavailable && amenitiesCount > 0;
   return (
-    <div className={cn("grid grid-cols-1 md:grid-cols-2 gap-3", className)}>
+    <div className={cn('grid grid-cols-1 md:grid-cols-2 gap-3', className)}>
       <Card className="p-3 border-state-success/30 bg-state-success/10 flex flex-col justify-between">
-         <div>
-            <div className="flex items-center gap-1.5 mb-2">
-               <Calculator className="w-3.5 h-3.5 text-state-success" />
-               <span className="text-[10px] font-bold text-state-success uppercase tracking-widest leading-none">Intelligence Score</span>
-            </div>
-            <div className="flex items-baseline gap-1">
-               <span className="text-2xl font-bold text-state-success">{valuation.confidenceScore}</span>
-               <span className="text-[10px] font-bold text-state-success/50 uppercase">/ 100</span>
-            </div>
-         </div>
-         <p className="text-[10px] text-state-success font-medium mt-2 leading-tight">High confidence based on recent local transactions.</p>
+        <div>
+          <div className="flex items-center gap-1.5 mb-2">
+            <Calculator className="w-3.5 h-3.5 text-state-success" />
+            <span className="text-[10px] font-bold text-state-success uppercase tracking-widest leading-none">
+              Intelligence Score
+            </span>
+          </div>
+          <div className="flex items-baseline gap-1">
+            <span className="text-2xl font-bold text-state-success">
+              {valuation.confidenceScore}
+            </span>
+            <span className="text-[10px] font-bold text-state-success/50 uppercase">/ 100</span>
+          </div>
+        </div>
+        <p className="text-[10px] text-state-success font-medium mt-2 leading-tight">
+          High confidence based on recent local transactions.
+        </p>
       </Card>
 
       <Card className="p-3 border-primary-100 bg-primary-50/30 flex flex-col justify-between">
-         <div>
-            <div className="flex items-center gap-1.5 mb-2">
-               <Map className="w-3.5 h-3.5 text-primary-600" />
-               <span className="text-[10px] font-bold text-primary-700 uppercase tracking-widest leading-none">Accessibility</span>
+        <div>
+          <div className="flex items-center gap-1.5 mb-2">
+            <Map className="w-3.5 h-3.5 text-primary-600" />
+            <span className="text-[10px] font-bold text-primary-700 uppercase tracking-widest leading-none">
+              Accessibility
+            </span>
+          </div>
+          {hasAccessibilityScore ? (
+            <div className="flex items-baseline gap-1">
+              <span className="text-2xl font-bold text-primary-900">{accessibilityScore}</span>
+              <span className="text-[10px] font-bold text-primary-600/50 uppercase">/ 100</span>
             </div>
-            {hasAccessibilityScore ? (
-              <div className="flex items-baseline gap-1">
-                 <span className="text-2xl font-bold text-primary-900">{accessibilityScore}</span>
-                 <span className="text-[10px] font-bold text-primary-600/50 uppercase">/ 100</span>
-              </div>
-            ) : (
-              <p className="text-xs font-semibold text-primary-800">Not yet measured</p>
-            )}
-         </div>
-         {hasAmenitiesCount ? (
-           <p className="text-[10px] text-primary-600 font-medium mt-2 leading-tight">Proximate to {amenitiesCount}+ essential urban services.</p>
-         ) : (
-           <p className="text-[10px] text-primary-600 font-medium mt-2 leading-tight">
-             No sourced amenity or accessibility count is available for this parcel yet.
-           </p>
-         )}
+          ) : (
+            <p className="text-xs font-semibold text-primary-800">Not yet measured</p>
+          )}
+        </div>
+        {hasAmenitiesCount ? (
+          <p className="text-[10px] text-primary-600 font-medium mt-2 leading-tight">
+            Proximate to {amenitiesCount}+ essential urban services.
+          </p>
+        ) : (
+          <p className="text-[10px] text-primary-600 font-medium mt-2 leading-tight">
+            No sourced amenity or accessibility count is available for this parcel yet.
+          </p>
+        )}
       </Card>
 
       <Card className="p-3 border-state-warning/30 bg-state-warning/10 col-span-full flex items-center justify-between">
-         <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-full bg-state-warning/15 border border-state-warning/30 flex items-center justify-center text-state-warning">
-               <Activity className="w-4 h-4" />
-            </div>
-            <div>
-               <h3 className="text-[10px] font-bold text-state-warning uppercase tracking-widest leading-none mb-1">Risk Assessment</h3>
-               <p className="text-xs font-bold text-state-warning capitalize">{risk.rating} Risk Exposure</p>
-            </div>
-         </div>
-          <button type="button" className="flex items-center gap-1 text-[10px] font-bold text-state-warning uppercase tracking-wider">
-             Details <ArrowRight aria-hidden="true" className="w-3 h-3" />
-          </button>
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-full bg-state-warning/15 border border-state-warning/30 flex items-center justify-center text-state-warning">
+            <Activity className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-[10px] font-bold text-state-warning uppercase tracking-widest leading-none mb-1">
+              Risk Assessment
+            </h3>
+            <p className="text-xs font-bold text-state-warning capitalize">
+              {risk.rating} Risk Exposure
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="flex items-center gap-1 text-[10px] font-bold text-state-warning uppercase tracking-wider"
+        >
+          Details <ArrowRight aria-hidden="true" className="w-3 h-3" />
+        </button>
       </Card>
     </div>
   );

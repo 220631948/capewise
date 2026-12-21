@@ -57,7 +57,11 @@ function getLeadingLines(lines) {
       continue;
     }
     // JS/TS directives: "use client", "use server"
-    if (/^(\"use client\"|'use client'|`use client`|"use server"|'use server'|`use server`)(;?)\s*$/.test(trimmed)) {
+    if (
+      /^(\"use client\"|'use client'|`use client`|"use server"|'use server'|`use server`)(;?)\s*$/.test(
+        trimmed
+      )
+    ) {
       leading.push(line);
       i++;
       continue;
@@ -71,7 +75,11 @@ function alreadyHasHeader(lines, startIdx) {
   // Look ahead a few lines for a comment block containing ===
   for (let i = startIdx; i < Math.min(startIdx + 10, lines.length); i++) {
     const line = lines[i].trim();
-    if (line.startsWith('/') && line.includes('=') && line.includes('================================')) {
+    if (
+      line.startsWith('/') &&
+      line.includes('=') &&
+      line.includes('================================')
+    ) {
       return true;
     }
   }

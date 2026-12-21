@@ -72,8 +72,8 @@ export const TermsPage: React.FC = () => {
             Terms of Use
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            Governing access to CapeWise urban property intelligence tools, municipal rates estimators,
-            and spatial analytics across Cape Town and the Western Cape.
+            Governing access to CapeWise urban property intelligence tools, municipal rates
+            estimators, and spatial analytics across Cape Town and the Western Cape.
           </p>
         </header>
 
@@ -88,25 +88,28 @@ export const TermsPage: React.FC = () => {
               Pre-Launch Draft (Not Legal Advice — Pending Legal Review)
             </p>
             <p className="text-xs leading-relaxed text-amber-200/90">
-              CapeWise is currently operating in pre-launch evaluation. Formal corporate registration
-              particulars, billing terms, and commercial SLA schedules will be finalised before paid
-              subscriptions launch.
+              CapeWise is currently operating in pre-launch evaluation. Formal corporate
+              registration particulars, billing terms, and commercial SLA schedules will be
+              finalised before paid subscriptions launch.
             </p>
           </div>
         </div>
 
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-3">
-          <h2 className="text-xl font-bold text-surface-50">1. Statutory, Valuation &amp; AI Advisory Disclaimer</h2>
+          <h2 className="text-xl font-bold text-surface-50">
+            1. Statutory, Valuation &amp; AI Advisory Disclaimer
+          </h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            In line with Section 41 of the Consumer Protection Act, 2008 (CPA), all municipal property
-            rates figures, development bulk envelopes, spatial analyses, and AI-assisted research summaries
-            displayed on CapeWise are decision-support estimates only.
+            In line with Section 41 of the Consumer Protection Act, 2008 (CPA), all municipal
+            property rates figures, development bulk envelopes, spatial analyses, and AI-assisted
+            research summaries displayed on CapeWise are decision-support estimates only.
           </p>
           <ul className="space-y-2 text-sm text-surface-300 list-disc pl-5">
             <li>
-              <strong className="text-surface-100">Not Official Certificates:</strong> Outputs do not
-              replace official City of Cape Town valuation roll notices, Section 78 objection rulings,
-              Surveyor-General diagrams, conveyancing title searches, or formal zoning certificates.
+              <strong className="text-surface-100">Not Official Certificates:</strong> Outputs do
+              not replace official City of Cape Town valuation roll notices, Section 78 objection
+              rulings, Surveyor-General diagrams, conveyancing title searches, or formal zoning
+              certificates.
             </li>
             <li>
               <strong className="text-surface-100">Advisory AI Output:</strong> Where generative AI
@@ -114,29 +117,34 @@ export const TermsPage: React.FC = () => {
               primary municipal documents before financial or legal reliance.
             </li>
             <li>
-              <strong className="text-surface-100">Simulated / Fixture Notice:</strong> Any clearly marked
-              demo or fixture dataset is excluded from real market evidence and cannot be used for
-              formal valuation or transaction underwriting.
+              <strong className="text-surface-100">Simulated / Fixture Notice:</strong> Any clearly
+              marked demo or fixture dataset is excluded from real market evidence and cannot be
+              used for formal valuation or transaction underwriting.
             </li>
           </ul>
         </section>
 
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-3">
-          <h2 className="text-xl font-bold text-surface-50">2. ECTA Section 43 Electronic Service Disclosures</h2>
+          <h2 className="text-xl font-bold text-surface-50">
+            2. ECTA Section 43 Electronic Service Disclosures
+          </h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            In compliance with Section 43 of the Electronic Communications and Transactions Act, 2002
-            (ECTA), service scope, open-data provenance, and user-support channels are documented openly
-            prior to registration or paid commitment:
+            In compliance with Section 43 of the Electronic Communications and Transactions Act,
+            2002 (ECTA), service scope, open-data provenance, and user-support channels are
+            documented openly prior to registration or paid commitment:
           </p>
           <ul className="space-y-2 text-sm text-surface-300 list-disc pl-5">
             <li>
-              <strong className="text-surface-100">Primary Place of Operation:</strong> Cape Town, Western
-              Cape, Republic of South Africa.
+              <strong className="text-surface-100">Primary Place of Operation:</strong> Cape Town,
+              Western Cape, Republic of South Africa.
             </li>
             <li>
-              <strong className="text-surface-100">Support &amp; Notice Channel:</strong> All enquiries,
-              dispute notices, and data requests may be lodged via the{' '}
-              <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+              <strong className="text-surface-100">Support &amp; Notice Channel:</strong> All
+              enquiries, dispute notices, and data requests may be lodged via the{' '}
+              <Link
+                to="/support"
+                className="text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              >
                 Support &amp; FAQ page
               </Link>
               .
@@ -155,11 +163,17 @@ export const TermsPage: React.FC = () => {
             <h2 className="text-xl font-bold text-surface-50">3. Related Governance Pages</h2>
             <p className="text-sm text-surface-300 leading-relaxed">
               Review how personal information is handled in our{' '}
-              <Link to="/privacy" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+              <Link
+                to="/privacy"
+                className="text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              >
                 Privacy Policy
               </Link>{' '}
               and{' '}
-              <Link to="/paia" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+              <Link
+                to="/paia"
+                className="text-primary-400 hover:text-primary-300 underline underline-offset-4"
+              >
                 PAIA Section 51 Manual
               </Link>
               .

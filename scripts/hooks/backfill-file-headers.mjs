@@ -162,11 +162,11 @@ function hasHeader(lines) {
 }
 
 function main() {
-  const tracked = execSync('git ls-files', { encoding: 'utf8' })
-    .split('\n')
-    .filter(Boolean);
+  const tracked = execSync('git ls-files', { encoding: 'utf8' }).split('\n').filter(Boolean);
 
-  const targets = tracked.filter((f) => GLOB.some((re) => re.test(f)) && !EXCLUDE.some((re) => re.test(f)));
+  const targets = tracked.filter(
+    (f) => GLOB.some((re) => re.test(f)) && !EXCLUDE.some((re) => re.test(f))
+  );
 
   const missing = [];
   const already = [];

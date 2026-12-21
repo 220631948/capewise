@@ -36,7 +36,7 @@
  *   - Statutory terminology (ERF, DMS, base zones) must be preserved verbatim
  * ============================================================
  */
-export type AgentRole = "Spatial Analyst" | "Urban Planner" | "Data Integrity Specialist";
+export type AgentRole = 'Spatial Analyst' | 'Urban Planner' | 'Data Integrity Specialist';
 
 export interface AgentSkill {
   role: AgentRole;
@@ -112,40 +112,43 @@ You analyze incoming vector datasets, user preferences payloads, and profile con
 `;
 
 export const AGENT_SKILLS_REGISTRY: Record<AgentRole, AgentSkill> = {
-  "Spatial Analyst": {
-    role: "Spatial Analyst",
-    displayName: "Spatial Compliance Analyst",
-    icon: "Map",
-    description: "Evaluates strict Development Management Scheme (DMS) zoning regulations, building lines, and overlay constraints for Cape Town properties.",
+  'Spatial Analyst': {
+    role: 'Spatial Analyst',
+    displayName: 'Spatial Compliance Analyst',
+    icon: 'Map',
+    description:
+      'Evaluates strict Development Management Scheme (DMS) zoning regulations, building lines, and overlay constraints for Cape Town properties.',
     systemInstructions: SPATIAL_ANALYST_RULES,
     samplePrompts: [
-      "Check developmental restrictions on Erf 14592, Cape Town.",
-      "Are there building setback extensions under SR1 zoning?",
-      "How do Heritage Protection Overlay Zones affect building height rules in Tamboerskloof?"
-    ]
+      'Check developmental restrictions on Erf 14592, Cape Town.',
+      'Are there building setback extensions under SR1 zoning?',
+      'How do Heritage Protection Overlay Zones affect building height rules in Tamboerskloof?',
+    ],
   },
-  "Urban Planner": {
-    role: "Urban Planner",
-    displayName: "Strategic Urban Planner",
-    icon: "Compass",
-    description: "Assesses densification opportunities, Transit-Oriented Development (TOD) corridor proximity, walkability, and subdivision potentials.",
+  'Urban Planner': {
+    role: 'Urban Planner',
+    displayName: 'Strategic Urban Planner',
+    icon: 'Compass',
+    description:
+      'Assesses densification opportunities, Transit-Oriented Development (TOD) corridor proximity, walkability, and subdivision potentials.',
     systemInstructions: URBAN_PLANNER_RULES,
     samplePrompts: [
-      "Review subdivisional options and auxiliary dwelling permissions under modern bylaws.",
-      "Analyze transit accessibility of this workspace container relative to MyCiTi routes.",
-      "Suggest high-density integration proposals for mixed-use General Business zones."
-    ]
+      'Review subdivisional options and auxiliary dwelling permissions under modern bylaws.',
+      'Analyze transit accessibility of this workspace container relative to MyCiTi routes.',
+      'Suggest high-density integration proposals for mixed-use General Business zones.',
+    ],
   },
-  "Data Integrity Specialist": {
-    role: "Data Integrity Specialist",
-    displayName: "GIS Data Integrity Inspector",
-    icon: "ShieldAlert",
-    description: "Validates geoprocessing projections (EPSG:4326/3857), coordinate array notations, topological loops, and tenancy claims mapping.",
+  'Data Integrity Specialist': {
+    role: 'Data Integrity Specialist',
+    displayName: 'GIS Data Integrity Inspector',
+    icon: 'ShieldAlert',
+    description:
+      'Validates geoprocessing projections (EPSG:4326/3857), coordinate array notations, topological loops, and tenancy claims mapping.',
     systemInstructions: DATA_INTEGRITY_SPECIALIST_RULES,
     samplePrompts: [
-      "Verify the GeoJSON boundary rings of this imported Erf polygon for crossover lines.",
-      "Check coordinate notations in this spatial payload for EPSG:4326 schema conformance.",
-      "Confirm tenancy access claims for standard analysts trying to modify org datasets."
-    ]
-  }
+      'Verify the GeoJSON boundary rings of this imported Erf polygon for crossover lines.',
+      'Check coordinate notations in this spatial payload for EPSG:4326 schema conformance.',
+      'Confirm tenancy access claims for standard analysts trying to modify org datasets.',
+    ],
+  },
 };

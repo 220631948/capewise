@@ -87,7 +87,9 @@ if (typeof window !== 'undefined') {
  */
 async function addPmtilesArchive(archiveUrl: string, archiveName?: string): Promise<void> {
   if (!pmtilesProtocol) {
-    throw new Error('PMTiles protocol not initialized. Ensure maplibreConfig.ts has run in a browser context.');
+    throw new Error(
+      'PMTiles protocol not initialized. Ensure maplibreConfig.ts has run in a browser context.'
+    );
   }
 
   try {
@@ -111,21 +113,24 @@ async function addPmtilesArchive(archiveUrl: string, archiveName?: string): Prom
  * For unauthenticated sessions, replaces /api/tiles requests with an empty
  * protobuf vector tile to cleanly prevent 401 Unauthorized console errors.
  */
-export function defaultTransformRequest(url: string): { url: string; headers?: Record<string, string> } {
+export function defaultTransformRequest(url: string): {
+  url: string;
+  headers?: Record<string, string>;
+} {
   if (url.includes('/api/tiles') || url.includes('/api/')) {
     const token = getCurrentIdToken();
     if (token) {
       return {
         url,
         headers: {
-          Authorization: `Bearer ${token}`
-        }
+          Authorization: `Bearer ${token}`,
+        },
       };
     }
     // For unauthenticated sessions, suppress 401 console errors on vector tiles
     if (url.includes('/api/tiles')) {
       return {
-        url: 'data:application/x-protobuf;base64,'
+        url: 'data:application/x-protobuf;base64,',
       };
     }
   }

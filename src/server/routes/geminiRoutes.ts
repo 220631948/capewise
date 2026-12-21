@@ -56,7 +56,10 @@ import type { RequestHandler } from 'express';
 import crypto from 'crypto';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
-import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
+import {
+  resolveSolarProviderKey,
+  buildSolarInsightsUrl,
+} from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 
@@ -82,7 +85,11 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         return res.status(400).json({ error: 'Query required as string <= 2000 chars.' });
       }
     } else if (action === 'chat') {
-      if (!payload?.message || typeof payload.message !== 'string' || payload.message.length > 4000) {
+      if (
+        !payload?.message ||
+        typeof payload.message !== 'string' ||
+        payload.message.length > 4000
+      ) {
         return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
       }
     }
@@ -94,7 +101,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     if (action === 'chat' || action === 'insights') {
       const idToken = req.headers.authorization?.split('Bearer ')[1];
       if (!idToken) {
-        return res.status(401).json({ error: 'Unauthorized: Missing ID token for Gemini chat/insights.' });
+        return res
+          .status(401)
+          .json({ error: 'Unauthorized: Missing ID token for Gemini chat/insights.' });
       }
       try {
         await adminApp.auth().verifyIdToken(idToken);
@@ -102,41 +111,43 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
     }
-    
+
     if (!apiKey) {
       if (action === 'areaSummary') {
         const packet = payload?.evidencePacket ?? {};
         return res.status(200).json({
           fallback: true,
-          warning: "Gemini API key not configured on server. Deterministic template summary active.",
+          warning:
+            'Gemini API key not configured on server. Deterministic template summary active.',
           facts: `Parcel ${packet?.parcel?.erfNumber ?? 'UNKNOWN'} in ${packet?.parcel?.suburb ?? 'unknown suburb'}. Zoning ${packet?.zoning?.code ?? 'unknown'}. Evidence packet hash ${packet?.evidenceHash ?? 'n/a'}.`,
-          interpretation: 'AI synthesis unavailable (missing server key). Shown values are template-derived from supplied evidence only.',
+          interpretation:
+            'AI synthesis unavailable (missing server key). Shown values are template-derived from supplied evidence only.',
           unavailable: ['ai-synthesis'],
           evidenceTable: [],
           evidenceHash: packet?.evidenceHash ?? null,
         });
       }
-      return res.status(200).json({ 
-        text: null, 
-        fallback: true, 
-        warning: "Gemini API key not configured on server. Client fallback active." 
+      return res.status(200).json({
+        text: null,
+        fallback: true,
+        warning: 'Gemini API key not configured on server. Client fallback active.',
       });
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
+      const { GoogleGenAI } = await import('@google/genai');
       const ai = new GoogleGenAI({
         apiKey,
         httpOptions: {
           headers: {
             'User-Agent': 'aistudio-build',
-          }
-        }
+          },
+        },
       });
 
       if (action === 'parseQuery') {
         const result = await ai.models.generateContent({
-          model: "gemini-3-flash-preview",
+          model: 'gemini-3-flash-preview',
           contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
           
           The available filters are:
@@ -150,25 +161,25 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           
           Return ONLY the JSON object.`,
           config: {
-            responseMimeType: "application/json",
-          }
+            responseMimeType: 'application/json',
+          },
         });
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
         const config: any = {
           systemInstruction: payload.systemInstruction,
         };
-        
-        let targetModel = payload.model || "gemini-2.5-flash";
-        
+
+        let targetModel = payload.model || 'gemini-2.5-flash';
+
         if (payload.enableSearch) {
-          targetModel = "gemini-3.5-flash";
+          targetModel = 'gemini-3.5-flash';
           config.tools = [{ googleSearch: {} }];
         }
-        
+
         if (payload.enableThinking) {
-          targetModel = "gemini-3.1-pro-preview";
-          config.thinkingConfig = { thinkingBudgetTokens: 1024, thinkingLevel: "HIGH" };
+          targetModel = 'gemini-3.1-pro-preview';
+          config.thinkingConfig = { thinkingBudgetTokens: 1024, thinkingLevel: 'HIGH' };
           // Disable maxOutputTokens when using thinking
           delete config.maxOutputTokens;
         }
@@ -184,20 +195,33 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         // Phase 3: server-derive evidence pack + token gate + citation validator + cache + quota
         const { center, erfNumber, parcelRef, include } = payload?.references ?? {};
         if (!center || !Array.isArray(center) || center.length !== 2) {
-          return res.status(400).json({ error: "Missing or invalid center [lon,lat] in references." });
+          return res
+            .status(400)
+            .json({ error: 'Missing or invalid center [lon,lat] in references.' });
         }
         const [lon, lat] = center;
-        if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-          return res.status(400).json({ error: "Invalid center coordinates (EPSG:4326)." });
+        if (
+          !Number.isFinite(lon) ||
+          !Number.isFinite(lat) ||
+          lon < -180 ||
+          lon > 180 ||
+          lat < -90 ||
+          lat > 90
+        ) {
+          return res.status(400).json({ error: 'Invalid center coordinates (EPSG:4326).' });
         }
         if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-          return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected." });
+          return res
+            .status(400)
+            .json({ error: 'SpatialThresholdFailure: Null-Island coordinates rejected.' });
         }
 
         // Token gate: only this action is auth-gated (new code, zero legacy consumers)
         const idToken = req.headers.authorization?.split('Bearer ')[1];
         if (!idToken) {
-          return res.status(401).json({ error: 'Unauthorized: Missing ID token for Area Summary.' });
+          return res
+            .status(401)
+            .json({ error: 'Unauthorized: Missing ID token for Area Summary.' });
         }
         let decoded: { uid: string; tenantId?: string; email?: string } | null = null;
         try {
@@ -208,8 +232,13 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const tenantId = decoded.tenantId ?? decoded.uid; // fallback to uid if custom claim missing
 
         // Evidence hash key: SHA-256 of canonical server-derive inputs
-        const inputHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({ center, erfNumber, parcelRef, include })));
-        const evidenceHash = [...new Uint8Array(inputHash)].map(b => b.toString(16).padStart(2, '0')).join('');
+        const inputHash = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(JSON.stringify({ center, erfNumber, parcelRef, include }))
+        );
+        const evidenceHash = [...new Uint8Array(inputHash)]
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
 
         // Firestore cache lookup (tenant-scoped, content-hash + per-class TTL)
         const now = new Date();
@@ -217,7 +246,11 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         let cacheHit = false;
         let cachedSummary: any = null;
         try {
-          const cacheDoc = await adminApp.firestore().collection('areaSummaries').doc(cacheKey).get();
+          const cacheDoc = await adminApp
+            .firestore()
+            .collection('areaSummaries')
+            .doc(cacheKey)
+            .get();
           if (cacheDoc.exists) {
             const data = cacheDoc.data()!;
             const freshness = data.classFreshness || {};
@@ -232,13 +265,19 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             let stale = false;
             for (const [cls, tsStr] of Object.entries(freshness) as [string, string][]) {
               const ttl = ttlMap[cls] ?? 24 * 60 * 60 * 1000;
-              if (now.getTime() - new Date(tsStr).getTime() > ttl) { stale = true; break; }
+              if (now.getTime() - new Date(tsStr).getTime() > ttl) {
+                stale = true;
+                break;
+              }
             }
             if (!stale && data.evidenceHash === inputHash) {
               cacheHit = true;
               cachedSummary = data.summary;
               // increment access count
-              await getFirestore(adminApp).collection('areaSummaries').doc(cacheKey).update({ accessCount: FieldValue.increment(1) });
+              await getFirestore(adminApp)
+                .collection('areaSummaries')
+                .doc(cacheKey)
+                .update({ accessCount: FieldValue.increment(1) });
             }
           }
         } catch {
@@ -264,7 +303,8 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             geometryType: 'esriGeometryPoint',
             inSR: '4326',
             spatialRel: 'esriSpatialRelIntersects',
-            outFields: 'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,LU_LGL_STS_DSCR,PRTY_NMBR,ZONING,SUB_CNCL_NMBR',
+            outFields:
+              'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,LU_LGL_STS_DSCR,PRTY_NMBR,ZONING,SUB_CNCL_NMBR',
             returnGeometry: 'true',
             resultRecordCount: '1',
             where: '1=1',
@@ -287,7 +327,8 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             geometryType: 'esriGeometryPoint',
             inSR: '4326',
             spatialRel: 'esriSpatialRelIntersects',
-            outFields: 'OBJECTID,SL_LAND_PRCL_KEY,LU_IZNG_CD_KEY,INT_ZONE_VALUE,INT_ZONE_CODE,INT_ZONE_DESC,LU_LGL_STS_KEY',
+            outFields:
+              'OBJECTID,SL_LAND_PRCL_KEY,LU_IZNG_CD_KEY,INT_ZONE_VALUE,INT_ZONE_CODE,INT_ZONE_DESC,LU_LGL_STS_KEY',
             returnGeometry: 'false',
             resultRecordCount: '1',
             where: '1=1',
@@ -337,9 +378,16 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           const solarKey = solarKeyResolution.key;
           if (solarKey) {
             if (solarKeyResolution.deprecated) {
-              console.warn('[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.');
+              console.warn(
+                '[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.'
+              );
             }
-            const solarApiUrl = buildSolarInsightsUrl({ lat, lng: lon, key: solarKey, quality: 'HIGH' });
+            const solarApiUrl = buildSolarInsightsUrl({
+              lat,
+              lng: lon,
+              key: solarKey,
+              quality: 'HIGH',
+            });
             const solarRes = await fetch(solarApiUrl);
             if (solarRes.ok) {
               const solarJson = await solarRes.json();
@@ -354,12 +402,28 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
                 retrievedAt: new Date().toISOString(),
               };
             } else if (solarRes.status === 404) {
-              solarData = { status: 'unavailable', reason: 'no-building-in-solar-coverage', tier: 1, retrievedAt: new Date().toISOString() };
+              solarData = {
+                status: 'unavailable',
+                reason: 'no-building-in-solar-coverage',
+                tier: 1,
+                retrievedAt: new Date().toISOString(),
+              };
             } else {
-              solarData = { status: 'unavailable', reason: `solar-api-${solarRes.status}`, tier: 1, retrievedAt: new Date().toISOString() };
+              solarData = {
+                status: 'unavailable',
+                reason: `solar-api-${solarRes.status}`,
+                tier: 1,
+                retrievedAt: new Date().toISOString(),
+              };
             }
           } else {
-            solarData = { status: 'unavailable', reason: 'solar-provider-key-not-configured', provider: 'google-solar', tier: 1, retrievedAt: new Date().toISOString() };
+            solarData = {
+              status: 'unavailable',
+              reason: 'solar-provider-key-not-configured',
+              provider: 'google-solar',
+              tier: 1,
+              retrievedAt: new Date().toISOString(),
+            };
           }
         } catch {
           solarData = { status: 'unavailable', reason: 'proxy-error', tier: 1 };
@@ -372,7 +436,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             const aqJson = await aqRes.json();
             aqData = aqJson; // raw, processed below
           }
-        } catch { /* AQ failed -> null */ }
+        } catch {
+          /* AQ failed -> null */
+        }
 
         // 4. Valuation note: coctFY2025() is a client-side module with browser imports
         //    and cannot be dynamically imported in the Express runtime. The valuation
@@ -381,13 +447,17 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         try {
           // Intentionally no server-side dynamic import of SpatialComputationService
           // (client-only Vite module). Mark as evidence-available; client dossier owns the math.
-          valuationData = { note: 'Valuation matrix computed client-side via coctFY2025() in dossier; server marks as available for evidence table.' };
+          valuationData = {
+            note: 'Valuation matrix computed client-side via coctFY2025() in dossier; server marks as available for evidence table.',
+          };
         } catch {
-          valuationData = { unavailable: 'server-side valuation not wired; client-side coctFY2025 used in dossier' };
+          valuationData = {
+            unavailable: 'server-side valuation not wired; client-side coctFY2025 used in dossier',
+          };
         }
 
         // 5. Demographics (StatsSA ward Census 2022 - summary-fuel)
-        const wardName = (parcelData.WARD_NAME as string | undefined);
+        const wardName = parcelData.WARD_NAME as string | undefined;
         const demographicsData = resolveWardDemographics(wardName, [lon, lat]);
 
         // 6. Build canonical evidence pack (aqData + demographics wired in — Phase 3)
@@ -425,24 +495,43 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         };
 
         // Canonical hash of the full pack (server-authoritative)
-        const packHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(evidencePack)));
-        const finalHash = [...new Uint8Array(packHash)].map(b => b.toString(16).padStart(2, '0')).join('');
+        const packHash = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(JSON.stringify(evidencePack))
+        );
+        const finalHash = [...new Uint8Array(packHash)]
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
 
         // Prompt construction with scrubbed pack
-        const scrubbed = JSON.parse(JSON.stringify(evidencePack, (k, v) => {
-          if (['ownerName', 'ownerType', 'ownershipCategory', 'idNumber', 'userId', 'tenantId'].includes(k)) return undefined;
-          if (typeof v === 'string' && v.length > 500) return v.slice(0, 500);
-          return v;
-        }));
+        const scrubbed = JSON.parse(
+          JSON.stringify(evidencePack, (k, v) => {
+            if (
+              [
+                'ownerName',
+                'ownerType',
+                'ownershipCategory',
+                'idNumber',
+                'userId',
+                'tenantId',
+              ].includes(k)
+            )
+              return undefined;
+            if (typeof v === 'string' && v.length > 500) return v.slice(0, 500);
+            return v;
+          })
+        );
 
         const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) {
           // Template fallback
           return res.json({
             fallback: true,
-            warning: "Gemini API key not configured on server. Deterministic template summary active.",
-            facts: `Parcel ${parcelErf ?? 'UNKNOWN'} in ${parcelSuburb ?? 'unknown suburb'}. Zoning ${zoningData?.INT_ZONE_CODE ?? 'unknown'}. Evidence hash ${finalHash.slice(0,12)}.`,
-            interpretation: 'AI synthesis unavailable (missing server key). Shown values are template-derived from supplied evidence only.',
+            warning:
+              'Gemini API key not configured on server. Deterministic template summary active.',
+            facts: `Parcel ${parcelErf ?? 'UNKNOWN'} in ${parcelSuburb ?? 'unknown suburb'}. Zoning ${zoningData?.INT_ZONE_CODE ?? 'unknown'}. Evidence hash ${finalHash.slice(0, 12)}.`,
+            interpretation:
+              'AI synthesis unavailable (missing server key). Shown values are template-derived from supplied evidence only.',
             unavailable: ['ai-synthesis'],
             evidenceTable: [],
             evidenceHash: finalHash,
@@ -455,12 +544,16 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const today = new Date().toISOString().split('T')[0];
         const quotaKey = `${tenantId}_${today}`;
         try {
-          const quotaSnap = await adminApp.firestore().collection('tenantQuotas').doc(quotaKey).get();
+          const quotaSnap = await adminApp
+            .firestore()
+            .collection('tenantQuotas')
+            .doc(quotaKey)
+            .get();
           if (quotaSnap.exists) {
             const qData = quotaSnap.data();
             if ((qData?.geminiCalls ?? 0) >= 50) {
               return res.status(429).json({
-                error: "Tenant daily AI summary quota exceeded (50/50). Resets at midnight UTC.",
+                error: 'Tenant daily AI summary quota exceeded (50/50). Resets at midnight UTC.',
                 quotaExceeded: true,
                 dailyLimit: 50,
                 geminiCalls: qData?.geminiCalls ?? 50,
@@ -471,7 +564,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           // VQ-004: fail closed — never spend a billed Gemini call when the
           // tenant quota cannot be verified.
           return res.status(503).json({
-            error: "Tenant quota service unavailable. Cannot verify remaining AI quota.",
+            error: 'Tenant quota service unavailable. Cannot verify remaining AI quota.',
             quotaUnavailable: true,
           });
         }
@@ -495,25 +588,49 @@ Return JSON only.`;
         // Citation validator with one retry
         let validated: any = null;
         for (let attempt = 0; attempt < 2; attempt++) {
-          const { GoogleGenAI } = await import("@google/genai");
-          const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
+          const { GoogleGenAI } = await import('@google/genai');
+          const ai = new GoogleGenAI({
+            apiKey,
+            httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+          });
           const summary = await ai.models.generateContent({
-            model: "gemini-3-flash-preview",
-            contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
-            config: { responseMimeType: "application/json", temperature: 0.2 },
+            model: 'gemini-3-flash-preview',
+            contents:
+              attempt === 1
+                ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.`
+                : prompt,
+            config: { responseMimeType: 'application/json', temperature: 0.2 },
           });
 
           let parsed: any = {};
-          try { parsed = JSON.parse(summary.text ?? '{}'); } catch { parsed = { facts: summary.text ?? '', interpretation: '', unavailable: ['structured-parse'], evidenceTable: [] }; }
+          try {
+            parsed = JSON.parse(summary.text ?? '{}');
+          } catch {
+            parsed = {
+              facts: summary.text ?? '',
+              interpretation: '',
+              unavailable: ['structured-parse'],
+              evidenceTable: [],
+            };
+          }
 
           // Citation validation
           const validIds = new Set(evidencePack.evidence.map((e: any) => e.id));
           let valid = true;
           for (const row of parsed.evidenceTable ?? []) {
-            if (row.sourceId !== null && !validIds.has(row.sourceId)) { valid = false; break; }
-            if (![0, 1, 2].includes(row.tier)) { valid = false; break; }
+            if (row.sourceId !== null && !validIds.has(row.sourceId)) {
+              valid = false;
+              break;
+            }
+            if (![0, 1, 2].includes(row.tier)) {
+              valid = false;
+              break;
+            }
           }
-          if (valid) { validated = parsed; break; }
+          if (valid) {
+            validated = parsed;
+            break;
+          }
           // else loop retries once
         }
 
@@ -521,11 +638,18 @@ Return JSON only.`;
           return res.json({
             fallback: true,
             quarantined: true,
-            warning: "AI synthesis quarantined due to citation verification failure. Deterministic template summary active.",
-            facts: `Parcel ${parcelErf ?? 'UNKNOWN'} in ${parcelSuburb ?? 'unknown suburb'}. Zoning ${zoningData?.INT_ZONE_CODE ?? 'unknown'}. Evidence hash ${finalHash.slice(0,12)}.`,
-            interpretation: 'AI synthesis quarantined due to citation discrepancies. Verified values derived from packet evidence only.',
+            warning:
+              'AI synthesis quarantined due to citation verification failure. Deterministic template summary active.',
+            facts: `Parcel ${parcelErf ?? 'UNKNOWN'} in ${parcelSuburb ?? 'unknown suburb'}. Zoning ${zoningData?.INT_ZONE_CODE ?? 'unknown'}. Evidence hash ${finalHash.slice(0, 12)}.`,
+            interpretation:
+              'AI synthesis quarantined due to citation discrepancies. Verified values derived from packet evidence only.',
             unavailable: ['verified-ai-synthesis'],
-            evidenceTable: evidencePack.evidence.map((e: any) => ({ claim: `Authoritative ${e.id} record verified.`, tier: e.tier, sourceId: e.id, tag: 'verified-evidence' })),
+            evidenceTable: evidencePack.evidence.map((e: any) => ({
+              claim: `Authoritative ${e.id} record verified.`,
+              tier: e.tier,
+              sourceId: e.id,
+              tag: 'verified-evidence',
+            })),
             evidenceHash: finalHash,
             model: 'quarantined-template-fallback',
             generatedAt: new Date().toISOString(),
@@ -534,20 +658,26 @@ Return JSON only.`;
 
         // Increment tenant quota (only on billed Gemini call)
         try {
-          await getFirestore(adminApp).collection('tenantQuotas').doc(quotaKey).set({
-            tenantId,
-            date: new Date().toISOString().split('T')[0],
-            geminiCalls: FieldValue.increment(1),
-            googleSolarCalls: 0,
-            openAqCalls: 0,
-            openMeteoCalls: 0,
-            updatedAt: new Date().toISOString(),
-          }, { merge: true });
+          await getFirestore(adminApp)
+            .collection('tenantQuotas')
+            .doc(quotaKey)
+            .set(
+              {
+                tenantId,
+                date: new Date().toISOString().split('T')[0],
+                geminiCalls: FieldValue.increment(1),
+                googleSolarCalls: 0,
+                openAqCalls: 0,
+                openMeteoCalls: 0,
+                updatedAt: new Date().toISOString(),
+              },
+              { merge: true }
+            );
         } catch {
           // VQ-004: fail closed — withhold the response if consumption cannot
           // be recorded, otherwise the tenant quota is unbounded.
           return res.status(503).json({
-            error: "Tenant quota could not be recorded. AI response withheld.",
+            error: 'Tenant quota could not be recorded. AI response withheld.',
             quotaUnavailable: true,
           });
         }
@@ -562,17 +692,28 @@ Return JSON only.`;
             valuation: new Date().toISOString(),
             demographics: new Date().toISOString(),
           };
-          await adminApp.firestore().collection('areaSummaries').doc(`${tenantId}_${finalHash}`).set({
-            tenantId,
-            parcelRef: erfNumber ?? `center_${lon}_${lat}`,
-            evidenceHash: finalHash,
-            evidencePack,
-            summary: { ...validated, evidenceHash: finalHash, model: 'gemini-3-flash-preview', generatedAt: new Date().toISOString() },
-            createdAt: new Date().toISOString(),
-            classFreshness,
-            accessCount: 1,
-          });
-        } catch { /* cache write failure non-blocking */ }
+          await adminApp
+            .firestore()
+            .collection('areaSummaries')
+            .doc(`${tenantId}_${finalHash}`)
+            .set({
+              tenantId,
+              parcelRef: erfNumber ?? `center_${lon}_${lat}`,
+              evidenceHash: finalHash,
+              evidencePack,
+              summary: {
+                ...validated,
+                evidenceHash: finalHash,
+                model: 'gemini-3-flash-preview',
+                generatedAt: new Date().toISOString(),
+              },
+              createdAt: new Date().toISOString(),
+              classFreshness,
+              accessCount: 1,
+            });
+        } catch {
+          /* cache write failure non-blocking */
+        }
 
         return res.json({
           ...validated,
@@ -581,32 +722,40 @@ Return JSON only.`;
           generatedAt: new Date().toISOString(),
         });
       }
-      
-      res.status(400).json({ error: "Invalid action" });
+
+      res.status(400).json({ error: 'Invalid action' });
     } catch (err: any) {
-      const isQuotaError = err.message?.includes("429") || err.status === 429 || JSON.stringify(err).includes("RESOURCE_EXHAUSTED");
-      const isUnavailableError = err.message?.includes("503") || err.status === 503 || JSON.stringify(err).includes("UNAVAILABLE");
-      
+      const isQuotaError =
+        err.message?.includes('429') ||
+        err.status === 429 ||
+        JSON.stringify(err).includes('RESOURCE_EXHAUSTED');
+      const isUnavailableError =
+        err.message?.includes('503') ||
+        err.status === 503 ||
+        JSON.stringify(err).includes('UNAVAILABLE');
+
       if (isQuotaError) {
-        console.warn("GEMINI_QUOTA_EXCEEDED (429)");
+        console.warn('GEMINI_QUOTA_EXCEEDED (429)');
       } else if (isUnavailableError) {
-        console.warn("GEMINI_UNAVAILABLE (503): Model experiencing high demand.");
+        console.warn('GEMINI_UNAVAILABLE (503): Model experiencing high demand.');
       } else {
-        console.error("GEMINI_PROXY_ERROR", err);
+        console.error('GEMINI_PROXY_ERROR', err);
       }
-      
-      const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : 200);
-      const errorMessage = isQuotaError 
-        ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
-        : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
-        
-      res.status(statusCode).json({ 
+
+      const statusCode = isQuotaError ? 429 : isUnavailableError ? 503 : 200;
+      const errorMessage = isQuotaError
+        ? 'AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute.'
+        : isUnavailableError
+          ? 'The AI model is currently experiencing high demand. Please try again later.'
+          : err.message;
+
+      res.status(statusCode).json({
         text: null,
         fallback: true,
         error: errorMessage,
         isQuotaExceeded: isQuotaError,
         isUnavailable: isUnavailableError,
-        details: err.message 
+        details: err.message,
       });
     }
   };
@@ -619,40 +768,53 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
 
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
-    
+
     if (!apiKey) {
-      return res.status(200).json({ 
-        analysis: "Gemini API key not configured on server. Spatial analysis running in local deterministic fallback mode.",
+      return res.status(200).json({
+        analysis:
+          'Gemini API key not configured on server. Spatial analysis running in local deterministic fallback mode.',
         fallback: true,
-        warning: "Gemini API key not configured on server. Client fallback active." 
+        warning: 'Gemini API key not configured on server. Client fallback active.',
       });
     }
 
     if (!userPrompt || typeof userPrompt !== 'string' || userPrompt.trim() === '') {
-      return res.status(400).json({ error: "Invalid payload: userPrompt is required as a non-empty string" });
+      return res
+        .status(400)
+        .json({ error: 'Invalid payload: userPrompt is required as a non-empty string' });
     }
 
-    if (boundingBox && (!Array.isArray(boundingBox) || boundingBox.some(n => typeof n !== 'number'))) {
-      return res.status(400).json({ error: "Invalid payload: boundingBox must be an array of numbers" });
+    if (
+      boundingBox &&
+      (!Array.isArray(boundingBox) || boundingBox.some((n) => typeof n !== 'number'))
+    ) {
+      return res
+        .status(400)
+        .json({ error: 'Invalid payload: boundingBox must be an array of numbers' });
     }
 
-    if (activeLayerIds && (!Array.isArray(activeLayerIds) || activeLayerIds.some(s => typeof s !== 'string'))) {
-      return res.status(400).json({ error: "Invalid payload: activeLayerIds must be an array of strings" });
+    if (
+      activeLayerIds &&
+      (!Array.isArray(activeLayerIds) || activeLayerIds.some((s) => typeof s !== 'string'))
+    ) {
+      return res
+        .status(400)
+        .json({ error: 'Invalid payload: activeLayerIds must be an array of strings' });
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
+      const { GoogleGenAI } = await import('@google/genai');
       const ai = new GoogleGenAI({
         apiKey,
         httpOptions: {
           headers: {
             'User-Agent': 'aistudio-build-spatial',
-          }
-        }
+          },
+        },
       });
 
       // Context construction for the AI
-      let spatialContext = "No specific viewport bounding box was provided.";
+      let spatialContext = 'No specific viewport bounding box was provided.';
       if (boundingBox && boundingBox.length === 4) {
         const [minLng, minLat, maxLng, maxLat] = boundingBox;
         const centerLat = (minLat + maxLat) / 2;
@@ -661,9 +823,10 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
 Approximate viewport center coordinates: Latitude ${centerLat.toFixed(5)}, Longitude ${centerLng.toFixed(5)}. This corresponds to a real-world location within the Cape Town metropolitan area or Western Cape region.`;
       }
 
-      const layersContext = activeLayerIds.length > 0 
-        ? `The user currently has these GIS layer IDs enabled: ${activeLayerIds.join(', ')}.`
-        : "No active GIS layers are currently enabled.";
+      const layersContext =
+        activeLayerIds.length > 0
+          ? `The user currently has these GIS layer IDs enabled: ${activeLayerIds.join(', ')}.`
+          : 'No active GIS layers are currently enabled.';
 
       const promptMessage = `
 [Geospatial Context]
@@ -692,19 +855,19 @@ Your answers MUST adhere to the following rules:
 5. Structure your output with highly scannable Markdown headings, bullet points, and brief tables where appropriate to summarize zoning limits or potential overlay restrictions.`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
+        model: 'gemini-2.5-flash', // Using high-performance gemini-2.5-flash for real-time synthesis
         contents: promptMessage,
         config: {
           systemInstruction,
           temperature: 0.2, // Keep it precise and less creative
-        }
+        },
       });
 
-      const text = response.text || "Failed to generate spatial analysis text.";
+      const text = response.text || 'Failed to generate spatial analysis text.';
       res.json({ analysis: text, timestamp: new Date().toISOString() });
     } catch (err: any) {
       console.error('Spatial Analyze error:', err);
-      sendSafeError(res, err, { message: "Failed to synthesize geospatial text analysis" });
+      sendSafeError(res, err, { message: 'Failed to synthesize geospatial text analysis' });
     }
   };
 }

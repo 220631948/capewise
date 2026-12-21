@@ -105,9 +105,17 @@ function makeFeature(overrides: Record<string, unknown> = {}) {
 function makeResponse() {
   const state = { statusCode: 0, body: null as unknown, headers: {} as Record<string, string> };
   const res = {
-    setHeader(name: string, value: string) { state.headers[name] = value; },
-    status(code: number) { state.statusCode = code; return res; },
-    json(body: unknown) { state.body = body; return res; },
+    setHeader(name: string, value: string) {
+      state.headers[name] = value;
+    },
+    status(code: number) {
+      state.statusCode = code;
+      return res;
+    },
+    json(body: unknown) {
+      state.body = body;
+      return res;
+    },
   };
   return { res: res as never, state };
 }
@@ -120,9 +128,18 @@ test('T1 pagination plans 426 offsets for 851,345 features and terminates on a s
   assert.equal(offsets[425], 850000);
   assert.equal(new Set(offsets).size, 426);
 
-  assert.equal(shouldFetchNextPage({ offset: 0, received: 2000, pageSize: 2000, totalCount: 851345 }), true);
-  assert.equal(shouldFetchNextPage({ offset: 850000, received: 1345, pageSize: 2000, totalCount: 851345 }), false);
-  assert.equal(shouldFetchNextPage({ offset: 850000, received: 2000, pageSize: 2000, totalCount: 851345 }), false);
+  assert.equal(
+    shouldFetchNextPage({ offset: 0, received: 2000, pageSize: 2000, totalCount: 851345 }),
+    true
+  );
+  assert.equal(
+    shouldFetchNextPage({ offset: 850000, received: 1345, pageSize: 2000, totalCount: 851345 }),
+    false
+  );
+  assert.equal(
+    shouldFetchNextPage({ offset: 850000, received: 2000, pageSize: 2000, totalCount: 851345 }),
+    false
+  );
   assert.deepEqual(planPageOffsets(0, 2000), []);
   assert.throws(() => planPageOffsets(4_000_001, 2000), /MAX_PAGE_COUNT/);
 });
@@ -148,7 +165,12 @@ test('T2 a valid parcel serialises deterministically with allowlisted properties
   assert.equal(result.ok, true);
   if (!result.ok) return;
 
-  assert.deepEqual(Object.keys(result.value.properties), ['OBJECTID', 'SG26_CODE', 'STR_NAME', 'ZONING']);
+  assert.deepEqual(Object.keys(result.value.properties), [
+    'OBJECTID',
+    'SG26_CODE',
+    'STR_NAME',
+    'ZONING',
+  ]);
   assert.equal(result.value.properties.OWNER_NAME, undefined);
   assert.equal(result.value.properties.NESTED, undefined);
 
@@ -167,16 +189,117 @@ test('T2 a valid parcel serialises deterministically with allowlisted properties
 // ---------------------------------------------------------------- T3
 test('T3 rejects Null Island, swapped, out-of-range, non-polygon and missing-key features', () => {
   const cases: Array<[string, Record<string, unknown>, string]> = [
-    ['null island', { geometry: { type: 'Polygon', coordinates: [[[0, 0], [18.4, -33.9], [18.5, -33.9], [0, 0]]] } }, 'NULL_ISLAND'],
-    ['swapped', { geometry: { type: 'Polygon', coordinates: [[[-33.9, 18.4], [-33.8, 18.4], [-33.8, 18.5], [-33.9, 18.5], [-33.9, 18.4]]] } }, 'SWAPPED_COORDINATES'],
-    ['longitude range', { geometry: { type: 'Polygon', coordinates: [[[200, -33.9], [18.4, -33.9], [18.5, -33.9], [200, -33.9]]] } }, 'OUT_OF_RANGE'],
-    ['outside western cape', { geometry: { type: 'Polygon', coordinates: [[[10, 10], [10.1, 10], [10.1, 10.1], [10, 10]]] } }, 'OUTSIDE_WESTERN_CAPE'],
-    ['point geometry', { geometry: { type: 'Point', coordinates: [18.4, -33.9] } }, 'UNSUPPORTED_GEOMETRY'],
+    [
+      'null island',
+      {
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [0, 0],
+              [18.4, -33.9],
+              [18.5, -33.9],
+              [0, 0],
+            ],
+          ],
+        },
+      },
+      'NULL_ISLAND',
+    ],
+    [
+      'swapped',
+      {
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-33.9, 18.4],
+              [-33.8, 18.4],
+              [-33.8, 18.5],
+              [-33.9, 18.5],
+              [-33.9, 18.4],
+            ],
+          ],
+        },
+      },
+      'SWAPPED_COORDINATES',
+    ],
+    [
+      'longitude range',
+      {
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [200, -33.9],
+              [18.4, -33.9],
+              [18.5, -33.9],
+              [200, -33.9],
+            ],
+          ],
+        },
+      },
+      'OUT_OF_RANGE',
+    ],
+    [
+      'outside western cape',
+      {
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [10, 10],
+              [10.1, 10],
+              [10.1, 10.1],
+              [10, 10],
+            ],
+          ],
+        },
+      },
+      'OUTSIDE_WESTERN_CAPE',
+    ],
+    [
+      'point geometry',
+      { geometry: { type: 'Point', coordinates: [18.4, -33.9] } },
+      'UNSUPPORTED_GEOMETRY',
+    ],
     ['missing objectid', { properties: { SG26_CODE: 'SG26-A-1' } }, 'MISSING_OBJECTID'],
     ['missing sg26', { properties: { OBJECTID: 7 } }, 'MISSING_SG26_CODE'],
     ['missing geometry', { geometry: null }, 'MISSING_GEOMETRY'],
-    ['unclosed ring', { geometry: { type: 'Polygon', coordinates: [[[18.4, -33.9], [18.5, -33.9], [18.5, -34], [18.4, -34]]] } }, 'INVALID_RING'],
-    ['malformed position', { geometry: { type: 'Polygon', coordinates: [[[18.4, 'south'], [18.5, -33.9], [18.5, -34], [18.4, -33.9]]] } }, 'INVALID_COORDINATES'],
+    [
+      'unclosed ring',
+      {
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [18.4, -33.9],
+              [18.5, -33.9],
+              [18.5, -34],
+              [18.4, -34],
+            ],
+          ],
+        },
+      },
+      'INVALID_RING',
+    ],
+    [
+      'malformed position',
+      {
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [18.4, 'south'],
+              [18.5, -33.9],
+              [18.5, -34],
+              [18.4, -33.9],
+            ],
+          ],
+        },
+      },
+      'INVALID_COORDINATES',
+    ],
   ];
 
   for (const [label, overrides, expectedCode] of cases) {
@@ -214,13 +337,21 @@ test('T4 manifest validator rejects lossy counts, count mismatch, bad hash, CRS 
     ['bad hash', { sha256: 'ABC' }, 'INVALID_SHA256'],
     ['bad crs', { crs: 'EPSG:3857' }, 'INVALID_CRS'],
     ['bad zoom', { minzoom: 15, maxzoom: 15 }, 'INVALID_ZOOM'],
-    ['bad licence', { source: { ...validManifest.source, licenceBasis: 'unknown' } }, 'INVALID_LICENCE'],
+    [
+      'bad licence',
+      { source: { ...validManifest.source, licenceBasis: 'unknown' } },
+      'INVALID_LICENCE',
+    ],
     ['path archive', { archive: '../evil.pmtiles' }, 'INVALID_ARCHIVE_NAME'],
     // An unbuilt archive is not a publishable one. The deployed
     // PMTILES_CADASTRE_MANIFEST was exactly this shape, so the descriptor route
     // handed clients an archiveUrl that answers 409 while claiming to be cadastre.
     ['zero digest', { sha256: '0'.repeat(64) }, 'MANIFEST_NOT_BUILT'],
-    ['zero features', { featureCount: 0, counts: { fetched: 0, valid: 0, rejected: 0 } }, 'MANIFEST_NOT_BUILT'],
+    [
+      'zero features',
+      { featureCount: 0, counts: { fetched: 0, valid: 0, rejected: 0 } },
+      'MANIFEST_NOT_BUILT',
+    ],
   ] as Array<[string, Record<string, unknown>, string]>) {
     const result = parseCadastreArchiveManifest({ ...validManifest, ...patch });
     assert.equal(result.ok, false, label);
@@ -255,7 +386,10 @@ test('T5 descriptor builder enforces the layer, archive allowlist and https base
     assert.equal(result.ok, false, label);
   }
 
-  const sasDescriptor = { ...validDescriptor, archiveUrl: `${validDescriptor.archiveUrl}?sig=secret` };
+  const sasDescriptor = {
+    ...validDescriptor,
+    archiveUrl: `${validDescriptor.archiveUrl}?sig=secret`,
+  };
   const sasResult = parseCadastrePmtilesDescriptor(sasDescriptor);
   assert.equal(sasResult.ok, false);
   if (!sasResult.ok) assert.equal(sasResult.code, 'CREDENTIALS_IN_URL');
@@ -283,12 +417,18 @@ test('T6/T7 descriptor route is 404 when disabled/absent, 503 when invalid, and 
 
   for (const value of ['false', 'TRUE', '1', '']) {
     const state = makeResponse();
-    createCadastrePmtilesDescriptorHandler({ PMTILES_CADASTRE_ENABLED: value })({} as never, state.res);
+    createCadastrePmtilesDescriptorHandler({ PMTILES_CADASTRE_ENABLED: value })(
+      {} as never,
+      state.res
+    );
     assert.equal(state.state.statusCode, 404, `enabled=${value}`);
   }
 
   const absent = makeResponse();
-  createCadastrePmtilesDescriptorHandler({ PMTILES_CADASTRE_ENABLED: 'true' })({} as never, absent.res);
+  createCadastrePmtilesDescriptorHandler({ PMTILES_CADASTRE_ENABLED: 'true' })(
+    {} as never,
+    absent.res
+  );
   assert.equal(absent.state.statusCode, 404);
   assert.equal((absent.state.body as { code: string }).code, 'PMTILES_MANIFEST_ABSENT');
 
@@ -335,21 +475,43 @@ test('T9 builds pmtiles:// only for a valid descriptor', () => {
     assert.deepEqual([spec.minzoom, spec.maxzoom], [8, 15]);
   }
 
-  for (const invalid of [null, undefined, {}, { ...validDescriptor, layerId: 'nope' }, { ...validDescriptor, archiveUrl: 'http://x/y.pmtiles' }]) {
+  for (const invalid of [
+    null,
+    undefined,
+    {},
+    { ...validDescriptor, layerId: 'nope' },
+    { ...validDescriptor, archiveUrl: 'http://x/y.pmtiles' },
+  ]) {
     assert.equal(buildCadastralSourceSpec(invalid, '/fallback/{z}/{x}/{y}.pbf').kind, 'tiles');
   }
 });
 
 test('T9b PMTiles source renders descriptor attribution and uses its maxzoom boundary', () => {
-  const src = readFileSync(new URL('../src/components/map/ActiveVectorLayer.tsx', import.meta.url), 'utf8');
-  const blockStart = src.indexOf("if (usePmtilesSource && pmtilesSpec && pmtilesSpec.kind === 'pmtiles')");
+  const src = readFileSync(
+    new URL('../src/components/map/ActiveVectorLayer.tsx', import.meta.url),
+    'utf8'
+  );
+  const blockStart = src.indexOf(
+    "if (usePmtilesSource && pmtilesSpec && pmtilesSpec.kind === 'pmtiles')"
+  );
   const blockEnd = src.indexOf('if (useLegacyTileSource)', blockStart);
   assert.notEqual(blockStart, -1, 'PMTiles render branch must exist');
   assert.notEqual(blockEnd, -1, 'legacy fallback branch must follow the PMTiles branch');
   const block = src.slice(blockStart, blockEnd);
-  assert.match(block, /attribution=\{pmtilesSpec\.attribution\}/, 'the CoCT archive attribution must reach MapLibre');
-  assert.match(src, /const pmtilesMaxZoom = pmtilesSpec\?\.kind === 'pmtiles' \? pmtilesSpec\.maxzoom : 15;/);
-  assert.match(src, /currentZoom <= pmtilesMaxZoom/, 'the zoom boundary must follow the descriptor maxzoom');
+  assert.match(
+    block,
+    /attribution=\{pmtilesSpec\.attribution\}/,
+    'the CoCT archive attribution must reach MapLibre'
+  );
+  assert.match(
+    src,
+    /const pmtilesMaxZoom = pmtilesSpec\?\.kind === 'pmtiles' \? pmtilesSpec\.maxzoom : 15;/
+  );
+  assert.match(
+    src,
+    /currentZoom <= pmtilesMaxZoom/,
+    'the zoom boundary must follow the descriptor maxzoom'
+  );
 });
 
 test('T10 source-selection helper falls back to the existing tile template', () => {
@@ -364,9 +526,15 @@ test('T11 ArcGIS fetch retries 429/5xx but never a 4xx contract error', async ()
   const flaky = async () => {
     calls += 1;
     if (calls < 3) return new Response('', { status: 503 });
-    return new Response(JSON.stringify({ count: 5 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ count: 5 }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
   };
-  const payload = await fetchArcGisJson(flaky as never, 'https://example.test/query', { attempts: 3, retryDelayMs: 0 });
+  const payload = await fetchArcGisJson(flaky as never, 'https://example.test/query', {
+    attempts: 3,
+    retryDelayMs: 0,
+  });
   assert.equal(extractArcGisCount(payload), 5);
   assert.equal(calls, 3);
 
@@ -376,8 +544,11 @@ test('T11 ArcGIS fetch retries 429/5xx but never a 4xx contract error', async ()
     return new Response('bad request', { status: 400 });
   };
   await assert.rejects(
-    fetchArcGisJson(contractError as never, 'https://example.test/query', { attempts: 3, retryDelayMs: 0 }),
-    /status 400/,
+    fetchArcGisJson(contractError as never, 'https://example.test/query', {
+      attempts: 3,
+      retryDelayMs: 0,
+    }),
+    /status 400/
   );
   assert.equal(contractCalls, 1);
 });
@@ -385,15 +556,17 @@ test('T11 ArcGIS fetch retries 429/5xx but never a 4xx contract error', async ()
 test('T12 build pipeline packs every fetched feature and writes a valid manifest', async () => {
   const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pbi051-build-'));
   const seenArgs: string[][] = [];
-  const features = [101, 102, 103].map((objectId) => makeFeature({
-    properties: {
-      OBJECTID: objectId,
-      SG26_CODE: `SG26-A-${objectId}`,
-      STR_NAME: 'Main Road',
-      ZONING: 'GR2',
-      OWNER_NAME: 'drop me',
-    },
-  }));
+  const features = [101, 102, 103].map((objectId) =>
+    makeFeature({
+      properties: {
+        OBJECTID: objectId,
+        SG26_CODE: `SG26-A-${objectId}`,
+        STR_NAME: 'Main Road',
+        ZONING: 'GR2',
+        OWNER_NAME: 'drop me',
+      },
+    })
+  );
 
   const fakeFetch = async (input: string) => {
     const url = new URL(input);
@@ -421,13 +594,16 @@ test('T12 build pipeline packs every fetched feature and writes a valid manifest
       },
     });
 
-    assert.deepEqual(parseTippecanoeVersion('tippecanoe v2.53.0'), { major: 2, version: 'v2.53.0' });
+    assert.deepEqual(parseTippecanoeVersion('tippecanoe v2.53.0'), {
+      major: 2,
+      version: 'v2.53.0',
+    });
     assert.equal(result.manifest.archive, 'coct-cadastre-v2026-11-04.pmtiles');
     assert.equal(result.manifest.featureCount, 3);
     assert.deepEqual(result.manifest.counts, { fetched: 3, valid: 3, rejected: 0 });
     assert.equal(
       result.manifest.sha256,
-      crypto.createHash('sha256').update('fake-pmtiles-bytes').digest('hex'),
+      crypto.createHash('sha256').update('fake-pmtiles-bytes').digest('hex')
     );
     assert.equal(result.manifest.source.copyrightText, 'City of Cape Town');
     assert.equal(result.manifest.build.version, 'v2.53.0');

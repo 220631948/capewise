@@ -49,7 +49,7 @@ import type {
   GeospatialDataProvider,
   DiscoveredGeospatialLayer,
   GeospatialLayerMetadata,
-  ProviderHealthStatus
+  ProviderHealthStatus,
 } from '@/types/geospatialProvider';
 
 export class EarthEngineProvider implements GeospatialDataProvider {
@@ -58,8 +58,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
   readonly sourceType = 'google_earth_engine' as const;
   readonly description =
     'Planetary-scale satellite imagery and environmental computing. Delivers Sentinel-2 NDVI vegetation health, Dynamic World land use classification, and NASA SRTM digital elevation for Cape Town.';
-  readonly defaultAttribution =
-    'Google Earth Engine — European Space Agency (Copernicus) & NASA';
+  readonly defaultAttribution = 'Google Earth Engine — European Space Agency (Copernicus) & NASA';
 
   private isConfiguredOnServer = false;
   private serverStatusMessage = 'Checking Earth Engine backend configuration...';
@@ -77,7 +76,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           status: 'degraded',
           message: `Backend Earth Engine route returned HTTP ${res.status}`,
           lastChecked: new Date().toISOString(),
-          latencyMs
+          latencyMs,
         };
       }
 
@@ -94,7 +93,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         message: this.serverStatusMessage,
         lastChecked: new Date().toISOString(),
         latencyMs,
-        details: data
+        details: data,
       };
     } catch (err: unknown) {
       this.isConfiguredOnServer = false;
@@ -104,7 +103,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         status: 'offline',
         message: this.serverStatusMessage,
         lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - startTime
+        latencyMs: Date.now() - startTime,
       };
     }
   }
@@ -150,8 +149,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           updateFrequency: '5-Day Revisit Orbit',
           defaultColor: '#22c55e',
           defaultOpacity: 0.75,
-          tags: ['sentinel-2', 'ndvi', 'satellite', 'vegetation', 'fynbos', 'canopy']
-        }
+          tags: ['sentinel-2', 'ndvi', 'satellite', 'vegetation', 'fynbos', 'canopy'],
+        },
       },
       {
         id: 'dynamic-world-landcover',
@@ -187,8 +186,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           updateFrequency: 'Daily Near Real-Time',
           defaultColor: '#3b82f6',
           defaultOpacity: 0.7,
-          tags: ['land-use', 'land-cover', 'urbanization', 'dynamic-world', 'satellite']
-        }
+          tags: ['land-use', 'land-cover', 'urbanization', 'dynamic-world', 'satellite'],
+        },
       },
       {
         id: 'srtm-elevation',
@@ -224,8 +223,8 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           updateFrequency: 'Static Benchmark Elevation',
           defaultColor: '#78716c',
           defaultOpacity: 0.65,
-          tags: ['elevation', 'topography', 'slope', 'dem', 'table-mountain', 'flood-risk']
-        }
+          tags: ['elevation', 'topography', 'slope', 'dem', 'table-mountain', 'flood-risk'],
+        },
       },
       {
         id: 'landsat-annual',
@@ -261,26 +260,26 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           updateFrequency: 'Annual Surface Composite',
           defaultColor: '#0ea5e9',
           defaultOpacity: 0.75,
-          tags: ['landsat', 'time-series', 'water-reservoirs', 'urban-growth']
-        }
-      }
+          tags: ['landsat', 'time-series', 'water-reservoirs', 'urban-growth'],
+        },
+      },
     ];
 
     const cleanQuery = (query || '').toLowerCase().trim();
-    return satelliteCatalog.filter(layer => {
+    return satelliteCatalog.filter((layer) => {
       const matchesCat = !category || category === 'all' || layer.category === category;
       const matchesQ =
         !cleanQuery ||
         layer.title.toLowerCase().includes(cleanQuery) ||
         layer.description.toLowerCase().includes(cleanQuery) ||
-        layer.metadata.tags.some(t => t.toLowerCase().includes(cleanQuery));
+        layer.metadata.tags.some((t) => t.toLowerCase().includes(cleanQuery));
       return matchesCat && matchesQ;
     });
   }
 
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
     const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
+    const match = layers.find((l) => l.id === layerId);
     return match ? match.metadata : null;
   }
 

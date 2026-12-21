@@ -87,7 +87,10 @@ export function useLayerSymbology(uid: string): UseLayerSymbologyReturn {
         const ref = doc(db, COLLECTION, `${uid}_${layerId}`);
         const snap = await getDocWithRetry(ref);
         if (snap.exists()) {
-          const data = snap.data() as LayerSymbologyConfig & { createdAt?: unknown; updatedAt?: unknown };
+          const data = snap.data() as LayerSymbologyConfig & {
+            createdAt?: unknown;
+            updatedAt?: unknown;
+          };
           const { createdAt, updatedAt, ...config } = data;
           // Cache locally
           try {
@@ -134,7 +137,10 @@ export function useLayerSymbology(uid: string): UseLayerSymbologyReturn {
         });
       } catch (dbErr) {
         // Offline: queue for later sync
-        console.warn(`[useLayerSymbology] Firestore write failed for layer ${layerId}, queueing for sync:`, dbErr);
+        console.warn(
+          `[useLayerSymbology] Firestore write failed for layer ${layerId}, queueing for sync:`,
+          dbErr
+        );
         await addToSyncQueue(uid, {
           type: 'symbology',
           layerId,

@@ -32,31 +32,33 @@ async function run() {
     headless: true,
     executablePath: '/usr/bin/google-chrome',
     viewport: { width: 1440, height: 900 },
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu',
-    ],
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
-  const page = context.pages()[0] || await context.newPage();
+  const page = context.pages()[0] || (await context.newPage());
 
   page.on('console', (msg) => {
-    if (msg.type() === 'error' || msg.text().includes('Maximum update depth') || msg.text().includes('Warning:')) {
+    if (
+      msg.type() === 'error' ||
+      msg.text().includes('Maximum update depth') ||
+      msg.text().includes('Warning:')
+    ) {
       console.log(`[BROWSER ${msg.type().toUpperCase()}]`, msg.text());
     }
   });
 
   // Set the dev user in localStorage before scripts load
   await page.addInitScript(() => {
-    localStorage.setItem('capewise_dev_user', JSON.stringify({
-      uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
-      email: 'fdavids0214@gmail.com',
-      role: 'super_admin',
-      tenantId: null,
-      displayName: 'SuperAdmin'
-    }));
+    localStorage.setItem(
+      'capewise_dev_user',
+      JSON.stringify({
+        uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
+        email: 'fdavids0214@gmail.com',
+        role: 'super_admin',
+        tenantId: null,
+        displayName: 'SuperAdmin',
+      })
+    );
     localStorage.setItem('capewise_browse_mode', 'general');
     localStorage.setItem('capewise_tour_completed', 'true');
   });
@@ -116,7 +118,12 @@ async function run() {
 
     const failedAudits = [];
     for (const [key, audit] of Object.entries(report.audits || {})) {
-      if (audit.score !== null && audit.score < 1 && audit.scoreDisplayMode !== 'notApplicable' && audit.scoreDisplayMode !== 'informative') {
+      if (
+        audit.score !== null &&
+        audit.score < 1 &&
+        audit.scoreDisplayMode !== 'notApplicable' &&
+        audit.scoreDisplayMode !== 'informative'
+      ) {
         failedAudits.push({
           id: key,
           title: audit.title,
@@ -129,7 +136,7 @@ async function run() {
 
     console.log(`Failed Audits (${failedAudits.length}):`);
     failedAudits.forEach((a, i) => {
-      console.log(`[${i+1}] ${a.id}: ${a.title} (Score: ${a.score}) ${a.displayValue || ''}`);
+      console.log(`[${i + 1}] ${a.id}: ${a.title} (Score: ${a.score}) ${a.displayValue || ''}`);
     });
   } else {
     console.error('Lighthouse output file not generated.');

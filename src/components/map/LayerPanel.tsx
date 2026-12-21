@@ -70,7 +70,7 @@
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
  * ============================================================
  */
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Search,
   X,
@@ -93,22 +93,29 @@ import {
   Download,
   Building2,
   Sparkles,
-  Palette
-} from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { cn } from "@/lib/utils";
-import { AddLayerDialog } from "./AddLayerDialog";
-import { useToast } from "@/components/ui/useToast";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
-import { Input } from "@/components/ui/Input";
-import { MunicipalitySelector } from "./MunicipalitySelector";
-import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
-import { getLayer, getLayersByCategory, layerDataRights } from "@/registry/mapLayerRegistry";
-import type { UnifiedBaseStyle } from "@/types/spatial";
-import type { RegistryLayerCategory } from "@/registry/mapLayerRegistry";
+  Palette,
+} from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
+import { AddLayerDialog } from './AddLayerDialog';
+import { useToast } from '@/components/ui/useToast';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogClose,
+} from '@/components/ui/Dialog';
+import { Input } from '@/components/ui/Input';
+import { MunicipalitySelector } from './MunicipalitySelector';
+import { getLayerCapabilities } from '@/registry/layerCapabilityRegistry';
+import { getLayer, getLayersByCategory, layerDataRights } from '@/registry/mapLayerRegistry';
+import type { UnifiedBaseStyle } from '@/types/spatial';
+import type { RegistryLayerCategory } from '@/registry/mapLayerRegistry';
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
-import { useProfile } from "@/contexts/useProfile";
-import { useTenantData } from "@/hooks/useTenantData";
+import { useProfile } from '@/contexts/useProfile';
+import { useTenantData } from '@/hooks/useTenantData';
 import {
   DndContext,
   closestCenter,
@@ -123,28 +130,36 @@ import {
   arrayMove,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
-  useSortable
+  useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useVerifiedLocations } from "@/hooks/useVerifiedLocations";
-import { SymbologyPanel, type LayerSymbologyConfig } from "./SymbologyPanel";
-import { useAuth } from "@/contexts/AuthContext";
-import { useLayerSymbology } from "@/hooks/useLayerSymbology";
-import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
+import { useVerifiedLocations } from '@/hooks/useVerifiedLocations';
+import { SymbologyPanel, type LayerSymbologyConfig } from './SymbologyPanel';
+import { useAuth } from '@/contexts/AuthContext';
+import { useLayerSymbology } from '@/hooks/useLayerSymbology';
+import { useLayerSymbologyStore } from '@/store/layerSymbologyStore';
 
-const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick }: any) => {
+const SortableActiveLayerItem = ({
+  id,
+  name,
+  layerInfo,
+  onToggle,
+  isSelected,
+  onSelect,
+  layerStatus,
+  layerOpacities,
+  onOpacityChange,
+  onExport,
+  symbologyConfig,
+  onSymbologyClick,
+}: any) => {
   // Rights badge driver: a dot on the palette button marks this layer as not
   // cleared for configurable symbology, so the state is visible before the
   // panel is opened rather than only inside it.
   const layerRights = layerDataRights(id);
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -159,23 +174,34 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       ref={setNodeRef}
       style={style}
       className={cn(
-        "flex items-center gap-3 p-1.5 rounded-xl transition-colors",
-        "bg-surface-50 dark:bg-surface-800/60 text-surface-900 dark:text-surface-100 border border-surface-200/50 dark:border-surface-700/40",
-        isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
+        'flex items-center gap-3 p-1.5 rounded-xl transition-colors',
+        'bg-surface-50 dark:bg-surface-800/60 text-surface-900 dark:text-surface-100 border border-surface-200/50 dark:border-surface-700/40',
+        isSelected && 'ring-2 ring-primary-500/50 bg-primary-500/10'
       )}
     >
-      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 dark:hover:bg-surface-700 rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+      <div
+        {...attributes}
+        {...listeners}
+        aria-label={`Drag to reorder ${name}`}
+        className="cursor-grab hover:bg-surface-200 dark:hover:bg-surface-700 rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      >
         <GripVertical className="h-3.5 w-3.5 text-surface-400" />
       </div>
       <button
-        onClick={(e) => { e.stopPropagation(); onToggle(id); }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle(id);
+        }}
         aria-label={`Toggle visibility for ${name}`}
         title="Hide layer"
-        className={cn("shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", layerInfo?.color || "text-surface-700")}
+        className={cn(
+          'shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+          layerInfo?.color || 'text-surface-700'
+        )}
       >
         <Eye className="h-4 w-4" />
       </button>
-      <div 
+      <div
         role="button"
         tabIndex={0}
         onClick={() => onSelect(id)}
@@ -185,40 +211,57 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             onSelect(id);
           }
         }}
-        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" 
+        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         title={name}
       >
         <div className="flex items-center gap-1.5 w-full min-w-0">
-          <span className="truncate flex-1 min-w-0 font-medium" title={name}>{name}</span>
+          <span className="truncate flex-1 min-w-0 font-medium" title={name}>
+            {name}
+          </span>
           {layerStatus[id]?.loaded !== undefined && (
-              <span className="text-[10px] text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
-                {layerStatus[id].loaded}{layerStatus[id].total ? ` / ${layerStatus[id].total}` : ''}
-              </span>
+            <span className="text-[10px] text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
+              {layerStatus[id].loaded}
+              {layerStatus[id].total ? ` / ${layerStatus[id].total}` : ''}
+            </span>
           )}
           {layerStatus[id]?.loading && (
             <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
           )}
           {layerStatus[id]?.error && (
-            <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
+            <span
+              className="text-[10px] text-rose-500 shrink-0"
+              title={layerStatus[id]?.error || 'Error'}
+            >
+              ⚠️
+            </span>
           )}
         </div>
       </div>
-      <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
-      <span className="flex items-center min-h-[44px] min-w-[48px]" onClick={(e) => e.stopPropagation()}>
-      <input
-        id={`layer-opacity-control-${id}`}
-        name={`layer-opacity-control-${id}`}
-        type="range"
-        min="0"
-        max="1"
-        step="0.05"
-        value={layerOpacities[id] ?? 1}
+      <label
+        htmlFor={`layer-opacity-control-${id}`}
+        className="sr-only"
+      >{`Adjust opacity for ${name}`}</label>
+      <span
+        className="flex items-center min-h-[44px] min-w-[48px]"
         onClick={(e) => e.stopPropagation()}
-        onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
-        title="Adjust opacity"
-        aria-label={`Adjust opacity for ${name}`}
-      />
+      >
+        <input
+          id={`layer-opacity-control-${id}`}
+          name={`layer-opacity-control-${id}`}
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value={layerOpacities[id] ?? 1}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            e.stopPropagation();
+            onOpacityChange(id, parseFloat(e.target.value));
+          }}
+          className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+          title="Adjust opacity"
+          aria-label={`Adjust opacity for ${name}`}
+        />
       </span>
       {id !== 'user_drawings' && (
         <button
@@ -241,10 +284,10 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         title={`Configure symbology for ${name}${layerRights === 'approved' ? '' : ' (data rights not cleared)'}`}
         aria-label={`Configure symbology for ${name}${layerRights === 'approved' ? '' : '. Data rights not cleared, symbology is read-only'}`}
         className={cn(
-          "relative shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          'relative shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           symbologyConfig
-            ? "bg-primary-500/10 border border-primary-500/30 text-primary-500"
-            : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
+            ? 'bg-primary-500/10 border border-primary-500/30 text-primary-500'
+            : 'bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100'
         )}
       >
         <Palette className="h-4 w-4" />
@@ -296,7 +339,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   onToggleLayer,
   onSelectLayer,
   onReorderActiveLayers,
-  baseMap = "hybrid" as UnifiedBaseStyle,
+  baseMap = 'hybrid' as UnifiedBaseStyle,
   setBaseMap = (_v: UnifiedBaseStyle) => {},
   is3DMap = false,
   setIs3DMap = (v: boolean) => {},
@@ -314,14 +357,14 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
   onOpacityChange = (layerId: string, opacity: number) => {},
-  showInlineHeader = false
+  showInlineHeader = false,
 }: LayerPanelProps) => {
   const pendingOpacityRef = useRef<Map<string, number>>(new Map());
   const opacityRafRef = useRef<number | null>(null);
   const opacityCallbackRef = useRef(onOpacityChange);
   opacityCallbackRef.current = onOpacityChange;
   const [isOpen, setIsOpen] = useState(true);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchTerm, setSearchTerm] = useState('');
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
     activeLayers: false,
     municipalityFilter: true,
@@ -329,13 +372,18 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   });
 
   const toggleSection = (section: string) => {
-    setCollapsedSections(prev => ({
+    setCollapsedSections((prev) => ({
       ...prev,
-      [section]: !prev[section]
+      [section]: !prev[section],
     }));
   };
 
-  const [layerStatus, setLayerStatus] = useState<Record<string, { loading: boolean; error: string | null; loaded?: number; total?: number | null }>>({});
+  const [layerStatus, setLayerStatus] = useState<
+    Record<
+      string,
+      { loading: boolean; error: string | null; loaded?: number; total?: number | null }
+    >
+  >({});
   const [isAddLayerOpen, setIsAddLayerOpen] = useState(false);
   const { profile } = useProfile();
   const { toast } = useToast();
@@ -356,31 +404,37 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   const [symbologyLayerId, setSymbologyLayerId] = useState<string | null>(null);
   const [isSymbologyOpen, setIsSymbologyOpen] = useState(false);
 
-  const handleSymbologyChange = useCallback(async (layerId: string, config: LayerSymbologyConfig) => {
-    setStoredConfig(layerId, config);
-    if (user) {
-      try {
-        await saveSymbology(layerId, config);
-      } catch {
-        // Save failed locally but config is still in local state; offline sync will handle it
-      }
-    }
-  }, [user, saveSymbology, setStoredConfig]);
-
-  const openSymbology = useCallback(async (layerId: string) => {
-    setSymbologyLayerId(layerId);
-    setIsSymbologyOpen(true);
-    if (user) {
-      try {
-        const saved = await loadSymbology(layerId);
-        if (saved) {
-          setStoredConfig(layerId, saved);
+  const handleSymbologyChange = useCallback(
+    async (layerId: string, config: LayerSymbologyConfig) => {
+      setStoredConfig(layerId, config);
+      if (user) {
+        try {
+          await saveSymbology(layerId, config);
+        } catch {
+          // Save failed locally but config is still in local state; offline sync will handle it
         }
-      } catch {
-        // Load failed; panel opens with empty config
       }
-    }
-  }, [user, loadSymbology, setStoredConfig]);
+    },
+    [user, saveSymbology, setStoredConfig]
+  );
+
+  const openSymbology = useCallback(
+    async (layerId: string) => {
+      setSymbologyLayerId(layerId);
+      setIsSymbologyOpen(true);
+      if (user) {
+        try {
+          const saved = await loadSymbology(layerId);
+          if (saved) {
+            setStoredConfig(layerId, saved);
+          }
+        } catch {
+          // Load failed; panel opens with empty config
+        }
+      }
+    },
+    [user, loadSymbology, setStoredConfig]
+  );
 
   const closeSymbology = useCallback(() => {
     setIsSymbologyOpen(false);
@@ -399,11 +453,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
 
   useEffect(() => {
     const handleStatus = (e: any) => {
-       const { id, loading, error, loaded, total } = e.detail;
-       setLayerStatus(prev => ({
-         ...prev,
-         [id]: { loading, error, loaded, total }
-       }));
+      const { id, loading, error, loaded, total } = e.detail;
+      setLayerStatus((prev) => ({
+        ...prev,
+        [id]: { loading, error, loaded, total },
+      }));
     };
     window.addEventListener('vector-layer-status', handleStatus);
     return () => window.removeEventListener('vector-layer-status', handleStatus);
@@ -414,9 +468,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     const layerData = w.vectorActiveLayersData?.[id];
     if (!layerData) {
       toast({
-        title: "Export Failed",
+        title: 'Export Failed',
         description: `No active metadata/features loaded for "${name}" in the current viewport yet. Please pan, zoom, or ensure features have loaded on screen before conducting exports.`,
-        variant: "warning",
+        variant: 'warning',
       });
       return;
     }
@@ -424,11 +478,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     try {
       // Deep clone layerData to avoid modifying the active map state
       const clonedData = JSON.parse(JSON.stringify(layerData));
-      
+
       // Ensure features collection exists
       if (clonedData && Array.isArray(clonedData.features)) {
         const overrides = (verifiedLocations || []).filter((v: any) => v.layerId === id);
-        
+
         // Filter out helper features like transient override lines and ghost/original points
         clonedData.features = clonedData.features.filter((f: any) => {
           if (!f || !f.properties) return false;
@@ -449,10 +503,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           // Parse and expand OSINT metadata to flat, queryable attributes for QGIS or ArcGIS Desktop
           if (f.properties._osint) {
             try {
-              const parsedOsint = typeof f.properties._osint === 'string' 
-                ? JSON.parse(f.properties._osint) 
-                : f.properties._osint;
-              
+              const parsedOsint =
+                typeof f.properties._osint === 'string'
+                  ? JSON.parse(f.properties._osint)
+                  : f.properties._osint;
+
               if (parsedOsint && typeof parsedOsint === 'object') {
                 Object.entries(parsedOsint).forEach(([key, value]) => {
                   if (typeof value === 'object' && value !== null) {
@@ -463,19 +518,20 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 });
               }
             } catch (err) {
-              console.warn("Failed to parse OSINT prefix for serialization:", err);
+              console.warn('Failed to parse OSINT prefix for serialization:', err);
             }
           }
 
           if (id === 'imported_geojson' || id.includes('imported_geojson')) {
             // Flatten OSINT properties specifically for imported_geojson layer
             const osintKeys = ['osint', '_osint', 'provenance'];
-            osintKeys.forEach(ok => {
+            osintKeys.forEach((ok) => {
               if (f.properties[ok]) {
                 try {
-                  const val = typeof f.properties[ok] === 'string'
-                    ? JSON.parse(f.properties[ok])
-                    : f.properties[ok];
+                  const val =
+                    typeof f.properties[ok] === 'string'
+                      ? JSON.parse(f.properties[ok])
+                      : f.properties[ok];
                   if (val && typeof val === 'object') {
                     Object.entries(val).forEach(([k, v]) => {
                       if (v !== undefined && v !== null) {
@@ -488,7 +544,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 }
               }
             });
-            
+
             // Explicitly ensure verificationStatus and verifiedBy are populated nicely
             if (!f.properties.verificationStatus && f.properties.isVerified) {
               f.properties.verificationStatus = 'verified-source-record';
@@ -497,7 +553,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               f.properties.verificationStatus = 'live-open-context-layer';
             }
             if (!f.properties.verifiedBy) {
-              f.properties.verifiedBy = f.properties.osint_verifiedBy || f.properties.verified_by || 'analyst-system';
+              f.properties.verifiedBy =
+                f.properties.osint_verifiedBy || f.properties.verified_by || 'analyst-system';
             }
           }
 
@@ -511,7 +568,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             f.properties.isVerified = true;
             f.properties.verifiedReason = override.reason;
             f.properties.verifiedBy = override.verifiedBy;
-            
+
             let verifiedAtStr = new Date().toISOString();
             if (override.verifiedAt) {
               if (typeof override.verifiedAt.toDate === 'function') {
@@ -523,26 +580,30 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               }
             }
             f.properties.verifiedAt = verifiedAtStr;
-            f.properties.coordinate_correction_applied = "verified_analyst_override";
+            f.properties.coordinate_correction_applied = 'verified_analyst_override';
           }
 
           return f;
         });
       }
 
-      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(clonedData, null, 2));
+      const dataStr =
+        'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(clonedData, null, 2));
       const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute("href", dataStr);
-      downloadAnchor.setAttribute("download", `${name.toLowerCase().replace(/\s+/g, '_')}_export.geojson`);
+      downloadAnchor.setAttribute('href', dataStr);
+      downloadAnchor.setAttribute(
+        'download',
+        `${name.toLowerCase().replace(/\s+/g, '_')}_export.geojson`
+      );
       document.body.appendChild(downloadAnchor);
       downloadAnchor.click();
       downloadAnchor.remove();
     } catch (err: any) {
-      console.error("Export failed:", err);
+      console.error('Export failed:', err);
       toast({
-        title: "Export Failed",
-        description: "Failed to compile GeoJSON export file.",
-        variant: "destructive",
+        title: 'Export Failed',
+        description: 'Failed to compile GeoJSON export file.',
+        variant: 'destructive',
       });
     }
   };
@@ -551,11 +612,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     try {
       const saved = localStorage.getItem('layerPanelOpenGroups');
       if (saved) return JSON.parse(saved);
-    } catch (e) { console.warn(e); }
+    } catch (e) {
+      console.warn(e);
+    }
     return {
-      "Active Layers": true,
-      "Cadastre Layers": true,
-      "Western Cape": true
+      'Active Layers': true,
+      'Cadastre Layers': true,
+      'Western Cape': true,
     };
   });
 
@@ -626,7 +689,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       { id: 'development_applications', name: 'Development Applications', color: 'text-amber-500' },
       { id: 'crime_heatmap', name: 'Crime Heatmap', color: 'text-red-500' },
     ];
-    return allLayers.find(l => l.id === id) || { id, name: id, color: 'text-surface-700' };
+    return allLayers.find((l) => l.id === id) || { id, name: id, color: 'text-surface-700' };
   };
 
   useEffect(() => {
@@ -637,28 +700,29 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     groupName: string,
     icon: React.ReactNode,
     helperText: string,
-    layers: Array<{ id: string; name: string; color: string }>,
+    layers: Array<{ id: string; name: string; color: string }>
   ) => {
     const isGroupOpen = openGroups[groupName] ?? false;
-    
+
     const handleToggleGroup = (e: React.MouseEvent) => {
       e.preventDefault();
-      setOpenGroups(prev => ({
+      setOpenGroups((prev) => ({
         ...prev,
-        [groupName]: !prev[groupName]
+        [groupName]: !prev[groupName],
       }));
     };
 
-    const filteredLayers = layers.filter(layer => 
-      layer.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (layer.id.toLowerCase().includes(searchTerm.toLowerCase()))
+    const filteredLayers = layers.filter(
+      (layer) =>
+        layer.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        layer.id.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
     if (searchTerm && filteredLayers.length === 0) return null;
 
     const layersToRender = searchTerm ? filteredLayers : layers;
-    
-    const activeInGroupCount = layersToRender.filter(l => activeLayers.includes(l.id)).length;
+
+    const activeInGroupCount = layersToRender.filter((l) => activeLayers.includes(l.id)).length;
     const isAllActive = activeInGroupCount === layersToRender.length && layersToRender.length > 0;
 
     const handleBatchToggleGroup = (e: React.MouseEvent) => {
@@ -666,14 +730,14 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       e.preventDefault();
       if (isAllActive) {
         // Deactivate all in group
-        layersToRender.forEach(l => {
+        layersToRender.forEach((l) => {
           if (activeLayers.includes(l.id)) {
             onToggleLayer(l.id);
           }
         });
       } else {
         // Activate all in group
-        layersToRender.forEach(l => {
+        layersToRender.forEach((l) => {
           if (!activeLayers.includes(l.id)) {
             onToggleLayer(l.id);
           }
@@ -703,22 +767,39 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           >
             {icon}
             <span className="flex-1 min-w-0 line-clamp-3 leading-tight">{groupName}</span>
-            <span className={cn(
-              "text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono tabular-nums shrink-0",
-              activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800"
-            )}>
+            <span
+              className={cn(
+                'text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono tabular-nums shrink-0',
+                activeInGroupCount > 0
+                  ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold'
+                  : 'text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800'
+              )}
+            >
               {activeInGroupCount}/{layersToRender.length}
             </span>
-            <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-auto", groupIsOpen && "rotate-90")} />
+            <ChevronRight
+              className={cn(
+                'h-4 w-4 transition-transform shrink-0 text-surface-400 ml-auto',
+                groupIsOpen && 'rotate-90'
+              )}
+            />
           </button>
           <button
             type="button"
             onClick={handleBatchToggleGroup}
-            title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
-            aria-label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
+            title={
+              isAllActive
+                ? `Disable All layers in ${groupName}`
+                : `Enable All layers in ${groupName}`
+            }
+            aria-label={`${isAllActive ? 'Disable All' : 'Enable All'} layers in ${groupName}`}
             className="p-1 rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            {isAllActive ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+            {isAllActive ? (
+              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
           </button>
         </div>
         {!searchTerm && (
@@ -727,127 +808,169 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           </p>
         )}
         {groupIsOpen && (
-        <div className="space-y-0.5 ml-1">
-          {layersToRender.map((layer) => {
-            const isActive = activeLayers.includes(layer.id);
-            const isSelected = selectedLayerId === layer.id;
-            const caps = getLayerCapabilities(layer.id);
-            return (
-              <div
-                key={layer.id}
-                className={cn(
-                  "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5",
-                  isActive
-                    ? "bg-surface-50 text-surface-900 border-surface-200/50"
-                    : "hover:bg-surface-50 text-surface-700",
-                  isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
-                )}
-                onClick={() => onSelectLayer(layer.id)}
-              >
-                <button
-                  onClick={(e) => { e.stopPropagation(); onToggleLayer(layer.id); }}
-                  title={isActive ? "Hide layer" : "Show layer"}
-                  aria-label={isActive ? "Hide layer" : "Show layer"}
-                  className={cn(
-                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                    isActive
-                      ? layer.color
-                      : "text-surface-300 hover:text-surface-500",
-                  )}
-                >
-                  <span className={cn("inline-block transition-transform duration-300", isActive ? "rotate-0 scale-100" : "rotate-45 scale-95")} aria-hidden="true">
-                    {isActive ? (
-                      <Eye className="h-4 w-4" />
-                    ) : (
-                      <EyeOff className="h-4 w-4" />
-                    )}
-                  </span>
-                </button>
+          <div className="space-y-0.5 ml-1">
+            {layersToRender.map((layer) => {
+              const isActive = activeLayers.includes(layer.id);
+              const isSelected = selectedLayerId === layer.id;
+              const caps = getLayerCapabilities(layer.id);
+              return (
                 <div
-                  className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start"
-                  title={layer.name}
-                >
-                  <div className="flex items-center gap-1.5 w-full min-w-0">
-                    <span className="truncate flex-1 min-w-0 font-medium" title={layer.name}>
-                      {layer.name}
-                    </span>
-                    {isActive && layerStatus[layer.id]?.loaded !== undefined && (
-                       <span className="text-[10px] text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
-                         {layerStatus[layer.id].loaded}{layerStatus[layer.id].total ? ` / ${layerStatus[layer.id].total}` : ''}
-                       </span>
-                    )}
-                    {isActive && layerStatus[layer.id]?.loading && (
-                      <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
-                    )}
-                    {isActive && layerStatus[layer.id]?.error && (
-                      <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[layer.id]?.error || "Error"}>⚠️</span>
-                    )}
-                  </div>
-                  {caps && (
-                    <div className="flex items-center gap-1 mt-0.5">
-                      {caps.supportsOffline && <span title="Supports Offline Cache"><WifiOff className="h-2.5 w-2.5 text-surface-400" /></span>}
-                      {caps.supportsFiltering && <span title="Supports Municipality Filtering"><Filter className="h-2.5 w-2.5 text-surface-400" /></span>}
-                      {caps.geometryType && <span className="text-[11px] text-surface-700 px-1 border border-surface-300 rounded font-medium">{caps.geometryType}</span>}
-                    </div>
+                  key={layer.id}
+                  className={cn(
+                    'flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5',
+                    isActive
+                      ? 'bg-surface-50 text-surface-900 border-surface-200/50'
+                      : 'hover:bg-surface-50 text-surface-700',
+                    isSelected && 'ring-2 ring-primary-500/50 bg-primary-500/10'
                   )}
-                  {isSelected && (() => {
-                    const lg = getLayer(layer.id)?.legend as any;
-                    if (!lg || typeof lg === 'string') return null;
-                    if (!lg.items || lg.items.length === 0) return null;
-                    return (
-                      <div className="flex flex-wrap gap-1 mt-1.5">
-                        {lg.items.slice(0, 4).map((it: any, idx: number) => (
-                          <span key={idx} className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-surface-200 bg-surface-50 text-surface-700">
-                            {it.color && <span className="w-2 h-2 rounded-sm shrink-0 border border-surface-900/10 dark:border-surface-100/10" style={{ backgroundColor: it.color }} />}
-                            {it.label}
-                          </span>
-                        ))}
-                        {lg.items.length > 4 && <span className="text-[11px] text-surface-600 dark:text-surface-300 font-medium">+{lg.items.length - 4}</span>}
-                      </div>
-                    );
-                  })()}
-                </div>
-                {/* Opacity slider */}
-                {isActive && (
-                  <>
-                    <label htmlFor={`layer-active-opacity-${layer.id}`} className="sr-only">{`Adjust opacity for ${layer.name || layer.id}`}</label>
-                    <span className="flex items-center min-h-[44px]" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      id={`layer-active-opacity-${layer.id}`}
-                      name={`layer-active-opacity-${layer.id}`}
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities[layer.id] ?? 1}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        e.stopPropagation();
-                        pendingOpacityRef.current.set(layer.id, parseFloat(e.target.value));
-                        if (opacityRafRef.current !== null) {
-                          return;
-                        }
-                        opacityRafRef.current = requestAnimationFrame(() => {
-                          opacityRafRef.current = null;
-                          if (pendingOpacityRef.current.size === 0) {
-                            return;
-                          }
-                          const pending = new Map(pendingOpacityRef.current);
-                          pendingOpacityRef.current.clear();
-                          pending.forEach((opacity, layerId) => opacityCallbackRef.current(layerId, opacity));
-                        });
-                      }}
-                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
-                      title="Adjust opacity"
-                      aria-label={`Adjust opacity for ${layer.id}`}
-                    />
+                  onClick={() => onSelectLayer(layer.id)}
+                >
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleLayer(layer.id);
+                    }}
+                    title={isActive ? 'Hide layer' : 'Show layer'}
+                    aria-label={isActive ? 'Hide layer' : 'Show layer'}
+                    className={cn(
+                      'shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      isActive ? layer.color : 'text-surface-300 hover:text-surface-500'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'inline-block transition-transform duration-300',
+                        isActive ? 'rotate-0 scale-100' : 'rotate-45 scale-95'
+                      )}
+                      aria-hidden="true"
+                    >
+                      {isActive ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                     </span>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  </button>
+                  <div
+                    className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start"
+                    title={layer.name}
+                  >
+                    <div className="flex items-center gap-1.5 w-full min-w-0">
+                      <span className="truncate flex-1 min-w-0 font-medium" title={layer.name}>
+                        {layer.name}
+                      </span>
+                      {isActive && layerStatus[layer.id]?.loaded !== undefined && (
+                        <span className="text-[10px] text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
+                          {layerStatus[layer.id].loaded}
+                          {layerStatus[layer.id].total ? ` / ${layerStatus[layer.id].total}` : ''}
+                        </span>
+                      )}
+                      {isActive && layerStatus[layer.id]?.loading && (
+                        <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
+                      )}
+                      {isActive && layerStatus[layer.id]?.error && (
+                        <span
+                          className="text-[10px] text-rose-500 shrink-0"
+                          title={layerStatus[layer.id]?.error || 'Error'}
+                        >
+                          ⚠️
+                        </span>
+                      )}
+                    </div>
+                    {caps && (
+                      <div className="flex items-center gap-1 mt-0.5">
+                        {caps.supportsOffline && (
+                          <span title="Supports Offline Cache">
+                            <WifiOff className="h-2.5 w-2.5 text-surface-400" />
+                          </span>
+                        )}
+                        {caps.supportsFiltering && (
+                          <span title="Supports Municipality Filtering">
+                            <Filter className="h-2.5 w-2.5 text-surface-400" />
+                          </span>
+                        )}
+                        {caps.geometryType && (
+                          <span className="text-[11px] text-surface-700 px-1 border border-surface-300 rounded font-medium">
+                            {caps.geometryType}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {isSelected &&
+                      (() => {
+                        const lg = getLayer(layer.id)?.legend as any;
+                        if (!lg || typeof lg === 'string') return null;
+                        if (!lg.items || lg.items.length === 0) return null;
+                        return (
+                          <div className="flex flex-wrap gap-1 mt-1.5">
+                            {lg.items.slice(0, 4).map((it: any, idx: number) => (
+                              <span
+                                key={idx}
+                                className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-surface-200 bg-surface-50 text-surface-700"
+                              >
+                                {it.color && (
+                                  <span
+                                    className="w-2 h-2 rounded-sm shrink-0 border border-surface-900/10 dark:border-surface-100/10"
+                                    style={{ backgroundColor: it.color }}
+                                  />
+                                )}
+                                {it.label}
+                              </span>
+                            ))}
+                            {lg.items.length > 4 && (
+                              <span className="text-[11px] text-surface-600 dark:text-surface-300 font-medium">
+                                +{lg.items.length - 4}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+                  </div>
+                  {/* Opacity slider */}
+                  {isActive && (
+                    <>
+                      <label
+                        htmlFor={`layer-active-opacity-${layer.id}`}
+                        className="sr-only"
+                      >{`Adjust opacity for ${layer.name || layer.id}`}</label>
+                      <span
+                        className="flex items-center min-h-[44px]"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          id={`layer-active-opacity-${layer.id}`}
+                          name={`layer-active-opacity-${layer.id}`}
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.05"
+                          value={layerOpacities[layer.id] ?? 1}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            pendingOpacityRef.current.set(layer.id, parseFloat(e.target.value));
+                            if (opacityRafRef.current !== null) {
+                              return;
+                            }
+                            opacityRafRef.current = requestAnimationFrame(() => {
+                              opacityRafRef.current = null;
+                              if (pendingOpacityRef.current.size === 0) {
+                                return;
+                              }
+                              const pending = new Map(pendingOpacityRef.current);
+                              pendingOpacityRef.current.clear();
+                              pending.forEach((opacity, layerId) =>
+                                opacityCallbackRef.current(layerId, opacity)
+                              );
+                            });
+                          }}
+                          className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+                          title="Adjust opacity"
+                          aria-label={`Adjust opacity for ${layer.id}`}
+                        />
+                      </span>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
     );
@@ -857,8 +980,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     return (
       <div
         className={cn(
-          "bg-surface-50 border-r border-surface-200 shadow-sm flex flex-col p-2",
-          className,
+          'bg-surface-50 border-r border-surface-200 shadow-sm flex flex-col p-2',
+          className
         )}
       >
         <Button
@@ -875,12 +998,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   }
 
   return (
-    <div
-      className={cn(
-        "w-full bg-surface-50 flex flex-col h-full z-10 transition-all",
-        className,
-      )}
-    >
+    <div className={cn('w-full bg-surface-50 flex flex-col h-full z-10 transition-all', className)}>
       {showInlineHeader && (
         <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0">
           <div className="flex items-center gap-2 font-semibold text-surface-900">
@@ -910,16 +1028,14 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       )}
 
       {isAddLayerOpen && (
-        <AddLayerDialog 
-          onClose={() => setIsAddLayerOpen(false)} 
-          onAdd={handleAddCustomSource} 
-        />
+        <AddLayerDialog onClose={() => setIsAddLayerOpen(false)} onAdd={handleAddCustomSource} />
       )}
-
 
       <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center gap-2 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md">
         <div className="relative flex-1 group">
-          <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
+          <label htmlFor="layer-panel-search" className="sr-only">
+            Search layers
+          </label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
           <input
             id="layer-panel-search"
@@ -932,8 +1048,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             aria-label="Search layers"
           />
           {searchTerm && (
-            <button 
-              onClick={() => setSearchTerm("")}
+            <button
+              onClick={() => setSearchTerm('')}
               aria-label="Clear search query"
               className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-surface-100 dark:hover:bg-surface-700/60 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
@@ -947,302 +1063,459 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         {/* Active Layers Section (Drag to Reorder) */}
         {!searchTerm && activeLayers.length > 0 && (
           <section className="bg-surface-50 -mx-4 px-4 py-3 border-y border-surface-200">
-             <button
-               type="button"
-               onClick={() => toggleSection('activeLayers')}
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
-             >
-               <span className="flex items-center gap-2">
-                 <Layers className="h-3.5 w-3.5" />
-                 Active Layers
-               </span>
-               <ChevronRight className={cn("h-4 w-4 transition-transform text-surface-400", !collapsedSections.activeLayers && "rotate-90")} />
-             </button>
-             {!collapsedSections.activeLayers && (
-               <div className="mt-2 animate-fadeIn">
-                 <p className="text-[10px] text-surface-600 dark:text-surface-300 mb-2 leading-tight px-1">
-                   Drag layers to reorder them on the map. Top layers render above bottom layers.
-                 </p>
-                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                   <SortableContext items={Array.from(new Set(activeLayers))} strategy={verticalListSortingStrategy}>
-                     <div className="space-y-1">
-                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
-                           <div className="flex items-center gap-2">
-                              <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping" />
-                              <span className="text-[10px] font-bold text-primary-700 uppercase tracking-tight">Spatial Project Pulse</span>
-                           </div>
-                           <button
-                             onClick={() => setShowProjectPulse(!showProjectPulse)}
-                             aria-label="Toggle Spatial Project Pulse"
-                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors", showProjectPulse ? "bg-primary-500" : "bg-surface-300")}
-                           >
-                             <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showProjectPulse ? "translate-x-4" : "translate-x-0")} />
-                           </button>
+            <button
+              type="button"
+              onClick={() => toggleSection('activeLayers')}
+              className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Layers className="h-3.5 w-3.5" />
+                Active Layers
+              </span>
+              <ChevronRight
+                className={cn(
+                  'h-4 w-4 transition-transform text-surface-400',
+                  !collapsedSections.activeLayers && 'rotate-90'
+                )}
+              />
+            </button>
+            {!collapsedSections.activeLayers && (
+              <div className="mt-2 animate-fadeIn">
+                <p className="text-[10px] text-surface-600 dark:text-surface-300 mb-2 leading-tight px-1">
+                  Drag layers to reorder them on the map. Top layers render above bottom layers.
+                </p>
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={handleDragEnd}
+                >
+                  <SortableContext
+                    items={Array.from(new Set(activeLayers))}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
+                        <div className="flex items-center gap-2">
+                          <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping" />
+                          <span className="text-[10px] font-bold text-primary-700 uppercase tracking-tight">
+                            Spatial Project Pulse
+                          </span>
                         </div>
-                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
-                           <div className="flex flex-col gap-0.5 min-w-0">
-                              <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight">
-                                Suburb Valuation Choropleth
-                              </span>
-                              <span className={cn(
-                                "text-[11px] leading-tight",
-                                suburbChoroplethError
-                                  ? "text-state-error"
-                                  : "text-primary-600/80 dark:text-primary-400/80"
-                              )}>
-                                {suburbChoroplethLoading
-                                  ? 'Loading boundaries...'
-                                  : suburbChoroplethError
-                                    ? `Unavailable: ${suburbChoroplethError}`
-                                    : 'GV2025 municipal roll - indicative'}
-                              </span>
-                           </div>
-                           <button
-                             onClick={() => setShowSuburbChoropleth(!showSuburbChoropleth)}
-                             aria-label="Toggle Suburb Valuation Choropleth"
-                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors shrink-0", showSuburbChoropleth ? "bg-primary-500" : "bg-surface-300")}
-                           >
-                             <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showSuburbChoropleth ? "translate-x-4" : "translate-x-0")} />
-                           </button>
+                        <button
+                          onClick={() => setShowProjectPulse(!showProjectPulse)}
+                          aria-label="Toggle Spatial Project Pulse"
+                          className={cn(
+                            'w-8 h-4 rounded-full flex items-center px-0.5 transition-colors',
+                            showProjectPulse ? 'bg-primary-500' : 'bg-surface-300'
+                          )}
+                        >
+                          <div
+                            className={cn(
+                              'w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform',
+                              showProjectPulse ? 'translate-x-4' : 'translate-x-0'
+                            )}
+                          />
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                          <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight">
+                            Suburb Valuation Choropleth
+                          </span>
+                          <span
+                            className={cn(
+                              'text-[11px] leading-tight',
+                              suburbChoroplethError
+                                ? 'text-state-error'
+                                : 'text-primary-600/80 dark:text-primary-400/80'
+                            )}
+                          >
+                            {suburbChoroplethLoading
+                              ? 'Loading boundaries...'
+                              : suburbChoroplethError
+                                ? `Unavailable: ${suburbChoroplethError}`
+                                : 'GV2025 municipal roll - indicative'}
+                          </span>
                         </div>
-                       {Array.from(new Set(activeLayers)).map((id) => {
-                         const layerInfo = getLayerInfo(id);
-                         return (
-                           <SortableActiveLayerItem 
-                             key={id}
-                             id={id}
-                             name={layerInfo.name}
-                             layerInfo={layerInfo}
-                             onToggle={onToggleLayer}
-                             isSelected={selectedLayerId === id}
-                             onSelect={onSelectLayer}
-                             isActive={true}
-                             layerStatus={layerStatus}
-                             layerOpacities={layerOpacities}
-                             onOpacityChange={onOpacityChange}
-                             onExport={handleExportLayer}
-                             symbologyConfig={layerSymbologyConfigs[id]}
-                             onSymbologyClick={openSymbology}
-                           />
-                         );
-                       })}
-                     </div>
-                   </SortableContext>
-                 </DndContext>
-               </div>
-             )}
+                        <button
+                          onClick={() => setShowSuburbChoropleth(!showSuburbChoropleth)}
+                          aria-label="Toggle Suburb Valuation Choropleth"
+                          className={cn(
+                            'w-8 h-4 rounded-full flex items-center px-0.5 transition-colors shrink-0',
+                            showSuburbChoropleth ? 'bg-primary-500' : 'bg-surface-300'
+                          )}
+                        >
+                          <div
+                            className={cn(
+                              'w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform',
+                              showSuburbChoropleth ? 'translate-x-4' : 'translate-x-0'
+                            )}
+                          />
+                        </button>
+                      </div>
+                      {Array.from(new Set(activeLayers)).map((id) => {
+                        const layerInfo = getLayerInfo(id);
+                        return (
+                          <SortableActiveLayerItem
+                            key={id}
+                            id={id}
+                            name={layerInfo.name}
+                            layerInfo={layerInfo}
+                            onToggle={onToggleLayer}
+                            isSelected={selectedLayerId === id}
+                            onSelect={onSelectLayer}
+                            isActive={true}
+                            layerStatus={layerStatus}
+                            layerOpacities={layerOpacities}
+                            onOpacityChange={onOpacityChange}
+                            onExport={handleExportLayer}
+                            symbologyConfig={layerSymbologyConfigs[id]}
+                            onSymbologyClick={openSymbology}
+                          />
+                        );
+                      })}
+                    </div>
+                  </SortableContext>
+                </DndContext>
+              </div>
+            )}
           </section>
         )}
 
         {/* Municipality Filter Section */}
         {!searchTerm && (
           <section className="border-b border-surface-100 pb-2">
-             <button
-               type="button"
-               onClick={() => toggleSection('municipalityFilter')}
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
-             >
-               <span className="flex items-center gap-2">
-                 <MapPin className="h-3.5 w-3.5" />
-                 Municipality Filter
-               </span>
-               <ChevronRight className={cn("h-4 w-4 transition-transform text-surface-400", !collapsedSections.municipalityFilter && "rotate-90")} />
-             </button>
-             {!collapsedSections.municipalityFilter && (
-               <div className="mt-2 animate-fadeIn">
-                 <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
-                   Isolate features by municipality boundary.
-                 </p>
-                 <MunicipalitySelector />
-               </div>
-             )}
+            <button
+              type="button"
+              onClick={() => toggleSection('municipalityFilter')}
+              className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <MapPin className="h-3.5 w-3.5" />
+                Municipality Filter
+              </span>
+              <ChevronRight
+                className={cn(
+                  'h-4 w-4 transition-transform text-surface-400',
+                  !collapsedSections.municipalityFilter && 'rotate-90'
+                )}
+              />
+            </button>
+            {!collapsedSections.municipalityFilter && (
+              <div className="mt-2 animate-fadeIn">
+                <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
+                  Isolate features by municipality boundary.
+                </p>
+                <MunicipalitySelector />
+              </div>
+            )}
           </section>
         )}
 
         {/* Basemap Section */}
         {!searchTerm && (
           <section className="border-b border-surface-100 pb-2">
-             <button
-               type="button"
-               onClick={() => toggleSection('basemaps')}
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
-             >
-               <span className="flex items-center gap-2">
-                 <LayoutTemplate className="h-3.5 w-3.5" />
-                 Basemap & layout options
-               </span>
-               <ChevronRight className={cn("h-4 w-4 transition-transform text-surface-400", !collapsedSections.basemaps && "rotate-90")} />
-             </button>
-             {!collapsedSections.basemaps && (
-               <div className="mt-3 space-y-4 animate-fadeIn">
-                 <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
-                   Base contextual map style.
-                 </p>
-                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                   <button 
-                     onClick={() => setBaseMap('roadmap')}
-                     className={cn("border-2 rounded-md overflow-hidden relative group", baseMap === 'roadmap' ? "border-primary-500" : "border-transparent hover:border-surface-300")}
-                   >
-                     <div className="aspect-video bg-surface-100 flex items-center justify-center bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
-                       <LayoutTemplate className="h-4 w-4 text-surface-400" />
-                     </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
-                       Roadmap
-                     </div>
-                   </button>
-                   <button
-                     onClick={() => setBaseMap('terrain')}
-                     className={cn("border-2 rounded-md overflow-hidden relative group transition-colors", baseMap === 'terrain' ? "border-primary-500" : "border-transparent hover:border-surface-300 opacity-80 hover:opacity-100")}
-                     title="Topographic terrain map"
-                   >
-                     <div className="aspect-video flex items-center justify-center relative bg-emerald-50">
-                       <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
-                       <LayoutTemplate className="h-4 w-4 text-emerald-600 relative z-10" />
-                     </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
-                       Terrain
-                     </div>
-                   </button>
-                   <button
-                     onClick={() => setBaseMap('hybrid')}
-                     className={cn("border-2 rounded-md overflow-hidden relative group transition-colors", baseMap === 'hybrid' ? "border-primary-500" : "border-transparent hover:border-surface-300 opacity-80 hover:opacity-100")}
-                     title="Satellite imagery with labels"
-                   >
-                     <div className="aspect-video bg-surface-800 flex items-center justify-center relative">
-                       <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
-                       <Eye className="h-4 w-4 text-surface-300 relative z-10" />
-                     </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">                       Hybrid
-                     </div>
-                   </button>
-                   <button
-                     onClick={() => setBaseMap('satellite')}
-                     className={cn("border-2 rounded-md overflow-hidden relative group transition-colors", baseMap === 'satellite' ? "border-primary-500" : "border-transparent hover:border-surface-300 opacity-80 hover:opacity-100")}
-                     title="Satellite imagery (no labels)"
-                   >
-                     <div className="aspect-video bg-surface-900 flex items-center justify-center relative">
-                       <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
-                       <EyeOff className="h-4 w-4 text-surface-400 relative z-10" />
-                     </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
-                       Satellite
-                     </div>
-                   </button>
-                 </div>
-                 
-                 <div className="mt-3 grid grid-cols-2 gap-2 px-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-surface-700">Terrain Hillshade</span>
-                      <button
-                        role="switch"
-                        aria-checked={showHillshade}
-                        aria-label="Terrain hillshade"
-                        onClick={() => setShowHillshade(!showHillshade)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", showHillshade ? "bg-primary-500" : "bg-surface-300")}
-                      >
-                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", showHillshade ? "translate-x-4" : "translate-x-0")} />
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-surface-700 font-medium">3D Mode</span>
-                      <button
-                        role="switch"
-                        aria-checked={is3DMap}
-                        aria-label="3D map mode"
-                        onClick={() => setIs3DMap(!is3DMap)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", is3DMap ? "bg-primary-500" : "bg-surface-300")}
-                      >
-                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", is3DMap ? "translate-x-4" : "translate-x-0")} />
-                      </button>
-                    </div>
-                 </div>
-                 
-                 <div className="mt-3 px-1 flex flex-col gap-1.5">
-                    <span className="text-xs font-semibold text-surface-700">Vector Theme</span>
-                    <div className="flex gap-1.5">
-                       {[
-                          { id: 'analyst-neutral', label: 'Neutral' },
-                          { id: 'dark-intelligence', label: 'Dark' },
-                          { id: 'high-contrast-review', label: 'High Contrast' }
-                       ].map(t => (
-                          <button
-                             key={t.id}
-                             onClick={() => setMapTheme(t.id)}
-                             className={cn(
-                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
-                                mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-sm" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
-                             )}
-                          >
-                             {t.label}
-                          </button>
-                       ))}
-                    </div>
-                 </div>
-                 
-                 <div className="mt-4 flex flex-col px-1 pt-3 border-t border-surface-200">
-                    <div className="flex items-center justify-between pointer-events-auto">
-                      <span className="text-xs font-semibold text-surface-700 flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-blue-500" /> Historical Imagery (EE)</span>
-                      <button
-                        role="switch"
-                        aria-checked={historicalYear !== null}
-                        aria-label="Historical imagery"
-                        onClick={() => setHistoricalYear(historicalYear ? null : 2020)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", historicalYear ? "bg-primary-500" : "bg-surface-300")}
-                      >
-                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", historicalYear ? "translate-x-4" : "translate-x-0")} />
-                      </button>
-                    </div>
-                    {historicalYear && (
-                      <div className="mt-3 text-xs">
-                        <label htmlFor="historical-imagery-year" className="sr-only">Historical imagery year</label>
-                        <input 
-                          id="historical-imagery-year"
-                          type="range" 
-                          aria-label="Historical imagery year"
-                          min="1984" 
-                          max="2023"
-                          step="1" 
-                          value={historicalYear}
-                          onChange={(e) => setHistoricalYear(parseInt(e.target.value, 10))}
-                          className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
-                        />
-                        <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
-                          <span>1984</span>
-                          <span className="text-primary-600 font-bold bg-primary-50 px-1.5 py-0.5 rounded">{historicalYear}</span>
-                          <span>2023</span>
-                        </div>
-                      </div>
+            <button
+              type="button"
+              onClick={() => toggleSection('basemaps')}
+              className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <LayoutTemplate className="h-3.5 w-3.5" />
+                Basemap & layout options
+              </span>
+              <ChevronRight
+                className={cn(
+                  'h-4 w-4 transition-transform text-surface-400',
+                  !collapsedSections.basemaps && 'rotate-90'
+                )}
+              />
+            </button>
+            {!collapsedSections.basemaps && (
+              <div className="mt-3 space-y-4 animate-fadeIn">
+                <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
+                  Base contextual map style.
+                </p>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                  <button
+                    onClick={() => setBaseMap('roadmap')}
+                    className={cn(
+                      'border-2 rounded-md overflow-hidden relative group',
+                      baseMap === 'roadmap'
+                        ? 'border-primary-500'
+                        : 'border-transparent hover:border-surface-300'
                     )}
-                 </div>
-               </div>
-             )}
+                  >
+                    <div className="aspect-video bg-surface-100 flex items-center justify-center bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
+                      <LayoutTemplate className="h-4 w-4 text-surface-400" />
+                    </div>
+                    <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
+                      Roadmap
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => setBaseMap('terrain')}
+                    className={cn(
+                      'border-2 rounded-md overflow-hidden relative group transition-colors',
+                      baseMap === 'terrain'
+                        ? 'border-primary-500'
+                        : 'border-transparent hover:border-surface-300 opacity-80 hover:opacity-100'
+                    )}
+                    title="Topographic terrain map"
+                  >
+                    <div className="aspect-video flex items-center justify-center relative bg-emerald-50">
+                      <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
+                      <LayoutTemplate className="h-4 w-4 text-emerald-600 relative z-10" />
+                    </div>
+                    <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
+                      Terrain
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => setBaseMap('hybrid')}
+                    className={cn(
+                      'border-2 rounded-md overflow-hidden relative group transition-colors',
+                      baseMap === 'hybrid'
+                        ? 'border-primary-500'
+                        : 'border-transparent hover:border-surface-300 opacity-80 hover:opacity-100'
+                    )}
+                    title="Satellite imagery with labels"
+                  >
+                    <div className="aspect-video bg-surface-800 flex items-center justify-center relative">
+                      <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
+                      <Eye className="h-4 w-4 text-surface-300 relative z-10" />
+                    </div>
+                    <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
+                      {' '}
+                      Hybrid
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => setBaseMap('satellite')}
+                    className={cn(
+                      'border-2 rounded-md overflow-hidden relative group transition-colors',
+                      baseMap === 'satellite'
+                        ? 'border-primary-500'
+                        : 'border-transparent hover:border-surface-300 opacity-80 hover:opacity-100'
+                    )}
+                    title="Satellite imagery (no labels)"
+                  >
+                    <div className="aspect-video bg-surface-900 flex items-center justify-center relative">
+                      <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
+                      <EyeOff className="h-4 w-4 text-surface-400 relative z-10" />
+                    </div>
+                    <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
+                      Satellite
+                    </div>
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2 px-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-surface-700">
+                      Terrain Hillshade
+                    </span>
+                    <button
+                      role="switch"
+                      aria-checked={showHillshade}
+                      aria-label="Terrain hillshade"
+                      onClick={() => setShowHillshade(!showHillshade)}
+                      className={cn(
+                        'w-9 h-5 rounded-full flex items-center px-0.5 transition-colors',
+                        showHillshade ? 'bg-primary-500' : 'bg-surface-300'
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform',
+                          showHillshade ? 'translate-x-4' : 'translate-x-0'
+                        )}
+                      />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-surface-700 font-medium">
+                      3D Mode
+                    </span>
+                    <button
+                      role="switch"
+                      aria-checked={is3DMap}
+                      aria-label="3D map mode"
+                      onClick={() => setIs3DMap(!is3DMap)}
+                      className={cn(
+                        'w-9 h-5 rounded-full flex items-center px-0.5 transition-colors',
+                        is3DMap ? 'bg-primary-500' : 'bg-surface-300'
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform',
+                          is3DMap ? 'translate-x-4' : 'translate-x-0'
+                        )}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-3 px-1 flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold text-surface-700">Vector Theme</span>
+                  <div className="flex gap-1.5">
+                    {[
+                      { id: 'analyst-neutral', label: 'Neutral' },
+                      { id: 'dark-intelligence', label: 'Dark' },
+                      { id: 'high-contrast-review', label: 'High Contrast' },
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => setMapTheme(t.id)}
+                        className={cn(
+                          'flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border',
+                          mapTheme === t.id
+                            ? 'bg-surface-800 text-surface-100 border-surface-800 shadow-sm'
+                            : 'bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100'
+                        )}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-col px-1 pt-3 border-t border-surface-200">
+                  <div className="flex items-center justify-between pointer-events-auto">
+                    <span className="text-xs font-semibold text-surface-700 flex items-center gap-1.5">
+                      <Globe className="h-3.5 w-3.5 text-blue-500" /> Historical Imagery (EE)
+                    </span>
+                    <button
+                      role="switch"
+                      aria-checked={historicalYear !== null}
+                      aria-label="Historical imagery"
+                      onClick={() => setHistoricalYear(historicalYear ? null : 2020)}
+                      className={cn(
+                        'w-9 h-5 rounded-full flex items-center px-0.5 transition-colors',
+                        historicalYear ? 'bg-primary-500' : 'bg-surface-300'
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform',
+                          historicalYear ? 'translate-x-4' : 'translate-x-0'
+                        )}
+                      />
+                    </button>
+                  </div>
+                  {historicalYear && (
+                    <div className="mt-3 text-xs">
+                      <label htmlFor="historical-imagery-year" className="sr-only">
+                        Historical imagery year
+                      </label>
+                      <input
+                        id="historical-imagery-year"
+                        type="range"
+                        aria-label="Historical imagery year"
+                        min="1984"
+                        max="2023"
+                        step="1"
+                        value={historicalYear}
+                        onChange={(e) => setHistoricalYear(parseInt(e.target.value, 10))}
+                        className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                      />
+                      <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
+                        <span>1984</span>
+                        <span className="text-primary-600 font-bold bg-primary-50 px-1.5 py-0.5 rounded">
+                          {historicalYear}
+                        </span>
+                        <span>2023</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
         )}
 
         {/* Featured: CapeWise Planning Intelligence Suite Overlays */}
         {renderLayerGroup(
-          "Planning Intelligence Overlays",
+          'Planning Intelligence Overlays',
           <Sparkles className="h-3.5 w-3.5 text-primary-500 animate-pulse" />,
-          "15-minute accessibility isochrones, statutory catchment floodlines, and municipal C3 maintenance hotspots.",
+          '15-minute accessibility isochrones, statutory catchment floodlines, and municipal C3 maintenance hotspots.',
           [
-            { id: "planning_isochrones", name: "15-Minute City Isochrones", color: "text-emerald-500" },
-            { id: "planning_floodlines", name: "Catchment Floodlines (1:100yr)", color: "text-cyan-500" },
-            { id: "planning_hotspots", name: "C3 Service Request Hotspots", color: "text-rose-500" },
+            {
+              id: 'planning_isochrones',
+              name: '15-Minute City Isochrones',
+              color: 'text-emerald-500',
+            },
+            {
+              id: 'planning_floodlines',
+              name: 'Catchment Floodlines (1:100yr)',
+              color: 'text-cyan-500',
+            },
+            {
+              id: 'planning_hotspots',
+              name: 'C3 Service Request Hotspots',
+              color: 'text-rose-500',
+            },
           ]
         )}
 
         {/* Registry-driven category groups — single source per mapLayerRegistry (AGENTS.md §6) */}
-        {([
-          { id: 'cadastre' as const, label: 'Cadastre & Parcels', icon: <MapPin className="h-3.5 w-3.5 text-rose-500" />, helper: 'Primary erf / land parcel and statutory general plan datasets (EPSG:4326). Includes land parcels (erf_boundaries).' },
-          { id: 'zoning' as const, label: 'Zoning Schemes', icon: <FileStack className="h-3.5 w-3.5 text-primary-500" />, helper: 'DMS base zoning (zoning_dms) and overlay controls with thematic fills.' },
-          { id: 'landuse' as const, label: 'Land Use Tiers', icon: <Layers className="h-3.5 w-3.5 text-emerald-500" />, helper: 'Single residential, general business, mixed use, POS, private business/property and land-use overlays.' },
-          { id: 'infrastructure' as const, label: 'Infrastructure & Amenities', icon: <Building2 className="h-3.5 w-3.5 text-purple-500" />, helper: 'Municipal utility reserves, schools, clinics, libraries, parks and bulk services.' },
-          { id: 'environment' as const, label: 'Environment & Topography', icon: <MapIcon className="h-3.5 w-3.5 text-emerald-600" />, helper: 'Contours, flood risk, NDVI, EE layers and base topography.' },
-          { id: 'risk' as const, label: 'Risk & Compliance', icon: <Globe className="h-3.5 w-3.5 text-amber-500" />, helper: 'Flood hazard, zoning compliance, crime heatmap and solar potential.' },
-          { id: 'transport' as const, label: 'Transport & Mobility', icon: <MapPin className="h-3.5 w-3.5 text-orange-500" />, helper: 'Taxi routes, MyCiTi, train stations and transit corridors.' },
-        ] as Array<{ id: RegistryLayerCategory; label: string; icon: React.ReactNode; helper: string }>).map(cat => {
+        {(
+          [
+            {
+              id: 'cadastre' as const,
+              label: 'Cadastre & Parcels',
+              icon: <MapPin className="h-3.5 w-3.5 text-rose-500" />,
+              helper:
+                'Primary erf / land parcel and statutory general plan datasets (EPSG:4326). Includes land parcels (erf_boundaries).',
+            },
+            {
+              id: 'zoning' as const,
+              label: 'Zoning Schemes',
+              icon: <FileStack className="h-3.5 w-3.5 text-primary-500" />,
+              helper: 'DMS base zoning (zoning_dms) and overlay controls with thematic fills.',
+            },
+            {
+              id: 'landuse' as const,
+              label: 'Land Use Tiers',
+              icon: <Layers className="h-3.5 w-3.5 text-emerald-500" />,
+              helper:
+                'Single residential, general business, mixed use, POS, private business/property and land-use overlays.',
+            },
+            {
+              id: 'infrastructure' as const,
+              label: 'Infrastructure & Amenities',
+              icon: <Building2 className="h-3.5 w-3.5 text-purple-500" />,
+              helper:
+                'Municipal utility reserves, schools, clinics, libraries, parks and bulk services.',
+            },
+            {
+              id: 'environment' as const,
+              label: 'Environment & Topography',
+              icon: <MapIcon className="h-3.5 w-3.5 text-emerald-600" />,
+              helper: 'Contours, flood risk, NDVI, EE layers and base topography.',
+            },
+            {
+              id: 'risk' as const,
+              label: 'Risk & Compliance',
+              icon: <Globe className="h-3.5 w-3.5 text-amber-500" />,
+              helper: 'Flood hazard, zoning compliance, crime heatmap and solar potential.',
+            },
+            {
+              id: 'transport' as const,
+              label: 'Transport & Mobility',
+              icon: <MapPin className="h-3.5 w-3.5 text-orange-500" />,
+              helper: 'Taxi routes, MyCiTi, train stations and transit corridors.',
+            },
+          ] as Array<{
+            id: RegistryLayerCategory;
+            label: string;
+            icon: React.ReactNode;
+            helper: string;
+          }>
+        ).map((cat) => {
           const catLayers = getLayersByCategory(cat.id);
-          const layers = catLayers.map(l => {
+          const layers = catLayers.map((l) => {
             const colorByCat: Record<string, string> = {
               cadastre: 'text-rose-500',
               zoning: 'text-primary-500',
@@ -1254,7 +1527,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             };
             return { id: l.id, name: l.name, color: colorByCat[l.category] ?? 'text-surface-700' };
           });
-          return <div key={cat.id}>{renderLayerGroup(cat.label, cat.icon, cat.helper, layers)}</div>;
+          return (
+            <div key={cat.id}>{renderLayerGroup(cat.label, cat.icon, cat.helper, layers)}</div>
+          );
         })}
 
         {/* Private Data Import Section (Tenant Only) */}
@@ -1269,71 +1544,76 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 TENANT SCOPED
               </div>
             </div>
-            
+
             <div className="space-y-3">
               <div className="text-[11px] text-primary-700/80 dark:text-primary-300/80 leading-relaxed font-sans">
-                Imported GeoJSON layers are isolated to <strong>{profile.fullName || 'Organization'}</strong>.
+                Imported GeoJSON layers are isolated to{' '}
+                <strong>{profile.fullName || 'Organization'}</strong>.
               </div>
 
               {renderLayerGroup(
-                "Custom Overlays",
+                'Custom Overlays',
                 <FolderOpen className="h-3.5 w-3.5" />,
-                "Your imported GeoJSON datasets.",
+                'Your imported GeoJSON datasets.',
                 [
                   {
-                    id: "imported_geojson",
-                    name: "Imported GeoJSON",
-                    color: "text-primary-500",
+                    id: 'imported_geojson',
+                    name: 'Imported GeoJSON',
+                    color: 'text-primary-500',
                   },
-                ],
+                ]
               )}
-              
+
               <div className="grid grid-cols-2 gap-2 mt-4">
-                 <Button 
-                   variant="outline" 
-                   size="sm" 
-                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
-                   onClick={() => document.getElementById('geojson-import-input')?.click()}
-                 >
-                   <Plus className="w-3 h-3 mr-1" /> File
-                 </Button>
-                 <Button 
-                   variant="outline" 
-                   size="sm" 
-                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
-                   onClick={() => {
-                      setCustomGeoJsonUrl('');
-                      setShowUrlImportModal(true);
-                   }}
-                 >
-                   <Globe className="w-3 h-3 mr-1" /> URL
-                 </Button>
-                  <label htmlFor="geojson-import-input" className="sr-only">
-                    Import GeoJSON file
-                    <input 
-                      id="geojson-import-input"
-                      name="geojson-import"
-                      type="file" 
-                      accept=".geojson,application/geo+json"
-                      aria-label="Import GeoJSON file"
-                      className="hidden"
-                      onChange={async (e) => {
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
+                  onClick={() => document.getElementById('geojson-import-input')?.click()}
+                >
+                  <Plus className="w-3 h-3 mr-1" /> File
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
+                  onClick={() => {
+                    setCustomGeoJsonUrl('');
+                    setShowUrlImportModal(true);
+                  }}
+                >
+                  <Globe className="w-3 h-3 mr-1" /> URL
+                </Button>
+                <label htmlFor="geojson-import-input" className="sr-only">
+                  Import GeoJSON file
+                  <input
+                    id="geojson-import-input"
+                    name="geojson-import"
+                    type="file"
+                    accept=".geojson,application/geo+json"
+                    aria-label="Import GeoJSON file"
+                    className="hidden"
+                    onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (file && profile.tenantId) {
-                         try {
-                           await importGeoJSON(file, profile.tenantId);
-                           window.dispatchEvent(new CustomEvent('map:notify', { 
-                              detail: { message: 'Layer imported successfully.', type: 'success' } 
-                           }));
-                         } catch (err: any) {
-                           window.dispatchEvent(new CustomEvent('map:notify', { 
-                              detail: { message: 'Import failed: ' + err.message, type: 'error' } 
-                           }));
-                         }
+                        try {
+                          await importGeoJSON(file, profile.tenantId);
+                          window.dispatchEvent(
+                            new CustomEvent('map:notify', {
+                              detail: { message: 'Layer imported successfully.', type: 'success' },
+                            })
+                          );
+                        } catch (err: any) {
+                          window.dispatchEvent(
+                            new CustomEvent('map:notify', {
+                              detail: { message: 'Import failed: ' + err.message, type: 'error' },
+                            })
+                          );
+                        }
                       }
-                   }}
-                 />
-                 </label>
+                    }}
+                  />
+                </label>
               </div>
 
               {isImporting && (
@@ -1350,7 +1630,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         <Dialog open={isSymbologyOpen} onOpenChange={closeSymbology}>
           <DialogContent className="max-w-2xl">
             <DialogHeader>
-              <DialogTitle>Symbology — {getLayer(symbologyLayerId)?.name || symbologyLayerId}</DialogTitle>
+              <DialogTitle>
+                Symbology — {getLayer(symbologyLayerId)?.name || symbologyLayerId}
+              </DialogTitle>
             </DialogHeader>
             <SymbologyPanel
               layerId={symbologyLayerId}
@@ -1368,7 +1650,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           <DialogHeader>
             <DialogTitle>Import GeoJSON from URL</DialogTitle>
           </DialogHeader>
-          <form 
+          <form
             onSubmit={(e) => {
               e.preventDefault();
               if (customGeoJsonUrl) {
@@ -1376,11 +1658,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   id: `custom-url-${Date.now()}`,
                   name: customGeoJsonUrl.split('/').pop() || 'Remote Source',
                   url: customGeoJsonUrl,
-                  type: 'geojson'
+                  type: 'geojson',
                 });
                 setShowUrlImportModal(false);
               }
-            }} 
+            }}
             className="space-y-4 text-xs"
           >
             <div className="space-y-1">
@@ -1392,7 +1674,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 required
                 placeholder="https://example.com/data.geojson"
                 value={customGeoJsonUrl}
-                onChange={e => setCustomGeoJsonUrl(e.target.value)}
+                onChange={(e) => setCustomGeoJsonUrl(e.target.value)}
                 className="w-full text-xs"
               />
             </div>
@@ -1402,7 +1684,12 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   Cancel
                 </Button>
               </DialogClose>
-              <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-surface-50" disabled={!customGeoJsonUrl.trim()}>
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-primary-600 hover:bg-primary-700 text-surface-50"
+                disabled={!customGeoJsonUrl.trim()}
+              >
                 Import URL
               </Button>
             </DialogFooter>

@@ -37,11 +37,11 @@
  *   - Font preload paths must match index.html.
  * ============================================================
  */
-import React from "react";
-import { renderToString } from "react-dom/server";
-import fs from "node:fs";
-import path from "node:path";
-import MapShell from "./components/map/MapShell";
+import React from 'react';
+import { renderToString } from 'react-dom/server';
+import fs from 'node:fs';
+import path from 'node:path';
+import MapShell from './components/map/MapShell';
 
 /**
  * Renders the /app/map shell HTML document for server-side delivery.
@@ -53,12 +53,12 @@ export function renderMapShell(): string {
 
   // Read the Vite-generated dist/index.html so asset references (hashed JS/CSS
   // chunks) always match the current build instead of hardcoded stale hashes.
-  const distPath = path.resolve(process.cwd(), "dist");
-  const indexPath = path.join(distPath, "index.html");
+  const distPath = path.resolve(process.cwd(), 'dist');
+  const indexPath = path.join(distPath, 'index.html');
   if (!fs.existsSync(indexPath)) {
     throw new Error(`SSR template not found: ${indexPath}. Run \`npm run build\` first.`);
   }
-  let template = fs.readFileSync(indexPath, "utf8");
+  let template = fs.readFileSync(indexPath, 'utf8');
 
   // Inject the server-rendered shell into the #root mount point so the shell
   // paints immediately before the client JS bundle parses and hydrates.

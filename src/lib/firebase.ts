@@ -63,8 +63,30 @@
  * ============================================================
  */
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, connectAuthEmulator, type User, type Auth } from 'firebase/auth';
-import { initializeFirestore, getFirestore, doc, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator, terminate, clearIndexedDbPersistence } from 'firebase/firestore';
+import {
+  initializeAuth,
+  browserLocalPersistence,
+  inMemoryPersistence,
+  browserPopupRedirectResolver,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  connectAuthEmulator,
+  type User,
+  type Auth,
+} from 'firebase/auth';
+import {
+  initializeFirestore,
+  getFirestore,
+  doc,
+  serverTimestamp,
+  type Firestore,
+  memoryLocalCache,
+  connectFirestoreEmulator,
+  terminate,
+  clearIndexedDbPersistence,
+} from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
 import { getDoc } from '@/lib/safeFirestore';
@@ -80,7 +102,8 @@ const firebaseConfig = {
   authDomain: getEnv('VITE_FIREBASE_AUTH_DOMAIN') || firebaseAppletConfig.authDomain,
   projectId: getEnv('VITE_FIREBASE_PROJECT_ID') || firebaseAppletConfig.projectId,
   storageBucket: getEnv('VITE_FIREBASE_STORAGE_BUCKET') || firebaseAppletConfig.storageBucket,
-  messagingSenderId: getEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') || firebaseAppletConfig.messagingSenderId,
+  messagingSenderId:
+    getEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') || firebaseAppletConfig.messagingSenderId,
   appId: getEnv('VITE_FIREBASE_APP_ID') || firebaseAppletConfig.appId,
 };
 
@@ -110,18 +133,30 @@ if (customDbIdInput && customDbIdInput.startsWith('https://')) {
 }
 customDbIdInput = customDbIdInput || (firebaseAppletConfig as any).firestoreDatabaseId;
 
-const isLocalEmulator = isBrowser && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+const isLocalEmulator =
+  isBrowser &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 // If running against emulator or if the ID is "(default)", pass undefined to use default database
-const customDbId = isLocalEmulator ? undefined : ((customDbIdInput === '(default)' || !customDbIdInput) ? undefined : customDbIdInput);
+const customDbId = isLocalEmulator
+  ? undefined
+  : customDbIdInput === '(default)' || !customDbIdInput
+    ? undefined
+    : customDbIdInput;
 
-console.log(`[Firebase] Initializing Firestore with Database ID Input: ${customDbIdInput}, Resolved: ${customDbId || '(default)'}`);
+console.log(
+  `[Firebase] Initializing Firestore with Database ID Input: ${customDbIdInput}, Resolved: ${customDbId || '(default)'}`
+);
 
 const isStoredInIframe = isBrowser && window.self !== window.top;
 
 if (isStoredInIframe) {
-  console.log('[Firebase Persistence] Running inside an iframe; initializing Firestore with memoryLocalCache.');
+  console.log(
+    '[Firebase Persistence] Running inside an iframe; initializing Firestore with memoryLocalCache.'
+  );
 } else {
-  console.log('[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts.');
+  console.log(
+    '[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts.'
+  );
 }
 
 declare global {
@@ -134,30 +169,38 @@ declare global {
  * Prevents HMR stream re-initialization and assertion failures (ID: b815 / ca9).
  */
 function getFirestoreSingleton(): Firestore {
-   if (globalThis.__FIREBASE_DB_SINGLETON__) {
-     return globalThis.__FIREBASE_DB_SINGLETON__;
-   }
+  if (globalThis.__FIREBASE_DB_SINGLETON__) {
+    return globalThis.__FIREBASE_DB_SINGLETON__;
+  }
 
-   let dbInstance: Firestore;
-   try {
-     dbInstance = initializeFirestore(getFirebaseApp(), {
-       experimentalForceLongPolling: false,
-       localCache: memoryLocalCache(),
-     }, customDbId);
-   } catch (e) {
-     dbInstance = getFirestore(getFirebaseApp(), customDbId);
-   }
+  let dbInstance: Firestore;
+  try {
+    dbInstance = initializeFirestore(
+      getFirebaseApp(),
+      {
+        experimentalForceLongPolling: false,
+        localCache: memoryLocalCache(),
+      },
+      customDbId
+    );
+  } catch (e) {
+    dbInstance = getFirestore(getFirebaseApp(), customDbId);
+  }
 
-   globalThis.__FIREBASE_DB_SINGLETON__ = dbInstance;
-   return dbInstance;
- }
+  globalThis.__FIREBASE_DB_SINGLETON__ = dbInstance;
+  return dbInstance;
+}
 
 export const db: Firestore = getFirestoreSingleton();
 export const storage = getStorage(getFirebaseApp());
 
 try {
   // Use the Firebase Emulators during local development only when explicitly requested
-  if (getEnv('VITE_USE_FIREBASE_EMULATOR') === 'true' && isBrowser && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  if (
+    getEnv('VITE_USE_FIREBASE_EMULATOR') === 'true' &&
+    isBrowser &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ) {
     const firestorePort = Number(getEnv('VITE_FIRESTORE_EMULATOR_PORT')) || 18080;
     connectFirestoreEmulator(db, '127.0.0.1', firestorePort);
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -234,7 +277,15 @@ auth.useDeviceLanguage();
 export type AppUserProfile = {
   uid: string;
   fullName: string;
-  role?: 'user' | 'analyst' | 'admin' | 'super_admin' | 'tenant_admin' | 'standard_user' | 'viewer' | 'editor';
+  role?:
+    | 'user'
+    | 'analyst'
+    | 'admin'
+    | 'super_admin'
+    | 'tenant_admin'
+    | 'standard_user'
+    | 'viewer'
+    | 'editor';
   tenantId?: string | null;
   defaultMapCenter: { lat: number; lng: number };
   defaultZoom: number;
@@ -313,7 +364,9 @@ export function signInWithGoogle() {
   return signInWithPopup(auth, googleProvider, resolver).then(async (result) => {
     const credential = GoogleAuthProvider.credentialFromResult(result);
     cachedGoogleAccessToken = credential?.accessToken ?? null;
-    await ensureUserDocuments(result.user).catch(e => console.warn("Failed to sync user docs:", e));
+    await ensureUserDocuments(result.user).catch((e) =>
+      console.warn('Failed to sync user docs:', e)
+    );
     return result.user;
   });
 }
@@ -338,50 +391,56 @@ export async function ensureUserDocuments(user: User) {
       getDoc(profileRef).catch(() => null),
       getDoc(layerPrefsRef).catch(() => null),
     ]);
-  
+
     const promises: Promise<any>[] = [];
-    
+
     if (!userSnap?.exists()) {
-      promises.push(setDoc(
-        userRef,
-        {
-          ...defaultUserMirrorFor(user),
-          tenantId: (user as any).tenantId || null,
-          createdAt: serverTimestamp(),
-          lastLoginAt: serverTimestamp(),
-        },
-        { merge: true },
-      ));
+      promises.push(
+        setDoc(
+          userRef,
+          {
+            ...defaultUserMirrorFor(user),
+            tenantId: (user as any).tenantId || null,
+            createdAt: serverTimestamp(),
+            lastLoginAt: serverTimestamp(),
+          },
+          { merge: true }
+        )
+      );
     }
-  
+
     if (!profileSnap?.exists()) {
-      promises.push(setDoc(
-        profileRef,
-        {
-          ...defaultProfileFor(user),
-          tenantId: (user as any).tenantId || null,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      ));
+      promises.push(
+        setDoc(
+          profileRef,
+          {
+            ...defaultProfileFor(user),
+            tenantId: (user as any).tenantId || null,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        )
+      );
     }
-  
+
     if (!prefsSnap?.exists()) {
-      promises.push(setDoc(
-        layerPrefsRef,
-        {
-          ...defaultLayerPreferencesFor(user),
-          tenantId: (user as any).tenantId || null,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      ));
+      promises.push(
+        setDoc(
+          layerPrefsRef,
+          {
+            ...defaultLayerPreferencesFor(user),
+            tenantId: (user as any).tenantId || null,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        )
+      );
     }
-  
+
     await Promise.all(promises);
   } catch (err) {
-    console.warn("ensureUserDocuments failed:", err);
+    console.warn('ensureUserDocuments failed:', err);
   }
 }
 
@@ -405,7 +464,7 @@ export async function updateCurrentUserProfile(uid: string, partial: Partial<App
       uid,
       updatedAt: serverTimestamp(),
     },
-    { merge: true },
+    { merge: true }
   );
 }
 
@@ -418,7 +477,7 @@ export async function getCurrentLayerPreferences(uid: string) {
 
 export async function updateCurrentLayerPreferences(
   uid: string,
-  partial: Partial<LayerPreferences>,
+  partial: Partial<LayerPreferences>
 ) {
   const prefRef = doc(db, 'layer_preferences', uid);
   await setDoc(
@@ -428,7 +487,7 @@ export async function updateCurrentLayerPreferences(
       ownerUid: uid,
       updatedAt: serverTimestamp(),
     },
-    { merge: true },
+    { merge: true }
   );
 }
 

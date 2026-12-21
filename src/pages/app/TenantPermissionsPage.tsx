@@ -44,22 +44,26 @@ export const TenantPermissionsPage: React.FC = () => {
         { id: 'read_map', name: 'View public layers', desc: 'Required for all users.' },
         { id: 'import_geojson', name: 'Import GeoJSON', desc: 'Upload private organization data.' },
         { id: 'export_data', name: 'Export Data', desc: 'Download CSV/GeoJSON from layers.' },
-      ]
+      ],
     },
     {
       group: 'Analytical Tools',
       perms: [
-        { id: 'run_analysis', name: 'Environmental Intelligence', desc: 'Run NDWI/NDVI assessments.' },
+        {
+          id: 'run_analysis',
+          name: 'Environmental Intelligence',
+          desc: 'Run NDWI/NDVI assessments.',
+        },
         { id: 'verify_osint', name: 'Verify OSINT', desc: 'Mark reports as ground-truth.' },
-      ]
+      ],
     },
     {
       group: 'Administration',
       perms: [
         { id: 'manage_users', name: 'Manage Team', desc: 'Invite or remove members.' },
         { id: 'edit_settings', name: 'Edit Workspace', desc: 'Modify org name and domain.' },
-      ]
-    }
+      ],
+    },
   ];
 
   return (
@@ -70,18 +74,23 @@ export const TenantPermissionsPage: React.FC = () => {
       </div>
 
       <div className="space-y-6">
-        {categories.map(cat => (
-          <div key={cat.group} className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden">
+        {categories.map((cat) => (
+          <div
+            key={cat.group}
+            className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden"
+          >
             <h2 className="px-6 py-4 bg-surface-50 border-b border-surface-200 text-xs font-bold uppercase tracking-widest text-surface-500">
               {cat.group}
             </h2>
             <div className="divide-y divide-surface-100">
-              {cat.perms.map(p => (
+              {cat.perms.map((p) => (
                 <div key={p.id} className="p-6 flex items-start justify-between">
                   <div>
                     <div className="text-sm font-bold text-surface-900 flex items-center gap-2">
-                       {p.name}
-                       <code className="text-[10px] font-mono text-surface-400 bg-surface-50 px-1.5 py-0.5 rounded uppercase">{p.id}</code>
+                      {p.name}
+                      <code className="text-[10px] font-mono text-surface-400 bg-surface-50 px-1.5 py-0.5 rounded uppercase">
+                        {p.id}
+                      </code>
                     </div>
                     <p className="text-xs text-surface-500 mt-1">{p.desc}</p>
                   </div>
@@ -96,11 +105,14 @@ export const TenantPermissionsPage: React.FC = () => {
       </div>
 
       <div className="p-6 bg-amber-50 border border-amber-200 rounded-2xl flex gap-4">
-         <ShieldAlert className="w-6 h-6 text-amber-600 shrink-0" />
-         <div className="text-sm text-amber-800 leading-relaxed">
-            <p className="font-bold">System Level Restrictions</p>
-            <p>Some permissions are hard-coded to your subscription tier (Spark Enterprise) and cannot be assigned to Viewer roles.</p>
-         </div>
+        <ShieldAlert className="w-6 h-6 text-amber-600 shrink-0" />
+        <div className="text-sm text-amber-800 leading-relaxed">
+          <p className="font-bold">System Level Restrictions</p>
+          <p>
+            Some permissions are hard-coded to your subscription tier (Spark Enterprise) and cannot
+            be assigned to Viewer roles.
+          </p>
+        </div>
       </div>
     </div>
   );

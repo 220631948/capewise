@@ -85,7 +85,9 @@ function openDB(): Promise<IDBDatabase> {
   // A rejected open must not stay cached, otherwise every later call would just
   // replay the same failure. The cached promise itself is still returned to the
   // callers that are already awaiting it, so their own try/catch still fires.
-  dbPromise.catch(() => { dbPromise = null; });
+  dbPromise.catch(() => {
+    dbPromise = null;
+  });
 
   return dbPromise;
 }
@@ -107,7 +109,7 @@ export async function getLocalPreferences(uid: string): Promise<any> {
       };
     });
   } catch (err) {
-    console.warn("IndexedDB getLocalPreferences failed, falling back:", err);
+    console.warn('IndexedDB getLocalPreferences failed, falling back:', err);
     return null;
   }
 }
@@ -129,7 +131,7 @@ export async function saveLocalPreferences(uid: string, preferences: any): Promi
       };
     });
   } catch (err) {
-    console.warn("IndexedDB saveLocalPreferences failed:", err);
+    console.warn('IndexedDB saveLocalPreferences failed:', err);
   }
 }
 
@@ -144,7 +146,7 @@ export async function addToSyncQueue(uid: string, updates: any): Promise<void> {
         id,
         uid,
         updates,
-        timestamp: Date.now()
+        timestamp: Date.now(),
       };
       const request = store.put(item);
 
@@ -157,7 +159,7 @@ export async function addToSyncQueue(uid: string, updates: any): Promise<void> {
       };
     });
   } catch (err) {
-    console.warn("IndexedDB addToSyncQueue failed:", err);
+    console.warn('IndexedDB addToSyncQueue failed:', err);
   }
 }
 
@@ -178,7 +180,7 @@ export async function getSyncQueue(): Promise<SyncQueueItem[]> {
       };
     });
   } catch (err) {
-    console.warn("IndexedDB getSyncQueue failed:", err);
+    console.warn('IndexedDB getSyncQueue failed:', err);
     return [];
   }
 }
@@ -200,7 +202,7 @@ export async function deleteFromSyncQueue(id: string): Promise<void> {
       };
     });
   } catch (err) {
-    console.warn("IndexedDB deleteFromSyncQueue failed:", err);
+    console.warn('IndexedDB deleteFromSyncQueue failed:', err);
   }
 }
 

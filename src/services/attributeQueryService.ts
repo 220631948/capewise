@@ -94,11 +94,7 @@ export interface AttributeConstant {
 }
 
 export type AttributeFilter =
-  | AttributePredicate
-  | AttributeAnd
-  | AttributeOr
-  | AttributeNot
-  | AttributeConstant;
+  AttributePredicate | AttributeAnd | AttributeOr | AttributeNot | AttributeConstant;
 
 export interface AttributeQueryResult {
   features: GeoJSON.Feature[];
@@ -333,7 +329,9 @@ function matchesPredicate(
     case 'endsWith':
       return asText(value).endsWith(asText(predicate.value));
     case 'between':
-      return asNumber(value) >= asNumber(predicate.low) && asNumber(value) <= asNumber(predicate.high);
+      return (
+        asNumber(value) >= asNumber(predicate.low) && asNumber(value) <= asNumber(predicate.high)
+      );
     case 'inList':
       return (predicate.list ?? []).some((candidate) => equalsValue(value, candidate, type));
     default:
@@ -371,7 +369,10 @@ function matchesFilter(
 /**
  * Resolve every field type touched by the filter once, before evaluation.
  */
-function collectFieldTypes(filter: AttributeFilter, features: GeoJSON.Feature[]): Map<string, FieldType> {
+function collectFieldTypes(
+  filter: AttributeFilter,
+  features: GeoJSON.Feature[]
+): Map<string, FieldType> {
   const names = new Set<string>();
   const walk = (node: AttributeFilter): void => {
     if (node.type === 'predicate') names.add(node.field);

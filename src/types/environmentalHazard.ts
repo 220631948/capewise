@@ -23,24 +23,24 @@
 import type { FeatureCollection, Feature, Polygon, MultiPolygon } from 'geojson';
 
 export type EnvironmentalHazardVerdict =
-  | 'HAZARD_INTERSECTS'        // Intersects mapped 1:50/1:100 floodline or coastal setback
-  | 'BUFFER_PROXIMITY'         // Within 100m metric buffer of mapped hazard zone
-  | 'NO_MAPPED_INTERSECTION'   // Beyond 100m; caveat applies
-  | 'UNKNOWN';                 // Uninitialized [0,0] or invalid coordinates
+  | 'HAZARD_INTERSECTS' // Intersects mapped 1:50/1:100 floodline or coastal setback
+  | 'BUFFER_PROXIMITY' // Within 100m metric buffer of mapped hazard zone
+  | 'NO_MAPPED_INTERSECTION' // Beyond 100m; caveat applies
+  | 'UNKNOWN'; // Uninitialized [0,0] or invalid coordinates
 
 export type HazardType =
-  | 'flood_1_50'               // CoCT 1:50 Year Floodline (Municipal planning line)
-  | 'flood_1_100'              // NWA §144 1:100 Year Floodline (Regional catchment)
-  | 'coastal_setback_25yr'     // CoCT 25-Year Coastal Risk Line (Acute wave action/erosion)
-  | 'coastal_setback_100yr'    // CoCT 100-Year Coastal Risk Line (Sea-level rise projection)
-  | 'hwm_buffer_100m';         // NEM:ICMA §15 100m High-Water Mark Coastal Buffer
+  | 'flood_1_50' // CoCT 1:50 Year Floodline (Municipal planning line)
+  | 'flood_1_100' // NWA §144 1:100 Year Floodline (Regional catchment)
+  | 'coastal_setback_25yr' // CoCT 25-Year Coastal Risk Line (Acute wave action/erosion)
+  | 'coastal_setback_100yr' // CoCT 100-Year Coastal Risk Line (Sea-level rise projection)
+  | 'hwm_buffer_100m'; // NEM:ICMA §15 100m High-Water Mark Coastal Buffer
 
 export type HazardCategory = 'RIVERINE_FLOOD' | 'COASTAL_SETBACK' | 'HIGH_WATER_MARK';
 
 export interface HazardCitation {
-  statute: string;            // e.g. "National Water Act (Act 36 of 1998)"
-  section: string;            // e.g. "Section 144" or "Coastal By-Law 2020 §5"
-  gazetteNotice?: string;     // e.g. "Provincial Gazette 8339"
+  statute: string; // e.g. "National Water Act (Act 36 of 1998)"
+  section: string; // e.g. "Section 144" or "Coastal By-Law 2020 §5"
+  gazetteNotice?: string; // e.g. "Provincial Gazette 8339"
   authority: 'COCT' | 'WCG' | 'DWS';
 }
 
@@ -50,7 +50,8 @@ export interface HazardZoneProperties {
   category: HazardCategory;
   recurrenceIntervalYears: number | null;
   watercourseOrReach: string;
-  sourceAuthority: 'City of Cape Town' | 'Western Cape Government' | 'Department of Water and Sanitation';
+  sourceAuthority:
+    'City of Cape Town' | 'Western Cape Government' | 'Department of Water and Sanitation';
   gazetteRef: string;
   regulatoryNotice: string;
   effectiveDate: string;
@@ -65,7 +66,7 @@ export interface HazardIntersectionDetail {
   category: HazardCategory;
   recurrenceIntervalYears: number | null;
   watercourseOrReach: string;
-  distanceMeters: number;     // 0 if intersecting
+  distanceMeters: number; // 0 if intersecting
   developmentRestricted: boolean;
   citation: HazardCitation;
 }
@@ -126,7 +127,8 @@ export const HAZARD_CITATIONS: Record<HazardType, HazardCitation> = {
     authority: 'COCT',
   },
   hwm_buffer_100m: {
-    statute: 'National Environmental Management: Integrated Coastal Management Act (Act 24 of 2008)',
+    statute:
+      'National Environmental Management: Integrated Coastal Management Act (Act 24 of 2008)',
     section: 'Section 15 (Coastal Protection Zone 100m High-Water Mark Buffer)',
     authority: 'WCG',
   },
@@ -168,9 +170,7 @@ export interface IEnvironmentalHazardService {
   /**
    * Evaluates an Erf parcel boundary GeoJSON feature against hazard polygons.
    */
-  evaluateParcelGeometry(
-    feature: Feature<Polygon | MultiPolygon>
-  ): EnvironmentalHazardResult;
+  evaluateParcelGeometry(feature: Feature<Polygon | MultiPolygon>): EnvironmentalHazardResult;
 
   /**
    * Returns complete Environmental Hazard GeoJSON FeatureCollection for MapLibre rendering.

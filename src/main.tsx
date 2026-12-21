@@ -45,8 +45,8 @@
  *   - Keep the error boundary from breaking Vite HMR in development
  * ============================================================
  */
-import React, {StrictMode, ErrorInfo, ReactNode} from 'react';
-import {createRoot} from 'react-dom/client';
+import React, { StrictMode, ErrorInfo, ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
@@ -70,7 +70,10 @@ installChunkErrorRecovery();
 window.addEventListener('unhandledrejection', (event) => {
   const reasonStr = event.reason ? String(event.reason) : '';
   const messageStr = event.reason?.message ? String(event.reason.message) : '';
-  if (reasonStr.toLowerCase().includes('websocket') || messageStr.toLowerCase().includes('websocket')) {
+  if (
+    reasonStr.toLowerCase().includes('websocket') ||
+    messageStr.toLowerCase().includes('websocket')
+  ) {
     event.preventDefault();
     console.debug('Swallowed benign development websocket disconnection error.');
   }
@@ -79,7 +82,10 @@ window.addEventListener('unhandledrejection', (event) => {
 window.addEventListener('error', (event) => {
   const messageStr = event.message ? String(event.message) : '';
   const errorStr = event.error ? String(event.error) : '';
-  if (messageStr.toLowerCase().includes('websocket') || errorStr.toLowerCase().includes('websocket')) {
+  if (
+    messageStr.toLowerCase().includes('websocket') ||
+    errorStr.toLowerCase().includes('websocket')
+  ) {
     event.preventDefault();
     console.debug('Swallowed benign development websocket error.');
   }
@@ -112,8 +118,10 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error("ErrorBoundary caught an error: " + (error?.stack || error?.message || String(error)));
-    console.error("ErrorBoundary ComponentStack:\n" + (errorInfo?.componentStack || 'No stack'));
+    console.error(
+      'ErrorBoundary caught an error: ' + (error?.stack || error?.message || String(error))
+    );
+    console.error('ErrorBoundary ComponentStack:\n' + (errorInfo?.componentStack || 'No stack'));
     this.setState({ componentStack: errorInfo?.componentStack || null });
     captureException(error, {
       extra: {
@@ -124,22 +132,50 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
 
   render() {
     if (this.state.hasError) {
-      const isChunkLoadError = this.state.error?.toString().includes("Failed to fetch dynamically imported module");
-      
+      const isChunkLoadError = this.state.error
+        ?.toString()
+        .includes('Failed to fetch dynamically imported module');
+
       return (
-        <div style={{ padding: '20px', background: '#fee2e2', color: '#991b1b', zIndex: 9999, position: 'relative', height: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-          <h1>{isChunkLoadError ? "Network Error" : "Something went wrong."}</h1>
-          <p>{isChunkLoadError ? "There was a problem loading the page content. Please check your connection and try again." : "We encountered an error loading a part of the application."}</p>
-          <button 
+        <div
+          style={{
+            padding: '20px',
+            background: '#fee2e2',
+            color: '#991b1b',
+            zIndex: 9999,
+            position: 'relative',
+            height: '100vh',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <h1>{isChunkLoadError ? 'Network Error' : 'Something went wrong.'}</h1>
+          <p>
+            {isChunkLoadError
+              ? 'There was a problem loading the page content. Please check your connection and try again.'
+              : 'We encountered an error loading a part of the application.'}
+          </p>
+          <button
             onClick={() => window.location.reload()}
-            style={{ marginTop: '20px', padding: '10px 20px', background: '#dc2626', color: 'white', borderRadius: '5px', cursor: 'pointer' }}
+            style={{
+              marginTop: '20px',
+              padding: '10px 20px',
+              background: '#dc2626',
+              color: 'white',
+              borderRadius: '5px',
+              cursor: 'pointer',
+            }}
           >
-            {isChunkLoadError ? "Reload Page" : "Try Again"}
+            {isChunkLoadError ? 'Reload Page' : 'Try Again'}
           </button>
           <details style={{ marginTop: '20px', width: '100%', maxWidth: '600px' }}>
             <summary>Error Details</summary>
             <pre style={{ fontSize: '12px', overflow: 'auto' }}>{this.state.error?.toString()}</pre>
-            <pre style={{ fontSize: '10px', overflow: 'auto', maxHeight: '300px' }}>{this.state.componentStack}</pre>
+            <pre style={{ fontSize: '10px', overflow: 'auto', maxHeight: '300px' }}>
+              {this.state.componentStack}
+            </pre>
           </details>
         </div>
       );

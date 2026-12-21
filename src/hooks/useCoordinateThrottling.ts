@@ -48,7 +48,11 @@ export interface Coordinates {
  * Uses a useRef to store previous coordinate values and only updates
  * the output coords state if the difference exceeds the specified threshold.
  */
-export function useCoordinateThrottling(lat: number, lng: number, threshold = 0.00001): Coordinates {
+export function useCoordinateThrottling(
+  lat: number,
+  lng: number,
+  threshold = 0.00001
+): Coordinates {
   const [coords, setCoords] = useState<Coordinates>({ latitude: lat, longitude: lng });
   const prevCoordsRef = useRef<Coordinates>({ latitude: lat, longitude: lng });
 

@@ -54,10 +54,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { SuburbListItem } from '@/types/suburb';
-import {
-  SuburbTable,
-  SuburbTermsOfUseBanner,
-} from '@/components/suburb';
+import { SuburbTable, SuburbTermsOfUseBanner } from '@/components/suburb';
 import { Button } from '@/components/ui/Button';
 
 export const SuburbIndexPage: React.FC = () => {
@@ -65,7 +62,9 @@ export const SuburbIndexPage: React.FC = () => {
   const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount'>('medianValueZar');
+  const [sortBy, setSortBy] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount'>(
+    'medianValueZar'
+  );
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -189,13 +188,14 @@ export const SuburbIndexPage: React.FC = () => {
         </div>
       </header>
 
-      <div role="region" aria-label="Suburb Comparison Dashboard" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div
+        role="region"
+        aria-label="Suburb Comparison Dashboard"
+        className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8"
+      >
         <div className="max-w-7xl mx-auto space-y-6">
           {!isAcknowledged && (
-            <SuburbTermsOfUseBanner
-              isOpen={!isAcknowledged}
-              onAcknowledge={handleAcknowledge}
-            />
+            <SuburbTermsOfUseBanner isOpen={!isAcknowledged} onAcknowledge={handleAcknowledge} />
           )}
           {isAcknowledged && (
             <>
@@ -213,7 +213,10 @@ export const SuburbIndexPage: React.FC = () => {
               {/* Server-side pagination. The table shows one page of the roll;
                   without these controls only the first 20 suburbs were reachable. */}
               {!isLoading && !error && (
-                <nav aria-label="Suburb pagination" className="flex flex-wrap items-center justify-between gap-3">
+                <nav
+                  aria-label="Suburb pagination"
+                  className="flex flex-wrap items-center justify-between gap-3"
+                >
                   <span className="text-xs text-surface-500">
                     Page {currentPage} of {totalPages}
                     {total != null ? ` · ${total.toLocaleString()} suburbs on record` : ''}

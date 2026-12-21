@@ -40,7 +40,16 @@ import { signInViaUi, type SeededRole } from './helpers/auth';
 const OUT_DIR = '/tmp/opencode/ux-baseline';
 const SHOT_DIR = path.join(OUT_DIR, 'shots');
 
-const PUBLIC_ROUTES = ['/', '/sign-in', '/sign-up', '/register-tenant', '/sources', '/verify', '/privacy', '/support'];
+const PUBLIC_ROUTES = [
+  '/',
+  '/sign-in',
+  '/sign-up',
+  '/register-tenant',
+  '/sources',
+  '/verify',
+  '/privacy',
+  '/support',
+];
 
 // /app/map and /app/map3d sit outside TenantAuthGuard (App.tsx lines 244-258) and are
 // guest-accessible; every other /app/* route requires authenticated emulator sessions,
@@ -49,9 +58,18 @@ const PUBLIC_ROUTES = ['/', '/sign-in', '/sign-up', '/register-tenant', '/source
 const GUEST_MAP_ROUTES = ['/app/map', '/app/map3d', '/app/'];
 
 const MAP_VIEWPORTS: Array<[number, number]> = [
-  [1920, 1080], [1440, 900], [1280, 720], [1024, 768], [768, 1024], [390, 844], [360, 800],
+  [1920, 1080],
+  [1440, 900],
+  [1280, 720],
+  [1024, 768],
+  [768, 1024],
+  [390, 844],
+  [360, 800],
 ];
-const DEFAULT_VIEWPORTS: Array<[number, number]> = [[1440, 900], [390, 844]];
+const DEFAULT_VIEWPORTS: Array<[number, number]> = [
+  [1440, 900],
+  [390, 844],
+];
 
 type Capture = {
   role: string;
@@ -71,27 +89,40 @@ type Capture = {
 };
 
 function safe(s: string): string {
-  return s.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+  return s
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60);
 }
 
 async function captureRoute(
   page: Page,
   role: string,
   route: string,
-  viewport: [number, number],
+  viewport: [number, number]
 ): Promise<Capture> {
   const started = Date.now();
   const [w, h] = viewport;
   const base: Capture = {
-    role, route, viewport: `${w}x${h}`, status: 'ok',
-    consoleErrors: [], consoleWarnings: [], pageErrors: [], httpFails: [],
-    horizontalOverflowPx: 0, interactiveCount: 0, overlappingPairs: [],
+    role,
+    route,
+    viewport: `${w}x${h}`,
+    status: 'ok',
+    consoleErrors: [],
+    consoleWarnings: [],
+    pageErrors: [],
+    httpFails: [],
+    horizontalOverflowPx: 0,
+    interactiveCount: 0,
+    overlappingPairs: [],
     durationMs: 0,
   };
 
   const onConsole = (msg: { type: () => string; text: () => string }): void => {
-    if (msg.type() === 'error' && base.consoleErrors.length < 15) base.consoleErrors.push(msg.text().slice(0, 300));
-    if (msg.type() === 'warning' && base.consoleWarnings.length < 15) base.consoleWarnings.push(msg.text().slice(0, 300));
+    if (msg.type() === 'error' && base.consoleErrors.length < 15)
+      base.consoleErrors.push(msg.text().slice(0, 300));
+    if (msg.type() === 'warning' && base.consoleWarnings.length < 15)
+      base.consoleWarnings.push(msg.text().slice(0, 300));
   };
   const onPageError = (err: Error): void => {
     if (base.pageErrors.length < 15) base.pageErrors.push(String(err).slice(0, 300));
@@ -101,9 +132,15 @@ async function captureRoute(
       base.httpFails.push({ url: res.url().split('?')[0].slice(-120), status: res.status() });
     }
   };
-  const onRequestFailed = (req: { url: () => string; failure: () => { errorText?: string } | null }): void => {
+  const onRequestFailed = (req: {
+    url: () => string;
+    failure: () => { errorText?: string } | null;
+  }): void => {
     if (base.httpFails.length < 15) {
-      base.httpFails.push({ url: req.url().split('?')[0].slice(-120), failure: req.failure()?.errorText });
+      base.httpFails.push({
+        url: req.url().split('?')[0].slice(-120),
+        failure: req.failure()?.errorText,
+      });
     }
   };
   page.on('console', onConsole);
@@ -119,7 +156,7 @@ async function captureRoute(
     const probe = await page.evaluate(() => {
       const doc = document.documentElement;
       const candidates = Array.from(
-        document.querySelectorAll('button, a[href], [role="button"], [role="tab"], input, select'),
+        document.querySelectorAll('button, a[href], [role="button"], [role="tab"], input, select')
       );
       const rects = candidates
         .map((el) => {
@@ -131,11 +168,17 @@ async function captureRoute(
               s.visibility !== 'hidden' &&
               s.display !== 'none' &&
               s.pointerEvents !== 'none' &&
-              r.width > 4 && r.height > 4 &&
-              r.bottom > 0 && r.top < window.innerHeight &&
-              r.right > 0 && r.left < window.innerWidth,
-            label: ((el.textContent || '').trim().slice(0, 40) ||
-              (el as HTMLElement).tagName + ':' + String((el as HTMLElement).className).slice(0, 50)),
+              r.width > 4 &&
+              r.height > 4 &&
+              r.bottom > 0 &&
+              r.top < window.innerHeight &&
+              r.right > 0 &&
+              r.left < window.innerWidth,
+            label:
+              (el.textContent || '').trim().slice(0, 40) ||
+              (el as HTMLElement).tagName +
+                ':' +
+                String((el as HTMLElement).className).slice(0, 50),
           };
         })
         .filter((x) => x.visible);
@@ -152,7 +195,11 @@ async function captureRoute(
           const minArea = Math.min(a.width * a.height, b.width * b.height);
           const frac = inter / minArea;
           if (frac > 0.4 && pairs.length < 12) {
-            pairs.push({ a: rects[i].label, b: rects[j].label, frac: Math.round(frac * 100) / 100 });
+            pairs.push({
+              a: rects[i].label,
+              b: rects[j].label,
+              frac: Math.round(frac * 100) / 100,
+            });
           }
         }
       }

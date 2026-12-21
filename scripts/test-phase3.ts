@@ -47,7 +47,11 @@
 import { envAirQualityTool } from '../src/agent-core/tools/envAirQuality.ts';
 import { envSolarTool } from '../src/agent-core/tools/envSolar.ts';
 import { geminiAreaSummaryTool } from '../src/agent-core/tools/geminiAreaSummary.ts';
-import { resolveWardDemographics, CCT_WARD_DEMOGRAPHICS, CCT_METRO_BENCHMARK } from '../src/data/wardDemographics.ts';
+import {
+  resolveWardDemographics,
+  CCT_WARD_DEMOGRAPHICS,
+  CCT_METRO_BENCHMARK,
+} from '../src/data/wardDemographics.ts';
 import crypto from 'crypto';
 
 let totalTests = 0;
@@ -104,7 +108,10 @@ async function runTests() {
     await envAirQualityTool.handler({ center: [200, -33] }, mockCtx);
     assert(false, 'envAirQualityTool should reject out-of-bounds longitude');
   } catch (err: any) {
-    assert(err.message.includes('SpatialBoundaryFailure'), 'envAirQualityTool rejected out-of-bounds longitude');
+    assert(
+      err.message.includes('SpatialBoundaryFailure'),
+      'envAirQualityTool rejected out-of-bounds longitude'
+    );
   }
 
   // 2. Valid Agent Tool Execution
@@ -112,17 +119,35 @@ async function runTests() {
   const cbdCoords: [number, number] = [18.4241, -33.9249];
 
   const aqRes = await envAirQualityTool.handler({ center: cbdCoords }, mockCtx);
-  assert(Array.isArray(aqRes.evidence) && aqRes.evidence.length > 0, 'envAirQuality returns evidence items');
+  assert(
+    Array.isArray(aqRes.evidence) && aqRes.evidence.length > 0,
+    'envAirQuality returns evidence items'
+  );
   assert(aqRes.evidence[0].tier === 1, 'envAirQuality emits Tier-1 evidence');
-  assert(envAirQualityTool.egress?.includes('api.openaq.org') ?? false, 'envAirQuality declares api.openaq.org in egress');
+  assert(
+    envAirQualityTool.egress?.includes('api.openaq.org') ?? false,
+    'envAirQuality declares api.openaq.org in egress'
+  );
 
   const solarRes = await envSolarTool.handler({ center: cbdCoords }, mockCtx);
-  assert(solarRes.evidence.length === 0, 'envSolar emits no evidence for a lookup it does not perform');
-  assert((solarRes.content[0] as any).data.status === 'not-executed', 'envSolar reports not-executed');
+  assert(
+    solarRes.evidence.length === 0,
+    'envSolar emits no evidence for a lookup it does not perform'
+  );
+  assert(
+    (solarRes.content[0] as any).data.status === 'not-executed',
+    'envSolar reports not-executed'
+  );
 
-  const aiRes = await geminiAreaSummaryTool.handler({ center: cbdCoords, erfNumber: '1001' }, mockCtx);
+  const aiRes = await geminiAreaSummaryTool.handler(
+    { center: cbdCoords, erfNumber: '1001' },
+    mockCtx
+  );
   assert(aiRes.evidence[0].tier === 2, 'geminiAreaSummary emits Tier-2 interpretation evidence');
-  assert(aiRes.evidence[0].source === 'gemini-area-summary', 'geminiAreaSummary source is gemini-area-summary');
+  assert(
+    aiRes.evidence[0].source === 'gemini-area-summary',
+    'geminiAreaSummary source is gemini-area-summary'
+  );
 
   // 3. StatsSA Census 2022 Ward Demographics Resolution
   console.log('\n--- 3. StatsSA Census 2022 Ward Demographics Resolution ---');
@@ -136,10 +161,16 @@ async function runTests() {
   assert(ward59.wardCode === '19100059', 'resolveWardDemographics matches Ward 59 by regex');
 
   const spatialCBD = resolveWardDemographics(undefined, [18.4241, -33.9249]);
-  assert(spatialCBD.wardCode === '19100115', 'resolveWardDemographics resolves Ward 115 spatially by CBD coords');
+  assert(
+    spatialCBD.wardCode === '19100115',
+    'resolveWardDemographics resolves Ward 115 spatially by CBD coords'
+  );
 
   const unkWard = resolveWardDemographics('Ward 99999');
-  assert(unkWard.wardCode === CCT_METRO_BENCHMARK.wardCode, 'resolveWardDemographics falls back to Metro average benchmark for unknown ward');
+  assert(
+    unkWard.wardCode === CCT_METRO_BENCHMARK.wardCode,
+    'resolveWardDemographics falls back to Metro average benchmark for unknown ward'
+  );
 
   // 4. Air Quality 24h Staleness Cut-off Logic
   console.log('\n--- 4. Air Quality 24h Staleness & Distance Guard Logic ---');
@@ -148,7 +179,8 @@ async function runTests() {
     measIsoString: string
   ): { label: 'measured' | 'open-data'; source: string } {
     const measTime = new Date(measIsoString).getTime();
-    const isFresh = Number.isFinite(measTime) && measTime > 0 && (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
+    const isFresh =
+      Number.isFinite(measTime) && measTime > 0 && Date.now() - measTime <= 24 * 60 * 60 * 1000;
     const isWithinRadius = locDistanceKm <= 10;
     const hasMeasured = isWithinRadius && isFresh;
     return {
@@ -162,13 +194,22 @@ async function runTests() {
   const staleMeasIso = new Date(now - 30 * 60 * 60 * 1000).toISOString(); // 30 hours old
 
   const freshNearby = evaluateAqBadge(4.5, freshMeasIso);
-  assert(freshNearby.label === 'measured' && freshNearby.source === 'open-aq-measured', 'Nearby (4.5km) & fresh (2h) yields measured badge');
+  assert(
+    freshNearby.label === 'measured' && freshNearby.source === 'open-aq-measured',
+    'Nearby (4.5km) & fresh (2h) yields measured badge'
+  );
 
   const staleNearby = evaluateAqBadge(4.5, staleMeasIso);
-  assert(staleNearby.label === 'open-data' && staleNearby.source === 'open-meteo-air-quality', 'Nearby (4.5km) but stale (30h) drops to open-data modelled badge');
+  assert(
+    staleNearby.label === 'open-data' && staleNearby.source === 'open-meteo-air-quality',
+    'Nearby (4.5km) but stale (30h) drops to open-data modelled badge'
+  );
 
   const distantFresh = evaluateAqBadge(15.2, freshMeasIso);
-  assert(distantFresh.label === 'open-data' && distantFresh.source === 'open-meteo-air-quality', 'Distant (15.2km) drops to open-data modelled badge');
+  assert(
+    distantFresh.label === 'open-data' && distantFresh.source === 'open-meteo-air-quality',
+    'Distant (15.2km) drops to open-data modelled badge'
+  );
 
   // 5. Citation Validation Logic
   console.log('\n--- 5. Citation Validation Guard Logic ---');
@@ -182,8 +223,10 @@ async function runTests() {
     { id: 'demographics', tier: 1, source: 'stats-sa-census' },
   ];
 
-  function validateCitations(evidenceTable: Array<{ sourceId: string | null; tier: number }>): boolean {
-    const validIds = new Set(canonicalEvidenceList.map(e => e.id));
+  function validateCitations(
+    evidenceTable: Array<{ sourceId: string | null; tier: number }>
+  ): boolean {
+    const validIds = new Set(canonicalEvidenceList.map((e) => e.id));
     for (const row of evidenceTable) {
       if (row.sourceId !== null && !validIds.has(row.sourceId)) return false;
       if (![0, 1, 2].includes(row.tier)) return false;
@@ -202,11 +245,12 @@ async function runTests() {
     { sourceId: 'parcel', tier: 1 },
     { sourceId: 'hallucinated-tariff-id', tier: 1 },
   ];
-  assert(validateCitations(hallucinatedTable) === false, 'Hallucinated sourceId is rejected by citation validator');
+  assert(
+    validateCitations(hallucinatedTable) === false,
+    'Hallucinated sourceId is rejected by citation validator'
+  );
 
-  const invalidTierTable = [
-    { sourceId: 'parcel', tier: 99 },
-  ];
+  const invalidTierTable = [{ sourceId: 'parcel', tier: 99 }];
   assert(validateCitations(invalidTierTable) === false, 'Invalid evidence tier is rejected');
 
   // 6. Deterministic Pack Hashing (SHA-256)
@@ -215,7 +259,10 @@ async function runTests() {
   const packB = { center: [18.42, -33.92], erf: '1001', zoning: 'GB1' };
   const hashA = crypto.createHash('sha256').update(JSON.stringify(packA)).digest('hex');
   const hashB = crypto.createHash('sha256').update(JSON.stringify(packB)).digest('hex');
-  assert(hashA === hashB && hashA.length === 64, 'SHA-256 evidence hashing is deterministic and 64 hex chars');
+  assert(
+    hashA === hashB && hashA.length === 64,
+    'SHA-256 evidence hashing is deterministic and 64 hex chars'
+  );
 
   console.log('\n========================================');
   console.log(`📊 RESULTS: ${passedTests}/${totalTests} tests passed`);
@@ -226,7 +273,7 @@ async function runTests() {
   }
 }
 
-runTests().catch(err => {
+runTests().catch((err) => {
   console.error('Fatal test error:', err);
   process.exit(1);
 });

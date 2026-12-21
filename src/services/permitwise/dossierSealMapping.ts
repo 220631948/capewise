@@ -74,11 +74,22 @@ export function mapDossierToSealPayload(
   }
 
   if (!Array.isArray(coordinates) || coordinates.length !== 2) {
-    return { ok: false, code: 'INVALID_COORDINATES', message: 'Coordinates must be a [lng, lat] pair.' };
+    return {
+      ok: false,
+      code: 'INVALID_COORDINATES',
+      message: 'Coordinates must be a [lng, lat] pair.',
+    };
   }
   const lng = Number(coordinates[0]);
   const lat = Number(coordinates[1]);
-  if (!Number.isFinite(lng) || !Number.isFinite(lat) || lng < -180 || lng > 180 || lat < -90 || lat > 90) {
+  if (
+    !Number.isFinite(lng) ||
+    !Number.isFinite(lat) ||
+    lng < -180 ||
+    lng > 180 ||
+    lat < -90 ||
+    lat > 90
+  ) {
     return {
       ok: false,
       code: 'INVALID_COORDINATES',
@@ -86,7 +97,11 @@ export function mapDossierToSealPayload(
     };
   }
   if (lng === 0 && lat === 0) {
-    return { ok: false, code: 'NULL_ISLAND', message: 'Spatial sealing cannot be anchored on Null Island [0,0].' };
+    return {
+      ok: false,
+      code: 'NULL_ISLAND',
+      message: 'Spatial sealing cannot be anchored on Null Island [0,0].',
+    };
   }
 
   return {

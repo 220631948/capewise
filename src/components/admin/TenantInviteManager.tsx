@@ -39,16 +39,16 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  UserPlus, 
-  Copy, 
-  Check, 
-  Trash2, 
-  RefreshCw, 
-  Mail, 
-  Users, 
+import {
+  UserPlus,
+  Copy,
+  Check,
+  Trash2,
+  RefreshCw,
+  Mail,
+  Users,
   AlertTriangle,
-  Key
+  Key,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { useProfile } from '@/contexts/useProfile';
@@ -84,7 +84,9 @@ export const TenantInviteManager: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Create form state
-  const [role, setRole] = useState<'standard_user' | 'tenant_admin' | 'super_admin'>('standard_user');
+  const [role, setRole] = useState<'standard_user' | 'tenant_admin' | 'super_admin'>(
+    'standard_user'
+  );
   const [maxUses, setMaxUses] = useState(1);
   const [expiresInHours, setExpiresInHours] = useState(72);
   const [targetEmail, setTargetEmail] = useState('');
@@ -104,8 +106,8 @@ export const TenantInviteManager: React.FC = () => {
 
       const res = await fetch('/api/admin/invites', {
         headers: {
-          Authorization: `Bearer ${token}`
-        }
+          Authorization: `Bearer ${token}`,
+        },
       });
 
       if (!res.ok) {
@@ -158,9 +160,9 @@ export const TenantInviteManager: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
+          Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
@@ -171,7 +173,7 @@ export const TenantInviteManager: React.FC = () => {
       toast({
         title: 'Invitation Code Created',
         description: `Code ${data.invite.code} created successfully for ${data.invite.tenantName}.`,
-        variant: 'success'
+        variant: 'success',
       });
 
       // Reset form
@@ -184,7 +186,7 @@ export const TenantInviteManager: React.FC = () => {
       toast({
         title: 'Invite Creation Failed',
         description: err.message,
-        variant: 'destructive'
+        variant: 'destructive',
       });
     } finally {
       setSubmitting(false);
@@ -200,8 +202,8 @@ export const TenantInviteManager: React.FC = () => {
       const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}`, {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${token}`
-        }
+          Authorization: `Bearer ${token}`,
+        },
       });
 
       const data = await res.json();
@@ -212,7 +214,7 @@ export const TenantInviteManager: React.FC = () => {
       toast({
         title: 'Invitation Revoked',
         description: `Invitation ${code} is now permanently disabled.`,
-        variant: 'success'
+        variant: 'success',
       });
 
       await fetchInvites();
@@ -220,7 +222,7 @@ export const TenantInviteManager: React.FC = () => {
       toast({
         title: 'Revocation Failed',
         description: err.message,
-        variant: 'destructive'
+        variant: 'destructive',
       });
     } finally {
       setRevokingCode(null);
@@ -234,14 +236,14 @@ export const TenantInviteManager: React.FC = () => {
       toast({
         title: 'Code Copied',
         description: `Invite code ${code} copied to clipboard.`,
-        variant: 'success'
+        variant: 'success',
       });
       setTimeout(() => setCopiedCode(null), 2500);
     } catch {
       toast({
         title: 'Copy Failed',
         description: `Could not copy code automatically. Code is: ${code}`,
-        variant: 'destructive'
+        variant: 'destructive',
       });
     }
   };
@@ -266,7 +268,7 @@ export const TenantInviteManager: React.FC = () => {
           disabled={loading}
           className="flex items-center gap-1.5 self-start sm:self-auto"
         >
-          <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
+          <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} />
           Refresh
         </Button>
       </div>
@@ -284,14 +286,17 @@ export const TenantInviteManager: React.FC = () => {
           <UserPlus className="w-4 h-4 text-primary-600" />
           Generate New Organization Invitation
         </h3>
-        <form 
+        <form
           data-testid="create-invite-form"
           onSubmit={handleCreateInvite}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
         >
           {/* Role Selection */}
           <div>
-            <label htmlFor="invite-role-select" className="block text-xs font-semibold text-surface-600 mb-1">
+            <label
+              htmlFor="invite-role-select"
+              className="block text-xs font-semibold text-surface-600 mb-1"
+            >
               Assigned Role
             </label>
             <select
@@ -302,15 +307,16 @@ export const TenantInviteManager: React.FC = () => {
             >
               <option value="standard_user">Standard User (Analyst)</option>
               <option value="tenant_admin">Tenant Administrator</option>
-              {isSuperAdmin && (
-                <option value="super_admin">Platform Super Admin</option>
-              )}
+              {isSuperAdmin && <option value="super_admin">Platform Super Admin</option>}
             </select>
           </div>
 
           {/* Seat Quota */}
           <div>
-            <label htmlFor="invite-max-uses" className="block text-xs font-semibold text-surface-600 mb-1">
+            <label
+              htmlFor="invite-max-uses"
+              className="block text-xs font-semibold text-surface-600 mb-1"
+            >
               Max Seat Quota
             </label>
             <input
@@ -326,7 +332,10 @@ export const TenantInviteManager: React.FC = () => {
 
           {/* Expiration Hours */}
           <div>
-            <label htmlFor="invite-expires-in-hours-select" className="block text-xs font-semibold text-surface-600 mb-1">
+            <label
+              htmlFor="invite-expires-in-hours-select"
+              className="block text-xs font-semibold text-surface-600 mb-1"
+            >
               Expires In (Hours)
             </label>
             <select
@@ -344,7 +353,10 @@ export const TenantInviteManager: React.FC = () => {
 
           {/* Target Email (Optional Lock) */}
           <div>
-            <label htmlFor="invite-target-email" className="block text-xs font-semibold text-surface-600 mb-1">
+            <label
+              htmlFor="invite-target-email"
+              className="block text-xs font-semibold text-surface-600 mb-1"
+            >
               Target Email Lock (Optional)
             </label>
             <input
@@ -360,7 +372,10 @@ export const TenantInviteManager: React.FC = () => {
           {/* Super Admin tenant override */}
           {isSuperAdmin && (
             <div className="sm:col-span-2">
-              <label htmlFor="invite-target-tenant-id" className="block text-xs font-semibold text-surface-600 mb-1">
+              <label
+                htmlFor="invite-target-tenant-id"
+                className="block text-xs font-semibold text-surface-600 mb-1"
+              >
                 Target Tenant ID (Super Admin Override)
               </label>
               <input
@@ -397,28 +412,46 @@ export const TenantInviteManager: React.FC = () => {
         </div>
 
         <div className="overflow-x-auto">
-          <table 
+          <table
             data-testid="invite-list-table"
             className="w-full text-left border-collapse text-xs"
           >
             <caption className="sr-only">Active and historic organization invitations</caption>
             <thead className="bg-surface-50 border-b border-surface-200 text-surface-500 font-semibold uppercase tracking-wider text-[11px]">
               <tr>
-                <th scope="col" className="px-4 py-3">Invite Code</th>
-                <th scope="col" className="px-4 py-3">Tenant</th>
-                <th scope="col" className="px-4 py-3">Role</th>
-                <th scope="col" className="px-4 py-3">Quota</th>
-                <th scope="col" className="px-4 py-3">Lock Email</th>
-                <th scope="col" className="px-4 py-3">Expires At</th>
-                <th scope="col" className="px-4 py-3">Status</th>
-                <th scope="col" className="px-4 py-3 text-right">Actions</th>
+                <th scope="col" className="px-4 py-3">
+                  Invite Code
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Tenant
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Role
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Quota
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Lock Email
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Expires At
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Status
+                </th>
+                <th scope="col" className="px-4 py-3 text-right">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 font-sans">
               {invites.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-surface-400 text-xs italic">
-                    {loading ? 'Loading invitations...' : 'No invitations found for this organization.'}
+                    {loading
+                      ? 'Loading invitations...'
+                      : 'No invitations found for this organization.'}
                   </td>
                 </tr>
               ) : (
@@ -431,7 +464,10 @@ export const TenantInviteManager: React.FC = () => {
                   return (
                     <tr key={inv.code} className="hover:bg-surface-50/70 transition-colors">
                       <td className="px-4 py-3 font-mono font-bold text-surface-900">
-                        <span data-testid="invite-code-display" className="bg-surface-100 px-2 py-0.5 rounded border border-surface-200">
+                        <span
+                          data-testid="invite-code-display"
+                          className="bg-surface-100 px-2 py-0.5 rounded border border-surface-200"
+                        >
                           {inv.code}
                         </span>
                       </td>
@@ -440,12 +476,16 @@ export const TenantInviteManager: React.FC = () => {
                         <div className="text-[10px] text-surface-400 font-mono">{inv.tenantId}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
-                          inv.role === 'super_admin' ? "bg-rose-100 text-rose-800" :
-                          inv.role === 'tenant_admin' ? "bg-amber-100 text-amber-800" :
-                          "bg-blue-100 text-blue-800"
-                        )}>
+                        <span
+                          className={cn(
+                            'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase',
+                            inv.role === 'super_admin'
+                              ? 'bg-rose-100 text-rose-800'
+                              : inv.role === 'tenant_admin'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-blue-100 text-blue-800'
+                          )}
+                        >
                           {inv.role.replace('_', ' ')}
                         </span>
                       </td>

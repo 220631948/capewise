@@ -99,10 +99,7 @@ PLANNING RULES:
 - Output MUST be valid JSON conforming to the requested schema.
 `;
 
-export async function planWithLlm(
-  request: RunRequest,
-  apiKey?: string
-): Promise<AgentPlan | null> {
+export async function planWithLlm(request: RunRequest, apiKey?: string): Promise<AgentPlan | null> {
   const resolvedKey =
     apiKey ||
     (typeof process !== 'undefined' && process.env ? process.env.GEMINI_API_KEY : undefined);
@@ -122,7 +119,8 @@ export async function planWithLlm(
       },
     });
 
-    const prompt = `User Query: "${request.query}"\n` +
+    const prompt =
+      `User Query: "${request.query}"\n` +
       (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
       (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
       (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
@@ -140,7 +138,8 @@ export async function planWithLlm(
           properties: {
             intent: {
               type: Type.STRING,
-              description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
+              description:
+                "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
             },
             query: {
               type: Type.STRING,

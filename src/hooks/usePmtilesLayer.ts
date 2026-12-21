@@ -74,7 +74,9 @@ export function usePmtilesLayer(overrides?: Partial<PmtilesSourceConfig>): UsePm
 
     try {
       if (!config.url || !config.url.startsWith('pmtiles://')) {
-        throw new Error(`Invalid PMTiles URL format: expected pmtiles:// protocol prefix, got ${config.url}`);
+        throw new Error(
+          `Invalid PMTiles URL format: expected pmtiles:// protocol prefix, got ${config.url}`
+        );
       }
 
       if (config.minZoom > config.maxZoom) {

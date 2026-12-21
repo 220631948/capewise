@@ -74,15 +74,20 @@ const FORBID_RAW = arg('forbid', '');
 const SETTLE_MS = Number(arg('settle', 2500));
 const THEME = arg('theme', '');
 if (THEME && !['light', 'dark'].includes(THEME)) {
-  console.error(`ERROR: --theme must be "light" or "dark" (got "${THEME}"). ` +
-    '"system" is rejected because it resolves to the host OS preference, which is not reproducible evidence.');
+  console.error(
+    `ERROR: --theme must be "light" or "dark" (got "${THEME}"). ` +
+      '"system" is rejected because it resolves to the host OS preference, which is not reproducible evidence.'
+  );
   process.exit(2);
 }
-const SLUG = (new URL(URL_).pathname.replace(/^\/|\/$/g, '').replace(/\W+/g, '-') || 'root');
-const OUT = arg('out', path.join(
-  'docs/performance/artifacts/diagnostics',
-  `a11y-${SLUG}${THEME ? `-${THEME}` : ''}.json`,
-));
+const SLUG = new URL(URL_).pathname.replace(/^\/|\/$/g, '').replace(/\W+/g, '-') || 'root';
+const OUT = arg(
+  'out',
+  path.join(
+    'docs/performance/artifacts/diagnostics',
+    `a11y-${SLUG}${THEME ? `-${THEME}` : ''}.json`
+  )
+);
 const ONLY = arg('only', 'mobile,desktop').split(',');
 // best-practice is included on purpose: `region`, `label-content-name-mismatch` and
 // `nested-interactive` — three of the audit's A11Y findings — are best-practice rules
@@ -97,8 +102,12 @@ const TAGS = arg('tags', 'wcag2a,wcag2aa,wcag21a,wcag21aa,wcag22aa,best-practice
  * engine and stay comparable.
  */
 function systemChrome() {
-  for (const p of ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+  for (const p of [
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ]) {
     if (fs.existsSync(p)) return p;
   }
   return null;
@@ -112,18 +121,29 @@ async function launchBrowser() {
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
     });
   } catch (e) {
-    console.error(`ERROR: cannot launch a browser (${EXECUTABLE || 'playwright bundled chromium'}). ` +
-      `Install one with \`npx playwright install chromium\` or pass --executablePath. Detail: ${e.message.split('\n')[0]}`);
+    console.error(
+      `ERROR: cannot launch a browser (${EXECUTABLE || 'playwright bundled chromium'}). ` +
+        `Install one with \`npx playwright install chromium\` or pass --executablePath. Detail: ${e.message.split('\n')[0]}`
+    );
     process.exit(2);
   }
 }
 
-
 // Must match the screenEmulation used by scripts/qa/perf-matrix.mjs, or the a11y
 // "after" numbers are not comparable with the Lighthouse "after" numbers.
 const VIEWPORTS = {
-  mobile: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.75, isMobile: true, hasTouch: true },
-  desktop: { viewport: { width: 1350, height: 900 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+  mobile: {
+    viewport: { width: 412, height: 915 },
+    deviceScaleFactor: 1.75,
+    isMobile: true,
+    hasTouch: true,
+  },
+  desktop: {
+    viewport: { width: 1350, height: 900 },
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  },
 };
 
 function contextOptions() {
@@ -150,13 +170,18 @@ async function analyzeAt(browser, opts, viewportName) {
       // Init scripts run before any page script on every navigation, so
       // ThemeContext's mount-time read (localStorage['vite-ui-theme']) sees the value.
       await page.addInitScript((t) => {
-        try { localStorage.setItem('vite-ui-theme', t); } catch { /* storage disabled: theme stays default */ }
+        try {
+          localStorage.setItem('vite-ui-theme', t);
+        } catch {
+          /* storage disabled: theme stays default */
+        }
       }, THEME);
     }
     // 'load' + a fixed settle, NOT 'networkidle': /app/map and /sources keep live
     // connections open (SSE, tile streams) and never go idle, so networkidle times out
     // and the harness would report nothing for the busiest pages in the audit.
-    await page.goto(URL_, { waitUntil: 'load', timeout: 45000 })
+    await page
+      .goto(URL_, { waitUntil: 'load', timeout: 45000 })
       .catch(() => page.goto(URL_, { waitUntil: 'domcontentloaded', timeout: 20000 }));
     await page.waitForTimeout(SETTLE_MS);
     landed = page.url();
@@ -176,8 +201,13 @@ async function analyzeAt(browser, opts, viewportName) {
     // builder's default `resultTypes: ['violations']` this list contains ONLY violating
     // rules, so it proves "something is wrong" but cannot prove "the rule ran and was
     // clean" — see the CHANGE NOTES entry above.
-    const ruleIds = [...new Set(['passes', 'violations', 'incomplete', 'inapplicable']
-      .flatMap((k) => (res[k] || []).map((r) => r.id)))].filter(Boolean);
+    const ruleIds = [
+      ...new Set(
+        ['passes', 'violations', 'incomplete', 'inapplicable'].flatMap((k) =>
+          (res[k] || []).map((r) => r.id)
+        )
+      ),
+    ].filter(Boolean);
     // Two different questions, both must be answerable before a zero means anything:
     //   allRules  — does this rule id exist in this axe version at all?  (typo detection)
     //   eligible  — will axe actually evaluate it under the requested --tags?
@@ -188,7 +218,8 @@ async function analyzeAt(browser, opts, viewportName) {
     // exclusion is a run-time filter on the rule's own tags, so eligibility is derived here.
     const ruleRegistry = await page.evaluate((tags) => {
       try {
-        if (typeof window.axe === 'undefined' || typeof window.axe.getRules !== 'function') return null;
+        if (typeof window.axe === 'undefined' || typeof window.axe.getRules !== 'function')
+          return null;
         const all = window.axe.getRules();
         const META_EXCLUDED = ['experimental', 'deprecated'];
         return {
@@ -215,10 +246,20 @@ async function analyzeAt(browser, opts, viewportName) {
       // Proof the --seed actually took: ThemeContext toggles these root classes
       // (src/contexts/ThemeContext.tsx). Without this, a no-op seed would let a
       // light-theme run masquerade as dark evidence in the result JSON.
-      appliedTheme: document.documentElement.classList.contains('dark') ? 'dark'
-        : document.documentElement.classList.contains('light') ? 'light' : 'none',
+      appliedTheme: document.documentElement.classList.contains('dark')
+        ? 'dark'
+        : document.documentElement.classList.contains('light')
+          ? 'light'
+          : 'none',
     }));
-    return { landed, violations: ids, ruleIds, ruleRegistry, rendered, axeVersion: res.testEngine?.version ?? null };
+    return {
+      landed,
+      violations: ids,
+      ruleIds,
+      ruleRegistry,
+      rendered,
+      axeVersion: res.testEngine?.version ?? null,
+    };
   } finally {
     await ctx.close();
   }
@@ -226,8 +267,10 @@ async function analyzeAt(browser, opts, viewportName) {
 
 async function main() {
   if (!FORBID_RAW) {
-    console.error('ERROR: --forbid is required (comma-separated axe rule ids, or "all"). ' +
-      'A gate with no rules cannot fail, so it cannot prove a fix.');
+    console.error(
+      'ERROR: --forbid is required (comma-separated axe rule ids, or "all"). ' +
+        'A gate with no rules cannot fail, so it cannot prove a fix.'
+    );
     process.exit(2);
   }
   // Preflight: a target that never answered must abort. Falling through would print
@@ -235,41 +278,69 @@ async function main() {
   try {
     await fetch(URL_, { method: 'GET' });
   } catch (e) {
-    console.error(`ERROR: ${URL_} is not reachable (${e.message}). Start a preview server — ` +
-      'an unreachable target is never evidence of zero violations.');
+    console.error(
+      `ERROR: ${URL_} is not reachable (${e.message}). Start a preview server — ` +
+        'an unreachable target is never evidence of zero violations.'
+    );
     process.exit(2);
   }
   const browser = await launchBrowser();
   const opts = contextOptions();
-  const result = { url: URL_, at: new Date().toISOString(), settleMs: SETTLE_MS, tags: TAGS, theme: THEME || 'unset', viewports: {} };
-  let forbid = FORBID_RAW.split(',').map((s) => s.trim()).filter(Boolean);
+  const result = {
+    url: URL_,
+    at: new Date().toISOString(),
+    settleMs: SETTLE_MS,
+    tags: TAGS,
+    theme: THEME || 'unset',
+    viewports: {},
+  };
+  let forbid = FORBID_RAW.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   let totalHits = 0;
 
   for (const name of ONLY) {
-    if (!VIEWPORTS[name]) { console.error(`ERROR: unknown --only value "${name}" (mobile|desktop)`); process.exit(2); }
+    if (!VIEWPORTS[name]) {
+      console.error(`ERROR: unknown --only value "${name}" (mobile|desktop)`);
+      process.exit(2);
+    }
     const r = await analyzeAt(browser, opts, name);
     result.viewports[name] = {
       landed: r.landed,
       axeVersion: r.axeVersion,
       violationRules: r.violations.length,
       violationNodes: r.violations.reduce((a, v) => a + v.nodeCount, 0),
-      byRule: r.violations.map(({ id, impact, nodeCount, wcag, nodes }) => ({ id, impact, nodeCount, wcag, nodes: nodes.slice(0, 12) })),
+      byRule: r.violations.map(({ id, impact, nodeCount, wcag, nodes }) => ({
+        id,
+        impact,
+        nodeCount,
+        wcag,
+        nodes: nodes.slice(0, 12),
+      })),
       // Render-sanity evidence: a clean violation count on a route whose controls
       // never mounted is not a pass. Previously computed in analyzeAt() and then
       // dropped here, which made an under-rendered run indistinguishable from a
       // real one. Always cross-check buttons/nodes against the expected page shape.
-      renderSanity: { buttons: r.rendered.buttons, nodes: r.rendered.nodes, title: r.rendered.title },
+      renderSanity: {
+        buttons: r.rendered.buttons,
+        nodes: r.rendered.nodes,
+        title: r.rendered.title,
+      },
       appliedTheme: r.rendered.appliedTheme,
     };
     if (THEME && r.rendered.appliedTheme !== THEME) {
-      console.error(`ERROR: --theme ${THEME} but ${name} mounted as "${r.rendered.appliedTheme}" — ` +
-        'the seed did not take. Aborting fail-closed rather than recording another theme\'s result.');
+      console.error(
+        `ERROR: --theme ${THEME} but ${name} mounted as "${r.rendered.appliedTheme}" — ` +
+          "the seed did not take. Aborting fail-closed rather than recording another theme's result."
+      );
       process.exitCode = 2;
       continue;
     }
     if (!r.ruleRegistry || !r.ruleRegistry.all.length) {
-      console.error(`ERROR: could not read axe's rule registry at ${name} — cannot validate --forbid ids. ` +
-        'Aborting fail-closed rather than reporting zero.');
+      console.error(
+        `ERROR: could not read axe's rule registry at ${name} — cannot validate --forbid ids. ` +
+          'Aborting fail-closed rather than reporting zero.'
+      );
       process.exitCode = 2;
       continue;
     }
@@ -280,16 +351,20 @@ async function main() {
     const missing = unknownRules(wanted, r.ruleRegistry.all);
     const ineligible = unknownRules(wanted, r.ruleRegistry.eligible);
     if (missing.length) {
-      console.error(`ERROR: rule id(s) do not exist in axe ${r.axeVersion}: ${missing.join(', ')}. ` +
-        'Reporting zero would be a false pass — aborting.');
+      console.error(
+        `ERROR: rule id(s) do not exist in axe ${r.axeVersion}: ${missing.join(', ')}. ` +
+          'Reporting zero would be a false pass — aborting.'
+      );
       process.exitCode = 2;
       continue;
     }
     if (ineligible.length) {
-      console.error(`ERROR: rule(s) exist but no tag in --tags ${TAGS.join(',')} selects them: ` +
-        `${ineligible.join(', ')}. Add the rule's tag (e.g. "experimental" for ` +
-        'label-content-name-mismatch) to --tags. A gate that cannot run a rule can only ' +
-        'report a meaningless zero — aborting.');
+      console.error(
+        `ERROR: rule(s) exist but no tag in --tags ${TAGS.join(',')} selects them: ` +
+          `${ineligible.join(', ')}. Add the rule's tag (e.g. "experimental" for ` +
+          'label-content-name-mismatch) to --tags. A gate that cannot run a rule can only ' +
+          'report a meaningless zero — aborting.'
+      );
       process.exitCode = 2;
       continue;
     }
@@ -298,10 +373,13 @@ async function main() {
     totalHits += nodes;
     result.viewports[name].forbiddenHits = nodes;
     result.viewports[name].forbiddenRules = hits.map((h) => h.id);
-    console.log(`${URL_} [${name}]${THEME ? ` theme=${THEME}` : ''} landed=${new URL(r.landed).pathname} ` +
-      `axe ${r.axeVersion}: ${result.viewports[name].violationRules} rules / ` +
-      `${result.viewports[name].violationNodes} nodes violating; forbidden hits: ${nodes}`);
-    for (const h of hits) console.log(`    ${h.id} (${h.impact}) x${h.nodeCount} — ${h.nodes[0]?.target}`);
+    console.log(
+      `${URL_} [${name}]${THEME ? ` theme=${THEME}` : ''} landed=${new URL(r.landed).pathname} ` +
+        `axe ${r.axeVersion}: ${result.viewports[name].violationRules} rules / ` +
+        `${result.viewports[name].violationNodes} nodes violating; forbidden hits: ${nodes}`
+    );
+    for (const h of hits)
+      console.log(`    ${h.id} (${h.impact}) x${h.nodeCount} — ${h.nodes[0]?.target}`);
   }
 
   await browser.close();
@@ -309,7 +387,9 @@ async function main() {
   fs.writeFileSync(OUT, JSON.stringify(result, null, 1));
   console.log(`wrote ${OUT}`);
   if (process.exitCode === 2) return;
-  console.log(totalHits ? `FAIL: ${totalHits} forbidden node(s) remain` : `PASS: no forbidden rule violated`);
+  console.log(
+    totalHits ? `FAIL: ${totalHits} forbidden node(s) remain` : `PASS: no forbidden rule violated`
+  );
   process.exit(totalHits ? 1 : 0);
 }
 

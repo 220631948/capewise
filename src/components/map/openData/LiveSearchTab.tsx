@@ -59,56 +59,59 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
 }) => {
   return (
     <div className="space-y-3">
-<div className="space-y-3">
-  <div className="flex items-center justify-between text-xs text-surface-400">
-    <span>Found {liveSearchResults.length} live FeatureServices from City of Cape Town ArcGIS Online Organization.</span>
-    {isSearchingLive && <span className="flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Querying remote REST...</span>}
-  </div>
-
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-    {liveSearchResults.map(item => (
-      <article
-        key={item.id}
-        onClick={() => handleInspect(item)}
-        className={cn(
-          'p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between',
-          inspectingDataset?.id === item.id
-            ? 'bg-surface-800/90 border-primary-500 shadow-md'
-            : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700'
-        )}
-      >
-        <div>
-          <div className="flex items-start justify-between gap-2 mb-2">
-            <h3 className="font-bold text-sm text-white font-display">
-              {item.title}
-            </h3>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
-              {item.geometryType.toUpperCase()}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between text-xs text-surface-400">
+          <span>
+            Found {liveSearchResults.length} live FeatureServices from City of Cape Town ArcGIS
+            Online Organization.
+          </span>
+          {isSearchingLive && (
+            <span className="flex items-center gap-1">
+              <Loader2 className="w-3 h-3 animate-spin" /> Querying remote REST...
             </span>
-          </div>
-          <p className="text-xs text-surface-400 line-clamp-2 mb-3">
-            {item.description}
-          </p>
+          )}
         </div>
 
-        <div
-          className="pt-3 border-t border-surface-800/60 flex items-center justify-end gap-2"
-          onClick={e => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={() => handleAddToMap(item)}
-            disabled={activeActionId === item.id}
-            className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg flex items-center gap-1 cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Add to Map</span>
-          </button>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {liveSearchResults.map((item) => (
+            <article
+              key={item.id}
+              onClick={() => handleInspect(item)}
+              className={cn(
+                'p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between',
+                inspectingDataset?.id === item.id
+                  ? 'bg-surface-800/90 border-primary-500 shadow-md'
+                  : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700'
+              )}
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <h3 className="font-bold text-sm text-white font-display">{item.title}</h3>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
+                    {item.geometryType.toUpperCase()}
+                  </span>
+                </div>
+                <p className="text-xs text-surface-400 line-clamp-2 mb-3">{item.description}</p>
+              </div>
+
+              <div
+                className="pt-3 border-t border-surface-800/60 flex items-center justify-end gap-2"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleAddToMap(item)}
+                  disabled={activeActionId === item.id}
+                  className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg flex items-center gap-1 cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Add to Map</span>
+                </button>
+              </div>
+            </article>
+          ))}
         </div>
-      </article>
-    ))}
-  </div>
-</div>
+      </div>
     </div>
   );
 };

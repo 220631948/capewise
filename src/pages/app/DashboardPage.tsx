@@ -44,7 +44,15 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
-import { Skeleton, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
+import {
+  Skeleton,
+  ErrorState,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui';
 
 export const DashboardPage: React.FC = () => {
   const { projects, isLoading, error, createProject } = useProjects();
@@ -74,7 +82,9 @@ export const DashboardPage: React.FC = () => {
       <div className="p-8 max-w-6xl mx-auto space-y-6">
         <Skeleton className="h-10 w-64 mb-4" />
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-24 w-full rounded-xl" />
+          ))}
         </div>
         <Skeleton className="h-48 w-full rounded-xl" />
         <Skeleton className="h-64 w-full rounded-xl" />
@@ -92,10 +102,7 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="h-full bg-surface-50 overflow-y-auto">
-      <TriPanelDashboard 
-        projects={projects}
-        onCreateProject={() => setIsModalOpen(true)}
-      />
+      <TriPanelDashboard projects={projects} onCreateProject={() => setIsModalOpen(true)} />
 
       {/* Quick Create Project Modal */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
@@ -109,11 +116,9 @@ export const DashboardPage: React.FC = () => {
 
           <form onSubmit={handleCreate} className="space-y-4 text-xs">
             <div>
-              <label className="block text-surface-700 font-medium mb-1">
-                Project Title
-              </label>
-              <input 
-                type="text" 
+              <label className="block text-surface-700 font-medium mb-1">Project Title</label>
+              <input
+                type="text"
                 required
                 autoFocus
                 value={newTitle}

@@ -21,11 +21,11 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useReducedMotion } from 'motion/react';
-import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
-import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+import { SectionDivider } from '@/components/landing/spatial/SpatialPrimitives';
 
 // ── Cinematic Engine Modules ────────────────────────────────────────────────
 import {
@@ -34,12 +34,12 @@ import {
   SceneOverlays,
   A11yManager,
   CINEMATIC_KEYFRAMES,
-} from "@/components/landing/cinematic";
+} from '@/components/landing/cinematic';
 
 // PERF-landing (2026-10-15): the WebGL canvas module (maplibre-gl, ~291 kB gzip)
 // is code-split and only fetched after window load + idle — see canvasMountReady.
 const CinematicMapCanvas = lazy(() =>
-  import("@/components/landing/cinematic/CinematicMapCanvas").then((m) => ({
+  import('@/components/landing/cinematic/CinematicMapCanvas').then((m) => ({
     default: m.CinematicMapCanvas,
   }))
 );
@@ -47,42 +47,54 @@ import type {
   CinematicCameraPose,
   CinematicCanvasBridge,
   InteractionMode,
-} from "@/components/landing/cinematic";
-import type { ScrollDirector } from "@/components/landing/cinematic/ScrollDirector";
-import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
-import { isWebGL2Available } from "@/utils/webgl";
-import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
+} from '@/components/landing/cinematic';
+import type { ScrollDirector } from '@/components/landing/cinematic/ScrollDirector';
+import { ReducedMotionFallback } from '@/components/landing/ReducedMotionFallback';
+import { isWebGL2Available } from '@/utils/webgl';
+import { MapErrorBoundary } from '@/components/map/MapErrorBoundary';
 
 // ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
 const AppScreensExplorer = lazy(() =>
-  import("@/components/landing/AppScreensExplorer").then((m) => ({ default: m.AppScreensExplorer }))
+  import('@/components/landing/AppScreensExplorer').then((m) => ({ default: m.AppScreensExplorer }))
 );
 const CustomerSolutionsSection = lazy(() =>
-  import("@/components/landing/CustomerSolutionsSection").then((m) => ({ default: m.CustomerSolutionsSection }))
+  import('@/components/landing/CustomerSolutionsSection').then((m) => ({
+    default: m.CustomerSolutionsSection,
+  }))
 );
 const FeatureCards = lazy(() =>
-  import("@/components/landing/FeatureCards").then((m) => ({ default: m.FeatureCards }))
+  import('@/components/landing/FeatureCards').then((m) => ({ default: m.FeatureCards }))
 );
 const ProductCapabilitiesMatrix = lazy(() =>
-  import("@/components/landing/ProductCapabilitiesMatrix").then((m) => ({ default: m.ProductCapabilitiesMatrix }))
+  import('@/components/landing/ProductCapabilitiesMatrix').then((m) => ({
+    default: m.ProductCapabilitiesMatrix,
+  }))
 );
 const ArchitectureEngineeringSection = lazy(() =>
-  import("@/components/landing/ArchitectureEngineeringSection").then((m) => ({ default: m.ArchitectureEngineeringSection }))
+  import('@/components/landing/ArchitectureEngineeringSection').then((m) => ({
+    default: m.ArchitectureEngineeringSection,
+  }))
 );
 const ProductRoadmapSection = lazy(() =>
-  import("@/components/landing/ProductRoadmapSection").then((m) => ({ default: m.ProductRoadmapSection }))
+  import('@/components/landing/ProductRoadmapSection').then((m) => ({
+    default: m.ProductRoadmapSection,
+  }))
 );
 const PricingSection = lazy(() =>
-  import("@/components/landing/PricingSection").then((m) => ({ default: m.PricingSection }))
+  import('@/components/landing/PricingSection').then((m) => ({ default: m.PricingSection }))
 );
 const SpatialStorySection = lazy(() =>
-  import("@/components/landing/SpatialStorySection").then((m) => ({ default: m.SpatialStorySection }))
+  import('@/components/landing/SpatialStorySection').then((m) => ({
+    default: m.SpatialStorySection,
+  }))
 );
 const SpatialWorkflowStrip = lazy(() =>
-  import("@/components/landing/SpatialWorkflowStrip").then((m) => ({ default: m.SpatialWorkflowStrip }))
+  import('@/components/landing/SpatialWorkflowStrip').then((m) => ({
+    default: m.SpatialWorkflowStrip,
+  }))
 );
 const CTASection = lazy(() =>
-  import("@/components/landing/CTASection").then((m) => ({ default: m.CTASection }))
+  import('@/components/landing/CTASection').then((m) => ({ default: m.CTASection }))
 );
 
 // ── Per-Section Resilience Boundary ─────────────────────────────────────────
@@ -105,8 +117,8 @@ class SectionErrorBoundary extends React.Component<
       return (
         <div className="mx-auto max-w-3xl px-4 py-14 text-center sm:px-6">
           <p className="text-sm leading-relaxed text-surface-300">
-            The {this.props.label.toLowerCase()} section could not be loaded. Everything else on this
-            page still works —{" "}
+            The {this.props.label.toLowerCase()} section could not be loaded. Everything else on
+            this page still works —{' '}
             <a
               href="/app/map"
               className="font-semibold text-primary-300 underline decoration-primary-500/40 underline-offset-4 hover:text-primary-200"
@@ -147,12 +159,15 @@ export const LandingPage: React.FC = () => {
 
   const systemReducedMotion = useReducedMotion();
   const [reduceMotionOverride, setReduceMotionOverride] = useState<boolean | null>(null);
-  const isReducedMotion = reduceMotionOverride !== null ? reduceMotionOverride : Boolean(systemReducedMotion);
+  const isReducedMotion =
+    reduceMotionOverride !== null ? reduceMotionOverride : Boolean(systemReducedMotion);
 
   // Cinematic State
   const [timelineProgress, setTimelineProgress] = useState<number>(0);
   const [activeActLabel, setActiveActLabel] = useState<string>(CINEMATIC_KEYFRAMES[0].label);
-  const [currentPose, setCurrentPose] = useState<CinematicCameraPose>(CINEMATIC_KEYFRAMES[0].camera);
+  const [currentPose, setCurrentPose] = useState<CinematicCameraPose>(
+    CINEMATIC_KEYFRAMES[0].camera
+  );
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('CINEMATIC_SCROLL');
   const [isCanvasReady, setIsCanvasReady] = useState<boolean>(false);
   // Perf (PERF-landing, 2026-10-15): WebGL canvas must not compete with LCP.
@@ -161,7 +176,7 @@ export const LandingPage: React.FC = () => {
   const [canvasMountReady, setCanvasMountReady] = useState<boolean>(false);
   // Capability gate: MapLibre throws without WebGL2, so keep the static SVG.
   const [webglAvailable] = useState<boolean>(
-    () => typeof window !== 'undefined' && isWebGL2Available(),
+    () => typeof window !== 'undefined' && isWebGL2Available()
   );
 
   // References
@@ -211,23 +226,25 @@ export const LandingPage: React.FC = () => {
 
     let cancelled = false;
     let director: ScrollDirector | null = null;
-    void import('@/components/landing/cinematic/ScrollDirector').then(({ ScrollDirector: ScrollDirectorImpl }) => {
-      if (cancelled) return;
-      director = new ScrollDirectorImpl({
-        pinnedContainer: pinnedEl,
-        unpinnedContainer: unpinnedContainerRef.current ?? undefined,
-        cameraController: cameraControllerRef.current,
-        canvasBridge,
-        onProgress: (p, state) => {
-          setTimelineProgress(p);
-          setCurrentPose(state.pose);
-        },
-        onActChange: (_actId, keyframe) => {
-          setActiveActLabel(keyframe.label);
-        },
-      });
-      scrollDirectorRef.current = director;
-    });
+    void import('@/components/landing/cinematic/ScrollDirector').then(
+      ({ ScrollDirector: ScrollDirectorImpl }) => {
+        if (cancelled) return;
+        director = new ScrollDirectorImpl({
+          pinnedContainer: pinnedEl,
+          unpinnedContainer: unpinnedContainerRef.current ?? undefined,
+          cameraController: cameraControllerRef.current,
+          canvasBridge,
+          onProgress: (p, state) => {
+            setTimelineProgress(p);
+            setCurrentPose(state.pose);
+          },
+          onActChange: (_actId, keyframe) => {
+            setActiveActLabel(keyframe.label);
+          },
+        });
+        scrollDirectorRef.current = director;
+      }
+    );
 
     return () => {
       cancelled = true;
@@ -274,17 +291,16 @@ export const LandingPage: React.FC = () => {
               ref={canvasBridgeRef}
               onReady={() => setIsCanvasReady(true)}
               interactive={interactionMode === 'USER_EXPLORING'}
-              className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
+              className={
+                isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'
+              }
             />
           </MapErrorBoundary>
         </Suspense>
       ) : null}
 
       {/* ── 2. Cinematic Atmosphere & Vignette Gradient Overlays ────────────── */}
-      <div
-        className="pointer-events-none fixed inset-0 z-[1]"
-        aria-hidden="true"
-      >
+      <div className="pointer-events-none fixed inset-0 z-[1]" aria-hidden="true">
         {/* Left edge fade for typography legibility */}
         <div className="absolute inset-y-0 left-0 w-full bg-gradient-to-r from-surface-950/95 via-surface-950/70 to-transparent sm:w-2/3 lg:w-1/2" />
         {/* Bottom vignette */}

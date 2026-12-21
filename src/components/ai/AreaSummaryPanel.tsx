@@ -126,7 +126,7 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`,
+          Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
           action: 'areaSummary',
@@ -144,9 +144,11 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
         setResult({
           fallback: true,
           quarantined: true,
-          warning: "AI synthesis quarantined due to citation verification failure. Deterministic template summary active.",
+          warning:
+            'AI synthesis quarantined due to citation verification failure. Deterministic template summary active.',
           facts: `Parcel ${references.erfNumber ?? 'UNKNOWN'} at [${references.center[0].toFixed(4)}, ${references.center[1].toFixed(4)}]. Evidence verified.`,
-          interpretation: 'AI synthesis quarantined due to citation discrepancies. Verified values derived from packet evidence only.',
+          interpretation:
+            'AI synthesis quarantined due to citation discrepancies. Verified values derived from packet evidence only.',
           unavailable: ['verified-ai-synthesis'],
           evidenceTable: [],
           evidenceHash: hash,
@@ -206,7 +208,11 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
       )}
 
       {loading && (
-        <div className="space-y-2 animate-pulse" aria-live="polite" aria-label="Generating AI area summary">
+        <div
+          className="space-y-2 animate-pulse"
+          aria-live="polite"
+          aria-label="Generating AI area summary"
+        >
           <div className="h-3 w-full bg-surface-200 rounded" />
           <div className="h-3 w-5/6 bg-surface-200 rounded" />
           <div className="h-3 w-4/6 bg-surface-200 rounded" />
@@ -275,13 +281,9 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
                 </thead>
                 <tbody>
                   {result.evidenceTable.map((r: any, i: number) => (
-                    <tr
-                      key={i}
-                      className="border-t border-surface-200 dark:border-surface-800"
-                    >
+                    <tr key={i} className="border-t border-surface-200 dark:border-surface-800">
                       <td className="py-1 pr-2 text-surface-700 dark:text-surface-200">
-                        {r.claim}{' '}
-                        <span className="text-surface-400">[{r.tag}]</span>
+                        {r.claim} <span className="text-surface-400">[{r.tag}]</span>
                       </td>
                       <td className="py-1 pr-2 font-mono">T{r.tier}</td>
                       <td className="py-1 font-mono text-surface-500">

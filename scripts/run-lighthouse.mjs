@@ -55,7 +55,7 @@ async function main() {
         break;
       }
     } catch {}
-    await new Promise(r => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 500));
   }
 
   if (!ready) {
@@ -81,8 +81,14 @@ async function main() {
       await superAdminBtn.click();
     } else {
       console.log('Filling sign-in form manually...');
-      await page.fill('input[type="email"]', process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local');
-      await page.fill('input[type="password"]', process.env.DEV_TEST_SUPERADMIN_PASSWORD || 'CHANGE_ME');
+      await page.fill(
+        'input[type="email"]',
+        process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local'
+      );
+      await page.fill(
+        'input[type="password"]',
+        process.env.DEV_TEST_SUPERADMIN_PASSWORD || 'CHANGE_ME'
+      );
       await page.click('button[type="submit"]');
     }
     await page.waitForTimeout(4000);
@@ -139,7 +145,12 @@ async function main() {
     // Extract failed audits
     const failedAudits = [];
     for (const [key, audit] of Object.entries(report.audits || {})) {
-      if (audit.score !== null && audit.score < 1 && audit.scoreDisplayMode !== 'notApplicable' && audit.scoreDisplayMode !== 'informative') {
+      if (
+        audit.score !== null &&
+        audit.score < 1 &&
+        audit.scoreDisplayMode !== 'notApplicable' &&
+        audit.scoreDisplayMode !== 'informative'
+      ) {
         failedAudits.push({
           id: key,
           title: audit.title,
@@ -153,19 +164,20 @@ async function main() {
 
     console.log(`Failed Audits (${failedAudits.length}):`);
     failedAudits.forEach((a, i) => {
-      console.log(`[${i+1}] ${a.id}: ${a.title} (Score: ${a.score}) ${a.displayValue || ''}`);
+      console.log(`[${i + 1}] ${a.id}: ${a.title} (Score: ${a.score}) ${a.displayValue || ''}`);
     });
 
-    writeFileSync('/tmp/lighthouse-summary.json', JSON.stringify({ scores, failedAudits }, null, 2));
-
+    writeFileSync(
+      '/tmp/lighthouse-summary.json',
+      JSON.stringify({ scores, failedAudits }, null, 2)
+    );
   } finally {
     console.log('Cleaning up Chrome browser...');
     await browser.close().catch(() => {});
   }
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error('Lighthouse runner failed:', err);
   process.exit(1);
 });
-

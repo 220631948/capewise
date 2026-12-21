@@ -44,10 +44,7 @@ import {
   type PqIntegrityStatus,
   type RatesProvenance,
 } from '@/types/sectionalTitle';
-import {
-  SectionalTitleStore,
-  sectionalTitleStore,
-} from '@/services/property/SectionalTitleStore';
+import { SectionalTitleStore, sectionalTitleStore } from '@/services/property/SectionalTitleStore';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 
 export const STSMA_EUA_DISCLAIMER =
@@ -69,7 +66,10 @@ export class SectionalTitleService {
   /**
    * Resolves whether a parent cadastral parcel contains a registered sectional scheme.
    */
-  public getSchemeByParentErf(parentErfId: string, tenantId?: string): SectionalSchemeSummaryResponse {
+  public getSchemeByParentErf(
+    parentErfId: string,
+    tenantId?: string
+  ): SectionalSchemeSummaryResponse {
     if (!parentErfId || parentErfId.trim() === '') {
       return { hasSectionalScheme: false };
     }
@@ -99,9 +99,9 @@ export class SectionalTitleService {
     const pqSum = Number(pqSumRaw.toFixed(6));
 
     let pqIntegrityStatus: PqIntegrityStatus = 'BALANCED';
-    if (pqSum < 0.9990 || pqSum > 1.0010) {
+    if (pqSum < 0.999 || pqSum > 1.001) {
       pqIntegrityStatus = 'PQ_SUM_INTEGRITY_VIOLATION';
-    } else if (Math.abs(pqSum - 1.0000) > 0.00005) {
+    } else if (Math.abs(pqSum - 1.0) > 0.00005) {
       pqIntegrityStatus = 'PQ_ROUNDING_DISCREPANCY';
     }
 
@@ -177,9 +177,10 @@ export class SectionalTitleService {
   ) {
     const safeParent = Number.isFinite(parentValuationZar) ? Math.max(0, parentValuationZar) : 0;
     const safePq = Number.isFinite(participationQuota) ? Math.max(0, participationQuota) : 0;
-    const valuation = explicitUnitValuation && explicitUnitValuation > 0
-      ? explicitUnitValuation
-      : Math.round(safeParent * safePq);
+    const valuation =
+      explicitUnitValuation && explicitUnitValuation > 0
+        ? explicitUnitValuation
+        : Math.round(safeParent * safePq);
 
     const matrix = SpatialComputationService.coctFY2025(valuation, zoning);
     const ratesProvenance: RatesProvenance = explicitUnitValuation

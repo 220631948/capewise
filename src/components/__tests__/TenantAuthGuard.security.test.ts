@@ -39,10 +39,7 @@ function evaluateForceBypass(opts: {
   localStorageVal: string | null;
 }): boolean {
   const isDevEnvironment = opts.isDevEnv;
-  const forceBypass =
-    isDevEnvironment &&
-    opts.hasWindow &&
-    opts.localStorageVal === 'true';
+  const forceBypass = isDevEnvironment && opts.hasWindow && opts.localStorageVal === 'true';
 
   return forceBypass;
 }

@@ -56,7 +56,18 @@ export interface AuditLogPayload {
   actorRole: string;
   targetId: string;
   targetTenant: string;
-  action: 'impersonation_start' | 'impersonation_end' | 'user_created' | 'user_soft_deleted' | 'user_restored' | 'role_changed' | 'map_preset_saved' | 'data_export' | 'tenant_switch' | 'quota_warning' | string;
+  action:
+    | 'impersonation_start'
+    | 'impersonation_end'
+    | 'user_created'
+    | 'user_soft_deleted'
+    | 'user_restored'
+    | 'role_changed'
+    | 'map_preset_saved'
+    | 'data_export'
+    | 'tenant_switch'
+    | 'quota_warning'
+    | string;
   justification?: string; // Required for destructive actions like delete
   metadata?: Record<string, any>;
   ipAddress?: string;
@@ -118,10 +129,15 @@ export class AuditService {
    * and platform-scoped (/platform/auditLogs/entries) collections via Admin SDK.
    * Throws on failure — callers MUST handle rejection.
    */
-  public async logAction(payload: Omit<AuditLogPayload, 'actorId' | 'actorRole' | 'timestamp'>): Promise<{ success: boolean; id: string }> {
+  public async logAction(
+    payload: Omit<AuditLogPayload, 'actorId' | 'actorRole' | 'timestamp'>
+  ): Promise<{ success: boolean; id: string }> {
     const currentUser = auth.currentUser;
     if (!currentUser) {
-      throw new Error('[AuditService] Attempted to log action without an active authenticated session: ' + payload.action);
+      throw new Error(
+        '[AuditService] Attempted to log action without an active authenticated session: ' +
+          payload.action
+      );
     }
 
     // Forward to server endpoint which writes via Admin SDK to both collections.

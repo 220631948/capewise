@@ -109,7 +109,8 @@ export const DECK: LearningCard[] = [
     domain: 'security',
     title: 'Tenant isolation triangle',
     paths: ['server.ts', 'firestore.rules', 'storage.rules', 'src/services/', 'src/pages/app/'],
-    question: 'An admin-only export button is hidden for non-admin users. Is the tenant boundary enforced?',
+    question:
+      'An admin-only export button is hidden for non-admin users. Is the tenant boundary enforced?',
     options: [
       { id: 'a', text: 'Yes. If the button is not rendered, the action cannot happen.' },
       {
@@ -182,12 +183,7 @@ export const DECK: LearningCard[] = [
     id: 'coordinate-order',
     domain: 'spatial',
     title: 'Coordinate order and CRS boundary',
-    paths: [
-      'src/services/',
-      'src/components/map/',
-      'src/pages/app/MapPage.tsx',
-      'server.ts',
-    ],
+    paths: ['src/services/', 'src/components/map/', 'src/pages/app/MapPage.tsx', 'server.ts'],
     question:
       'An upstream API returns EPSG:3857 coordinates. What is the correct behavior at the GeoJSON/interchange boundary?',
     options: [

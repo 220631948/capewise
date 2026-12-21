@@ -78,7 +78,10 @@
  * ============================================================
  */
 
-import { HeritageService, handleHeritageRequest } from '../src/services/planning/HeritageService.ts';
+import {
+  HeritageService,
+  handleHeritageRequest,
+} from '../src/services/planning/HeritageService.ts';
 import { DevelopmentRightsService } from '../src/services/planning/DevelopmentRightsService.ts';
 import { ZoningEnvelopeMassingService } from '../src/services/ZoningEnvelopeMassingService.ts';
 import { PlanningScreeningService } from '../src/services/planning/PlanningScreeningService.ts';
@@ -108,10 +111,13 @@ console.log('====================================================\n');
 console.log('--- SECTION 1: HPOZ Spatial Engine & Buffer Assertions ---');
 
 // 1.1 Bo-Kaap Historic Precinct (Grade 1 / National Heritage Site)
-const bokaapCoord: [number, number] = [18.4135, -33.9210];
+const bokaapCoord: [number, number] = [18.4135, -33.921];
 const bokaapRes = HeritageService.checkHeritageStatus(bokaapCoord);
 assert(bokaapRes.status === 'inside', 'Bo-Kaap coordinate resolves to inside HPOZ');
-assert(bokaapRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Bo-Kaap coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
+assert(
+  bokaapRes.verdict === 'INSIDE_MAPPED_HPOZ',
+  'Bo-Kaap coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ'
+);
 assert(bokaapRes.grade === 'Grade 1', 'Bo-Kaap carries Grade 1 heritage grading');
 assert(bokaapRes.protectionTier === 'National', 'Bo-Kaap carries National protection tier');
 assert(bokaapRes.permitRequired === true, 'Bo-Kaap inside requires NHRA Section 34 permit');
@@ -119,128 +125,236 @@ assert(bokaapRes.advisoryReview === true, 'Bo-Kaap inside triggers advisory revi
 assert(bokaapRes.distanceMeters === 0, 'Bo-Kaap inside distance to boundary is 0m');
 assert(bokaapRes.zoneId === 'hpoz-cct-bokaap', 'Bo-Kaap zoneId matches hpoz-cct-bokaap');
 assert(
-  typeof bokaapRes.proclamationGazette === 'string' && bokaapRes.proclamationGazette.includes('42363'),
+  typeof bokaapRes.proclamationGazette === 'string' &&
+    bokaapRes.proclamationGazette.includes('42363'),
   'Bo-Kaap references Government Gazette No. 42363'
 );
 
 // 1.2 Wynberg Historic Village & Chelsea Core (Grade 3A / Local)
-const wynbergCoord: [number, number] = [18.4640, -34.0010];
+const wynbergCoord: [number, number] = [18.464, -34.001];
 const wynbergRes = HeritageService.checkHeritageStatus(wynbergCoord);
 assert(wynbergRes.status === 'inside', 'Wynberg Village coordinate resolves to inside HPOZ');
-assert(wynbergRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Wynberg Village coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
+assert(
+  wynbergRes.verdict === 'INSIDE_MAPPED_HPOZ',
+  'Wynberg Village coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ'
+);
 assert(wynbergRes.grade === 'Grade 3A', 'Wynberg Village carries Grade 3A grading');
 assert(wynbergRes.protectionTier === 'Local', 'Wynberg Village carries Local protection tier');
 assert(wynbergRes.permitRequired === true, 'Wynberg Village inside requires permit');
-assert(wynbergRes.zoneId === 'hpoz-cct-wynberg-village', 'Wynberg zoneId matches hpoz-cct-wynberg-village');
+assert(
+  wynbergRes.zoneId === 'hpoz-cct-wynberg-village',
+  'Wynberg zoneId matches hpoz-cct-wynberg-village'
+);
 
 // 1.3 Retreat Historical Station Precinct (Grade 3A / Local)
-const retreatCoord: [number, number] = [18.4720, -34.0540];
+const retreatCoord: [number, number] = [18.472, -34.054];
 const retreatRes = HeritageService.checkHeritageStatus(retreatCoord);
 assert(retreatRes.status === 'inside', 'Retreat Station coordinate resolves to inside HPOZ');
-assert(retreatRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Retreat Station coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
+assert(
+  retreatRes.verdict === 'INSIDE_MAPPED_HPOZ',
+  'Retreat Station coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ'
+);
 assert(retreatRes.grade === 'Grade 3A', 'Retreat Station carries Grade 3A grading');
 assert(retreatRes.protectionTier === 'Local', 'Retreat Station carries Local protection tier');
 assert(retreatRes.permitRequired === true, 'Retreat Station inside requires permit');
-assert(retreatRes.zoneId === 'hpoz-cct-retreat-station', 'Retreat Station zoneId matches hpoz-cct-retreat-station');
+assert(
+  retreatRes.zoneId === 'hpoz-cct-retreat-station',
+  'Retreat Station zoneId matches hpoz-cct-retreat-station'
+);
 
 // 1.4 Proximity Buffer: ~18-20m east of Bo-Kaap border
-const bufferCoord: [number, number] = [18.4172, -33.9210];
+const bufferCoord: [number, number] = [18.4172, -33.921];
 const bufferRes = HeritageService.checkHeritageStatus(bufferCoord);
 assert(bufferRes.status === 'buffer_50m', 'Coordinate 18m from Bo-Kaap resolves to buffer_50m');
-assert(bufferRes.verdict === 'WITHIN_50M_BUFFER', 'Coordinate 18m from Bo-Kaap resolves to canonical verdict WITHIN_50M_BUFFER');
+assert(
+  bufferRes.verdict === 'WITHIN_50M_BUFFER',
+  'Coordinate 18m from Bo-Kaap resolves to canonical verdict WITHIN_50M_BUFFER'
+);
 assert(bufferRes.advisoryReview === true, 'Within 50m buffer triggers advisory review');
 assert(bufferRes.permitRequired === false, 'Within 50m buffer does NOT require Section 34 permit');
-assert(bufferRes.distanceMeters > 0 && bufferRes.distanceMeters <= 50, `Distance is within 50m (got ${bufferRes.distanceMeters}m)`);
+assert(
+  bufferRes.distanceMeters > 0 && bufferRes.distanceMeters <= 50,
+  `Distance is within 50m (got ${bufferRes.distanceMeters}m)`
+);
 assert(bufferRes.zoneId === 'hpoz-cct-bokaap', 'Nearest zone identified as Bo-Kaap');
 
 // 1.5 Distant Coordinate (Durbanville)
-const durbanvilleCoord: [number, number] = [18.6480, -33.8340];
+const durbanvilleCoord: [number, number] = [18.648, -33.834];
 const durbanvilleRes = HeritageService.checkHeritageStatus(durbanvilleCoord);
 assert(durbanvilleRes.status === 'clear', 'Durbanville coordinate is clear of HPOZ zones');
-assert(durbanvilleRes.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville coordinate resolves to canonical verdict OUTSIDE_MAPPED_EXTENT');
+assert(
+  durbanvilleRes.verdict === 'OUTSIDE_MAPPED_EXTENT',
+  'Durbanville coordinate resolves to canonical verdict OUTSIDE_MAPPED_EXTENT'
+);
 assert(durbanvilleRes.permitRequired === false, 'Clear coordinate requires no permit');
 assert(durbanvilleRes.advisoryReview === false, 'Clear coordinate requires no advisory review');
-assert(durbanvilleRes.distanceMeters > 10000, `Clear coordinate distance is >10km (got ${durbanvilleRes.distanceMeters}m)`);
-assert(durbanvilleRes.provenanceNote.includes('Outside mapped HPOZ does not mean heritage-clear'), 'Outside HPOZ note warns about Section 34');
+assert(
+  durbanvilleRes.distanceMeters > 10000,
+  `Clear coordinate distance is >10km (got ${durbanvilleRes.distanceMeters}m)`
+);
+assert(
+  durbanvilleRes.provenanceNote.includes('Outside mapped HPOZ does not mean heritage-clear'),
+  'Outside HPOZ note warns about Section 34'
+);
 
 // 1.6 Null Island [0,0] & Invalid Coordinate Guardrails
 const nullIslandRes = HeritageService.checkHeritageStatus([0, 0]);
-assert(nullIslandRes.status === 'unknown', 'Null Island [0, 0] evaluates to unknown without throwing');
-assert(nullIslandRes.verdict === 'UNKNOWN_COVERAGE', 'Null Island [0, 0] evaluates to canonical verdict UNKNOWN_COVERAGE');
+assert(
+  nullIslandRes.status === 'unknown',
+  'Null Island [0, 0] evaluates to unknown without throwing'
+);
+assert(
+  nullIslandRes.verdict === 'UNKNOWN_COVERAGE',
+  'Null Island [0, 0] evaluates to canonical verdict UNKNOWN_COVERAGE'
+);
 assert(nullIslandRes.permitRequired === false, 'Null Island requires no permit');
 assert(nullIslandRes.distanceMeters === -1, 'Null Island returns -1 distance');
 
 const nullInputRes = HeritageService.checkHeritageStatus(null);
 assert(nullInputRes.status === 'unknown', 'Null input evaluates to unknown without throwing');
-assert(nullInputRes.verdict === 'UNKNOWN_COVERAGE', 'Null input evaluates to canonical verdict UNKNOWN_COVERAGE');
+assert(
+  nullInputRes.verdict === 'UNKNOWN_COVERAGE',
+  'Null input evaluates to canonical verdict UNKNOWN_COVERAGE'
+);
 
-const objCoordRes = HeritageService.checkHeritageStatus({ lng: 18.4135, lat: -33.9210 });
+const objCoordRes = HeritageService.checkHeritageStatus({ lng: 18.4135, lat: -33.921 });
 assert(objCoordRes.status === 'inside', 'Object coordinates {lng, lat} evaluate correctly');
-assert(objCoordRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Object coordinates resolve to canonical verdict INSIDE_MAPPED_HPOZ');
+assert(
+  objCoordRes.verdict === 'INSIDE_MAPPED_HPOZ',
+  'Object coordinates resolve to canonical verdict INSIDE_MAPPED_HPOZ'
+);
 
 // 1.7 Boundary GeoJSON Integrity
 const hpozGeoJson = HeritageService.getHeritageBoundariesGeoJson();
 assert(hpozGeoJson.type === 'FeatureCollection', 'Exports valid GeoJSON FeatureCollection');
-assert(hpozGeoJson.features.length >= 5, `Contains at least 5 promulgated HPOZ features (got ${hpozGeoJson.features.length})`);
-assert(HeritageService.getAllHeritageZones().length === hpozGeoJson.features.length, 'getAllHeritageZones matches feature count');
+assert(
+  hpozGeoJson.features.length >= 5,
+  `Contains at least 5 promulgated HPOZ features (got ${hpozGeoJson.features.length})`
+);
+assert(
+  HeritageService.getAllHeritageZones().length === hpozGeoJson.features.length,
+  'getAllHeritageZones matches feature count'
+);
 
 // 1.8 Section 34 NHRA Structure Age & Construction Year Evaluation (source: 'user-entered')
 console.log('--- Sub-suite 1.8: Section 34 NHRA Structure Age Evaluation ---');
 // Case A: User-entered construction year >= 60 years ago (e.g. 1952)
 const ageOldRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: 1952 });
 assert(ageOldRes.section34.yearBuilt === 1952, 'Section 34 records yearBuilt 1952');
-assert(ageOldRes.section34.isStructureAge60Plus === true, 'Structure built 1952 evaluates to isStructureAge60Plus: true');
-assert(ageOldRes.section34.source === 'user-entered', 'Structure age source is explicitly user-entered');
-assert(ageOldRes.section34.section34Triggered === true, 'Section 34 demolition permit is triggered');
-assert(ageOldRes.section34.advisoryNotice.includes('Heritage Western Cape (HWC)'), 'Section 34 notice references HWC permit requirement');
-assert(ageOldRes.isStructureAge60Plus === true, 'Top-level convenience property isStructureAge60Plus is true');
+assert(
+  ageOldRes.section34.isStructureAge60Plus === true,
+  'Structure built 1952 evaluates to isStructureAge60Plus: true'
+);
+assert(
+  ageOldRes.section34.source === 'user-entered',
+  'Structure age source is explicitly user-entered'
+);
+assert(
+  ageOldRes.section34.section34Triggered === true,
+  'Section 34 demolition permit is triggered'
+);
+assert(
+  ageOldRes.section34.advisoryNotice.includes('Heritage Western Cape (HWC)'),
+  'Section 34 notice references HWC permit requirement'
+);
+assert(
+  ageOldRes.isStructureAge60Plus === true,
+  'Top-level convenience property isStructureAge60Plus is true'
+);
 
 // Case B: User-entered construction year < 60 years ago (e.g. 1995)
 const ageYoungRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: 1995 });
 assert(ageYoungRes.section34.yearBuilt === 1995, 'Section 34 records yearBuilt 1995');
-assert(ageYoungRes.section34.isStructureAge60Plus === false, 'Structure built 1995 evaluates to isStructureAge60Plus: false');
+assert(
+  ageYoungRes.section34.isStructureAge60Plus === false,
+  'Structure built 1995 evaluates to isStructureAge60Plus: false'
+);
 assert(ageYoungRes.section34.source === 'user-entered', 'Structure age source is user-entered');
-assert(ageYoungRes.section34.section34Triggered === false, 'Section 34 demolition permit not triggered');
+assert(
+  ageYoungRes.section34.section34Triggered === false,
+  'Section 34 demolition permit not triggered'
+);
 
 // Case C: Explicit structureAgeYears input (e.g. 75 years)
-const ageYearsRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { structureAgeYears: 75 });
+const ageYearsRes = HeritageService.checkHeritageStatus(durbanvilleCoord, {
+  structureAgeYears: 75,
+});
 assert(ageYearsRes.section34.ageYears === 75, 'Section 34 records ageYears 75');
-assert(ageYearsRes.section34.isStructureAge60Plus === true, 'Age 75 evaluates to isStructureAge60Plus: true');
+assert(
+  ageYearsRes.section34.isStructureAge60Plus === true,
+  'Age 75 evaluates to isStructureAge60Plus: true'
+);
 assert(ageYearsRes.section34.source === 'user-entered', 'Structure age source is user-entered');
-assert(ageYearsRes.section34.section34Triggered === true, 'Section 34 permit triggered for 75 year structure');
+assert(
+  ageYearsRes.section34.section34Triggered === true,
+  'Section 34 permit triggered for 75 year structure'
+);
 
 // Case D: Unverified structure age (omitted construction year)
 const unverifiedAgeRes = HeritageService.checkHeritageStatus(durbanvilleCoord);
 assert(unverifiedAgeRes.section34.yearBuilt === null, 'Omitted yearBuilt evaluates to null');
 assert(unverifiedAgeRes.section34.ageYears === null, 'Omitted ageYears evaluates to null');
-assert(unverifiedAgeRes.section34.isStructureAge60Plus === null, 'Unverified structure age evaluates to null');
-assert(unverifiedAgeRes.section34.source === 'unverified', 'Omitted construction year has source: unverified');
-assert(unverifiedAgeRes.section34.section34Triggered === false, 'Unverified age does not trigger false-positive permit');
 assert(
-  unverifiedAgeRes.section34.advisoryNotice.includes('Cadastral registration date must not be substituted'),
+  unverifiedAgeRes.section34.isStructureAge60Plus === null,
+  'Unverified structure age evaluates to null'
+);
+assert(
+  unverifiedAgeRes.section34.source === 'unverified',
+  'Omitted construction year has source: unverified'
+);
+assert(
+  unverifiedAgeRes.section34.section34Triggered === false,
+  'Unverified age does not trigger false-positive permit'
+);
+assert(
+  unverifiedAgeRes.section34.advisoryNotice.includes(
+    'Cadastral registration date must not be substituted'
+  ),
   'Unverified age notice instructs that cadastre date must not be substituted for construction year'
 );
 
 // Case E: Invalid or uninitialized yearBuilt (0, negative, or future) evaluates to unverified
 const zeroYearRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: 0 });
-assert(zeroYearRes.section34.yearBuilt === null, 'Year built 0 is treated as unverified null, never 0 AD');
+assert(
+  zeroYearRes.section34.yearBuilt === null,
+  'Year built 0 is treated as unverified null, never 0 AD'
+);
 assert(zeroYearRes.section34.ageYears === null, 'Year built 0 evaluates to ageYears null');
-assert(zeroYearRes.section34.section34Triggered === false, 'Year built 0 does not trigger false positive 2000-year structure');
+assert(
+  zeroYearRes.section34.section34Triggered === false,
+  'Year built 0 does not trigger false positive 2000-year structure'
+);
 
 const negYearRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: -100 });
 assert(negYearRes.section34.yearBuilt === null, 'Negative year built evaluates to unverified null');
 
 // Case F: Exact 60-year statutory threshold boundary
 const curYear = new Date().getFullYear();
-const exact60Res = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: curYear - 60 });
+const exact60Res = HeritageService.checkHeritageStatus(durbanvilleCoord, {
+  yearBuilt: curYear - 60,
+});
 assert(exact60Res.section34.ageYears === 60, `Year ${curYear - 60} is exactly 60 years old`);
-assert(exact60Res.section34.isStructureAge60Plus === true, 'Structure exactly 60 years triggers isStructureAge60Plus: true');
-assert(exact60Res.section34.section34Triggered === true, 'Structure exactly 60 years triggers section34Triggered: true');
+assert(
+  exact60Res.section34.isStructureAge60Plus === true,
+  'Structure exactly 60 years triggers isStructureAge60Plus: true'
+);
+assert(
+  exact60Res.section34.section34Triggered === true,
+  'Structure exactly 60 years triggers section34Triggered: true'
+);
 
-const exact59Res = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: curYear - 59 });
+const exact59Res = HeritageService.checkHeritageStatus(durbanvilleCoord, {
+  yearBuilt: curYear - 59,
+});
 assert(exact59Res.section34.ageYears === 59, `Year ${curYear - 59} is exactly 59 years old`);
-assert(exact59Res.section34.isStructureAge60Plus === false, 'Structure 59 years evaluates to isStructureAge60Plus: false');
-assert(exact59Res.section34.section34Triggered === false, 'Structure 59 years does not trigger section34Triggered');
+assert(
+  exact59Res.section34.isStructureAge60Plus === false,
+  'Structure 59 years evaluates to isStructureAge60Plus: false'
+);
+assert(
+  exact59Res.section34.section34Triggered === false,
+  'Structure 59 years does not trigger section34Triggered'
+);
 
 // Case G: Plan Legal Wording Gate — outputs must remain review prompts, never determinations
 assert(
@@ -256,8 +370,8 @@ assert(
 // 1.9 HTTP API Route Handler Contract (handleHeritageRequest)
 console.log('--- Sub-suite 1.9: HTTP Route Handler Contract (handleHeritageRequest) ---');
 const testParcelsStore = [
-  { id: 'erf-bokaap-1', erfNumber: '1029', center: { lng: 18.4135, lat: -33.9210 } },
-  { id: 'erf-durbanville-1', erfNumber: '5001', center: { lng: 18.6480, lat: -33.8340 } },
+  { id: 'erf-bokaap-1', erfNumber: '1029', center: { lng: 18.4135, lat: -33.921 } },
+  { id: 'erf-durbanville-1', erfNumber: '5001', center: { lng: 18.648, lat: -33.834 } },
 ];
 let testRouteStatus = 200;
 let testRoutePayload: any = null;
@@ -273,13 +387,11 @@ const mockRouteRes = {
 };
 
 // Case 1.9.A: Missing token with auth verifier -> 401 UNAUTHENTICATED
-await handleHeritageRequest(
-  { params: { parcelId: 'erf-bokaap-1' }, headers: {} },
-  mockRouteRes,
-  {
-    verifyToken: async () => { throw new Error('Unauthenticated'); },
-  }
-);
+await handleHeritageRequest({ params: { parcelId: 'erf-bokaap-1' }, headers: {} }, mockRouteRes, {
+  verifyToken: async () => {
+    throw new Error('Unauthenticated');
+  },
+});
 assert(testRouteStatus === 401, 'Unauthenticated request returns HTTP 401');
 assert(testRoutePayload?.code === 'UNAUTHENTICATED', 'Error code is UNAUTHENTICATED');
 
@@ -309,9 +421,18 @@ await handleHeritageRequest(
 );
 assert(testRouteStatus === 200, 'Authenticated request with parcel lookup returns HTTP 200');
 assert(testRoutePayload?.success === true, 'Response indicates success: true');
-assert(testRoutePayload?.data?.verdict === 'INSIDE_MAPPED_HPOZ', 'Resolved parcel returns canonical verdict INSIDE_MAPPED_HPOZ');
-assert(testRoutePayload?.data?.section34?.source === 'user-entered', 'Section 34 source is user-entered');
-assert(testRoutePayload?.data?.section34?.section34Triggered === true, 'Section 34 triggered for year 1948');
+assert(
+  testRoutePayload?.data?.verdict === 'INSIDE_MAPPED_HPOZ',
+  'Resolved parcel returns canonical verdict INSIDE_MAPPED_HPOZ'
+);
+assert(
+  testRoutePayload?.data?.section34?.source === 'user-entered',
+  'Section 34 source is user-entered'
+);
+assert(
+  testRoutePayload?.data?.section34?.section34Triggered === true,
+  'Section 34 triggered for year 1948'
+);
 
 // Case 1.9.D: Authenticated request with explicit coordinates and young structure -> 200 OK + OUTSIDE_MAPPED_EXTENT
 await handleHeritageRequest(
@@ -325,8 +446,14 @@ await handleHeritageRequest(
   }
 );
 assert(testRouteStatus === 200, 'Explicit coordinates return HTTP 200');
-assert(testRoutePayload?.data?.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville coords return canonical verdict OUTSIDE_MAPPED_EXTENT');
-assert(testRoutePayload?.data?.section34?.isStructureAge60Plus === false, 'Structure built 2010 evaluates to isStructureAge60Plus: false');
+assert(
+  testRoutePayload?.data?.verdict === 'OUTSIDE_MAPPED_EXTENT',
+  'Durbanville coords return canonical verdict OUTSIDE_MAPPED_EXTENT'
+);
+assert(
+  testRoutePayload?.data?.section34?.isStructureAge60Plus === false,
+  'Structure built 2010 evaluates to isStructureAge60Plus: false'
+);
 
 // Case 1.9.E: Request with missing token and NO verifyToken (fail-closed) -> 401 UNAUTHENTICATED
 await handleHeritageRequest(
@@ -345,7 +472,10 @@ await handleHeritageRequest(
   mockRouteRes
 );
 assert(testRouteStatus === 401, 'Request with unverified bearer token fails closed with HTTP 401');
-assert(testRoutePayload?.code === 'UNAUTHENTICATED', 'Unverified token returns code UNAUTHENTICATED');
+assert(
+  testRoutePayload?.code === 'UNAUTHENTICATED',
+  'Unverified token returns code UNAUTHENTICATED'
+);
 
 // Case 1.9.G: Request with pre-authenticated middleware identity -> 200 OK
 await handleHeritageRequest(
@@ -373,13 +503,15 @@ assert(testRouteStatus === 404, 'Unknown parcelId returns HTTP 404');
 assert(testRoutePayload?.code === 'PARCEL_NOT_FOUND', 'Returns PARCEL_NOT_FOUND code');
 
 // 1.10 PlanningScreeningService Consolidation & MapLayer Reachability
-console.log('--- Sub-suite 1.10: PlanningScreeningService Consolidation & MapLayer Reachability ---');
+console.log(
+  '--- Sub-suite 1.10: PlanningScreeningService Consolidation & MapLayer Reachability ---'
+);
 // Case 1.10.A: PlanningScreeningService delegates to HeritageService for Bo-Kaap parcel
 const boKaapScreening = PlanningScreeningService.evaluateProposal(
   {
     id: 'wcgp-bokaap',
     erfNumber: '1029',
-    center: { lng: 18.4135, lat: -33.9210 },
+    center: { lng: 18.4135, lat: -33.921 },
     zoning: 'SR1',
     areaSqm: 500,
   } as any,
@@ -389,8 +521,13 @@ const boKaapScreening = PlanningScreeningService.evaluateProposal(
     estimatedUnits: 2,
   }
 );
-const boKaapHeritageRule = boKaapScreening.ruleEvaluations.find((r) => r.ruleId === 'NHRA-HERITAGE-04');
-assert(boKaapHeritageRule?.status === 'review_required', 'Bo-Kaap parcel flags review_required on NHRA-HERITAGE-04');
+const boKaapHeritageRule = boKaapScreening.ruleEvaluations.find(
+  (r) => r.ruleId === 'NHRA-HERITAGE-04'
+);
+assert(
+  boKaapHeritageRule?.status === 'review_required',
+  'Bo-Kaap parcel flags review_required on NHRA-HERITAGE-04'
+);
 assert(
   boKaapHeritageRule?.proposedValue?.includes('Bo-Kaap') === true,
   'Bo-Kaap parcel names Bo-Kaap overlay in rule evaluation'
@@ -401,7 +538,7 @@ const clearScreening = PlanningScreeningService.evaluateProposal(
   {
     id: 'wcgp-durbanville',
     erfNumber: '5001',
-    center: { lng: 18.6480, lat: -33.8340 },
+    center: { lng: 18.648, lat: -33.834 },
     zoning: 'SR1',
     areaSqm: 800,
   } as any,
@@ -411,7 +548,9 @@ const clearScreening = PlanningScreeningService.evaluateProposal(
     estimatedUnits: 2,
   }
 );
-const clearHeritageRule = clearScreening.ruleEvaluations.find((r) => r.ruleId === 'NHRA-HERITAGE-04');
+const clearHeritageRule = clearScreening.ruleEvaluations.find(
+  (r) => r.ruleId === 'NHRA-HERITAGE-04'
+);
 assert(clearHeritageRule?.status === 'clear', 'Durbanville parcel has status clear for overlay');
 assert(
   clearHeritageRule?.message.includes('Outside mapped overlay does not imply heritage-clear'),
@@ -420,10 +559,19 @@ assert(
 
 // Case 1.10.C: MapLayer canonical ID reachability (Defect C.1)
 const canonicalHeritageLayer = getLayer('heritage_protection');
-assert(canonicalHeritageLayer !== undefined, 'Canonical layer heritage_protection resolves in MapLayerRegistry');
-assert(canonicalHeritageLayer?.id === 'heritage_protection', 'Resolved layer has canonical id heritage_protection');
+assert(
+  canonicalHeritageLayer !== undefined,
+  'Canonical layer heritage_protection resolves in MapLayerRegistry'
+);
+assert(
+  canonicalHeritageLayer?.id === 'heritage_protection',
+  'Resolved layer has canonical id heritage_protection'
+);
 const aliasHeritageLayer = getLayer('heritage_protection_overlay');
-assert(aliasHeritageLayer?.id === 'heritage_protection', 'Alias heritage_protection_overlay resolves to canonical layer');
+assert(
+  aliasHeritageLayer?.id === 'heritage_protection',
+  'Alias heritage_protection_overlay resolves to canonical layer'
+);
 
 // ============================================================================
 // SECTION 2: DMS 2015 DEVELOPMENT RIGHTS SERVICE (DevelopmentRightsService)
@@ -445,19 +593,43 @@ assert(sr1Standard.maxCoverageSqm === 375, '750m² erf evaluates to 375m² max c
 assert(sr1Standard.maxGfaSqm === 750, '750m² erf evaluates to 750m² statutory GFA');
 assert(sr1Standard.commercialBulk === null, 'SR1 has no commercial bulk rights');
 assert(sr1Standard.secondaryDwelling !== null, 'SR1 provides secondary dwelling feasibility');
-assert(sr1Standard.secondaryDwelling?.permitted === true, 'Secondary dwelling is permitted for SR1');
-assert(sr1Standard.secondaryDwelling?.status === 'primary_right', 'Secondary dwelling is a primary right under MPBL §35');
-assert(sr1Standard.secondaryDwelling?.maxFootprintSqm === 120, 'Second dwelling footprint capped at 120m²');
-assert(sr1Standard.secondaryDwelling?.maxHeightWallPlateM === 6.0, 'Second dwelling max wall plate height is 6.0m');
-assert(sr1Standard.secondaryDwelling?.maxHeightRoofM === 8.0, 'Second dwelling max roof height is 8.0m');
-assert(sr1Standard.secondaryDwelling?.parkingBaysRequired === 1, 'Standard zone requires 1 additional parking bay');
+assert(
+  sr1Standard.secondaryDwelling?.permitted === true,
+  'Secondary dwelling is permitted for SR1'
+);
+assert(
+  sr1Standard.secondaryDwelling?.status === 'primary_right',
+  'Secondary dwelling is a primary right under MPBL §35'
+);
+assert(
+  sr1Standard.secondaryDwelling?.maxFootprintSqm === 120,
+  'Second dwelling footprint capped at 120m²'
+);
+assert(
+  sr1Standard.secondaryDwelling?.maxHeightWallPlateM === 6.0,
+  'Second dwelling max wall plate height is 6.0m'
+);
+assert(
+  sr1Standard.secondaryDwelling?.maxHeightRoofM === 8.0,
+  'Second dwelling max roof height is 8.0m'
+);
+assert(
+  sr1Standard.secondaryDwelling?.parkingBaysRequired === 1,
+  'Standard zone requires 1 additional parking bay'
+);
 assert(sr1Standard.parkingStandard.zone === 'Standard', 'Parking standard zone is Standard');
 assert(sr1Standard.parkingStandard.mainDwellingBays === 1, 'Main dwelling requires 1 parking bay');
-assert(sr1Standard.parkingStandard.secondaryDwellingBays === 1, 'Secondary dwelling requires 1 parking bay');
+assert(
+  sr1Standard.parkingStandard.secondaryDwellingBays === 1,
+  'Secondary dwelling requires 1 parking bay'
+);
 assert(sr1Standard.parkingStandard.totalBaysRequired === 2, 'Total parking required is 2 bays');
 assert(sr1Standard.setbacks.streetSetbackM === 3.5, '750m² erf street setback is 3.5m');
 assert(sr1Standard.setbacks.commonSetbackM === 1.5, '750m² erf common boundary setback is 1.5m');
-assert(sr1Standard.secondaryDwelling?.conditions.length === 4, 'Secondary dwelling has 4 standard conditions');
+assert(
+  sr1Standard.secondaryDwelling?.conditions.length === 4,
+  'Secondary dwelling has 4 standard conditions'
+);
 
 // 2.2 SR1 with 300m² Erf (Small Erf Setbacks & Coverage)
 const sr1Small = DevelopmentRightsService.evaluateDevelopmentRights({
@@ -480,9 +652,15 @@ const sr1Pt2 = DevelopmentRightsService.evaluateDevelopmentRights({
 });
 
 assert(sr1Pt2.parkingStandard.zone === 'PT2', 'Parking standard zone is PT2');
-assert(sr1Pt2.secondaryDwelling?.parkingBaysRequired === 0, 'PT2 zone requires 0 secondary dwelling bays');
+assert(
+  sr1Pt2.secondaryDwelling?.parkingBaysRequired === 0,
+  'PT2 zone requires 0 secondary dwelling bays'
+);
 assert(sr1Pt2.parkingStandard.mainDwellingBays === 0, 'PT2 zone requires 0 main dwelling bays');
-assert(sr1Pt2.parkingStandard.secondaryDwellingBays === 0, 'PT2 zone requires 0 secondary dwelling bays');
+assert(
+  sr1Pt2.parkingStandard.secondaryDwellingBays === 0,
+  'PT2 zone requires 0 secondary dwelling bays'
+);
 assert(sr1Pt2.parkingStandard.totalBaysRequired === 0, 'PT2 zone total parking required is 0 bays');
 
 // 2.4 SR1 in PT1 Parking Zone
@@ -493,23 +671,35 @@ const sr1Pt1 = DevelopmentRightsService.evaluateDevelopmentRights({
 });
 
 assert(sr1Pt1.parkingStandard.zone === 'PT1', 'Parking standard zone is PT1');
-assert(sr1Pt1.secondaryDwelling?.parkingBaysRequired === 1, 'PT1 zone requires 1 secondary dwelling bay');
+assert(
+  sr1Pt1.secondaryDwelling?.parkingBaysRequired === 1,
+  'PT1 zone requires 1 secondary dwelling bay'
+);
 assert(sr1Pt1.parkingStandard.totalBaysRequired === 2, 'PT1 total parking required is 2 bays');
 
 // 2.5 Coverage and Setback Tiers Across Erf Extents
-const sr1Tiny = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'SR1', erfAreaSqm: 150 });
+const sr1Tiny = DevelopmentRightsService.evaluateDevelopmentRights({
+  zoningCode: 'SR1',
+  erfAreaSqm: 150,
+});
 assert(sr1Tiny.coveragePct === 80, '<200m² erf gets 80% coverage');
 assert(sr1Tiny.maxCoverageSqm === 120, '150m² erf gets 120m² coverage');
 assert(sr1Tiny.setbacks.streetSetbackM === 1.0, '<200m² erf street setback is 1.0m');
 assert(sr1Tiny.setbacks.commonSetbackM === 0.0, '<200m² erf common setback is 0.0m');
 
-const sr1Mid = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'SR1', erfAreaSqm: 450 });
+const sr1Mid = DevelopmentRightsService.evaluateDevelopmentRights({
+  zoningCode: 'SR1',
+  erfAreaSqm: 450,
+});
 assert(sr1Mid.coveragePct === 60, '350-500m² erf gets 60% coverage');
 assert(sr1Mid.maxCoverageSqm === 270, '450m² erf gets 270m² coverage');
 assert(sr1Mid.setbacks.streetSetbackM === 3.5, '450m² erf street setback is 3.5m');
 assert(sr1Mid.setbacks.commonSetbackM === 1.5, '450m² erf common setback is 1.5m');
 
-const sr1Large = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'SR1', erfAreaSqm: 1200 });
+const sr1Large = DevelopmentRightsService.evaluateDevelopmentRights({
+  zoningCode: 'SR1',
+  erfAreaSqm: 1200,
+});
 assert(sr1Large.coveragePct === 40, '>1000m² erf gets 40% coverage');
 assert(sr1Large.maxCoverageSqm === 480, '1200m² erf gets 480m² coverage');
 assert(sr1Large.setbacks.streetSetbackM === 4.5, '>1000m² erf street setback is 4.5m');
@@ -546,7 +736,10 @@ assert(gb5Result.zoningCode === 'GB5', 'GB5 zoning code recognized');
 assert(gb5Result.zoningCategory === 'Commercial', 'GB5 categorized as Commercial');
 assert(gb5Result.commercialBulk !== null, 'GB5 returns commercialBulk rights');
 assert(gb5Result.commercialBulk?.floorFactor === 4.0, 'GB5 floor factor is 4.0');
-assert(gb5Result.commercialBulk?.maxPermissibleGfaSqm === 4000, 'GB5 on 1000m² erf permits 4000m² GFA');
+assert(
+  gb5Result.commercialBulk?.maxPermissibleGfaSqm === 4000,
+  'GB5 on 1000m² erf permits 4000m² GFA'
+);
 assert(gb5Result.maxGfaSqm === 4000, 'GB5 maxGfaSqm is 4000m²');
 assert(gb5Result.coveragePct === 100, 'GB5 coverage ceiling is 100%');
 assert(gb5Result.maxCoverageSqm === 1000, 'GB5 on 1000m² erf permits 1000m² footprint');
@@ -568,53 +761,95 @@ assert(mu2Result.zoningCode === 'MU2', 'MU2 zoning code recognized');
 assert(mu2Result.zoningCategory === 'Mixed-Use', 'MU2 categorized as Mixed-Use');
 assert(mu2Result.commercialBulk !== null, 'MU2 returns commercialBulk rights');
 assert(mu2Result.commercialBulk?.floorFactor === 4.0, 'MU2 floor factor is 4.0');
-assert(mu2Result.commercialBulk?.maxPermissibleGfaSqm === 2000, 'MU2 on 500m² erf permits 2000m² GFA');
+assert(
+  mu2Result.commercialBulk?.maxPermissibleGfaSqm === 2000,
+  'MU2 on 500m² erf permits 2000m² GFA'
+);
 assert(mu2Result.maxGfaSqm === 2000, 'MU2 maxGfaSqm is 2000m²');
 assert(mu2Result.coveragePct === 100, 'MU2 coverage is 100%');
 assert(mu2Result.maxCoverageSqm === 500, 'MU2 max coverage on 500m² erf is 500m²');
 assert(mu2Result.secondaryDwelling === null, 'MU2 has no secondary dwelling rights');
 
 // 2.9 Other Commercial Nodes (GB1 and GB7)
-const gb1Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GB1', erfAreaSqm: 1000 });
+const gb1Result = DevelopmentRightsService.evaluateDevelopmentRights({
+  zoningCode: 'GB1',
+  erfAreaSqm: 1000,
+});
 assert(gb1Result.commercialBulk?.floorFactor === 1.5, 'GB1 floor factor is 1.5');
 assert(gb1Result.maxGfaSqm === 1500, 'GB1 on 1000m² permits 1500m² GFA');
 assert(gb1Result.commercialBulk?.maxHeightM === 15.0, 'GB1 height limit is 15.0m');
 
-const gb7Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GB7', erfAreaSqm: 1000 });
+const gb7Result = DevelopmentRightsService.evaluateDevelopmentRights({
+  zoningCode: 'GB7',
+  erfAreaSqm: 1000,
+});
 assert(gb7Result.commercialBulk?.floorFactor === 12.0, 'GB7 floor factor is 12.0');
 assert(gb7Result.maxGfaSqm === 12000, 'GB7 on 1000m² permits 12000m² GFA');
 assert(gb7Result.commercialBulk?.maxHeightM === 60.0, 'GB7 height limit is 60.0m');
 
 // 2.10 General Residential (GR2, GR4, GR5)
-const gr2Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GR2', erfAreaSqm: 1000 });
+const gr2Result = DevelopmentRightsService.evaluateDevelopmentRights({
+  zoningCode: 'GR2',
+  erfAreaSqm: 1000,
+});
 assert(gr2Result.zoningCategory === 'Residential', 'GR2 categorized as Residential');
 assert(gr2Result.maxGfaSqm === 1000, 'GR2 on 1000m² permits 1000m² GFA (floor factor 1.0)');
 assert(gr2Result.coveragePct === 60, 'GR2 coverage is 60%');
 assert(gr2Result.secondaryDwelling === null, 'GR2 secondaryDwelling is null');
 assert(gr2Result.commercialBulk === null, 'GR2 commercialBulk is null');
 
-const gr4Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GR4', erfAreaSqm: 1000 });
+const gr4Result = DevelopmentRightsService.evaluateDevelopmentRights({
+  zoningCode: 'GR4',
+  erfAreaSqm: 1000,
+});
 assert(gr4Result.maxGfaSqm === 1500, 'GR4 on 1000m² permits 1500m² GFA (floor factor 1.5)');
 assert(gr4Result.coveragePct === 50, 'GR4 coverage is 50%');
 
-const gr5Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GR5', erfAreaSqm: 1000 });
+const gr5Result = DevelopmentRightsService.evaluateDevelopmentRights({
+  zoningCode: 'GR5',
+  erfAreaSqm: 1000,
+});
 assert(gr5Result.maxGfaSqm === 2500, 'GR5 on 1000m² permits 2500m² GFA (floor factor 2.5)');
 assert(gr5Result.coveragePct === 40, 'GR5 coverage is 40%');
 
 // 2.11 Zoning Normalization & Fuzzy Resolution
-assert(DevelopmentRightsService.normalizeZoningCode('Single Residential 1') === 'SR1', 'Normalizes Single Residential 1 to SR1');
-assert(DevelopmentRightsService.normalizeZoningCode('Single Residential 2') === 'SR2', 'Normalizes Single Residential 2 to SR2');
-assert(DevelopmentRightsService.normalizeZoningCode('General Business 5') === 'GB5', 'Normalizes General Business 5 to GB5');
-assert(DevelopmentRightsService.normalizeZoningCode('Mixed Use 2') === 'MU2', 'Normalizes Mixed Use 2 to MU2');
-assert(DevelopmentRightsService.normalizeZoningCode('Mixed-Use 3') === 'MU3', 'Normalizes Mixed-Use 3 to MU3');
-assert(DevelopmentRightsService.normalizeZoningCode('  sr1  ') === 'SR1', 'Normalizes lowercase with whitespace to SR1');
-assert(DevelopmentRightsService.normalizeZoningCode('') === 'SR1', 'Normalizes empty string to SR1 default');
+assert(
+  DevelopmentRightsService.normalizeZoningCode('Single Residential 1') === 'SR1',
+  'Normalizes Single Residential 1 to SR1'
+);
+assert(
+  DevelopmentRightsService.normalizeZoningCode('Single Residential 2') === 'SR2',
+  'Normalizes Single Residential 2 to SR2'
+);
+assert(
+  DevelopmentRightsService.normalizeZoningCode('General Business 5') === 'GB5',
+  'Normalizes General Business 5 to GB5'
+);
+assert(
+  DevelopmentRightsService.normalizeZoningCode('Mixed Use 2') === 'MU2',
+  'Normalizes Mixed Use 2 to MU2'
+);
+assert(
+  DevelopmentRightsService.normalizeZoningCode('Mixed-Use 3') === 'MU3',
+  'Normalizes Mixed-Use 3 to MU3'
+);
+assert(
+  DevelopmentRightsService.normalizeZoningCode('  sr1  ') === 'SR1',
+  'Normalizes lowercase with whitespace to SR1'
+);
+assert(
+  DevelopmentRightsService.normalizeZoningCode('') === 'SR1',
+  'Normalizes empty string to SR1 default'
+);
 
 const descriptiveResult = DevelopmentRightsService.evaluateDevelopmentRights({
   zoningCode: 'General Business 5',
   erfAreaSqm: 1000,
 });
-assert(descriptiveResult.zoningCode === 'GB5', 'evaluateDevelopmentRights resolves descriptive GB5 code');
+assert(
+  descriptiveResult.zoningCode === 'GB5',
+  'evaluateDevelopmentRights resolves descriptive GB5 code'
+);
 assert(descriptiveResult.maxGfaSqm === 4000, 'Descriptive GB5 calculates 4000m² GFA');
 
 // 2.12 Edge Cases: Safe Handling of 0, Negative, and NaN Areas
@@ -625,7 +860,10 @@ const zeroAreaResult = DevelopmentRightsService.evaluateDevelopmentRights({
 assert(zeroAreaResult.erfAreaSqm === 0, 'Zero area records as 0m²');
 assert(zeroAreaResult.maxCoverageSqm === 0, 'Zero area yields 0m² coverage');
 assert(zeroAreaResult.maxGfaSqm === 0, 'Zero area yields 0m² GFA');
-assert(zeroAreaResult.secondaryDwelling !== null, 'Zero area still returns structural feasibility without throwing');
+assert(
+  zeroAreaResult.secondaryDwelling !== null,
+  'Zero area still returns structural feasibility without throwing'
+);
 
 const negativeAreaResult = DevelopmentRightsService.evaluateDevelopmentRights({
   zoningCode: 'SR1',
@@ -645,7 +883,10 @@ const zeroCommercialResult = DevelopmentRightsService.evaluateDevelopmentRights(
   zoningCode: 'GB5',
   erfAreaSqm: 0,
 });
-assert(zeroCommercialResult.commercialBulk?.maxPermissibleGfaSqm === 0, 'Zero commercial area yields 0m² GFA');
+assert(
+  zeroCommercialResult.commercialBulk?.maxPermissibleGfaSqm === 0,
+  'Zero commercial area yields 0m² GFA'
+);
 assert(zeroCommercialResult.maxCoverageSqm === 0, 'Zero commercial area yields 0m² coverage');
 
 // ============================================================================
@@ -655,8 +896,8 @@ console.log('\n--- SECTION 3: Statutory Setback & Buildable Footprint Generator 
 
 // 3.1 Normal 750m² parcel polygon (SR1)
 // ~25m (E-W) by 30m (N-S) rectangular erf in Cape Town
-const lng = 18.4720;
-const lat = -34.0540;
+const lng = 18.472;
+const lat = -34.054;
 const dLat30 = 30 / 111000;
 const dLng25 = 25 / (111000 * Math.cos((lat * Math.PI) / 180));
 const normalParcel750: GeoJSON.Polygon = {
@@ -678,8 +919,14 @@ const footprint750 = ZoningEnvelopeMassingService.calculateBuildableFootprint(
   750
 );
 
-assert(footprint750.buildablePolygon !== null, 'Normal 750m² parcel produces non-null buildable polygon');
-assert(footprint750.buildablePolygon?.type === 'Polygon', 'Buildable envelope is a GeoJSON Polygon');
+assert(
+  footprint750.buildablePolygon !== null,
+  'Normal 750m² parcel produces non-null buildable polygon'
+);
+assert(
+  footprint750.buildablePolygon?.type === 'Polygon',
+  'Buildable envelope is a GeoJSON Polygon'
+);
 assert(
   footprint750.buildableAreaSqm > 0 && footprint750.buildableAreaSqm < 750,
   `Buildable area is strictly between 0 and 750m² (got ${footprint750.buildableAreaSqm}m²)`
@@ -720,12 +967,18 @@ const smallFootprint = ZoningEnvelopeMassingService.calculateBuildableFootprint(
   80
 );
 
-assert(smallFootprint.isConstrained === true, 'Small 80m² constrained parcel evaluates to isConstrained: true');
+assert(
+  smallFootprint.isConstrained === true,
+  'Small 80m² constrained parcel evaluates to isConstrained: true'
+);
 assert(
   smallFootprint.buildablePolygon === null || smallFootprint.buildableAreaSqm === 0,
   'Collapsed narrow parcel gracefully produces null polygon or 0m² buildable area without throwing'
 );
-assert(smallFootprint.sterilizedAreaSqm === 80, 'Sterilized area reflects entire 80m² extent on collapse');
+assert(
+  smallFootprint.sterilizedAreaSqm === 80,
+  'Sterilized area reflects entire 80m² extent on collapse'
+);
 assert(smallFootprint.sterilizedPct === 100, 'Sterilized percentage is 100% on collapse');
 
 // 3.3 Null-Island [0,0] & Invalid Coordinates Safe Rejection
@@ -747,16 +1000,28 @@ const nullIslandFootprint = ZoningEnvelopeMassingService.calculateBuildableFootp
   'SR1',
   500
 );
-assert(nullIslandFootprint.buildablePolygon === null, 'Null Island coordinates safely return null buildablePolygon');
-assert(nullIslandFootprint.isConstrained === true, 'Null Island coordinates return isConstrained: true');
-assert(nullIslandFootprint.buildableAreaSqm === 0, 'Null Island coordinates return 0 buildableAreaSqm');
+assert(
+  nullIslandFootprint.buildablePolygon === null,
+  'Null Island coordinates safely return null buildablePolygon'
+);
+assert(
+  nullIslandFootprint.isConstrained === true,
+  'Null Island coordinates return isConstrained: true'
+);
+assert(
+  nullIslandFootprint.buildableAreaSqm === 0,
+  'Null Island coordinates return 0 buildableAreaSqm'
+);
 
 const nullGeometryFootprint = ZoningEnvelopeMassingService.calculateBuildableFootprint(
   null,
   'SR1',
   500
 );
-assert(nullGeometryFootprint.buildablePolygon === null, 'Null geometry safely returns null buildablePolygon');
+assert(
+  nullGeometryFootprint.buildablePolygon === null,
+  'Null geometry safely returns null buildablePolygon'
+);
 assert(nullGeometryFootprint.isConstrained === true, 'Null geometry returns isConstrained: true');
 assert(nullGeometryFootprint.buildableAreaSqm === 0, 'Null geometry returns 0 buildableAreaSqm');
 
@@ -765,14 +1030,26 @@ const undefinedGeometryFootprint = ZoningEnvelopeMassingService.calculateBuildab
   'SR1',
   500
 );
-assert(undefinedGeometryFootprint.buildablePolygon === null, 'Undefined geometry safely returns null buildablePolygon');
-assert(undefinedGeometryFootprint.isConstrained === true, 'Undefined geometry returns isConstrained: true');
+assert(
+  undefinedGeometryFootprint.buildablePolygon === null,
+  'Undefined geometry safely returns null buildablePolygon'
+);
+assert(
+  undefinedGeometryFootprint.isConstrained === true,
+  'Undefined geometry returns isConstrained: true'
+);
 
 // 3.4 Map Layer Registry Registration (buildable_envelope)
 const buildableLayer = getLayer('buildable_envelope');
-assert(buildableLayer !== undefined, 'Layer buildable_envelope is registered in MAP_LAYER_REGISTRY');
+assert(
+  buildableLayer !== undefined,
+  'Layer buildable_envelope is registered in MAP_LAYER_REGISTRY'
+);
 assert(buildableLayer?.id === 'buildable_envelope', 'Layer id matches buildable_envelope');
-assert(buildableLayer?.name === 'Buildable Setback Envelope', 'Layer name matches Buildable Setback Envelope');
+assert(
+  buildableLayer?.name === 'Buildable Setback Envelope',
+  'Layer name matches Buildable Setback Envelope'
+);
 assert(buildableLayer?.category === 'zoning', 'Layer category is zoning');
 assert(buildableLayer?.sourceType === 'vector', 'Layer sourceType is vector');
 assert(buildableLayer?.geometryType === 'Polygon', 'Layer geometryType is Polygon');
@@ -799,134 +1076,210 @@ assert(
 console.log('\n--- SECTION 4: Planning Tab & Dossier Model Integration ---');
 
 // 4.1 Bo-Kaap Residential Heritage & Planning Dossier
-const boKaapSection = buildPlanningSection(
-  { zoning: 'SR1', area: 500 },
-  [18.4135, -33.9215]
-);
+const boKaapSection = buildPlanningSection({ zoning: 'SR1', area: 500 }, [18.4135, -33.9215]);
 assert(boKaapSection.coordValid === true, 'Bo-Kaap parcel coordinates are valid');
 assert(boKaapSection.heritage !== null, 'Bo-Kaap returns non-null heritage result');
 assert(boKaapSection.heritage?.status === 'inside', 'Bo-Kaap parcel is inside HPOZ');
-assert(boKaapSection.heritage?.zoneId === 'hpoz-cct-bokaap', 'Bo-Kaap zoneId matches hpoz-cct-bokaap');
+assert(
+  boKaapSection.heritage?.zoneId === 'hpoz-cct-bokaap',
+  'Bo-Kaap zoneId matches hpoz-cct-bokaap'
+);
 assert(boKaapSection.heritage?.grade === 'Grade 1', 'Bo-Kaap grading is Grade 1');
-assert(boKaapSection.heritage?.protectionTier === 'National', 'Bo-Kaap protection tier is National');
+assert(
+  boKaapSection.heritage?.protectionTier === 'National',
+  'Bo-Kaap protection tier is National'
+);
 assert(boKaapSection.heritage?.permitRequired === true, 'Bo-Kaap requires NHRA §34 permit');
 assert(boKaapSection.developmentRights !== null, 'Bo-Kaap returns non-null development rights');
 assert(boKaapSection.developmentRights?.zoningCode === 'SR1', 'Bo-Kaap zoning code is SR1');
-assert(boKaapSection.developmentRights?.zoningCategory === 'Residential', 'Bo-Kaap is categorized as Residential');
-assert(boKaapSection.developmentRights?.secondaryDwelling?.permitted === true, 'Bo-Kaap permits secondary dwelling as primary right');
-assert(boKaapSection.developmentRights?.secondaryDwelling?.maxFootprintSqm === 120, 'Bo-Kaap second dwelling capped at 120m²');
-assert(boKaapSection.provenanceNote?.includes('DMS 2015') === true, 'Provenance note includes DMS 2015 reference');
+assert(
+  boKaapSection.developmentRights?.zoningCategory === 'Residential',
+  'Bo-Kaap is categorized as Residential'
+);
+assert(
+  boKaapSection.developmentRights?.secondaryDwelling?.permitted === true,
+  'Bo-Kaap permits secondary dwelling as primary right'
+);
+assert(
+  boKaapSection.developmentRights?.secondaryDwelling?.maxFootprintSqm === 120,
+  'Bo-Kaap second dwelling capped at 120m²'
+);
+assert(
+  boKaapSection.provenanceNote?.includes('DMS 2015') === true,
+  'Provenance note includes DMS 2015 reference'
+);
 
 // 4.2 Retreat Residential Heritage & Planning Dossier
-const retreatSection = buildPlanningSection(
-  { zoning: 'SR1', SHAPE_Area: 650 },
-  [18.4720, -34.0540]
-);
+const retreatSection = buildPlanningSection({ zoning: 'SR1', SHAPE_Area: 650 }, [18.472, -34.054]);
 assert(retreatSection.coordValid === true, 'Retreat parcel coordinates are valid');
 assert(retreatSection.heritage?.status === 'inside', 'Retreat parcel is inside HPOZ');
-assert(retreatSection.heritage?.zoneId === 'hpoz-cct-retreat-station', 'Retreat zoneId matches hpoz-cct-retreat-station');
+assert(
+  retreatSection.heritage?.zoneId === 'hpoz-cct-retreat-station',
+  'Retreat zoneId matches hpoz-cct-retreat-station'
+);
 assert(retreatSection.heritage?.grade === 'Grade 3A', 'Retreat grading is Grade 3A');
-assert(retreatSection.developmentRights?.erfAreaSqm === 650, 'Retreat erf area extracted from SHAPE_Area as 650m²');
-assert(retreatSection.developmentRights?.secondaryDwelling?.permitted === true, 'Retreat secondary dwelling is permitted');
+assert(
+  retreatSection.developmentRights?.erfAreaSqm === 650,
+  'Retreat erf area extracted from SHAPE_Area as 650m²'
+);
+assert(
+  retreatSection.developmentRights?.secondaryDwelling?.permitted === true,
+  'Retreat secondary dwelling is permitted'
+);
 
 // 4.3 Central CBD Commercial Heritage & Bulk Rights
-const cbdSection = buildPlanningSection(
-  { zoning: 'GB5', areaSqm: 1000 },
-  [18.4220, -33.9230]
-);
+const cbdSection = buildPlanningSection({ zoning: 'GB5', areaSqm: 1000 }, [18.422, -33.923]);
 assert(cbdSection.coordValid === true, 'Central CBD parcel coordinates are valid');
-assert(cbdSection.heritage?.status === 'inside', 'Central CBD parcel is inside Cape Town Central HPOZ');
-assert(cbdSection.heritage?.zoneId === 'hpoz-cct-central-stgeorges', 'Central CBD zone matches central-stgeorges');
-assert(cbdSection.developmentRights?.zoningCategory === 'Commercial', 'CBD categorized as Commercial');
+assert(
+  cbdSection.heritage?.status === 'inside',
+  'Central CBD parcel is inside Cape Town Central HPOZ'
+);
+assert(
+  cbdSection.heritage?.zoneId === 'hpoz-cct-central-stgeorges',
+  'Central CBD zone matches central-stgeorges'
+);
+assert(
+  cbdSection.developmentRights?.zoningCategory === 'Commercial',
+  'CBD categorized as Commercial'
+);
 assert(cbdSection.developmentRights?.commercialBulk !== null, 'CBD returns commercial bulk rights');
-assert(cbdSection.developmentRights?.commercialBulk?.floorFactor === 4.0, 'CBD GB5 floor factor is 4.0');
-assert(cbdSection.developmentRights?.commercialBulk?.maxPermissibleGfaSqm === 4000, 'CBD GB5 on 1000m² permits 4000m² GFA');
-assert(cbdSection.developmentRights?.secondaryDwelling === null, 'CBD commercial parcel has no secondary dwelling rights');
+assert(
+  cbdSection.developmentRights?.commercialBulk?.floorFactor === 4.0,
+  'CBD GB5 floor factor is 4.0'
+);
+assert(
+  cbdSection.developmentRights?.commercialBulk?.maxPermissibleGfaSqm === 4000,
+  'CBD GB5 on 1000m² permits 4000m² GFA'
+);
+assert(
+  cbdSection.developmentRights?.secondaryDwelling === null,
+  'CBD commercial parcel has no secondary dwelling rights'
+);
 
 // 4.4 Clear Distant Property (Durbanville)
-const durbanvilleSection = buildPlanningSection(
-  { zoning: 'SR1', area: 800 },
-  [18.6480, -33.8340]
-);
+const durbanvilleSection = buildPlanningSection({ zoning: 'SR1', area: 800 }, [18.648, -33.834]);
 assert(durbanvilleSection.coordValid === true, 'Durbanville parcel coordinates are valid');
 assert(durbanvilleSection.heritage?.status === 'clear', 'Durbanville parcel is clear of HPOZ');
-assert(durbanvilleSection.heritage?.permitRequired === false, 'Durbanville requires no heritage permit');
-assert(durbanvilleSection.developmentRights?.secondaryDwelling?.permitted === true, 'Durbanville permits secondary dwelling');
+assert(
+  durbanvilleSection.heritage?.permitRequired === false,
+  'Durbanville requires no heritage permit'
+);
+assert(
+  durbanvilleSection.developmentRights?.secondaryDwelling?.permitted === true,
+  'Durbanville permits secondary dwelling'
+);
 
 // 4.5 Robust Degradation & Guardrails
-const nullIslandSection = buildPlanningSection(
-  { zoning: 'SR1', area: 500 },
-  [0, 0]
+const nullIslandSection = buildPlanningSection({ zoning: 'SR1', area: 500 }, [0, 0]);
+assert(
+  nullIslandSection.coordValid === false,
+  'Null Island [0,0] degrades cleanly to coordValid: false'
 );
-assert(nullIslandSection.coordValid === false, 'Null Island [0,0] degrades cleanly to coordValid: false');
 assert(nullIslandSection.heritage === null, 'Null Island returns null heritage');
 assert(nullIslandSection.developmentRights === null, 'Null Island returns null development rights');
 assert(nullIslandSection.provenanceNote === null, 'Null Island returns null provenance note');
 
-const outOfRangeSection = buildPlanningSection(
-  { zoning: 'SR1', area: 500 },
-  [-200, 100]
-);
+const outOfRangeSection = buildPlanningSection({ zoning: 'SR1', area: 500 }, [-200, 100]);
 assert(outOfRangeSection.coordValid === false, 'Out-of-range coordinates return coordValid: false');
 
-const nanCoordSection = buildPlanningSection(
-  { zoning: 'SR1', area: 500 },
-  [NaN, NaN]
-);
+const nanCoordSection = buildPlanningSection({ zoning: 'SR1', area: 500 }, [NaN, NaN]);
 assert(nanCoordSection.coordValid === false, 'NaN coordinates safely degrade to coordValid: false');
 
-const emptyPropsSection = buildPlanningSection(
-  null,
-  [18.4135, -33.9215]
+const emptyPropsSection = buildPlanningSection(null, [18.4135, -33.9215]);
+assert(
+  emptyPropsSection.coordValid === true,
+  'Null properties bag handles safely without throwing'
 );
-assert(emptyPropsSection.coordValid === true, 'Null properties bag handles safely without throwing');
-assert(emptyPropsSection.developmentRights !== null, 'Null properties bag defaults cleanly to SR1 500m²');
+assert(
+  emptyPropsSection.developmentRights !== null,
+  'Null properties bag defaults cleanly to SR1 500m²'
+);
 
 // 4.6 Section 34 NHRA Construction Year Integration via Dossier Model
 const boKaap1952 = buildPlanningSection(
   { zoning: 'SR1', area: 500, yearBuilt: 1952 },
   [18.4135, -33.9215]
 );
-assert(boKaap1952.heritage?.verdict === 'INSIDE_MAPPED_HPOZ', 'Bo-Kaap carries canonical verdict INSIDE_MAPPED_HPOZ in dossier');
-assert(boKaap1952.heritage?.section34.isStructureAge60Plus === true, 'Dossier 1952 structure evaluates isStructureAge60Plus: true');
-assert(boKaap1952.heritage?.section34.source === 'user-entered', 'Dossier structure age source is user-entered');
-assert(boKaap1952.heritage?.section34.section34Triggered === true, 'Dossier 1952 structure triggers section 34 review prompt');
-
-const durbanville1952 = buildPlanningSection(
-  { zoning: 'SR1', area: 800 },
-  [18.6480, -33.8340],
-  { yearBuilt: 1952 }
+assert(
+  boKaap1952.heritage?.verdict === 'INSIDE_MAPPED_HPOZ',
+  'Bo-Kaap carries canonical verdict INSIDE_MAPPED_HPOZ in dossier'
 );
-assert(durbanville1952.heritage?.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville carries canonical verdict OUTSIDE_MAPPED_EXTENT in dossier');
-assert(durbanville1952.heritage?.section34.section34Triggered === true, 'Outside HPOZ 1952 structure triggers Section 34 review prompt');
+assert(
+  boKaap1952.heritage?.section34.isStructureAge60Plus === true,
+  'Dossier 1952 structure evaluates isStructureAge60Plus: true'
+);
+assert(
+  boKaap1952.heritage?.section34.source === 'user-entered',
+  'Dossier structure age source is user-entered'
+);
+assert(
+  boKaap1952.heritage?.section34.section34Triggered === true,
+  'Dossier 1952 structure triggers section 34 review prompt'
+);
+
+const durbanville1952 = buildPlanningSection({ zoning: 'SR1', area: 800 }, [18.648, -33.834], {
+  yearBuilt: 1952,
+});
+assert(
+  durbanville1952.heritage?.verdict === 'OUTSIDE_MAPPED_EXTENT',
+  'Durbanville carries canonical verdict OUTSIDE_MAPPED_EXTENT in dossier'
+);
+assert(
+  durbanville1952.heritage?.section34.section34Triggered === true,
+  'Outside HPOZ 1952 structure triggers Section 34 review prompt'
+);
 
 const durbanville2018 = buildPlanningSection(
   { zoning: 'SR1', area: 800, yearBuilt: 2018 },
-  [18.6480, -33.8340]
+  [18.648, -33.834]
 );
-assert(durbanville2018.heritage?.section34.isStructureAge60Plus === false, 'Structure built 2018 isStructureAge60Plus: false');
-assert(durbanville2018.heritage?.section34.section34Triggered === false, 'Structure built 2018 section34Triggered: false');
+assert(
+  durbanville2018.heritage?.section34.isStructureAge60Plus === false,
+  'Structure built 2018 isStructureAge60Plus: false'
+);
+assert(
+  durbanville2018.heritage?.section34.section34Triggered === false,
+  'Structure built 2018 section34Triggered: false'
+);
 
-const durbanvilleUnverified = buildPlanningSection(
-  { zoning: 'SR1', area: 800 },
-  [18.6480, -33.8340]
+const durbanvilleUnverified = buildPlanningSection({ zoning: 'SR1', area: 800 }, [18.648, -33.834]);
+assert(
+  durbanvilleUnverified.heritage?.section34.source === 'unverified',
+  'Omitted yearBuilt evaluates to source: unverified'
 );
-assert(durbanvilleUnverified.heritage?.section34.source === 'unverified', 'Omitted yearBuilt evaluates to source: unverified');
-assert(durbanvilleUnverified.heritage?.section34.section34Triggered === false, 'Unverified age does not trigger false positive permit');
-assert(durbanvilleUnverified.heritage?.section34.advisoryNotice.includes('Cadastral registration date must not be substituted'), 'Unverified notice contains mandatory legal wording');
+assert(
+  durbanvilleUnverified.heritage?.section34.section34Triggered === false,
+  'Unverified age does not trigger false positive permit'
+);
+assert(
+  durbanvilleUnverified.heritage?.section34.advisoryNotice.includes(
+    'Cadastral registration date must not be substituted'
+  ),
+  'Unverified notice contains mandatory legal wording'
+);
 
 const durbanvilleString1952 = buildPlanningSection(
   { zoning: 'SR1', area: 800, yearBuilt: '1952' },
-  [18.6480, -33.8340]
+  [18.648, -33.834]
 );
-assert(durbanvilleString1952.heritage?.section34.yearBuilt === 1952, 'Numeric string yearBuilt "1952" parses to integer 1952');
-assert(durbanvilleString1952.heritage?.section34.section34Triggered === true, 'Numeric string yearBuilt "1952" triggers Section 34 permit prompt');
+assert(
+  durbanvilleString1952.heritage?.section34.yearBuilt === 1952,
+  'Numeric string yearBuilt "1952" parses to integer 1952'
+);
+assert(
+  durbanvilleString1952.heritage?.section34.section34Triggered === true,
+  'Numeric string yearBuilt "1952" triggers Section 34 permit prompt'
+);
 
 // 4.7 PropertyPlanningTab Alias Verification
 const { PropertyPlanningTab } = await import('../src/components/planning/PropertyPlanningTab.tsx');
 assert(typeof PropertyPlanningTab === 'function', 'PropertyPlanningTab is exported as a React FC');
-const { DevelopmentRightsCard } = await import('../src/components/planning/DevelopmentRightsCard.tsx');
-assert(typeof DevelopmentRightsCard === 'function', 'DevelopmentRightsCard is exported as a React FC');
+const { DevelopmentRightsCard } =
+  await import('../src/components/planning/DevelopmentRightsCard.tsx');
+assert(
+  typeof DevelopmentRightsCard === 'function',
+  'DevelopmentRightsCard is exported as a React FC'
+);
 
 // ============================================================================
 // SUMMARY REPORT

@@ -54,10 +54,7 @@ export function scrubServerText(input: string): string {
   // SA ID numbers
   result = result.replace(/\b\d{13}\b/g, '[REDACTED_ID]');
   // Emails
-  result = result.replace(
-    /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
-    '[REDACTED_EMAIL]'
-  );
+  result = result.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]');
   // Phone numbers
   result = result.replace(/(?:\+27|0)\d{9}/g, '[REDACTED_PHONE]');
   // Secrets and DB credentials
@@ -114,9 +111,7 @@ export function serverBeforeSendScrubber(
  * Initialize Sentry on the Node/Express server.
  */
 export function initServerSentry(): void {
-  const dsn =
-    process.env.SENTRY_DSN ||
-    process.env.VITE_SENTRY_DSN;
+  const dsn = process.env.SENTRY_DSN || process.env.VITE_SENTRY_DSN;
 
   if (!dsn) {
     console.warn('[ServerSentry] No DSN provided, server telemetry disabled');

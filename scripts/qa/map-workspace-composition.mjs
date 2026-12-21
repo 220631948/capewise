@@ -136,9 +136,13 @@ async function activateControl(page, spec, notes, effect = null) {
       notes.push(`${spec.label}: accessibility-click`);
       return true;
     } catch (err) {
-      notes.push(`${spec.label}: accessibility-click not actionable (${String(err).split('\n')[0].slice(0, 60)})`);
+      notes.push(
+        `${spec.label}: accessibility-click not actionable (${String(err).split('\n')[0].slice(0, 60)})`
+      );
       if (await effectSeen()) {
-        notes.push(`${spec.label}: effect already present after the timed-out click — not repeating it`);
+        notes.push(
+          `${spec.label}: effect already present after the timed-out click — not repeating it`
+        );
         return true;
       }
     }
@@ -158,10 +162,16 @@ async function activateControl(page, spec, notes, effect = null) {
           el.dispatchEvent(new Ctor(type, init));
         }
       });
-      notes.push((await effectSeen()) ? `${spec.label}: synthetic-press (effect visible)` : `${spec.label}: synthetic-press (no effect yet)`);
+      notes.push(
+        (await effectSeen())
+          ? `${spec.label}: synthetic-press (effect visible)`
+          : `${spec.label}: synthetic-press (no effect yet)`
+      );
       return true;
     } catch (err) {
-      notes.push(`${spec.label}: synthetic-press failed (${String(err).split('\n')[0].slice(0, 60)})`);
+      notes.push(
+        `${spec.label}: synthetic-press failed (${String(err).split('\n')[0].slice(0, 60)})`
+      );
     }
     let box = null;
     try {
@@ -181,7 +191,9 @@ async function activateControl(page, spec, notes, effect = null) {
         notes.push(`${spec.label}: coordinate-click@${cx},${cy}`);
         return true;
       } catch (err) {
-        notes.push(`${spec.label}: coordinate-click failed (${String(err).split('\n')[0].slice(0, 60)})`);
+        notes.push(
+          `${spec.label}: coordinate-click failed (${String(err).split('\n')[0].slice(0, 60)})`
+        );
       }
     }
   }
@@ -207,16 +219,29 @@ function readMarkers(page, markers) {
       else if (m.sel) els = [...document.querySelectorAll(m.sel)];
       else if (m.pressed)
         els = [...document.querySelectorAll('button,[role="button"]')].filter(
-          (el) => el.getAttribute('aria-pressed') === 'true' && acc(el).includes(m.pressed.toLowerCase())
+          (el) =>
+            el.getAttribute('aria-pressed') === 'true' && acc(el).includes(m.pressed.toLowerCase())
         );
       else throw new Error(`state marker needs overlay, sel or pressed: ${JSON.stringify(m)}`);
       for (const el of els) {
         const cs = getComputedStyle(el);
         const r = el.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2 || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+        if (
+          r.width < 2 ||
+          r.height < 2 ||
+          cs.display === 'none' ||
+          cs.visibility === 'hidden' ||
+          Number(cs.opacity) === 0
+        )
+          continue;
         if (m.areaMin && r.width * r.height < m.areaMin) continue;
         if (m.text && !new RegExp(m.text, 'i').test(el.innerText || el.textContent || '')) continue;
-        return { marker: m.overlay || m.pressed || m.sel, w: Math.round(r.width), h: Math.round(r.height), area: Math.round(r.width * r.height) };
+        return {
+          marker: m.overlay || m.pressed || m.sel,
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          area: Math.round(r.width * r.height),
+        };
       }
     }
     return null;
@@ -258,17 +283,33 @@ const evidenceText = (res) =>
     ? res.matched.map((m) => `${m.marker}=${m.w}x${m.h} (${m.area}px2)`).join(' + ')
     : `missing marker: ${res.missing}`;
 
-const DRAWER_MARKER = [{ sel: '[data-panel-id="detail-drawer"]', areaMin: 20000, text: 'ERF|Property Intelligence|Overview' }];
+const DRAWER_MARKER = [
+  {
+    sel: '[data-panel-id="detail-drawer"]',
+    areaMin: 20000,
+    text: 'ERF|Property Intelligence|Overview',
+  },
+];
 const OMNI_MARKER = [{ overlay: 'omni-search', areaMin: 400 }];
-const SPATIAL_QUERY_MARKER = [{ sel: 'input[placeholder^="e.g. Show me commercial properties"]', areaMin: 100 }];
+const SPATIAL_QUERY_MARKER = [
+  { sel: 'input[placeholder^="e.g. Show me commercial properties"]', areaMin: 100 },
+];
 const BUFFER_MARKER = [{ overlay: 'buffer-panel', areaMin: 400 }, { pressed: 'buffer' }];
-const DRAW_MARKER = [{ overlay: 'draw-toolbar', areaMin: 400 }, { sel: '[aria-label="ArcGIS Pro Geoprocessing & Spatial Analysis"]' }, { pressed: 'draw' }];
+const DRAW_MARKER = [
+  { overlay: 'draw-toolbar', areaMin: 400 },
+  { sel: '[aria-label="ArcGIS Pro Geoprocessing & Spatial Analysis"]' },
+  { pressed: 'draw' },
+];
 const LEGEND_MARKER = [{ overlay: 'map-legend', areaMin: 20000 }];
 const GEOPROCESSING_MARKER = [
   { overlay: 'geoprocessing-hud', areaMin: 5000 },
   { sel: '[aria-label="ArcGIS Pro Spatial Selection and Geoprocessing Engine"]', areaMin: 5000 },
 ];
-const IS_3D_MARKER = [{ sel: 'button[aria-pressed="true"][aria-label*="3D" i], button[aria-pressed="true"][aria-label*="2D" i]' }];
+const IS_3D_MARKER = [
+  {
+    sel: 'button[aria-pressed="true"][aria-label*="3D" i], button[aria-pressed="true"][aria-label*="2D" i]',
+  },
+];
 
 /**
  * Drive the app the way a user would: zoom until the cadastre is legible, then
@@ -276,7 +317,8 @@ const IS_3D_MARKER = [{ sel: 'button[aria-pressed="true"][aria-label*="3D" i], b
  */
 async function openRightDrawer(page, notes) {
   const box = await page.evaluate(() => {
-    const el = document.getElementById('map-canvas') || document.querySelector('.maplibregl-canvas');
+    const el =
+      document.getElementById('map-canvas') || document.querySelector('.maplibregl-canvas');
     if (!el) return null;
     const r = el.getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height };
@@ -285,7 +327,11 @@ async function openRightDrawer(page, notes) {
     notes.push('no map canvas to click');
     return null;
   }
-  await activateControl(page, { label: 'zoom in', name: /^zoom in$/i, selectors: ['[aria-label="Zoom in"]'] }, notes);
+  await activateControl(
+    page,
+    { label: 'zoom in', name: /^zoom in$/i, selectors: ['[aria-label="Zoom in"]'] },
+    notes
+  );
   await wait(700);
   for (const fy of [0.5, 0.4, 0.6, 0.3, 0.7]) {
     for (const fx of [0.5, 0.4, 0.6, 0.3, 0.7]) {
@@ -347,7 +393,11 @@ async function openDockTool(page, toolLabel, notes, effect) {
   await wait(500);
   await activateControl(
     page,
-    { label: toolLabel, name: new RegExp(toolLabel, 'i'), selectors: [`[title="${toolLabel}"]`, `[aria-label="${toolLabel}"]`] },
+    {
+      label: toolLabel,
+      name: new RegExp(toolLabel, 'i'),
+      selectors: [`[title="${toolLabel}"]`, `[aria-label="${toolLabel}"]`],
+    },
     notes,
     effect
   );
@@ -362,14 +412,19 @@ const STATES = {
   },
   S1: {
     label: 'left dock / Property Intelligence',
-    groups: [[{ sel: '[data-panel-id="left-discovery"]', areaMin: 30000, text: 'Property Intelligence' }]],
+    groups: [
+      [{ sel: '[data-panel-id="left-discovery"]', areaMin: 30000, text: 'Property Intelligence' }],
+    ],
     drive: async (page, notes) => {
       await activateControl(
         page,
         {
           label: 'expand property intelligence panel',
           name: /expand property intelligence panel/i,
-          selectors: ['[aria-label="Expand Property Intelligence Panel"]', '[title="Expand Property Intelligence Panel"]'],
+          selectors: [
+            '[aria-label="Expand Property Intelligence Panel"]',
+            '[title="Expand Property Intelligence Panel"]',
+          ],
         },
         notes
       );
@@ -387,7 +442,8 @@ const STATES = {
   S4: {
     label: 'omni search open',
     groups: [OMNI_MARKER],
-    drive: async (page, notes) => ((await openSearch(page, notes)) ? 'search palette mounted' : 'search palette never mounted'),
+    drive: async (page, notes) =>
+      (await openSearch(page, notes)) ? 'search palette mounted' : 'search palette never mounted',
   },
   S5: {
     label: 'spatial query bar (AI Command)',
@@ -406,7 +462,11 @@ const STATES = {
         {
           label: 'buffer toggle',
           name: /^buffer$/i,
-          selectors: ['[title="Open parametric buffer panel"]', '[title="Close parametric buffer panel"]', '[aria-label="Open parametric buffer panel"]'],
+          selectors: [
+            '[title="Open parametric buffer panel"]',
+            '[title="Close parametric buffer panel"]',
+            '[aria-label="Open parametric buffer panel"]',
+          ],
         },
         notes
       );
@@ -433,7 +493,10 @@ const STATES = {
           {
             label: 'gis tools',
             name: /gis tools/i,
-            selectors: ['[aria-label="GIS Tools — Draw and Measure"]', '[title="Open GIS Drawing & Measure Tools"]'],
+            selectors: [
+              '[aria-label="GIS Tools — Draw and Measure"]',
+              '[title="Open GIS Drawing & Measure Tools"]',
+            ],
           },
           notes
         );
@@ -450,7 +513,10 @@ const STATES = {
         {
           label: 'map legend expand',
           name: /expand map legend panel|legend/i,
-          selectors: ['[aria-label="Expand map legend panel"]', '[title="Toggle active layer legend"]'],
+          selectors: [
+            '[aria-label="Expand map legend panel"]',
+            '[title="Toggle active layer legend"]',
+          ],
         },
         notes
       );
@@ -461,13 +527,16 @@ const STATES = {
     label: 'major overlay (geoprocessing HUD)',
     groups: [GEOPROCESSING_MARKER],
     drive: async (page, notes) => {
-      await waitForMarker(page, DRAW_MARKER, 1500) ||
+      (await waitForMarker(page, DRAW_MARKER, 1500)) ||
         (await activateControl(
           page,
           {
             label: 'gis tools',
             name: /gis tools/i,
-            selectors: ['[aria-label="GIS Tools — Draw and Measure"]', '[title="Open GIS Drawing & Measure Tools"]'],
+            selectors: [
+              '[aria-label="GIS Tools — Draw and Measure"]',
+              '[title="Open GIS Drawing & Measure Tools"]',
+            ],
           },
           notes
         ));
@@ -477,7 +546,10 @@ const STATES = {
         {
           label: 'geoprocessing toggle',
           name: /arcgis geoprocessing|geoprocessing & spatial analysis/i,
-          selectors: ['[aria-label="ArcGIS Pro Geoprocessing & Spatial Analysis"]', '[title="ArcGIS Pro Geoprocessing & Spatial Analysis"]'],
+          selectors: [
+            '[aria-label="ArcGIS Pro Geoprocessing & Spatial Analysis"]',
+            '[title="ArcGIS Pro Geoprocessing & Spatial Analysis"]',
+          ],
         },
         notes
       );
@@ -485,7 +557,9 @@ const STATES = {
         // Last resort, and it is still only the app's own documented contract
         // (MapPage listens for capewise:open-geoprocessing), not a DOM fake-out.
         notes.push('dispatched capewise:open-geoprocessing (app event contract)');
-        await page.evaluate(() => window.dispatchEvent(new CustomEvent('capewise:open-geoprocessing')));
+        await page.evaluate(() =>
+          window.dispatchEvent(new CustomEvent('capewise:open-geoprocessing'))
+        );
       }
       return 'opened draw tools then the geoprocessing HUD';
     },
@@ -534,7 +608,12 @@ async function reachState(page, key) {
   const notes = [];
   const first = await matchGroups(page, st.groups, 1500);
   if (first.reached) {
-    return { reached: true, evidence: `already active at boot: ${evidenceText(first)}`, actions: notes, label: st.label };
+    return {
+      reached: true,
+      evidence: `already active at boot: ${evidenceText(first)}`,
+      actions: notes,
+      label: st.label,
+    };
   }
   const action = await st.drive(page, notes);
   await wait(1000);
@@ -560,7 +639,14 @@ async function collectSurfaces(page) {
     };
     const rectOf = (el) => {
       const r = el?.getBoundingClientRect();
-      return r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null;
+      return r
+        ? {
+            x: Math.round(r.x),
+            y: Math.round(r.y),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+          }
+        : null;
     };
     const identityOf = (el) =>
       el.dataset?.overlayId ||
@@ -568,15 +654,26 @@ async function collectSurfaces(page) {
       el.getAttribute('data-overlay') ||
       el.getAttribute('aria-label') ||
       (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28) ||
-      (typeof el.className === 'string' ? el.className : '').split(/\s+/).filter(Boolean).slice(0, 3).join('.');
+      (typeof el.className === 'string' ? el.className : '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 3)
+        .join('.');
     // Declared modal interaction locks (e.g. the omni-search scrim) are an
     // intentional pointer lock over the workspace, not a competing surface.
     const locks = [...document.querySelectorAll('[data-overlay-modal-lock]')].map((el) => {
       const r = el.getBoundingClientRect();
       return {
         id: identityOf(el),
-        innerOverlayIds: [...el.querySelectorAll('[data-overlay-id]')].map((c) => c.dataset.overlayId),
-        rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+        innerOverlayIds: [...el.querySelectorAll('[data-overlay-id]')].map(
+          (c) => c.dataset.overlayId
+        ),
+        rect: {
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+        },
       };
     });
     const out = [];
@@ -609,7 +706,12 @@ async function collectSurfaces(page) {
         locked: !!el.closest('[data-overlay-modal-lock]'),
         region: regionOf(el),
         cls: cls.slice(0, 120),
-        rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+        rect: {
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+        },
         z: cs.zIndex,
         position: cs.position,
         pointerEvents: cs.pointerEvents,
@@ -649,7 +751,8 @@ function occlusion(canvas, list) {
     if (s.pointerEvents === 'none') continue;
     const hit = intersect(canvas, s.rect);
     if (!hit) continue;
-    for (let x = hit.x; x < hit.x + hit.w; x += 8) for (let y = hit.y; y < hit.y + hit.h; y += 8) covered.add(`${x},${y}`);
+    for (let x = hit.x; x < hit.x + hit.w; x += 8)
+      for (let y = hit.y; y < hit.y + hit.h; y += 8) covered.add(`${x},${y}`);
   }
   return Math.min(Math.round((covered.size * 64 * 100) / (canvas.w * canvas.h)), 100);
 }
@@ -662,7 +765,15 @@ function analyze({ surfaces, locks, canvas }) {
   const candidates = surfaces.filter((s) => !s.locked);
   // Drop pure ancestors whose rect is ~identical to a descendant (wrapper noise).
   const keep = candidates.filter(
-    (s) => !candidates.some((o) => o !== s && o.rect.x === s.rect.x && o.rect.y === s.rect.y && o.rect.w === s.rect.w && o.rect.h === s.rect.h)
+    (s) =>
+      !candidates.some(
+        (o) =>
+          o !== s &&
+          o.rect.x === s.rect.x &&
+          o.rect.y === s.rect.y &&
+          o.rect.w === s.rect.w &&
+          o.rect.h === s.rect.h
+      )
   );
   const collisions = [];
   for (let i = 0; i < keep.length; i++) {
@@ -695,7 +806,13 @@ function analyze({ surfaces, locks, canvas }) {
       rect: locks[0]?.rect ?? null,
       scopedSurfaceCount: lockScoped.length,
       lockCanvasOcclusionPct: occlusion(canvas, lockScoped),
-      surfaces: lockScoped.map((s) => ({ id: s.id, zone: s.zone, ...s.rect, z: s.z, pe: s.pointerEvents })),
+      surfaces: lockScoped.map((s) => ({
+        id: s.id,
+        zone: s.zone,
+        ...s.rect,
+        z: s.z,
+        pe: s.pointerEvents,
+      })),
     },
   };
 }
@@ -717,8 +834,29 @@ await page.addInitScript(() => {
     isSuperAdmin: true,
   };
   localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-  localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-  localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'super_admin', tenantId: null, organizationName: 'CapeWise Platform', activeTenantId: null, permissions: ['*'] }));
+  localStorage.setItem(
+    'capewise_mock_user',
+    JSON.stringify({
+      uid: devUser.uid,
+      email: devUser.email,
+      displayName: devUser.displayName,
+      photoURL: null,
+      emailVerified: true,
+    })
+  );
+  localStorage.setItem(
+    'capewise_mock_profile',
+    JSON.stringify({
+      uid: devUser.uid,
+      email: devUser.email,
+      displayName: devUser.displayName,
+      role: 'super_admin',
+      tenantId: null,
+      organizationName: 'CapeWise Platform',
+      activeTenantId: null,
+      permissions: ['*'],
+    })
+  );
   localStorage.setItem('capewise_active_role', 'super_admin');
   localStorage.setItem('capewise_force_bypass_errors', 'true');
   localStorage.setItem('capewise_browse_mode', 'general');
@@ -751,7 +889,14 @@ const report = {
   generatedAt: new Date().toISOString(),
   canvasOcclusionPct: null,
   ...analyze(snap),
-  surfaces: snap.surfaces.map((s) => ({ id: s.id, zone: s.zone, ...s.rect, z: s.z, pe: s.pointerEvents, locked: s.locked })),
+  surfaces: snap.surfaces.map((s) => ({
+    id: s.id,
+    zone: s.zone,
+    ...s.rect,
+    z: s.z,
+    pe: s.pointerEvents,
+    locked: s.locked,
+  })),
   consoleErrors: consoleErrors.slice(0, 12),
 };
 const file = `${OUT}/${STATE}-${VW}x${VH}-${LABEL}.json`;
@@ -765,5 +910,8 @@ console.log(
 );
 console.log(`  state: ${report.stateLabel} — ${report.stateEvidence}`);
 for (const a of report.stateActions) console.log(`  action: ${a}`);
-for (const c of report.collisions.slice(0, 14)) console.log(`  OVERLAP ${c.overlap}px2 (${c.pctOfSmaller}% of smaller) z${c.az} "${c.a}"  x  z${c.bz} "${c.b}"`);
+for (const c of report.collisions.slice(0, 14))
+  console.log(
+    `  OVERLAP ${c.overlap}px2 (${c.pctOfSmaller}% of smaller) z${c.az} "${c.a}"  x  z${c.bz} "${c.b}"`
+  );
 console.log(`  wrote ${file}`);

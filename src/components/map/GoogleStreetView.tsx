@@ -59,32 +59,35 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
 
   if (isInvalid) {
     return (
-      <div className={`relative bg-surface-100 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl flex flex-col items-center justify-center p-4 text-center ${className || ''}`}>
+      <div
+        className={`relative bg-surface-100 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl flex flex-col items-center justify-center p-4 text-center ${className || ''}`}
+      >
         <Camera className="w-5 h-5 text-surface-400 mb-1" />
         <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
           Street View Unavailable
         </span>
-        <span className="text-[9px] text-surface-400 mt-0.5">
-          Invalid coordinates
-        </span>
+        <span className="text-[9px] text-surface-400 mt-0.5">Invalid coordinates</span>
       </div>
     );
   }
 
   return (
-    <div className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}>
-       <img 
-          src={`/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`}
-          onError={(e) => {
-            e.currentTarget.src = "https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=500&h=300&fit=crop";
-          }}
-          alt="Street View / Property Context"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover"
-       />
-       <div className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
-          Street View
-       </div>
+    <div
+      className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}
+    >
+      <img
+        src={`/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`}
+        onError={(e) => {
+          e.currentTarget.src =
+            'https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=500&h=300&fit=crop';
+        }}
+        alt="Street View / Property Context"
+        referrerPolicy="no-referrer"
+        className="absolute inset-0 w-full h-full object-cover"
+      />
+      <div className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
+        Street View
+      </div>
     </div>
   );
 };

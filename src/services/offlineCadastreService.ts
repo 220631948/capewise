@@ -125,34 +125,34 @@ export const CAPE_TOWN_BBOX = {
 
 // Street suffix and synonym mappings
 export const STREET_SYNONYMS: Record<string, string> = {
-  'rd': 'road',
-  'road': 'road',
-  'st': 'street',
-  'str': 'street',
-  'street': 'street',
-  'ave': 'avenue',
-  'av': 'avenue',
-  'avenue': 'avenue',
-  'dr': 'drive',
-  'drive': 'drive',
-  'cres': 'crescent',
-  'crescent': 'crescent',
-  'cr': 'crescent',
-  'cl': 'close',
-  'close': 'close',
-  'way': 'way',
-  'pl': 'place',
-  'place': 'place',
-  'blvd': 'boulevard',
-  'boulevard': 'boulevard',
-  'ln': 'lane',
-  'lane': 'lane',
-  'ct': 'court',
-  'court': 'court',
-  'hwy': 'highway',
-  'highway': 'highway',
-  'pkwy': 'parkway',
-  'parkway': 'parkway',
+  rd: 'road',
+  road: 'road',
+  st: 'street',
+  str: 'street',
+  street: 'street',
+  ave: 'avenue',
+  av: 'avenue',
+  avenue: 'avenue',
+  dr: 'drive',
+  drive: 'drive',
+  cres: 'crescent',
+  crescent: 'crescent',
+  cr: 'crescent',
+  cl: 'close',
+  close: 'close',
+  way: 'way',
+  pl: 'place',
+  place: 'place',
+  blvd: 'boulevard',
+  boulevard: 'boulevard',
+  ln: 'lane',
+  lane: 'lane',
+  ct: 'court',
+  court: 'court',
+  hwy: 'highway',
+  highway: 'highway',
+  pkwy: 'parkway',
+  parkway: 'parkway',
 };
 
 const DB_NAME = 'capewise-cadastre-offline-v1';
@@ -174,17 +174,30 @@ let hydrationWorker: Worker | null = null;
 /**
  * Validates coordinates against EPSG:4326, Null-Island guardrails, and Cape Town BBox.
  */
-export function validateCapeTownLngLat(lng: number, lat: number): { valid: boolean; error?: string } {
-  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) {
+export function validateCapeTownLngLat(
+  lng: number,
+  lat: number
+): { valid: boolean; error?: string } {
+  if (
+    typeof lng !== 'number' ||
+    typeof lat !== 'number' ||
+    Number.isNaN(lng) ||
+    Number.isNaN(lat)
+  ) {
     return { valid: false, error: `Invalid numeric coordinates [${lng}, ${lat}]` };
   }
   if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
     return { valid: false, error: `Null Island coordinates [${lng}, ${lat}] are invalid.` };
   }
-  if (lng < CAPE_TOWN_BBOX.minLng || lng > CAPE_TOWN_BBOX.maxLng || lat < CAPE_TOWN_BBOX.minLat || lat > CAPE_TOWN_BBOX.maxLat) {
+  if (
+    lng < CAPE_TOWN_BBOX.minLng ||
+    lng > CAPE_TOWN_BBOX.maxLng ||
+    lat < CAPE_TOWN_BBOX.minLat ||
+    lat > CAPE_TOWN_BBOX.maxLat
+  ) {
     return {
       valid: false,
-      error: `Coordinates [${lng}, ${lat}] outside Cape Town metropolitan bbox [${CAPE_TOWN_BBOX.minLng}..${CAPE_TOWN_BBOX.maxLng}, ${CAPE_TOWN_BBOX.minLat}..${CAPE_TOWN_BBOX.maxLat}]`
+      error: `Coordinates [${lng}, ${lat}] outside Cape Town metropolitan bbox [${CAPE_TOWN_BBOX.minLng}..${CAPE_TOWN_BBOX.maxLng}, ${CAPE_TOWN_BBOX.minLat}..${CAPE_TOWN_BBOX.maxLat}]`,
     };
   }
   return { valid: true };
@@ -328,7 +341,10 @@ export function validateCoordinatesArray(coords: unknown): { valid: boolean; err
 /**
  * Converts a seed record to an indexed metadata record.
  */
-function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelMetadata; geometry?: OfflineParcelGeometry } {
+function toOfflineMetadata(input: CadastreSeedInput): {
+  metadata: OfflineParcelMetadata;
+  geometry?: OfflineParcelGeometry;
+} {
   const coordCheck = validateCapeTownLngLat(input.center.lng, input.center.lat);
   if (!coordCheck.valid) {
     throw new Error(`[OfflineCadastre] Cannot index parcel ${input.id}: ${coordCheck.error}`);
@@ -337,11 +353,16 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
   if (input.coordinates && input.coordinates.length > 0) {
     const geomCheck = validateCoordinatesArray(input.coordinates);
     if (!geomCheck.valid) {
-      throw new Error(`[OfflineCadastre] Cannot index parcel ${input.id} geometry: ${geomCheck.error}`);
+      throw new Error(
+        `[OfflineCadastre] Cannot index parcel ${input.id} geometry: ${geomCheck.error}`
+      );
     }
   }
 
-  const suburbNorm = input.suburb.trim().toLowerCase().replace(/[^a-z0-9]/g, '-');
+  const suburbNorm = input.suburb
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '-');
   const shardKey = `suburb:${suburbNorm}`;
 
   const addressTokens = tokenizeAddress(input.address);
@@ -490,7 +511,9 @@ export async function searchOfflineCadastre(
 
   // Parse potential ERF number pattern:
   // e.g. "1029", "erf 1029", "erf #1029", "Erf 1029 Retreat", "1029 Retreat", "erf 1029/1"
-  const erfWithHintMatch = cleanQuery.match(/^(?:erf|prty|parcel)?\s*#?\s*([0-9]+(?:[-/][0-9a-zA-Z]+)?)(?:\s+(.*))?$/i);
+  const erfWithHintMatch = cleanQuery.match(
+    /^(?:erf|prty|parcel)?\s*#?\s*([0-9]+(?:[-/][0-9a-zA-Z]+)?)(?:\s+(.*))?$/i
+  );
   let targetErf: string | null = null;
   let erfHint: string | null = null;
 
@@ -498,7 +521,9 @@ export async function searchOfflineCadastre(
     targetErf = erfWithHintMatch[1];
     erfHint = erfWithHintMatch[2]?.trim().toLowerCase() || null;
   } else {
-    const embeddedErf = cleanQuery.match(/(?:erf|prty|parcel)\s*#?\s*([0-9]+(?:[-/][0-9a-zA-Z]+)?)/i);
+    const embeddedErf = cleanQuery.match(
+      /(?:erf|prty|parcel)\s*#?\s*([0-9]+(?:[-/][0-9a-zA-Z]+)?)/i
+    );
     if (embeddedErf) {
       targetErf = embeddedErf[1];
     } else if (isPureNumeric) {
@@ -508,7 +533,7 @@ export async function searchOfflineCadastre(
 
   const queryTokens = tokenizeAddress(cleanQuery);
   // Meaningful tokens filter out erf/parcel query prefix keywords so they do not penalize tokenMatchRatio
-  const meaningfulTokens = queryTokens.filter(t => !['erf', 'prty', 'parcel'].includes(t));
+  const meaningfulTokens = queryTokens.filter((t) => !['erf', 'prty', 'parcel'].includes(t));
   const normalizedQueryString = normalizeStreetName(cleanQuery);
 
   // Read candidate records (prefer in-memory map for instantaneous lookup)
@@ -554,7 +579,11 @@ export async function searchOfflineCadastre(
       if (record.erfNumber === targetErf) {
         score += 10000;
         // Suburb or address hint bonus if provided in query
-        if (erfHint && (record.suburb.toLowerCase().includes(erfHint) || record.address.toLowerCase().includes(erfHint))) {
+        if (
+          erfHint &&
+          (record.suburb.toLowerCase().includes(erfHint) ||
+            record.address.toLowerCase().includes(erfHint))
+        ) {
           score += 3000;
         }
       } else if ((isExplicitErf || isPureNumeric) && record.erfNumber.startsWith(targetErf)) {
@@ -577,7 +606,7 @@ export async function searchOfflineCadastre(
     for (const qToken of effectiveTokens) {
       if (record.normalizedTokens.includes(qToken)) {
         matchedTokens++;
-      } else if (record.normalizedTokens.some(t => t.startsWith(qToken))) {
+      } else if (record.normalizedTokens.some((t) => t.startsWith(qToken))) {
         matchedTokens += 0.5;
       }
     }
@@ -613,7 +642,7 @@ export async function searchOfflineCadastre(
   // Sort by score descending
   scoredResults.sort((a, b) => b.score - a.score);
 
-  return scoredResults.slice(0, limit).map(item => item.record);
+  return scoredResults.slice(0, limit).map((item) => item.record);
 }
 
 /**
@@ -741,215 +770,235 @@ export async function clearOfflineCadastre(): Promise<void> {
 // ============================================================
 export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
   {
-    id: "wcgp-1029",
+    id: 'wcgp-1029',
     objectId: 1029,
-    erfNumber: "1029",
-    suburb: "Cafda Village, Retreat",
-    allotmentArea: "Cafda Village, Retreat",
-    municipality: "City of Cape Town",
-    address: "5 Retreat Road, Cafda Village, Cape Town",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1: Conventional Housing (SR1)",
+    erfNumber: '1029',
+    suburb: 'Cafda Village, Retreat',
+    allotmentArea: 'Cafda Village, Retreat',
+    municipality: 'City of Cape Town',
+    address: '5 Retreat Road, Cafda Village, Cape Town',
+    zoningCode: 'SR1',
+    zoningDescription: 'Single Residential 1: Conventional Housing (SR1)',
     valuationZar: 1450000,
     extentM2: 495,
-    center: { lng: 18.4720, lat: -34.0580 },
-    coordinates: [[
-      [18.47175, -34.05785],
-      [18.47225, -34.05785],
-      [18.47225, -34.05815],
-      [18.47175, -34.05815],
-      [18.47175, -34.05785]
-    ]]
+    center: { lng: 18.472, lat: -34.058 },
+    coordinates: [
+      [
+        [18.47175, -34.05785],
+        [18.47225, -34.05785],
+        [18.47225, -34.05815],
+        [18.47175, -34.05815],
+        [18.47175, -34.05785],
+      ],
+    ],
   },
   {
-    id: "wcgp-2045",
+    id: 'wcgp-2045',
     objectId: 2045,
-    erfNumber: "2045",
-    suburb: "Green Point",
-    allotmentArea: "Green Point",
-    municipality: "City of Cape Town",
-    address: "42 Somerset Road, Green Point",
-    zoningCode: "GR4",
-    zoningDescription: "General Residential 4 (GR4)",
+    erfNumber: '2045',
+    suburb: 'Green Point',
+    allotmentArea: 'Green Point',
+    municipality: 'City of Cape Town',
+    address: '42 Somerset Road, Green Point',
+    zoningCode: 'GR4',
+    zoningDescription: 'General Residential 4 (GR4)',
     valuationZar: 4850000,
     extentM2: 720,
-    center: { lng: 18.4110, lat: -33.9080 },
-    coordinates: [[
-      [18.4107, -33.9078],
-      [18.4113, -33.9078],
-      [18.4113, -33.9082],
-      [18.4107, -33.9082],
-      [18.4107, -33.9078]
-    ]]
+    center: { lng: 18.411, lat: -33.908 },
+    coordinates: [
+      [
+        [18.4107, -33.9078],
+        [18.4113, -33.9078],
+        [18.4113, -33.9082],
+        [18.4107, -33.9082],
+        [18.4107, -33.9078],
+      ],
+    ],
   },
   {
-    id: "wcgp-3112",
+    id: 'wcgp-3112',
     objectId: 3112,
-    erfNumber: "3112",
-    suburb: "Woodstock",
-    allotmentArea: "Woodstock",
-    municipality: "City of Cape Town",
-    address: "180 Albert Road, Woodstock",
-    zoningCode: "MU2",
-    zoningDescription: "Mixed Use 2 (MU2)",
+    erfNumber: '3112',
+    suburb: 'Woodstock',
+    allotmentArea: 'Woodstock',
+    municipality: 'City of Cape Town',
+    address: '180 Albert Road, Woodstock',
+    zoningCode: 'MU2',
+    zoningDescription: 'Mixed Use 2 (MU2)',
     valuationZar: 3200000,
     extentM2: 380,
-    center: { lng: 18.4480, lat: -33.9270 },
-    coordinates: [[
-      [18.4477, -33.9268],
-      [18.4483, -33.9268],
-      [18.4483, -33.9272],
-      [18.4477, -33.9272],
-      [18.4477, -33.9268]
-    ]]
+    center: { lng: 18.448, lat: -33.927 },
+    coordinates: [
+      [
+        [18.4477, -33.9268],
+        [18.4483, -33.9268],
+        [18.4483, -33.9272],
+        [18.4477, -33.9272],
+        [18.4477, -33.9268],
+      ],
+    ],
   },
   {
-    id: "wcgp-4501",
+    id: 'wcgp-4501',
     objectId: 4501,
-    erfNumber: "4501",
-    suburb: "Rondebosch",
-    allotmentArea: "Rondebosch",
-    municipality: "City of Cape Town",
-    address: "12 Camp Ground Road, Rondebosch",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1 (SR1)",
+    erfNumber: '4501',
+    suburb: 'Rondebosch',
+    allotmentArea: 'Rondebosch',
+    municipality: 'City of Cape Town',
+    address: '12 Camp Ground Road, Rondebosch',
+    zoningCode: 'SR1',
+    zoningDescription: 'Single Residential 1 (SR1)',
     valuationZar: 3950000,
     extentM2: 560,
-    center: { lng: 18.4610, lat: -33.9620 },
-    coordinates: [[
-      [18.4607, -33.9618],
-      [18.4613, -33.9618],
-      [18.4613, -33.9622],
-      [18.4607, -33.9622],
-      [18.4607, -33.9618]
-    ]]
+    center: { lng: 18.461, lat: -33.962 },
+    coordinates: [
+      [
+        [18.4607, -33.9618],
+        [18.4613, -33.9618],
+        [18.4613, -33.9622],
+        [18.4607, -33.9622],
+        [18.4607, -33.9618],
+      ],
+    ],
   },
   {
-    id: "wcgp-5890",
+    id: 'wcgp-5890',
     objectId: 5890,
-    erfNumber: "5890",
-    suburb: "Claremont",
-    allotmentArea: "Claremont",
-    municipality: "City of Cape Town",
-    address: "240 Main Road, Claremont",
-    zoningCode: "GB5",
-    zoningDescription: "General Business 5 (GB5)",
+    erfNumber: '5890',
+    suburb: 'Claremont',
+    allotmentArea: 'Claremont',
+    municipality: 'City of Cape Town',
+    address: '240 Main Road, Claremont',
+    zoningCode: 'GB5',
+    zoningDescription: 'General Business 5 (GB5)',
     valuationZar: 6200000,
     extentM2: 890,
-    center: { lng: 18.4650, lat: -33.9840 },
-    coordinates: [[
-      [18.4647, -33.9838],
-      [18.4653, -33.9838],
-      [18.4653, -33.9842],
-      [18.4647, -33.9842],
-      [18.4647, -33.9838]
-    ]]
+    center: { lng: 18.465, lat: -33.984 },
+    coordinates: [
+      [
+        [18.4647, -33.9838],
+        [18.4653, -33.9838],
+        [18.4653, -33.9842],
+        [18.4647, -33.9842],
+        [18.4647, -33.9838],
+      ],
+    ],
   },
   {
-    id: "wcgp-6721",
+    id: 'wcgp-6721',
     objectId: 6721,
-    erfNumber: "6721",
-    suburb: "Cape Town CBD",
-    allotmentArea: "Cape Town Allotment Area",
-    municipality: "City of Cape Town",
-    address: "80 Buitengracht Street, Cape Town CBD",
-    zoningCode: "MU3",
-    zoningDescription: "Mixed Use 3 (MU3)",
+    erfNumber: '6721',
+    suburb: 'Cape Town CBD',
+    allotmentArea: 'Cape Town Allotment Area',
+    municipality: 'City of Cape Town',
+    address: '80 Buitengracht Street, Cape Town CBD',
+    zoningCode: 'MU3',
+    zoningDescription: 'Mixed Use 3 (MU3)',
     valuationZar: 8500000,
     extentM2: 650,
-    center: { lng: 18.4200, lat: -33.9250 },
-    coordinates: [[
-      [18.4197, -33.9248],
-      [18.4203, -33.9248],
-      [18.4203, -33.9252],
-      [18.4197, -33.9252],
-      [18.4197, -33.9248]
-    ]]
+    center: { lng: 18.42, lat: -33.925 },
+    coordinates: [
+      [
+        [18.4197, -33.9248],
+        [18.4203, -33.9248],
+        [18.4203, -33.9252],
+        [18.4197, -33.9252],
+        [18.4197, -33.9248],
+      ],
+    ],
   },
   {
-    id: "wcgp-7801",
+    id: 'wcgp-7801',
     objectId: 7801,
-    erfNumber: "7801",
-    suburb: "Camps Bay",
-    allotmentArea: "Camps Bay",
-    municipality: "City of Cape Town",
-    address: "105 Victoria Road, Camps Bay",
-    zoningCode: "GR2",
-    zoningDescription: "General Residential 2 (GR2)",
+    erfNumber: '7801',
+    suburb: 'Camps Bay',
+    allotmentArea: 'Camps Bay',
+    municipality: 'City of Cape Town',
+    address: '105 Victoria Road, Camps Bay',
+    zoningCode: 'GR2',
+    zoningDescription: 'General Residential 2 (GR2)',
     valuationZar: 16500000,
     extentM2: 950,
-    center: { lng: 18.3780, lat: -33.9510 },
-    coordinates: [[
-      [18.3777, -33.9508],
-      [18.3783, -33.9508],
-      [18.3783, -33.9512],
-      [18.3777, -33.9512],
-      [18.3777, -33.9508]
-    ]]
+    center: { lng: 18.378, lat: -33.951 },
+    coordinates: [
+      [
+        [18.3777, -33.9508],
+        [18.3783, -33.9508],
+        [18.3783, -33.9512],
+        [18.3777, -33.9512],
+        [18.3777, -33.9508],
+      ],
+    ],
   },
   {
-    id: "wcgp-8114",
+    id: 'wcgp-8114',
     objectId: 8114,
-    erfNumber: "8114",
-    suburb: "Constantia",
-    allotmentArea: "Constantia",
-    municipality: "City of Cape Town",
-    address: "24 Spaanschemat River Road, Constantia",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1 (SR1)",
+    erfNumber: '8114',
+    suburb: 'Constantia',
+    allotmentArea: 'Constantia',
+    municipality: 'City of Cape Town',
+    address: '24 Spaanschemat River Road, Constantia',
+    zoningCode: 'SR1',
+    zoningDescription: 'Single Residential 1 (SR1)',
     valuationZar: 14200000,
     extentM2: 2400,
-    center: { lng: 18.4230, lat: -34.0264 },
-    coordinates: [[
-      [18.4227, -34.0262],
-      [18.4233, -34.0262],
-      [18.4233, -34.0266],
-      [18.4227, -34.0266],
-      [18.4227, -34.0262]
-    ]]
+    center: { lng: 18.423, lat: -34.0264 },
+    coordinates: [
+      [
+        [18.4227, -34.0262],
+        [18.4233, -34.0262],
+        [18.4233, -34.0266],
+        [18.4227, -34.0266],
+        [18.4227, -34.0262],
+      ],
+    ],
   },
   {
-    id: "wcgp-9230",
+    id: 'wcgp-9230',
     objectId: 9230,
-    erfNumber: "9230",
-    suburb: "Bellville",
-    allotmentArea: "Bellville",
-    municipality: "City of Cape Town",
-    address: "350 Voortrekker Road, Bellville",
-    zoningCode: "GB3",
-    zoningDescription: "General Business 3 (GB3)",
+    erfNumber: '9230',
+    suburb: 'Bellville',
+    allotmentArea: 'Bellville',
+    municipality: 'City of Cape Town',
+    address: '350 Voortrekker Road, Bellville',
+    zoningCode: 'GB3',
+    zoningDescription: 'General Business 3 (GB3)',
     valuationZar: 5800000,
     extentM2: 1100,
-    center: { lng: 18.6272, lat: -33.9000 },
-    coordinates: [[
-      [18.6269, -33.8998],
-      [18.6275, -33.8998],
-      [18.6275, -33.9002],
-      [18.6269, -33.9002],
-      [18.6269, -33.8998]
-    ]]
+    center: { lng: 18.6272, lat: -33.9 },
+    coordinates: [
+      [
+        [18.6269, -33.8998],
+        [18.6275, -33.8998],
+        [18.6275, -33.9002],
+        [18.6269, -33.9002],
+        [18.6269, -33.8998],
+      ],
+    ],
   },
   {
-    id: "wcgp-9510",
+    id: 'wcgp-9510',
     objectId: 9510,
-    erfNumber: "9510",
-    suburb: "Century City",
-    allotmentArea: "Century City",
-    municipality: "City of Cape Town",
-    address: "15 Century Boulevard, Century City",
-    zoningCode: "MU3",
-    zoningDescription: "Mixed Use 3 (MU3)",
+    erfNumber: '9510',
+    suburb: 'Century City',
+    allotmentArea: 'Century City',
+    municipality: 'City of Cape Town',
+    address: '15 Century Boulevard, Century City',
+    zoningCode: 'MU3',
+    zoningDescription: 'Mixed Use 3 (MU3)',
     valuationZar: 11500000,
     extentM2: 1350,
     center: { lng: 18.4744, lat: -33.8222 },
-    coordinates: [[
-      [18.4741, -33.8220],
-      [18.4747, -33.8220],
-      [18.4747, -33.8224],
-      [18.4741, -33.8224],
-      [18.4741, -33.8220]
-    ]]
-  }
+    coordinates: [
+      [
+        [18.4741, -33.822],
+        [18.4747, -33.822],
+        [18.4747, -33.8224],
+        [18.4741, -33.8224],
+        [18.4741, -33.822],
+      ],
+    ],
+  },
 ];
 
 /**
@@ -1004,22 +1053,30 @@ export function startProgressiveHydration(): void {
 
           if (data.type === 'HYDRATION_COMPLETE') {
             const validatedRecords = (data.records || []) as CadastreSeedInput[];
-            hydrateCadastreRecords(validatedRecords).then(() => {
-              isInitialized = true;
-              isHydrating = false;
-            }).catch(err => {
-              console.warn('[OfflineCadastre] Worker post-hydration commit error:', err);
-              isHydrating = false;
-            });
+            hydrateCadastreRecords(validatedRecords)
+              .then(() => {
+                isInitialized = true;
+                isHydrating = false;
+              })
+              .catch((err) => {
+                console.warn('[OfflineCadastre] Worker post-hydration commit error:', err);
+                isHydrating = false;
+              });
           } else if (data.type === 'ERROR') {
-            console.warn('[OfflineCadastre] Worker reported error, falling back to main-thread:', data.error);
+            console.warn(
+              '[OfflineCadastre] Worker reported error, falling back to main-thread:',
+              data.error
+            );
             isHydrating = false;
             initializeOfflineCadastre();
           }
         };
 
         hydrationWorker.onerror = (err) => {
-          console.warn('[OfflineCadastre] Worker execution error, falling back to main-thread:', err);
+          console.warn(
+            '[OfflineCadastre] Worker execution error, falling back to main-thread:',
+            err
+          );
           isHydrating = false;
           initializeOfflineCadastre();
         };
@@ -1030,20 +1087,25 @@ export function startProgressiveHydration(): void {
             shardKey: 'core-cape-town',
             suburb: 'Cape Town Metro',
             records: CORE_CAPE_TOWN_SEED_FIXTURES,
-          }
+          },
         });
         return;
       } catch (workerErr) {
-        console.warn('[OfflineCadastre] Failed to spawn Web Worker, engaging main-thread fallback:', workerErr);
+        console.warn(
+          '[OfflineCadastre] Failed to spawn Web Worker, engaging main-thread fallback:',
+          workerErr
+        );
       }
     }
 
     // Main thread fallback
-    initializeOfflineCadastre().then(() => {
-      isHydrating = false;
-    }).catch(e => {
-      console.warn('[OfflineCadastre] Background hydration error:', e);
-      isHydrating = false;
-    });
+    initializeOfflineCadastre()
+      .then(() => {
+        isHydrating = false;
+      })
+      .catch((e) => {
+        console.warn('[OfflineCadastre] Background hydration error:', e);
+        isHydrating = false;
+      });
   });
 }

@@ -28,7 +28,13 @@ import type { Request, Response, NextFunction } from 'express';
 
 export interface GeometryValidationResult {
   valid: boolean;
-  code?: 'NULL_ISLAND' | 'OUT_OF_BOUNDS' | 'RING_NOT_CLOSED' | 'INSUFFICIENT_VERTICES' | 'INVALID_GEOMETRY_TYPE' | 'MALFORMED_COORDINATES';
+  code?:
+    | 'NULL_ISLAND'
+    | 'OUT_OF_BOUNDS'
+    | 'RING_NOT_CLOSED'
+    | 'INSUFFICIENT_VERTICES'
+    | 'INVALID_GEOMETRY_TYPE'
+    | 'MALFORMED_COORDINATES';
   message?: string;
   culprit?: [number, number];
 }
@@ -37,7 +43,14 @@ export interface GeometryValidationResult {
  * Checks a single [lng, lat] coordinate tuple.
  */
 function checkCoordinate(coord: any): GeometryValidationResult {
-  if (!Array.isArray(coord) || coord.length < 2 || typeof coord[0] !== 'number' || typeof coord[1] !== 'number' || isNaN(coord[0]) || isNaN(coord[1])) {
+  if (
+    !Array.isArray(coord) ||
+    coord.length < 2 ||
+    typeof coord[0] !== 'number' ||
+    typeof coord[1] !== 'number' ||
+    isNaN(coord[0]) ||
+    isNaN(coord[1])
+  ) {
     return {
       valid: false,
       code: 'MALFORMED_COORDINATES',
@@ -118,7 +131,11 @@ export function validateGeometry(geom: any): GeometryValidationResult {
   // Handle FeatureCollection wrapper
   if (geom.type === 'FeatureCollection') {
     if (!Array.isArray(geom.features)) {
-      return { valid: false, code: 'INVALID_GEOMETRY_TYPE', message: 'FeatureCollection features must be an array.' };
+      return {
+        valid: false,
+        code: 'INVALID_GEOMETRY_TYPE',
+        message: 'FeatureCollection features must be an array.',
+      };
     }
     for (const f of geom.features) {
       const res = validateGeometry(f);
@@ -137,7 +154,11 @@ export function validateGeometry(geom: any): GeometryValidationResult {
     case 'MultiPoint':
     case 'LineString': {
       if (!Array.isArray(coords) || coords.length === 0) {
-        return { valid: false, code: 'INSUFFICIENT_VERTICES', message: `${type} requires non-empty coordinates.` };
+        return {
+          valid: false,
+          code: 'INSUFFICIENT_VERTICES',
+          message: `${type} requires non-empty coordinates.`,
+        };
       }
       for (const pt of coords) {
         const res = checkCoordinate(pt);
@@ -147,7 +168,11 @@ export function validateGeometry(geom: any): GeometryValidationResult {
     }
     case 'MultiLineString': {
       if (!Array.isArray(coords) || coords.length === 0) {
-        return { valid: false, code: 'INSUFFICIENT_VERTICES', message: 'MultiLineString requires non-empty lines.' };
+        return {
+          valid: false,
+          code: 'INSUFFICIENT_VERTICES',
+          message: 'MultiLineString requires non-empty lines.',
+        };
       }
       for (const line of coords) {
         for (const pt of line) {
@@ -159,7 +184,11 @@ export function validateGeometry(geom: any): GeometryValidationResult {
     }
     case 'Polygon': {
       if (!Array.isArray(coords) || coords.length === 0) {
-        return { valid: false, code: 'INSUFFICIENT_VERTICES', message: 'Polygon requires at least one ring.' };
+        return {
+          valid: false,
+          code: 'INSUFFICIENT_VERTICES',
+          message: 'Polygon requires at least one ring.',
+        };
       }
       for (const ring of coords) {
         const res = validateLinearRing(ring);
@@ -169,7 +198,11 @@ export function validateGeometry(geom: any): GeometryValidationResult {
     }
     case 'MultiPolygon': {
       if (!Array.isArray(coords) || coords.length === 0) {
-        return { valid: false, code: 'INSUFFICIENT_VERTICES', message: 'MultiPolygon requires at least one polygon.' };
+        return {
+          valid: false,
+          code: 'INSUFFICIENT_VERTICES',
+          message: 'MultiPolygon requires at least one polygon.',
+        };
       }
       for (const poly of coords) {
         for (const ring of poly) {
@@ -181,7 +214,11 @@ export function validateGeometry(geom: any): GeometryValidationResult {
     }
     case 'GeometryCollection': {
       if (!Array.isArray(geom.geometries)) {
-        return { valid: false, code: 'INVALID_GEOMETRY_TYPE', message: 'GeometryCollection geometries must be an array.' };
+        return {
+          valid: false,
+          code: 'INVALID_GEOMETRY_TYPE',
+          message: 'GeometryCollection geometries must be an array.',
+        };
       }
       for (const g of geom.geometries) {
         const res = validateGeometry(g);

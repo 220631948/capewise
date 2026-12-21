@@ -85,8 +85,12 @@ async function runWith(registry: CapeWiseTool[], query: string) {
 describe('agent answer provenance', () => {
   it('names its sources with tiers when tier-1 evidence backs the answer', async () => {
     const run = await runWith(
-      [stub('cct_zoning', 'Zoning at point: SR1', [evidenceItem({ source: 'cct-open-data', tier: 1 })])],
-      'what is the zoning at this point',
+      [
+        stub('cct_zoning', 'Zoning at point: SR1', [
+          evidenceItem({ source: 'cct-open-data', tier: 1 }),
+        ]),
+      ],
+      'what is the zoning at this point'
     );
     assert.match(run.answer, /Sources \(\d+\):/, run.answer);
     assert.match(run.answer, /tier 1/, run.answer);
@@ -95,10 +99,12 @@ describe('agent answer provenance', () => {
 
   it('states that nothing is verified when only tier-2 evidence exists', async () => {
     const run = await runWith(
-      [stub('cct_zoning', 'AI estimate: R2,000,000', [
-        evidenceItem({ source: 'gemini-area-summary', tier: 2 }),
-      ])],
-      'what is the zoning at this point',
+      [
+        stub('cct_zoning', 'AI estimate: R2,000,000', [
+          evidenceItem({ source: 'gemini-area-summary', tier: 2 }),
+        ]),
+      ],
+      'what is the zoning at this point'
     );
     assert.match(run.answer, /Sources: none/, run.answer);
     assert.match(run.answer, /unverified/, run.answer);
@@ -106,8 +112,12 @@ describe('agent answer provenance', () => {
 
   it('keeps the verification advisory on every answer', async () => {
     const run = await runWith(
-      [stub('cct_zoning', 'Zoning at point: SR1', [evidenceItem({ source: 'cct-open-data', tier: 1 })])],
-      'what is the zoning at this point',
+      [
+        stub('cct_zoning', 'Zoning at point: SR1', [
+          evidenceItem({ source: 'cct-open-data', tier: 1 }),
+        ]),
+      ],
+      'what is the zoning at this point'
     );
     assert.match(run.answer, /Always verify against official municipal certificates/, run.answer);
   });
@@ -120,7 +130,7 @@ describe('agent answer provenance', () => {
           evidenceItem({ id: 'ev-2', source: 'computed', tier: 0 }),
         ]),
       ],
-      'what is the zoning at this point',
+      'what is the zoning at this point'
     );
     assert.match(run.answer, /tier 0/, run.answer);
     assert.match(run.answer, /tier 1/, run.answer);
@@ -129,7 +139,10 @@ describe('agent answer provenance', () => {
   it('the real registry still exposes the tools the answer depends on', () => {
     const built = createDefaultRegistry(deps);
     for (const name of ['cct_zoning', 'cct_parcels', 'evidence_compile', 'parcel_lookup']) {
-      assert.ok(built.some((t) => t.name === name), `${name} must be registered`);
+      assert.ok(
+        built.some((t) => t.name === name),
+        `${name} must be registered`
+      );
     }
   });
 });

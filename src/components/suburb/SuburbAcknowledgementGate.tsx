@@ -60,7 +60,10 @@ export const SuburbAcknowledgementGate: React.FC<SuburbAcknowledgementGateProps>
   if (!showGate) return null;
 
   const handleAcknowledge = () => {
-    localStorage.setItem(ACK_KEY, JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() }));
+    localStorage.setItem(
+      ACK_KEY,
+      JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() })
+    );
     onAcknowledge();
   };
 
@@ -78,14 +81,21 @@ export const SuburbAcknowledgementGate: React.FC<SuburbAcknowledgementGateProps>
             <AlertCircle className="h-8 w-8 text-state-warning" aria-hidden="true" />
           </div>
           <div className="flex-1 min-w-0">
-            <h2 id="ack-title" className="text-lg font-semibold text-surface-100 flex items-center gap-2">
+            <h2
+              id="ack-title"
+              className="text-lg font-semibold text-surface-100 flex items-center gap-2"
+            >
               <Info className="h-5 w-5 text-primary-500" aria-hidden="true" />
               Data Provenance Acknowledgement
             </h2>
             <p id="ack-desc" className="mt-3 text-surface-300 text-sm leading-relaxed">
-              The suburb comparison dashboard displays <strong>indicative estimated values</strong> computed from a synthetic demo fixture
-              (<code className="bg-surface-800 px-1.5 py-0.5 rounded text-xs font-mono">CADASTRE_PARCELS_STORE</code>), not authoritative municipal valuation rolls.
-              The City of Cape Town parcels endpoint carries no valuation fields.
+              The suburb comparison dashboard displays <strong>indicative estimated values</strong>{' '}
+              computed from a synthetic demo fixture (
+              <code className="bg-surface-800 px-1.5 py-0.5 rounded text-xs font-mono">
+                CADASTRE_PARCELS_STORE
+              </code>
+              ), not authoritative municipal valuation rolls. The City of Cape Town parcels endpoint
+              carries no valuation fields.
             </p>
 
             <DataStatusBanner
@@ -97,11 +107,15 @@ export const SuburbAcknowledgementGate: React.FC<SuburbAcknowledgementGateProps>
             <div className="mt-6 pt-4 border-t border-surface-700/50 space-y-3 text-sm text-surface-400">
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-state-success" aria-hidden="true" />
-                <span>Median value & ZAR/m²: <strong>estimated</strong> (DEMO badge)</span>
+                <span>
+                  Median value & ZAR/m²: <strong>estimated</strong> (DEMO badge)
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-state-success" aria-hidden="true" />
-                <span>Property count: <strong>factual</strong> (parcel count)</span>
+                <span>
+                  Property count: <strong>factual</strong> (parcel count)
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-state-success" aria-hidden="true" />
@@ -119,8 +133,8 @@ export const SuburbAcknowledgementGate: React.FC<SuburbAcknowledgementGateProps>
                 className="min-h-[44px] min-w-[44px] bg-primary-600 hover:bg-primary-700 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="I understand — proceed to dashboard"
               >
-                <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />
-                I understand — proceed to dashboard
+                <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />I understand — proceed to
+                dashboard
               </Button>
             </div>
           </div>

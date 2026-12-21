@@ -71,12 +71,14 @@ interface SuburbFeature {
  * Uses turf.union to merge all parcels sharing a suburb into a single
  * multipolygon boundary.
  */
-function dissolveSuburbs(parcels: Array<{
-  id: string;
-  suburb: string;
-  coordinates: number[][][];
-  center: { lng: number; lat: number };
-}>): SuburbFeature[] {
+function dissolveSuburbs(
+  parcels: Array<{
+    id: string;
+    suburb: string;
+    coordinates: number[][][];
+    center: { lng: number; lat: number };
+  }>
+): SuburbFeature[] {
   const bySuburb = new Map<string, Array<GeoJSON.Polygon>>();
 
   parcels.forEach((p) => {
@@ -121,10 +123,7 @@ export interface SuburbLayerProps {
   onSuburbSelect?: (suburbName: string) => void;
 }
 
-export const SuburbLayer: React.FC<SuburbLayerProps> = ({
-  visible,
-  onSuburbSelect,
-}) => {
+export const SuburbLayer: React.FC<SuburbLayerProps> = ({ visible, onSuburbSelect }) => {
   const mapRef = useMap();
   const { addSuburb, activeSuburbs, isInScope } = useGeographicScope();
   const [suburbs, setSuburbs] = useState<SuburbFeature[]>([]);
@@ -149,7 +148,12 @@ export const SuburbLayer: React.FC<SuburbLayerProps> = ({
     if (!visible || suburbs.length === 0) return;
 
     // Remove existing layers/sources if any (cleanup on re-mount)
-    [SUBURB_SYMBOL_LAYER_ID, SUBURB_HOVER_LAYER_ID, `${SUBURB_LAYER_ID}-line`, SUBURB_LAYER_ID].forEach((id) => {
+    [
+      SUBURB_SYMBOL_LAYER_ID,
+      SUBURB_HOVER_LAYER_ID,
+      `${SUBURB_LAYER_ID}-line`,
+      SUBURB_LAYER_ID,
+    ].forEach((id) => {
       if (mapInstance.getLayer(id)) mapInstance.removeLayer(id);
     });
     if (mapInstance.getSource(SUBURB_SOURCE_ID)) mapInstance.removeSource(SUBURB_SOURCE_ID);
@@ -175,12 +179,7 @@ export const SuburbLayer: React.FC<SuburbLayerProps> = ({
           '#0e98d9', // primary-500 for selected
           '#0ea5e9', // sky-500 for unselected
         ],
-        'fill-opacity': [
-          'case',
-          ['boolean', ['feature-state', 'selected'], false],
-          0.35,
-          0.15,
-        ],
+        'fill-opacity': ['case', ['boolean', ['feature-state', 'selected'], false], 0.35, 0.15],
         'fill-outline-color': '#0369a1',
       },
     });
@@ -197,12 +196,7 @@ export const SuburbLayer: React.FC<SuburbLayerProps> = ({
           '#0e98d9',
           '#0369a1',
         ],
-        'line-width': [
-          'case',
-          ['boolean', ['feature-state', 'selected'], false],
-          3,
-          2,
-        ],
+        'line-width': ['case', ['boolean', ['feature-state', 'selected'], false], 3, 2],
         'line-opacity': 0.8,
       },
     });
@@ -249,22 +243,27 @@ export const SuburbLayer: React.FC<SuburbLayerProps> = ({
       const features = mapInstance.queryRenderedFeatures(e.point, {
         layers: [SUBURB_LAYER_ID],
       });
-      const suburbName = features.length > 0
-        ? (features[0].properties as { suburb?: string }).suburb
-        : null;
+      const suburbName =
+        features.length > 0 ? (features[0].properties as { suburb?: string }).suburb : null;
 
       if (suburbName !== hoveredSuburb) {
         // Reset previous hover
         if (hoveredSuburb) {
           mapInstance.setFeatureState(
-            { source: SUBURB_SOURCE_ID, id: `suburb-${hoveredSuburb.replace(/\s+/g, '_').toLowerCase()}` },
+            {
+              source: SUBURB_SOURCE_ID,
+              id: `suburb-${hoveredSuburb.replace(/\s+/g, '_').toLowerCase()}`,
+            },
             { hover: false }
           );
         }
         setHoveredSuburb(suburbName);
         if (suburbName) {
           mapInstance.setFeatureState(
-            { source: SUBURB_SOURCE_ID, id: `suburb-${suburbName.replace(/\s+/g, '_').toLowerCase()}` },
+            {
+              source: SUBURB_SOURCE_ID,
+              id: `suburb-${suburbName.replace(/\s+/g, '_').toLowerCase()}`,
+            },
             { hover: true }
           );
           // Highlight hover layer
@@ -286,10 +285,7 @@ export const SuburbLayer: React.FC<SuburbLayerProps> = ({
 
       // Set feature-state selected for this suburb
       const suburbId = `suburb-${suburbName.replace(/\s+/g, '_').toLowerCase()}`;
-      mapInstance.setFeatureState(
-        { source: SUBURB_SOURCE_ID, id: suburbId },
-        { selected: true }
-      );
+      mapInstance.setFeatureState({ source: SUBURB_SOURCE_ID, id: suburbId }, { selected: true });
 
       // Add to geographic scope
       addSuburb(suburbName);
@@ -308,7 +304,10 @@ export const SuburbLayer: React.FC<SuburbLayerProps> = ({
     const handleMouseLeave = () => {
       if (!hoveredSuburb) return;
       mapInstance.setFeatureState(
-        { source: SUBURB_SOURCE_ID, id: `suburb-${hoveredSuburb.replace(/\s+/g, '_').toLowerCase()}` },
+        {
+          source: SUBURB_SOURCE_ID,
+          id: `suburb-${hoveredSuburb.replace(/\s+/g, '_').toLowerCase()}`,
+        },
         { hover: false }
       );
       mapInstance.setFilter(SUBURB_HOVER_LAYER_ID, ['==', ['get', 'suburb'], '']);
@@ -327,10 +326,18 @@ export const SuburbLayer: React.FC<SuburbLayerProps> = ({
       // Clear feature states
       suburbs.forEach((s) => {
         const id = `suburb-${s.properties.suburb.replace(/\s+/g, '_').toLowerCase()}`;
-        mapInstance.setFeatureState({ source: SUBURB_SOURCE_ID, id }, { hover: false, selected: false });
+        mapInstance.setFeatureState(
+          { source: SUBURB_SOURCE_ID, id },
+          { hover: false, selected: false }
+        );
       });
 
-      [SUBURB_SYMBOL_LAYER_ID, SUBURB_HOVER_LAYER_ID, `${SUBURB_LAYER_ID}-line`, SUBURB_LAYER_ID].forEach((id) => {
+      [
+        SUBURB_SYMBOL_LAYER_ID,
+        SUBURB_HOVER_LAYER_ID,
+        `${SUBURB_LAYER_ID}-line`,
+        SUBURB_LAYER_ID,
+      ].forEach((id) => {
         if (mapInstance.getLayer(id)) mapInstance.removeLayer(id);
       });
       if (mapInstance.getSource(SUBURB_SOURCE_ID)) mapInstance.removeSource(SUBURB_SOURCE_ID);
@@ -344,10 +351,7 @@ export const SuburbLayer: React.FC<SuburbLayerProps> = ({
     suburbs.forEach((s) => {
       const id = `suburb-${s.properties.suburb.replace(/\s+/g, '_').toLowerCase()}`;
       const selected = isInScope(s.properties.suburb);
-      mapInstance.setFeatureState(
-        { source: SUBURB_SOURCE_ID, id },
-        { selected }
-      );
+      mapInstance.setFeatureState({ source: SUBURB_SOURCE_ID, id }, { selected });
     });
   }, [mapRef, activeSuburbs, isInScope, suburbs]);
 

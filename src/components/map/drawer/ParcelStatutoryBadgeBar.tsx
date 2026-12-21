@@ -3,7 +3,7 @@
  * FILE: src/components/map/drawer/ParcelStatutoryBadgeBar.tsx
  * PURPOSE:
  *   Provides a compact horizontal badge strip displaying key statutory and
- *   market data for a selected parcel. It is designed to sit right below the 
+ *   market data for a selected parcel. It is designed to sit right below the
  *   drawer header.
  *
  * RESPONSIBILITIES:
@@ -116,12 +116,16 @@ export const ParcelStatutoryBadgeBar: React.FC<ParcelStatutoryBadgeBarProps> = (
       label: 'Max Height',
       value: buildingHeightM != null ? `${buildingHeightM}m` : '—',
     },
-    ...(floodRiskTier ? [{
-      icon: <Waves className="w-3.5 h-3.5" />,
-      label: 'Flood',
-      value: floodRiskTier,
-      accent: floodRiskTier === 'Critical' || floodRiskTier === 'High',
-    }] : []),
+    ...(floodRiskTier
+      ? [
+          {
+            icon: <Waves className="w-3.5 h-3.5" />,
+            label: 'Flood',
+            value: floodRiskTier,
+            accent: floodRiskTier === 'Critical' || floodRiskTier === 'High',
+          },
+        ]
+      : []),
   ];
 
   return (

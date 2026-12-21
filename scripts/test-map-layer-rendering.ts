@@ -21,34 +21,38 @@ async function run() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 }
+    viewport: { width: 1440, height: 900 },
   });
 
   const page = await context.newPage();
 
   // Log console errors and warnings
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     const text = msg.text();
     if (msg.type() === 'error' && !text.includes('Firestore') && !text.includes('favicon')) {
       console.error(`[BROWSER ERROR] ${text}`);
-    } else if (text.includes('[VectorLayer]') || text.includes('vector-layer') || text.includes('erf_boundaries')) {
+    } else if (
+      text.includes('[VectorLayer]') ||
+      text.includes('vector-layer') ||
+      text.includes('erf_boundaries')
+    ) {
       console.log(`[BROWSER LOG] ${text}`);
     }
   });
 
   // Log network requests to ArcGIS / proxy / tiles
-  page.on('request', req => {
+  page.on('request', (req) => {
     const url = req.url();
     if (url.includes('/api/proxy') || url.includes('FeatureServer') || url.includes('/api/tiles')) {
       console.log(`[NET REQ] ${req.method()} ${url.slice(0, 120)}`);
     }
   });
 
-  page.on('response', async res => {
+  page.on('response', async (res) => {
     const url = res.url();
     if (url.includes('/api/proxy') || url.includes('FeatureServer') || url.includes('/api/tiles')) {
       console.log(`[NET RES] ${res.status()} ${url.slice(0, 120)}`);
@@ -71,8 +75,29 @@ async function run() {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'tenant_admin', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'admin');
@@ -81,16 +106,22 @@ async function run() {
     localStorage.setItem('capewise_tour_completed', 'true');
     localStorage.setItem('vite-ui-theme', 'light');
     // Start zoomed in to zoom 14 around Camps Bay where parcels exist
-    localStorage.setItem('capewise_map_session', JSON.stringify({
-      center: { lat: -33.951, lng: 18.378 },
-      zoom: 14.5,
-      activeLayers: ['erf_boundaries', 'zoning_dms'],
-      baseMap: 'hybrid'
-    }));
+    localStorage.setItem(
+      'capewise_map_session',
+      JSON.stringify({
+        center: { lat: -33.951, lng: 18.378 },
+        zoom: 14.5,
+        activeLayers: ['erf_boundaries', 'zoning_dms'],
+        baseMap: 'hybrid',
+      })
+    );
   });
 
   console.log('[PROBE] Navigating to http://localhost:3000/app/map ...');
-  await page.goto('http://localhost:3000/app/map', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.goto('http://localhost:3000/app/map', {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
 
   // Wait for map canvas element
   console.log('[PROBE] Waiting for maplibre canvas...');
@@ -115,17 +146,19 @@ async function run() {
     if (w.currentMap) mapInstances.push(w.currentMap);
 
     // Also check vectorActiveLayersData attached in ActiveVectorLayer.tsx
-    const activeLayersData = w.vectorActiveLayersData ? Object.keys(w.vectorActiveLayersData).map(k => ({
-      layerId: k,
-      featureCount: w.vectorActiveLayersData[k]?.features?.length ?? 0,
-      firstFeatureProps: w.vectorActiveLayersData[k]?.features?.[0]?.properties ?? null,
-      firstFeatureGeomType: w.vectorActiveLayersData[k]?.features?.[0]?.geometry?.type ?? null
-    })) : [];
+    const activeLayersData = w.vectorActiveLayersData
+      ? Object.keys(w.vectorActiveLayersData).map((k) => ({
+          layerId: k,
+          featureCount: w.vectorActiveLayersData[k]?.features?.length ?? 0,
+          firstFeatureProps: w.vectorActiveLayersData[k]?.features?.[0]?.properties ?? null,
+          firstFeatureGeomType: w.vectorActiveLayersData[k]?.features?.[0]?.geometry?.type ?? null,
+        }))
+      : [];
 
     return {
       hasCanvas: !!mapCanvas,
       activeLayersData,
-      localStorageSession: localStorage.getItem('capewise_map_session')
+      localStorageSession: localStorage.getItem('capewise_map_session'),
     };
   });
 
@@ -134,8 +167,15 @@ async function run() {
   // Also check rendered DOM elements for LayerPanel
   const layerPanelInfo = await page.evaluate(() => {
     const layerNames = Array.from(document.querySelectorAll('[data-layer-id], button, span'))
-      .map(el => el.textContent?.trim())
-      .filter(t => t && (t.includes('Land Parcels') || t.includes('Erven') || t.includes('Zoning') || t.includes('ERF')));
+      .map((el) => el.textContent?.trim())
+      .filter(
+        (t) =>
+          t &&
+          (t.includes('Land Parcels') ||
+            t.includes('Erven') ||
+            t.includes('Zoning') ||
+            t.includes('ERF'))
+      );
     return { matchingTexts: Array.from(new Set(layerNames)).slice(0, 10) };
   });
 
@@ -151,12 +191,14 @@ async function run() {
   // Re-inspect activeLayersData
   const updatedActiveData = await page.evaluate(() => {
     const w = window as any;
-    return w.vectorActiveLayersData ? Object.keys(w.vectorActiveLayersData).map(k => ({
-      layerId: k,
-      featureCount: w.vectorActiveLayersData[k]?.features?.length ?? 0,
-      firstFeatureProps: w.vectorActiveLayersData[k]?.features?.[0]?.properties ?? null,
-      firstFeatureGeomType: w.vectorActiveLayersData[k]?.features?.[0]?.geometry?.type ?? null
-    })) : [];
+    return w.vectorActiveLayersData
+      ? Object.keys(w.vectorActiveLayersData).map((k) => ({
+          layerId: k,
+          featureCount: w.vectorActiveLayersData[k]?.features?.length ?? 0,
+          firstFeatureProps: w.vectorActiveLayersData[k]?.features?.[0]?.properties ?? null,
+          firstFeatureGeomType: w.vectorActiveLayersData[k]?.features?.[0]?.geometry?.type ?? null,
+        }))
+      : [];
   });
 
   console.log('[PROBE] Updated active layers data:', JSON.stringify(updatedActiveData, null, 2));
@@ -165,7 +207,7 @@ async function run() {
   console.log('[PROBE] Browser closed.');
 }
 
-run().catch(err => {
+run().catch((err) => {
   console.error('[PROBE FATAL]', err);
   process.exit(1);
 });

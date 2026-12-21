@@ -54,7 +54,7 @@ import {
   classifyCanopyHealth,
   classifyUrbanHeatResilience,
   classifyBurnScarRisk,
-  type StacSceneSummary
+  type StacSceneSummary,
 } from '../src/services/geospatialProviders/StacSentinelProvider.ts';
 import { PropertySpatialContextService } from '../src/services/PropertySpatialContextService.ts';
 
@@ -86,25 +86,43 @@ async function runTests() {
   const denseNdvi = computeNdvi(0.58, 0.08);
   assert(denseNdvi > 0.5, `Dense green canopy NDVI (${denseNdvi}) exceeds 0.5 threshold`);
   const denseCanopy = classifyCanopyHealth(denseNdvi);
-  assert(denseCanopy.rating === 'EXCELLENT', `Dense canopy classified as EXCELLENT (${denseCanopy.rating})`);
+  assert(
+    denseCanopy.rating === 'EXCELLENT',
+    `Dense canopy classified as EXCELLENT (${denseCanopy.rating})`
+  );
   const denseHeat = classifyUrbanHeatResilience(denseNdvi);
-  assert(denseHeat.tier === 'HIGH', `Dense canopy heat resilience classified as HIGH (${denseHeat.tier})`);
+  assert(
+    denseHeat.tier === 'HIGH',
+    `Dense canopy heat resilience classified as HIGH (${denseHeat.tier})`
+  );
 
   // Scenario B: Sparse Urban Vegetation / Suburban Lawn
   // Moderate NIR (~0.28), Moderate Red (~0.20) -> NDVI = (0.28 - 0.20) / (0.28 + 0.20) = 0.08 / 0.48 = 0.1667 (0.1 - 0.3)
-  const sparseNdvi = computeNdvi(0.28, 0.20);
-  assert(sparseNdvi >= 0.1 && sparseNdvi <= 0.3, `Sparse urban vegetation NDVI (${sparseNdvi}) in range [0.1, 0.3]`);
+  const sparseNdvi = computeNdvi(0.28, 0.2);
+  assert(
+    sparseNdvi >= 0.1 && sparseNdvi <= 0.3,
+    `Sparse urban vegetation NDVI (${sparseNdvi}) in range [0.1, 0.3]`
+  );
   const sparseCanopy = classifyCanopyHealth(sparseNdvi);
-  assert(sparseCanopy.rating === 'SPARSE', `Sparse vegetation classified as SPARSE (${sparseCanopy.rating})`);
+  assert(
+    sparseCanopy.rating === 'SPARSE',
+    `Sparse vegetation classified as SPARSE (${sparseCanopy.rating})`
+  );
   const sparseHeat = classifyUrbanHeatResilience(sparseNdvi);
-  assert(sparseHeat.tier === 'LOW', `Sparse vegetation heat resilience classified as LOW (${sparseHeat.tier})`);
+  assert(
+    sparseHeat.tier === 'LOW',
+    `Sparse vegetation heat resilience classified as LOW (${sparseHeat.tier})`
+  );
 
   // Scenario C: Bare Soil / Compacted Earth / Deep Water (Table Bay)
   // Low NIR (~0.08), Higher Red (~0.24) -> NDVI = (0.08 - 0.24) / (0.08 + 0.24) = -0.16 / 0.32 = -0.5 < 0
   const waterNdvi = computeNdvi(0.08, 0.24);
   assert(waterNdvi < 0, `Water/impervious surface NDVI (${waterNdvi}) is negative (< 0)`);
   const waterCanopy = classifyCanopyHealth(waterNdvi);
-  assert(waterCanopy.rating === 'DEGRADED', `Negative NDVI classified as DEGRADED (${waterCanopy.rating})`);
+  assert(
+    waterCanopy.rating === 'DEGRADED',
+    `Negative NDVI classified as DEGRADED (${waterCanopy.rating})`
+  );
 
   // Edge cases: Zero reflectance, clamping, and non-finite guards
   assert(computeNdvi(0, 0) === 0, 'Zero reflectance sum returns 0 without divide-by-zero crash');
@@ -125,7 +143,10 @@ async function runTests() {
   const dryBiomassBurn = classifyBurnScarRisk(0.55, true);
   assert(dryBiomassBurn.tier === 'ELEVATED', 'Dry season high-biomass burn risk is ELEVATED');
   const recentBurnScar = classifyBurnScarRisk(0.05, false);
-  assert(recentBurnScar.tier === 'HIGH', 'Depressed vegetative reflectance (<0.08) flags HIGH burn scar indicator');
+  assert(
+    recentBurnScar.tier === 'HIGH',
+    'Depressed vegetative reflectance (<0.08) flags HIGH burn scar indicator'
+  );
 
   // -------------------------------------------------------------------------
   // 2. Spatial Boundary Invariants & Null-Island Strict Rejection
@@ -155,7 +176,10 @@ async function runTests() {
   } catch (err: any) {
     oobBlocked = err.message.includes('SpatialBoundaryFailure');
   }
-  assert(oobBlocked, 'Strictly rejects out-of-bounds longitude (> 180°) with SpatialBoundaryFailure');
+  assert(
+    oobBlocked,
+    'Strictly rejects out-of-bounds longitude (> 180°) with SpatialBoundaryFailure'
+  );
 
   // -------------------------------------------------------------------------
   // 3. In-Flight Request Coalescing & Spatial Grid Bucket Snapping
@@ -163,9 +187,12 @@ async function runTests() {
   console.log('\n[3] In-Flight Request Coalescing & Spatial Grid Snapping');
 
   let stacFetchCount = 0;
-  const mockSceneFetcher = async (bbox: [number, number, number, number], _days: number): Promise<StacSceneSummary[]> => {
+  const mockSceneFetcher = async (
+    bbox: [number, number, number, number],
+    _days: number
+  ): Promise<StacSceneSummary[]> => {
     stacFetchCount++;
-    await new Promise(r => setTimeout(r, 60)); // Simulate upstream latency
+    await new Promise((r) => setTimeout(r, 60)); // Simulate upstream latency
     return [
       {
         id: 'S2A_MSIL2A_20260908T080631_N0510_R107_T34HBH_20260908T112233',
@@ -173,12 +200,12 @@ async function runTests() {
         cloudCoverPercent: 4.2,
         thumbnailUrl: 'https://sentinel-cogs.s3.amazonaws.com/preview.jpg',
         assets: {
-          visualUrl: 'https://sentinel-cogs.s3.amazonaws.com/visual.tif'
+          visualUrl: 'https://sentinel-cogs.s3.amazonaws.com/visual.tif',
         },
         properties: {
-          's2:vegetation_percentage': 68
-        }
-      }
+          's2:vegetation_percentage': 68,
+        },
+      },
     ];
   };
 
@@ -189,17 +216,29 @@ async function runTests() {
   const [obsA, obsB] = await Promise.all([
     provider.getParcelObservation(coordA[0], coordA[1], {
       customSceneFetcher: mockSceneFetcher,
-      forceFresh: true
+      forceFresh: true,
     }),
     provider.getParcelObservation(coordB[0], coordB[1], {
-      customSceneFetcher: mockSceneFetcher
-    })
+      customSceneFetcher: mockSceneFetcher,
+    }),
   ]);
 
-  assert(stacFetchCount === 1, `Concurrent queries in same 0.01° grid bucket coalesced into 1 STAC fetch (count: ${stacFetchCount})`);
-  assert(obsA.data?.sceneId === obsB.data?.sceneId, 'Both concurrent callers received identical Sentinel-2 scene');
-  assert(obsA.data?.cloudCoverPercent === 4.2, 'Scene cloud cover percent extracted correctly (4.2%)');
-  assert(obsA.data?.lifecycleStatus === 'LIVE', `Recent acquisition (2d) tagged with LIVE status (${obsA.data?.lifecycleStatus})`);
+  assert(
+    stacFetchCount === 1,
+    `Concurrent queries in same 0.01° grid bucket coalesced into 1 STAC fetch (count: ${stacFetchCount})`
+  );
+  assert(
+    obsA.data?.sceneId === obsB.data?.sceneId,
+    'Both concurrent callers received identical Sentinel-2 scene'
+  );
+  assert(
+    obsA.data?.cloudCoverPercent === 4.2,
+    'Scene cloud cover percent extracted correctly (4.2%)'
+  );
+  assert(
+    obsA.data?.lifecycleStatus === 'LIVE',
+    `Recent acquisition (2d) tagged with LIVE status (${obsA.data?.lifecycleStatus})`
+  );
 
   // -------------------------------------------------------------------------
   // 4. Cloud Cover Fail-Soft Fallback to Nearest Clear Scene (90 Days)
@@ -212,7 +251,7 @@ async function runTests() {
     datetime: new Date(now - 1 * 24 * 3600 * 1000).toISOString(), // 1 day ago
     cloudCoverPercent: 64.5, // Exceeds 15% threshold
     assets: {},
-    properties: { 's2:vegetation_percentage': 15 }
+    properties: { 's2:vegetation_percentage': 15 },
   };
 
   const clearHistoricalScene: StacSceneSummary = {
@@ -220,7 +259,7 @@ async function runTests() {
     datetime: new Date(now - 14 * 24 * 3600 * 1000).toISOString(), // 14 days ago
     cloudCoverPercent: 8.3, // Clear <= 15%
     assets: {},
-    properties: { 's2:vegetation_percentage': 72 }
+    properties: { 's2:vegetation_percentage': 72 },
   };
 
   const cloudyFetcher = async (): Promise<StacSceneSummary[]> => {
@@ -230,14 +269,29 @@ async function runTests() {
   // Query different coordinate bucket so we don't hit cache
   const obsCloudFallback = await provider.getParcelObservation(18.4721, -34.0531, {
     customSceneFetcher: cloudyFetcher,
-    forceFresh: true
+    forceFresh: true,
   });
 
-  assert(obsCloudFallback.data?.fallbackApplied === true, 'Fallback applied flag set to true when latest scene exceeds 15% cloud cover');
-  assert(obsCloudFallback.data?.sceneId === 'S2A_CLEAR_HISTORICAL', `Correctly selected clear historical scene (${obsCloudFallback.data?.sceneId})`);
-  assert(obsCloudFallback.data?.cloudCoverPercent === 8.3, 'Cloud cover reflects chosen scene (8.3%)');
-  assert(obsCloudFallback.data?.originalScene?.cloudCoverPercent === 64.5, 'Original cloudy scene metadata preserved for transparent audit');
-  assert(obsCloudFallback.data?.lifecycleStatus === 'RECENT', `Historical acquisition (14d) tagged as RECENT (${obsCloudFallback.data?.lifecycleStatus})`);
+  assert(
+    obsCloudFallback.data?.fallbackApplied === true,
+    'Fallback applied flag set to true when latest scene exceeds 15% cloud cover'
+  );
+  assert(
+    obsCloudFallback.data?.sceneId === 'S2A_CLEAR_HISTORICAL',
+    `Correctly selected clear historical scene (${obsCloudFallback.data?.sceneId})`
+  );
+  assert(
+    obsCloudFallback.data?.cloudCoverPercent === 8.3,
+    'Cloud cover reflects chosen scene (8.3%)'
+  );
+  assert(
+    obsCloudFallback.data?.originalScene?.cloudCoverPercent === 64.5,
+    'Original cloudy scene metadata preserved for transparent audit'
+  );
+  assert(
+    obsCloudFallback.data?.lifecycleStatus === 'RECENT',
+    `Historical acquisition (14d) tagged as RECENT (${obsCloudFallback.data?.lifecycleStatus})`
+  );
 
   // -------------------------------------------------------------------------
   // 5. PropertySpatialContextService Holistic Dossier Integration
@@ -251,19 +305,36 @@ async function runTests() {
     suburb: 'Retreat',
     coordinates: [18.4721, -34.0531],
     zoningCode: 'SR1',
-    marketValuationZar: 1450000
+    marketValuationZar: 1450000,
   });
 
-  assert(dossier.environmentalContext.earthObservation !== null, 'Earth Observation successfully integrated into PropertySpatialDossier');
+  assert(
+    dossier.environmentalContext.earthObservation !== null,
+    'Earth Observation successfully integrated into PropertySpatialDossier'
+  );
   const eoResult = dossier.environmentalContext.earthObservation;
   assert(typeof eoResult?.ndvi === 'number', `NDVI present as numeric figure (${eoResult?.ndvi})`);
-  assert(Boolean(eoResult?.canopyHealthRating), `Canopy health rating populated (${eoResult?.canopyHealthRating})`);
-  assert(Boolean(eoResult?.urbanHeatResilienceIndex), `Urban heat resilience index populated (${eoResult?.urbanHeatResilienceIndex})`);
+  assert(
+    Boolean(eoResult?.canopyHealthRating),
+    `Canopy health rating populated (${eoResult?.canopyHealthRating})`
+  );
+  assert(
+    Boolean(eoResult?.urbanHeatResilienceIndex),
+    `Urban heat resilience index populated (${eoResult?.urbanHeatResilienceIndex})`
+  );
 
   // Check provenance trail has Copernicus entry
-  const copernicusProvenance = dossier.provenanceTrail.find(p => p.source.toLowerCase().includes('copernicus'));
-  assert(copernicusProvenance !== undefined, 'Copernicus Sentinel-2 provenance entry present in dossier trail');
-  assert(Boolean(copernicusProvenance?.attribution.includes('Copernicus Sentinel')), 'Attribution specifies Copernicus Sentinel data');
+  const copernicusProvenance = dossier.provenanceTrail.find((p) =>
+    p.source.toLowerCase().includes('copernicus')
+  );
+  assert(
+    copernicusProvenance !== undefined,
+    'Copernicus Sentinel-2 provenance entry present in dossier trail'
+  );
+  assert(
+    Boolean(copernicusProvenance?.attribution.includes('Copernicus Sentinel')),
+    'Attribution specifies Copernicus Sentinel data'
+  );
 
   console.log('\n======================================================');
   console.log(`  RESULTS: ${passed} passed, ${failed} failed`);
@@ -274,7 +345,7 @@ async function runTests() {
   }
 }
 
-runTests().catch(err => {
+runTests().catch((err) => {
   console.error('Fatal test error:', err);
   process.exit(1);
 });

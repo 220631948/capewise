@@ -26,10 +26,7 @@ import {
   type GisAgentDeps,
   type GisAgentResponse,
 } from '../functions/src/gisAgent.js';
-import {
-  checkWatchlists,
-  type WatchlistDbAdapter,
-} from '../functions/src/watchlistAlerts.js';
+import { checkWatchlists, type WatchlistDbAdapter } from '../functions/src/watchlistAlerts.js';
 import { mergeInviteCustomClaims } from '../functions/src/invite.js';
 
 function createMockResponse() {
@@ -272,9 +269,15 @@ test('watchlistAlerts verifies ownerUid tenant membership, caches lookups, and f
     // Different tenant (tenant-b) — MUST fail closed
     { id: 'wl-b1', data: () => ({ ownerUid: 'user-b1', filters: { allotmentArea: 'Sea Point' } }) },
     // Solo user without tenantId — MUST fail closed for tenant-scoped property
-    { id: 'wl-solo', data: () => ({ ownerUid: 'user-solo', filters: { allotmentArea: 'Sea Point' } }) },
+    {
+      id: 'wl-solo',
+      data: () => ({ ownerUid: 'user-solo', filters: { allotmentArea: 'Sea Point' } }),
+    },
     // Missing /users/{ownerUid} doc — MUST fail closed for tenant-scoped property
-    { id: 'wl-ghost', data: () => ({ ownerUid: 'user-missing', filters: { allotmentArea: 'Sea Point' } }) },
+    {
+      id: 'wl-ghost',
+      data: () => ({ ownerUid: 'user-missing', filters: { allotmentArea: 'Sea Point' } }),
+    },
     // Missing ownerUid — MUST fail closed
     { id: 'wl-no-owner', data: () => ({ filters: { allotmentArea: 'Sea Point' } }) },
   ];
@@ -314,14 +317,21 @@ test('watchlistAlerts verifies ownerUid tenant membership, caches lookups, and f
   assert.equal(created[0].ownerUid, 'user-a1');
   assert.equal(created[0].tenantId, 'tenant-a');
   assert.equal(committedBatches.length, 1);
-  assert.equal(userLookupCounts.get('user-a1'), 1, 'must cache /users/{ownerUid} lookups per invocation');
+  assert.equal(
+    userLookupCounts.get('user-a1'),
+    1,
+    'must cache /users/{ownerUid} lookups per invocation'
+  );
 });
 
 test('watchlistAlerts preserves ownerUid watchlists for legacy/public erfs without property.tenantId', async () => {
   const committedBatches: Array<Array<Record<string, unknown>>> = [];
   const adapter: WatchlistDbAdapter = {
     getWatchlists: async () => [
-      { id: 'wl-solo', data: () => ({ ownerUid: 'user-solo', filters: { allotmentArea: 'Claremont' } }) },
+      {
+        id: 'wl-solo',
+        data: () => ({ ownerUid: 'user-solo', filters: { allotmentArea: 'Claremont' } }),
+      },
     ],
     getUserDoc: async () => ({
       exists: true,

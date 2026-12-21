@@ -76,7 +76,9 @@ test.describe('Live real-GPU /app/map rendering', () => {
       await emailInput.waitFor({ state: 'visible', timeout: 10000 });
       await page.fill('#email', EMAIL);
       await page.fill('#password', PASSWORD);
-      const btn = page.getByRole('button', { name: /Initialize Session|Decrypting|Sign In|Log In/i }).first();
+      const btn = page
+        .getByRole('button', { name: /Initialize Session|Decrypting|Sign In|Log In/i })
+        .first();
       await btn.click();
       await page.waitForURL(/\/app/, { timeout: 30000 });
       await page.waitForTimeout(400);
@@ -97,8 +99,20 @@ test.describe('Live real-GPU /app/map rendering', () => {
         const gl2 = canvas.getContext('webgl2');
         return {
           hasCanvas: true,
-          webgl: gl ? { vendor: gl.getParameter(gl.VENDOR), renderer: gl.getParameter(gl.RENDERER), version: gl.getParameter(gl.VERSION) } : null,
-          webgl2: gl2 ? { vendor: gl2.getParameter(gl2.VENDOR), renderer: gl2.getParameter(gl2.RENDERER), version: gl2.getParameter(gl2.VERSION) } : null,
+          webgl: gl
+            ? {
+                vendor: gl.getParameter(gl.VENDOR),
+                renderer: gl.getParameter(gl.RENDERER),
+                version: gl.getParameter(gl.VERSION),
+              }
+            : null,
+          webgl2: gl2
+            ? {
+                vendor: gl2.getParameter(gl2.VENDOR),
+                renderer: gl2.getParameter(gl2.RENDERER),
+                version: gl2.getParameter(gl2.VERSION),
+              }
+            : null,
         };
       });
 
@@ -106,12 +120,18 @@ test.describe('Live real-GPU /app/map rendering', () => {
       expect(webglInfo.hasCanvas).toBe(true);
       expect(webglInfo.webgl || webglInfo.webgl2).toBeTruthy();
       // GPU should not be SwiftShader (which is what --disable-gpu forces)
-      const renderer = (webglInfo.webgl?.renderer || webglInfo.webgl2?.renderer || '').toLowerCase();
+      const renderer = (
+        webglInfo.webgl?.renderer ||
+        webglInfo.webgl2?.renderer ||
+        ''
+      ).toLowerCase();
       const vendor = (webglInfo.webgl?.vendor || webglInfo.webgl2?.vendor || '').toLowerCase();
       const isSwiftShader = renderer.includes('swiftshader') || vendor.includes('swiftshader');
       console.log(`[GPU-CHECK] SwiftShader (GPU disabled)=${isSwiftShader}`);
       expect(isSwiftShader).toBe(false);
-      expect(pageErrors.filter((e) => !e.includes('Firestore') && !e.includes('offline')).length).toBe(0);
+      expect(
+        pageErrors.filter((e) => !e.includes('Firestore') && !e.includes('offline')).length
+      ).toBe(0);
     } finally {
       await context.close().catch(() => {});
       await browser.close().catch(() => {});

@@ -65,11 +65,7 @@ function watch(page: Page) {
   return { consoleErrors, failedResponses };
 }
 
-async function probe(
-  page: Page,
-  requested: string,
-  label: string,
-): Promise<Record_> {
+async function probe(page: Page, requested: string, label: string): Promise<Record_> {
   const sink = watch(page);
   await page.goto(requested, { waitUntil: 'domcontentloaded', timeout: 45000 });
   // Client-side redirects settle after the auth listener fires.
@@ -122,7 +118,9 @@ test('guest: public aliases and wildcard catch-all resolve', async ({ page }) =>
 
   const unknown = await probe(page, '/definitely-not-a-route-qa-2026', 'wildcard unknown');
   // QA-F-006 / ADR-QA-013: unknown paths render a 404, not a landing redirect.
-  expect.soft(unknown.finalPath, 'unknown URL keeps its path').toBe('/definitely-not-a-route-qa-2026');
+  expect
+    .soft(unknown.finalPath, 'unknown URL keeps its path')
+    .toBe('/definitely-not-a-route-qa-2026');
   expect.soft(unknown.heading, 'unknown URL shows the 404 heading').toMatch(/page not found/i);
 });
 
@@ -175,15 +173,11 @@ test('guest: browser history after redirects', async ({ page }) => {
 test('guest: public parameterized deep links do not crash', async ({ page }) => {
   const source = await probe(page, '/sources/qa-unknown-source-id', 'deep link /sources/:id');
   expect.soft(source.finalPath).toBe('/sources/qa-unknown-source-id');
-  expect
-    .soft(source.consoleErrors.filter((e) => /unhandled|pageerror/i.test(e)).length)
-    .toBe(0);
+  expect.soft(source.consoleErrors.filter((e) => /unhandled|pageerror/i.test(e)).length).toBe(0);
 
   const seal = await probe(page, '/verify/QA-UNKNOWN-SEAL', 'deep link /verify/:sealId');
   expect.soft(seal.finalPath).toBe('/verify/QA-UNKNOWN-SEAL');
-  expect
-    .soft(seal.consoleErrors.filter((e) => /unhandled|pageerror/i.test(e)).length)
-    .toBe(0);
+  expect.soft(seal.consoleErrors.filter((e) => /unhandled|pageerror/i.test(e)).length).toBe(0);
 });
 
 test('guest mobile: nav lock state matches route guards', async ({ page }) => {
@@ -248,8 +242,12 @@ test('guest mobile: nav lock state matches route guards', async ({ page }) => {
   });
   // ADR-QA-015: guest Market Analytics is not a live destination — its API is
   // admin-gated at server.ts:6080.
-  expect.soft(analyticsHref, 'guest Market Analytics is not a live destination').not.toBe('/app/analytics');
-  expect.soft(analyticsTitle, 'guest Market Analytics is marked sign-in required').toBe('Sign in required');
+  expect
+    .soft(analyticsHref, 'guest Market Analytics is not a live destination')
+    .not.toBe('/app/analytics');
+  expect
+    .soft(analyticsTitle, 'guest Market Analytics is marked sign-in required')
+    .toBe('Sign in required');
 });
 
 test('standard user: unknown-ID deep links resolve without crash', async ({ page }) => {
@@ -268,16 +266,26 @@ test('standard user: unknown-ID deep links resolve without crash', async ({ page
       .catch(() => {});
     expect.soft(rec.finalPath, `${path} should keep its URL`).toBe(path);
     expect
-      .soft(rec.consoleErrors.filter((e) => /unhandled|pageerror/i.test(e)).length, `${path} unhandled errors`)
+      .soft(
+        rec.consoleErrors.filter((e) => /unhandled|pageerror/i.test(e)).length,
+        `${path} unhandled errors`
+      )
       .toBe(0);
   }
 
   // QA-F-001: an unknown parcel ID must never be presented as a live record.
   // The failed upstream lookup takes ~60s to settle (QA-F-009), so this probe
   // asserts the invariant (no fabricated live claim) rather than the end state.
-  await page.goto('/app/parcel/QA-UNKNOWN-PARCEL', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.goto('/app/parcel/QA-UNKNOWN-PARCEL', {
+    waitUntil: 'domcontentloaded',
+    timeout: 45000,
+  });
   await page.waitForTimeout(6000);
-  const bodyText = (await page.locator('body').innerText().catch(() => '')) || '';
+  const bodyText =
+    (await page
+      .locator('body')
+      .innerText()
+      .catch(() => '')) || '';
   records.push({
     probe: 'QA-F-001: unknown parcel presentation',
     requested: '/app/parcel/QA-UNKNOWN-PARCEL',

@@ -79,7 +79,7 @@ export function useTenantData() {
       if (rawData.type !== 'FeatureCollection' || !Array.isArray(rawData.features)) {
         throw new Error('Invalid GeoJSON: Root must be a FeatureCollection.');
       }
-      
+
       if (rawData.features.length === 0) {
         throw new Error('Invalid GeoJSON: FeatureCollection is empty.');
       }
@@ -90,48 +90,58 @@ export function useTenantData() {
         missingErfNumber: 0,
         missingMunicipality: 0,
         missingZoning: 0,
-        errors: []
+        errors: [],
       };
 
       // Strict WGS84 / coordinate order validation [lng, lat]
       for (const feature of rawData.features) {
-         // Schema validation
-         let isValid = true;
-         if (!feature.properties?.erfNumber && !feature.properties?.ERF_NMBR && !feature.properties?.PRTY_NMBR) {
-           results.missingErfNumber++;
-           isValid = false;
-         }
-         if (!feature.properties?.municipality && !feature.properties?.MUNICIPALITY) {
-           results.missingMunicipality++;
-           isValid = false;
-         }
-         if (!feature.properties?.zoning && !feature.properties?.ZONING) {
-           results.missingZoning++;
-           isValid = false;
-         }
-         if (isValid) results.valid++;
+        // Schema validation
+        let isValid = true;
+        if (
+          !feature.properties?.erfNumber &&
+          !feature.properties?.ERF_NMBR &&
+          !feature.properties?.PRTY_NMBR
+        ) {
+          results.missingErfNumber++;
+          isValid = false;
+        }
+        if (!feature.properties?.municipality && !feature.properties?.MUNICIPALITY) {
+          results.missingMunicipality++;
+          isValid = false;
+        }
+        if (!feature.properties?.zoning && !feature.properties?.ZONING) {
+          results.missingZoning++;
+          isValid = false;
+        }
+        if (isValid) results.valid++;
 
-         if (!feature.geometry) continue;
-         
-         const validateCoords = (coords: any) => {
-            if (Array.isArray(coords[0])) {
-               coords.forEach(validateCoords);
-            } else {
-               const [lng, lat] = coords;
-               if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-                  throw new Error(`Invalid WGS84 coordinates: [${lng}, ${lat}]. Ensure [longitude, latitude] order.`);
-               }
-               if (lat > 16 && lat < 33 && lng > -35 && lng < -22) {
-                   throw new Error(`Coordinates [${lng}, ${lat}] appear to be flipped for South Africa. Ensure [longitude, latitude] order.`);
-               }
+        if (!feature.geometry) continue;
+
+        const validateCoords = (coords: any) => {
+          if (Array.isArray(coords[0])) {
+            coords.forEach(validateCoords);
+          } else {
+            const [lng, lat] = coords;
+            if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
+              throw new Error(
+                `Invalid WGS84 coordinates: [${lng}, ${lat}]. Ensure [longitude, latitude] order.`
+              );
             }
-         };
-         
-         try {
-            validateCoords(feature.geometry.coordinates);
-         } catch (e: any) {
-            throw new Error(`Validation Error in feature ${feature.id || 'unknown'}: ${e.message}`, { cause: e });
-         }
+            if (lat > 16 && lat < 33 && lng > -35 && lng < -22) {
+              throw new Error(
+                `Coordinates [${lng}, ${lat}] appear to be flipped for South Africa. Ensure [longitude, latitude] order.`
+              );
+            }
+          }
+        };
+
+        try {
+          validateCoords(feature.geometry.coordinates);
+        } catch (e: any) {
+          throw new Error(`Validation Error in feature ${feature.id || 'unknown'}: ${e.message}`, {
+            cause: e,
+          });
+        }
       }
 
       setValidationResults(results);
@@ -150,30 +160,31 @@ export function useTenantData() {
           sourceFilename: file.name,
           importTimestamp: serverTimestamp(),
           validationStatus: 'success',
-          rejectedFeatures: []
-        }
+          rejectedFeatures: [],
+        },
       });
 
       // Save features in subcollection
-      // For batching purposes in a real app we'd use a batch, 
+      // For batching purposes in a real app we'd use a batch,
       // but here we'll process a representative subset or small file.
       const featuresRef = collection(db, 'imported_geojson', layerRef.id, 'features');
-      
-      // Limit to first 100 features for this implemention to avoid quota issues 
+
+      // Limit to first 100 features for this implemention to avoid quota issues
       // while demonstrating the pattern.
       const subset = rawData.features.slice(0, 500);
-      
-      const promises = subset.map((f: any) => addDoc(featuresRef, {
-        ...f,
-        tenantId,
-        layerId: layerRef.id,
-        createdAt: serverTimestamp()
-      }));
+
+      const promises = subset.map((f: any) =>
+        addDoc(featuresRef, {
+          ...f,
+          tenantId,
+          layerId: layerRef.id,
+          createdAt: serverTimestamp(),
+        })
+      );
 
       await Promise.all(promises);
-      
-      return layerRef.id;
 
+      return layerRef.id;
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to import GeoJSON.');

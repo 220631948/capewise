@@ -73,19 +73,30 @@ export function createWeatherHandler(): RequestHandler {
       const lat = parseFloat(req.query.lat as string);
       const lon = parseFloat(req.query.lon as string);
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        return res.status(400).json({ error: "Missing or invalid geographic lat/lon parameters" });
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon) ||
+        lon < -180 ||
+        lon > 180 ||
+        lat < -90 ||
+        lat > 90
+      ) {
+        return res.status(400).json({ error: 'Missing or invalid geographic lat/lon parameters' });
       }
 
       if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
+        return res
+          .status(400)
+          .json({ error: 'SpatialThresholdFailure: Null-Island coordinates rejected' });
       }
 
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
 
       const response = await fetch(url);
       if (!response.ok) {
-        return res.status(response.status).json({ error: `Open-Meteo returned HTTP ${response.status}` });
+        return res
+          .status(response.status)
+          .json({ error: `Open-Meteo returned HTTP ${response.status}` });
       }
 
       const data = await response.json();
@@ -105,11 +116,22 @@ export function createAirQualityHandler(): RequestHandler {
       const lat = parseFloat(req.query.lat as string);
       const lon = parseFloat(req.query.lon as string);
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        return res.status(400).json({ error: "Missing or invalid geographic lat/lon parameters. Expected EPSG:4326." });
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon) ||
+        lon < -180 ||
+        lon > 180 ||
+        lat < -90 ||
+        lat > 90
+      ) {
+        return res
+          .status(400)
+          .json({ error: 'Missing or invalid geographic lat/lon parameters. Expected EPSG:4326.' });
       }
       if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
+        return res
+          .status(400)
+          .json({ error: 'SpatialThresholdFailure: Null-Island coordinates rejected' });
       }
 
       // Fetch Open-Meteo modelled data (always available, labelled as modelled)
@@ -148,24 +170,33 @@ export function createAirQualityHandler(): RequestHandler {
                 measData?.results?.[0]?.measurements?.forEach((m: any) => {
                   params[m.parameter] = m.value;
                 });
-                const rawTimestamp = measData?.results?.[0]?.datetime?.utc
-                  || measData?.results?.[0]?.datetime
-                  || measData?.results?.[0]?.measurements?.[0]?.period?.datetimeTo?.utc
-                  || measData?.results?.[0]?.measurements?.[0]?.datetime
-                  || loc?.datetimeLast?.utc
-                  || loc?.datetimeLast;
+                const rawTimestamp =
+                  measData?.results?.[0]?.datetime?.utc ||
+                  measData?.results?.[0]?.datetime ||
+                  measData?.results?.[0]?.measurements?.[0]?.period?.datetimeTo?.utc ||
+                  measData?.results?.[0]?.measurements?.[0]?.datetime ||
+                  loc?.datetimeLast?.utc ||
+                  loc?.datetimeLast;
                 const measTime = rawTimestamp ? new Date(rawTimestamp).getTime() : 0;
-                const isFresh = Number.isFinite(measTime) && measTime > 0 && (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
-                const distanceKm = Math.sqrt(
-                  Math.pow(loc.coordinates.latitude - lat, 2) + Math.pow(loc.coordinates.longitude - lon, 2)
-                ) * 111; // rough km approximation
+                const isFresh =
+                  Number.isFinite(measTime) &&
+                  measTime > 0 &&
+                  Date.now() - measTime <= 24 * 60 * 60 * 1000;
+                const distanceKm =
+                  Math.sqrt(
+                    Math.pow(loc.coordinates.latitude - lat, 2) +
+                      Math.pow(loc.coordinates.longitude - lon, 2)
+                  ) * 111; // rough km approximation
 
                 if (distanceKm <= 10 && isFresh) {
                   measured = {
                     stationId: loc.id,
                     stationName: loc.name,
                     distanceKm: Number(distanceKm.toFixed(2)),
-                    coordinates: [loc.coordinates.longitude, loc.coordinates.latitude] as [number, number],
+                    coordinates: [loc.coordinates.longitude, loc.coordinates.latitude] as [
+                      number,
+                      number,
+                    ],
                     measuredAt: new Date(measTime).toISOString(),
                     parameters: {
                       pm25: params.pm25,
@@ -192,7 +223,16 @@ export function createAirQualityHandler(): RequestHandler {
       // Build response with Open-Meteo base + OpenAQ measured when available
       const current = openMeteoData?.current ?? {};
       const dominant =
-        (['pm2_5', 'pm10', 'nitrogen_dioxide', 'ozone', 'sulphur_dioxide', 'carbon_monoxide'] as const)
+        (
+          [
+            'pm2_5',
+            'pm10',
+            'nitrogen_dioxide',
+            'ozone',
+            'sulphur_dioxide',
+            'carbon_monoxide',
+          ] as const
+        )
           .map((k) => ({ k, v: Number(current[k]) }))
           .filter((e) => Number.isFinite(e.v))
           .sort((a, b) => b.v - a.v)[0]?.k ?? null;
@@ -205,29 +245,43 @@ export function createAirQualityHandler(): RequestHandler {
       return res.json({
         status: hasModelled || hasMeasured ? 'available' : 'unavailable',
         center: [lon, lat],
-        current: hasModelled ? {
-          timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
-          usAqi: openMeteoData?.current?.us_aqi ?? null,
-          pm25: openMeteoData?.current?.pm2_5 ?? null,
-          pm10: openMeteoData?.current?.pm10 ?? null,
-          no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
-          o3: openMeteoData?.current?.ozone ?? null,
-          so2: openMeteoData?.current?.sulphur_dioxide ?? null,
-          co: openMeteoData?.current?.carbon_monoxide ?? null,
-          dominantPollutant: dominant,
-          role: 'current',
-          attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
-        } : null,
+        current: hasModelled
+          ? {
+              timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
+              usAqi: openMeteoData?.current?.us_aqi ?? null,
+              pm25: openMeteoData?.current?.pm2_5 ?? null,
+              pm10: openMeteoData?.current?.pm10 ?? null,
+              no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
+              o3: openMeteoData?.current?.ozone ?? null,
+              so2: openMeteoData?.current?.sulphur_dioxide ?? null,
+              co: openMeteoData?.current?.carbon_monoxide ?? null,
+              dominantPollutant: dominant,
+              role: 'current',
+              attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
+            }
+          : null,
         measured: measured,
         historicalStations: [],
-        historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
-        evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
+        historicalNote:
+          'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
+        evidenceBadge: {
+          tier: 1,
+          label: hasMeasured ? 'measured' : 'open-data',
+          source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality',
+        },
         retrievedAt: new Date().toISOString(),
         warnings: openMeteoError ? [`Open-Meteo: ${openMeteoError}`] : [],
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'air-quality lookup failed';
-      return res.status(503).json({ status: 'unavailable', reason: 'timeout', provider: 'open-meteo-air-quality', message, tier: 1, retrievedAt: new Date().toISOString() });
+      return res.status(503).json({
+        status: 'unavailable',
+        reason: 'timeout',
+        provider: 'open-meteo-air-quality',
+        message,
+        tier: 1,
+        retrievedAt: new Date().toISOString(),
+      });
     }
   };
 }
@@ -240,13 +294,13 @@ export function createFiresHandler(): RequestHandler {
       if (!firmsKey) {
         // Return structured keyless monitoring payload (no active fires reported without key)
         return res.json({
-          type: "FeatureCollection",
+          type: 'FeatureCollection',
           features: [],
           provenance: {
-            source: "NASA EOSDIS FIRMS",
-            status: "keyless_baseline_monitoring",
-            note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
-          }
+            source: 'NASA EOSDIS FIRMS',
+            status: 'keyless_baseline_monitoring',
+            note: 'Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream.',
+          },
         });
       }
 
@@ -254,7 +308,7 @@ export function createFiresHandler(): RequestHandler {
       const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
       const response = await fetch(url);
       if (!response.ok) {
-        return res.json({ type: "FeatureCollection", features: [] });
+        return res.json({ type: 'FeatureCollection', features: [] });
       }
 
       const csvText = await response.text();
@@ -262,30 +316,33 @@ export function createFiresHandler(): RequestHandler {
       const features: any[] = [];
 
       if (lines.length > 1) {
-        const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+        const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
         const latIdx = headers.indexOf('latitude');
         const lonIdx = headers.indexOf('longitude');
-        const brightIdx = headers.indexOf('bright_ti4') !== -1 ? headers.indexOf('bright_ti4') : headers.indexOf('brightness');
+        const brightIdx =
+          headers.indexOf('bright_ti4') !== -1
+            ? headers.indexOf('bright_ti4')
+            : headers.indexOf('brightness');
         const confIdx = headers.indexOf('confidence');
 
         if (latIdx >= 0 && lonIdx >= 0) {
           for (let i = 1; i < lines.length; i++) {
-            const cols = lines[i].split(',').map(c => c.trim());
+            const cols = lines[i].split(',').map((c) => c.trim());
             if (cols.length > Math.max(latIdx, lonIdx)) {
               const fLat = parseFloat(cols[latIdx]);
               const fLon = parseFloat(cols[lonIdx]);
               if (!isNaN(fLat) && !isNaN(fLon) && Number.isFinite(fLat) && Number.isFinite(fLon)) {
                 features.push({
-                  type: "Feature",
+                  type: 'Feature',
                   geometry: {
-                    type: "Point",
-                    coordinates: [fLon, fLat]
+                    type: 'Point',
+                    coordinates: [fLon, fLat],
                   },
                   properties: {
                     brightness: brightIdx >= 0 ? parseFloat(cols[brightIdx]) : 320,
                     confidence: confIdx >= 0 ? cols[confIdx] : 'nominal',
-                    satellite: 'VIIRS_NOAA20'
-                  }
+                    satellite: 'VIIRS_NOAA20',
+                  },
                 });
               }
             }
@@ -295,7 +352,7 @@ export function createFiresHandler(): RequestHandler {
 
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
-      return res.json({ type: "FeatureCollection", features });
+      return res.json({ type: 'FeatureCollection', features });
     } catch (err: any) {
       res.status(500).json({ error: safeErrorMessage(err), features: [] });
     }
@@ -309,7 +366,7 @@ export function createSeismicHandler(): RequestHandler {
       const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
       const response = await fetch(url);
       if (!response.ok) {
-        return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
+        return res.status(response.status).json({ error: 'USGS feed unreachable', features: [] });
       }
 
       const data = await response.json();
@@ -319,19 +376,21 @@ export function createSeismicHandler(): RequestHandler {
       const filteredFeatures = (data.features || []).filter((f: any) => {
         const coords = f.geometry?.coordinates;
         if (!coords || coords.length < 2) return false;
-        return coords[0] >= minLon && coords[0] <= maxLon && coords[1] >= minLat && coords[1] <= maxLat;
+        return (
+          coords[0] >= minLon && coords[0] <= maxLon && coords[1] >= minLat && coords[1] <= maxLat
+        );
       });
 
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=900'); // 15 min
       return res.json({
-        type: "FeatureCollection",
+        type: 'FeatureCollection',
         features: filteredFeatures,
         metadata: {
-          source: "USGS Earthquake Hazards Program",
-          region: "Southern Africa & Western Cape",
-          count: filteredFeatures.length
-        }
+          source: 'USGS Earthquake Hazards Program',
+          region: 'Southern Africa & Western Cape',
+          count: filteredFeatures.length,
+        },
       });
     } catch (err: any) {
       res.status(500).json({ error: safeErrorMessage(err), features: [] });
@@ -346,15 +405,23 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
       const lat = parseFloat(req.query.lat as string);
       const lon = parseFloat(req.query.lon as string);
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon) ||
+        lon < -180 ||
+        lon > 180 ||
+        lat < -90 ||
+        lat > 90
+      ) {
         return res.status(400).json({
-          error: "SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180]."
+          error:
+            'SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180].',
         });
       }
 
       if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
         return res.status(400).json({
-          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
+          error: 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
         });
       }
 
@@ -365,9 +432,16 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
       return res.json(observation);
     } catch (err: any) {
       console.error('[EO-CONTEXT] Observation error:', err);
-      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
+      const status =
+        err.message?.includes('SpatialThresholdFailure') ||
+        err.message?.includes('SpatialBoundaryFailure')
+          ? 400
+          : 500;
       return res.status(status).json({
-        error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
+        error: safeErrorMessage(err, {
+          status,
+          message: 'Failed to retrieve Sentinel-2 Earth Observation context',
+        }),
       });
     }
   };
@@ -381,7 +455,7 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
 
       if (!coordinates || !Array.isArray(coordinates) || coordinates.length !== 2) {
         return res.status(400).json({
-          error: "Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format."
+          error: 'Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format.',
         });
       }
 
@@ -390,18 +464,18 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
 
       if (!Number.isFinite(numLon) || !Number.isFinite(numLat)) {
         return res.status(400).json({
-          error: "SpatialBoundaryFailure: Coordinates must be valid finite numbers."
+          error: 'SpatialBoundaryFailure: Coordinates must be valid finite numbers.',
         });
       }
 
       if (Math.abs(numLon) < 0.001 && Math.abs(numLat) < 0.001) {
         return res.status(400).json({
-          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
+          error: 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
         });
       }
       if (numLon < -180 || numLon > 180 || numLat < -90 || numLat > 90) {
         return res.status(400).json({
-          error: `SpatialBoundaryFailure: Coordinates [${numLon}, ${numLat}] exceed valid geographic bounds.`
+          error: `SpatialBoundaryFailure: Coordinates [${numLon}, ${numLat}] exceed valid geographic bounds.`,
         });
       }
 
@@ -412,9 +486,16 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
       return res.json(observation);
     } catch (err: any) {
       console.error('[EO-CONTEXT] POST error:', err);
-      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
+      const status =
+        err.message?.includes('SpatialThresholdFailure') ||
+        err.message?.includes('SpatialBoundaryFailure')
+          ? 400
+          : 500;
       return res.status(status).json({
-        error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
+        error: safeErrorMessage(err, {
+          status,
+          message: 'Failed to retrieve Sentinel-2 Earth Observation context',
+        }),
       });
     }
   };

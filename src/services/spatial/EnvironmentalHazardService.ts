@@ -56,10 +56,7 @@ import type {
   EnvironmentalHazardResult,
   IEnvironmentalHazardService,
 } from '@/types/environmentalHazard';
-import {
-  HAZARD_CITATIONS,
-  ENVIRONMENTAL_DISCLAIMERS,
-} from '@/types/environmentalHazard';
+import { HAZARD_CITATIONS, ENVIRONMENTAL_DISCLAIMERS } from '@/types/environmentalHazard';
 import { EnvironmentalHazardRepository } from './EnvironmentalHazardRepository';
 
 /**
@@ -87,7 +84,9 @@ export function isValidSg26(code: string): boolean {
 export class EnvironmentalHazardService implements IEnvironmentalHazardService {
   private repository: EnvironmentalHazardRepository;
 
-  constructor(repository: EnvironmentalHazardRepository = EnvironmentalHazardRepository.getInstance()) {
+  constructor(
+    repository: EnvironmentalHazardRepository = EnvironmentalHazardRepository.getInstance()
+  ) {
     this.repository = repository;
   }
 
@@ -382,7 +381,10 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           bufferProximity: true,
           primaryHazard: primary,
           allHazards: proximalHazards,
-          nearestDistanceMeters: Math.max(1, Math.round(minDistanceMeters <= 100 ? minDistanceMeters : 100)),
+          nearestDistanceMeters: Math.max(
+            1,
+            Math.round(minDistanceMeters <= 100 ? minDistanceMeters : 100)
+          ),
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE} [Nearest hazard: ${primary.watercourseOrReach} at ${primary.distanceMeters}m].`,
           citations: deduplicateCitations(proximalHazards.map((h) => h.citation)),
           evaluatedAt: new Date().toISOString(),
@@ -496,7 +498,9 @@ export interface EnvironmentalHazardRouteDeps {
         properties?: Record<string, any>;
       }>
     | {
-        getBySg26?: (sg26: string) => { center?: { lng: number; lat: number }; geometry?: any } | undefined;
+        getBySg26?: (
+          sg26: string
+        ) => { center?: { lng: number; lat: number }; geometry?: any } | undefined;
       };
   service?: EnvironmentalHazardService;
 }
@@ -508,7 +512,11 @@ export interface EnvironmentalHazardRouteDeps {
 export async function handleEnvironmentalHazardRequest(
   req: {
     params: { sg26?: string };
-    query?: { lng?: string | number; lat?: string | number; coordinates?: string | [number, number] };
+    query?: {
+      lng?: string | number;
+      lat?: string | number;
+      coordinates?: string | [number, number];
+    };
     headers?: Record<string, string | string[] | undefined>;
     body?: { coordinates?: [number, number] };
     user?: { uid: string; email?: string; role?: string };
@@ -616,10 +624,15 @@ export async function handleEnvironmentalHazardRequest(
     if (matchedParcel) {
       if (
         matchedParcel.geometry &&
-        (matchedParcel.geometry.type === 'Polygon' || matchedParcel.geometry.type === 'MultiPolygon')
+        (matchedParcel.geometry.type === 'Polygon' ||
+          matchedParcel.geometry.type === 'MultiPolygon')
       ) {
         parcelGeometry = matchedParcel as Feature<Polygon | MultiPolygon>;
-      } else if (matchedParcel.center && Number.isFinite(matchedParcel.center.lng) && Number.isFinite(matchedParcel.center.lat)) {
+      } else if (
+        matchedParcel.center &&
+        Number.isFinite(matchedParcel.center.lng) &&
+        Number.isFinite(matchedParcel.center.lat)
+      ) {
         coords = [matchedParcel.center.lng, matchedParcel.center.lat];
       } else if (matchedParcel.centroidLng && matchedParcel.centroidLat) {
         coords = [matchedParcel.centroidLng, matchedParcel.centroidLat];

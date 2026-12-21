@@ -93,12 +93,15 @@ function stubFetchOk(body: unknown): void {
 
 function stubFetchStatus(status: number): void {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  globalThis.fetch = mock.fn(async () => ({
-    ok: false,
-    status,
-    statusText: 'Upstream',
-    json: async () => ({}),
-  }) as unknown as Response) as unknown as typeof globalThis.fetch;
+  globalThis.fetch = mock.fn(
+    async () =>
+      ({
+        ok: false,
+        status,
+        statusText: 'Upstream',
+        json: async () => ({}),
+      }) as unknown as Response
+  ) as unknown as typeof globalThis.fetch;
 }
 
 describe('suburbRegistryService.getSuburbList', () => {
@@ -109,7 +112,7 @@ describe('suburbRegistryService.getSuburbList', () => {
     assert.strictEqual(result.length, 3);
     assert.deepStrictEqual(
       result.map((r) => r.suburb),
-      ['Sea Point', 'Athlone', 'New Suburb'],
+      ['Sea Point', 'Athlone', 'New Suburb']
     );
   });
 

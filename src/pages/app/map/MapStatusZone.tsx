@@ -59,19 +59,25 @@
  * ============================================================
  */
 
-import React, { Suspense, lazy, type RefObject } from "react";
-import type { MapRef } from "react-map-gl/maplibre";
-import { Car, Compass, X } from "lucide-react";
-import { cn } from "@/lib/utils";
-const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
-const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
-import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
-import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
-import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
-import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
-import { useOverlayRegistry } from "@/store/overlayRegistryStore";
-import { useMapWorkspace } from "./MapWorkspaceContext";
-import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
+import React, { Suspense, lazy, type RefObject } from 'react';
+import type { MapRef } from 'react-map-gl/maplibre';
+import { Car, Compass, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+const MapLegend = lazy(() =>
+  import('@/components/map/MapLegend').then((m) => ({ default: m.MapLegend }))
+);
+const UnifiedMapControlStack = lazy(() =>
+  import('@/components/map/controls/UnifiedMapControlStack').then((m) => ({
+    default: m.UnifiedMapControlStack,
+  }))
+);
+import { MapStatusHUD } from '@/components/map/controls/MapStatusHUD';
+import { LayerAttributionBar } from '@/components/map/LayerAttributionBar';
+import { GeographicScopeBar } from '@/components/map/GeographicScopeBar';
+import { OverviewMiniMap } from '@/components/map/OverviewMiniMap';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { useMapWorkspace } from './MapWorkspaceContext';
+import type { UnifiedBaseStyle, HeatmapMode } from '@/types/spatial';
 
 export interface MapStatusZoneProps {
   viewState: {
@@ -170,8 +176,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
       <div
         className={cn(
-          "absolute top-[calc(env(safe-area-inset-top,0px)+9.25rem)] sm:top-[calc(env(safe-area-inset-top,0px)+3.75rem)] flex flex-col gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[260px] transition-[left,top] duration-300",
-          "left-2 sm:left-4",
+          'absolute top-[calc(env(safe-area-inset-top,0px)+9.25rem)] sm:top-[calc(env(safe-area-inset-top,0px)+3.75rem)] flex flex-col gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[260px] transition-[left,top] duration-300',
+          'left-2 sm:left-4'
         )}
       >
         <div
@@ -186,11 +192,11 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           />
           <div className="flex flex-col leading-tight">
             <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-surface-900 dark:text-surface-100">
-              {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
+              {Math.round((((viewState.bearing || 0) % 360) + 360) % 360)}°
             </span>
             <span className="text-[11px] tracking-normal text-surface-500">
               {(() => {
-                const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
+                const deg = (((viewState.bearing || 0) % 360) + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';
                 if (deg < 67.5) return 'NE';
                 if (deg < 112.5) return 'East';
@@ -210,7 +216,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         </div>
 
         {/* Live Traffic Overlay Status Pill */}
-        {activeLayers.includes("google-traffic") && (
+        {activeLayers.includes('google-traffic') && (
           <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
             <span className="relative flex h-2.5 w-2.5 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -226,11 +232,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
               </span>
             </div>
             <button
-              onClick={() =>
-                setActiveLayers(
-                  activeLayers.filter((l) => l !== "google-traffic"),
-                )
-              }
+              onClick={() => setActiveLayers(activeLayers.filter((l) => l !== 'google-traffic'))}
               className="text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 ml-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Disable Traffic Overlay"
               aria-label="Disable Traffic Overlay"
@@ -240,8 +242,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           </div>
         )}
 
-          {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12) */}
-          <GeographicScopeBar />
+        {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12) */}
+        <GeographicScopeBar />
       </div>
 
       {/* Fullscreen Telemetry HUD */}
@@ -319,12 +321,10 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onToggleCrosshair={onToggleCrosshair}
             isTrafficActive={isTrafficActive}
             onToggleTraffic={() => {
-              if (activeLayers.includes("google-traffic")) {
-                setActiveLayers(
-                  activeLayers.filter((l) => l !== "google-traffic"),
-                );
+              if (activeLayers.includes('google-traffic')) {
+                setActiveLayers(activeLayers.filter((l) => l !== 'google-traffic'));
               } else {
-                setActiveLayers([...activeLayers, "google-traffic"]);
+                setActiveLayers([...activeLayers, 'google-traffic']);
               }
             }}
             mapRef={mapRef}
@@ -339,11 +339,21 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           type="button"
           onClick={onToggleTimeSeries}
           aria-pressed={isTimeSeriesActive}
-          aria-label={isTimeSeriesActive ? 'Yr — Close time-series slider' : 'Yr — Open spatial time-series slider'}
+          aria-label={
+            isTimeSeriesActive
+              ? 'Yr — Close time-series slider'
+              : 'Yr — Open spatial time-series slider'
+          }
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
           className="pointer-events-auto flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring cursor-pointer"
         >
-          <span className="text-xs font-mono tabular-nums font-bold" aria-hidden="true" title="Historical Aerial Imagery Year">Yr</span>
+          <span
+            className="text-xs font-mono tabular-nums font-bold"
+            aria-hidden="true"
+            title="Historical Aerial Imagery Year"
+          >
+            Yr
+          </span>
         </button>
       </div>
 

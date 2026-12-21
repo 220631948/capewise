@@ -62,7 +62,12 @@ export class EvidenceEngine {
   public static validateCoordinates(coordinates?: LngLatTuple): void {
     if (!coordinates) return;
     const [lng, lat] = coordinates;
-    if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) {
+    if (
+      typeof lng !== 'number' ||
+      typeof lat !== 'number' ||
+      Number.isNaN(lng) ||
+      Number.isNaN(lat)
+    ) {
       throw new Error('Coordinates must be valid numbers.');
     }
     if (lng === 0 && lat === 0) {
@@ -91,7 +96,7 @@ export class EvidenceEngine {
     const payload = {
       ...item,
       tenantId,
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
     };
 
     const docRef = doc(db, 'project_evidence', item.id);
@@ -147,7 +152,7 @@ export class EvidenceEngine {
         orderBy('provenance.capturedAt', 'desc')
       );
       const snap = await getDocs(q);
-      let results = snap.docs.map(d => d.data() as VerifiedEvidenceItem);
+      let results = snap.docs.map((d) => d.data() as VerifiedEvidenceItem);
 
       if (options?.limit) {
         results = results.slice(0, options.limit);
@@ -162,8 +167,8 @@ export class EvidenceEngine {
       );
       const snap = await getDocs(qFallback);
       let results = snap.docs
-        .map(d => d.data() as VerifiedEvidenceItem & { tenantId?: string })
-        .filter(d => d.tenantId === tenantId);
+        .map((d) => d.data() as VerifiedEvidenceItem & { tenantId?: string })
+        .filter((d) => d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.provenance?.capturedAt || 0).getTime();
@@ -197,7 +202,7 @@ export class EvidenceEngine {
         orderBy('provenance.capturedAt', 'desc')
       );
       const snap = await getDocs(q);
-      return snap.docs.map(d => d.data() as VerifiedEvidenceItem);
+      return snap.docs.map((d) => d.data() as VerifiedEvidenceItem);
     } catch (err: any) {
       const qFallback = query(
         collection(db, 'project_evidence'),
@@ -206,8 +211,8 @@ export class EvidenceEngine {
       );
       const snap = await getDocs(qFallback);
       const results = snap.docs
-        .map(d => d.data() as VerifiedEvidenceItem & { tenantId?: string })
-        .filter(d => d.tenantId === tenantId);
+        .map((d) => d.data() as VerifiedEvidenceItem & { tenantId?: string })
+        .filter((d) => d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.provenance?.capturedAt || 0).getTime();
@@ -231,13 +236,15 @@ export class EvidenceEngine {
     }
 
     if (!finding.linkedEvidenceIds || finding.linkedEvidenceIds.length === 0) {
-      throw new Error('Governance invariant: SpatialFinding must link at least one VerifiedEvidenceItem ID.');
+      throw new Error(
+        'Governance invariant: SpatialFinding must link at least one VerifiedEvidenceItem ID.'
+      );
     }
 
     const payload = {
       ...finding,
       tenantId,
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
     };
 
     const docRef = doc(db, 'spatial_findings', finding.id);
@@ -264,7 +271,7 @@ export class EvidenceEngine {
         orderBy('createdAt', 'desc')
       );
       const snap = await getDocs(q);
-      return snap.docs.map(d => d.data() as SpatialFinding);
+      return snap.docs.map((d) => d.data() as SpatialFinding);
     } catch (err: any) {
       const qFallback = query(
         collection(db, 'spatial_findings'),
@@ -273,8 +280,8 @@ export class EvidenceEngine {
       );
       const snap = await getDocs(qFallback);
       const results = snap.docs
-        .map(d => d.data() as SpatialFinding & { tenantId?: string })
-        .filter(d => d.tenantId === tenantId);
+        .map((d) => d.data() as SpatialFinding & { tenantId?: string })
+        .filter((d) => d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.createdAt || 0).getTime();

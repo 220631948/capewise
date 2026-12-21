@@ -36,19 +36,44 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIR = process.argv[2] || 'docs/specifications';
-const DIAGRAM_TYPES = ['flowchart', 'graph', 'sequencediagram', 'statediagram-v2', 'statediagram', 'erdiagram', 'journey', 'gantt', 'classdiagram', 'pie', 'timeline', 'mindmap', 'block-beta', 'packet'];
+const DIAGRAM_TYPES = [
+  'flowchart',
+  'graph',
+  'sequencediagram',
+  'statediagram-v2',
+  'statediagram',
+  'erdiagram',
+  'journey',
+  'gantt',
+  'classdiagram',
+  'pie',
+  'timeline',
+  'mindmap',
+  'block-beta',
+  'packet',
+];
 const FLOW_ARROWS = ['-->', '---', '-.->', '==>', '~~~', '--x', '--o', '<-->', '<--'];
-const ID_RE = /\b((?:PRD-(?:GOAL|FR|NFR|US|BR|JTBD)|TRD-[A-Z]+|FLOW|UX|DB-(?:ENT|CON|IDX|REL)|IMP)-\d{3})\b/g;
+const ID_RE =
+  /\b((?:PRD-(?:GOAL|FR|NFR|US|BR|JTBD)|TRD-[A-Z]+|FLOW|UX|DB-(?:ENT|CON|IDX|REL)|IMP)-\d{3})\b/g;
 
 let failures = 0;
-const fail = (file, line, msg) => { console.log(`FAIL ${file}:${line} ${msg}`); failures++; };
+const fail = (file, line, msg) => {
+  console.log(`FAIL ${file}:${line} ${msg}`);
+  failures++;
+};
 
-const files = fs.readdirSync(DIR).filter(f => f.endsWith('.md')).sort();
-if (!files.length) { console.log(`FAIL no markdown files in ${DIR}`); process.exit(1); }
+const files = fs
+  .readdirSync(DIR)
+  .filter((f) => f.endsWith('.md'))
+  .sort();
+if (!files.length) {
+  console.log(`FAIL no markdown files in ${DIR}`);
+  process.exit(1);
+}
 
-const idDefs = new Map();   // id -> [file:line] where it is strongly defined (heading/bold/bullet)
+const idDefs = new Map(); // id -> [file:line] where it is strongly defined (heading/bold/bullet)
 const weakDefs = new Map(); // id -> [file:line] first table cell, used only when no strong definition exists
-const idUses = new Map();   // id -> count of mentions
+const idUses = new Map(); // id -> count of mentions
 const allText = [];
 
 for (const f of files) {
@@ -58,20 +83,35 @@ for (const f of files) {
   const lines = raw.split('\n');
 
   // --- fenced blocks ---
-  let inFence = false, fenceLang = '', fenceStart = 0, depth = 0, quoteParity = 0;
+  let inFence = false,
+    fenceLang = '',
+    fenceStart = 0,
+    depth = 0,
+    quoteParity = 0;
   let tableCols = null;
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
     const n = i + 1;
     const m = ln.match(/^\s*```\s*([A-Za-z0-9_-]*)\s*```?/);
     if (m && !inFence) {
-      inFence = true; fenceLang = (m[1] || '').toLowerCase(); fenceStart = n; depth = 0; quoteParity = 0;
+      inFence = true;
+      fenceLang = (m[1] || '').toLowerCase();
+      fenceStart = n;
+      depth = 0;
+      quoteParity = 0;
       if (fenceLang.startsWith('mermaid')) {
         const first = (lines[i + 1] || '').trim().toLowerCase();
         const base = first.split(/\s+/)[0];
-        if (!DIAGRAM_TYPES.includes(base) && !(base || '').startsWith('flowchart') && !(base || '').startsWith('graph'))
+        if (
+          !DIAGRAM_TYPES.includes(base) &&
+          !(base || '').startsWith('flowchart') &&
+          !(base || '').startsWith('graph')
+        )
           fail(f, i + 2, `mermaid block must start with a known diagram type, got "${first}"`);
-      } else if (fenceLang && !['bash', 'sh', 'json', 'ts', 'tsx', 'sql', 'text', 'plain', 'yaml', ''].includes(fenceLang)) {
+      } else if (
+        fenceLang &&
+        !['bash', 'sh', 'json', 'ts', 'tsx', 'sql', 'text', 'plain', 'yaml', ''].includes(fenceLang)
+      ) {
         fail(f, n, `unexpected fence language "${fenceLang}"`);
       }
       continue;
@@ -79,7 +119,8 @@ for (const f of files) {
     if (inFence && /^\s*```\s*$/.test(ln)) {
       inFence = false;
       if (fenceLang.startsWith('mermaid')) {
-        if (depth !== 0) fail(f, fenceStart, `mermaid subgraph/end imbalance (depth ${depth} at close)`);
+        if (depth !== 0)
+          fail(f, fenceStart, `mermaid subgraph/end imbalance (depth ${depth} at close)`);
         if (quoteParity % 2 !== 0) fail(f, fenceStart, `mermaid unbalanced double quotes in block`);
       }
       continue;
@@ -88,7 +129,11 @@ for (const f of files) {
       // --- tables: every row must match the header column count ---
       if (/^\s*\|/.test(ln)) {
         // escaped pipes (\|) are literal cell content in GFM, not delimiters
-        const cols = ln.replace(/\\\|/g, '\u0000').replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').length;
+        const cols = ln
+          .replace(/\\\|/g, '\u0000')
+          .replace(/^\s*\|/, '')
+          .replace(/\|\s*$/, '')
+          .split('|').length;
         if (tableCols === null) tableCols = cols;
         else if (cols !== tableCols && !/^\s*\|[\s:|-]+\|\s*$/.test(ln))
           fail(f, n, `table row has ${cols} cells, header had ${tableCols}`);
@@ -103,13 +148,28 @@ for (const f of files) {
         if (!fs.existsSync(resolved)) fail(f, n, `broken relative link "${target}" -> ${resolved}`);
       }
     } else if (fenceLang.startsWith('mermaid')) {
-      for (const c of ln) { if (c === '"') quoteParity++; }
-      for (const c of ln) { if (c === '{' || c === '[' || c === '(') depth++; if (c === '}' || c === ']' || c === ')') depth--; }
+      for (const c of ln) {
+        if (c === '"') quoteParity++;
+      }
+      for (const c of ln) {
+        if (c === '{' || c === '[' || c === '(') depth++;
+        if (c === '}' || c === ']' || c === ')') depth--;
+      }
       if (/\bsubgraph\b/.test(ln)) depth++;
       if (/^\s*end\s*$/.test(ln)) depth--;
       if (/\bgraph\b|\bflowchart\b/.test(ln) && ln.includes('->')) {
-        if (!FLOW_ARROWS.some(a => ln.includes(a)) && !/^\s*(%%|%)/.test(ln) && !/\[\s*$/.test(ln) && /->/.test(ln) && !/-->|-.->|==>|~~~|--x|--o|<-->|<--|---/.test(ln))
-          fail(f, n, `suspicious arrow "${ln.trim().slice(0, 60)}" (not a valid mermaid flow arrow)`);
+        if (
+          !FLOW_ARROWS.some((a) => ln.includes(a)) &&
+          !/^\s*(%%|%)/.test(ln) &&
+          !/\[\s*$/.test(ln) &&
+          /->/.test(ln) &&
+          !/-->|-.->|==>|~~~|--x|--o|<-->|<--|---/.test(ln)
+        )
+          fail(
+            f,
+            n,
+            `suspicious arrow "${ln.trim().slice(0, 60)}" (not a valid mermaid flow arrow)`
+          );
       }
     }
   }
@@ -120,9 +180,10 @@ for (const f of files) {
     const ln = lines[i];
     for (const mm of ln.matchAll(ID_RE)) {
       const id = mm[1];
-      const strong = /^#{2,6}\s/.test(ln)
-        || new RegExp(`\\*\\*${id}\\*\\*`).test(ln)
-        || new RegExp(`^\\s*-\\s*\\*\\*${id}`).test(ln);
+      const strong =
+        /^#{2,6}\s/.test(ln) ||
+        new RegExp(`\\*\\*${id}\\*\\*`).test(ln) ||
+        new RegExp(`^\\s*-\\s*\\*\\*${id}`).test(ln);
       const weak = new RegExp(`^\\s*\\|\\s*\`?${id}\`?\\s*(\\||\\s*[—-])`).test(ln);
       idUses.set(id, (idUses.get(id) || 0) + 1);
       const key = `${f}:${i + 1}`;
@@ -143,11 +204,17 @@ for (const f of files) {
 for (const [id, where] of weakDefs) if (!idDefs.has(id)) idDefs.set(id, [where[0]]);
 
 // --- duplicate definitions of the same ID across the suite ---
-for (const [id, where] of idDefs) if (where.length > 1) fail(DIR, 0, `ID ${id} defined in ${where.length} places: ${where.join(', ')}`);
+for (const [id, where] of idDefs)
+  if (where.length > 1)
+    fail(DIR, 0, `ID ${id} defined in ${where.length} places: ${where.join(', ')}`);
 // --- references to IDs that are never defined ---
-for (const [id, count] of idUses) if (!idDefs.has(id)) fail(DIR, 0, `ID ${id} used (${count}x) but never defined by a heading/bold/table cell`);
+for (const [id, count] of idUses)
+  if (!idDefs.has(id))
+    fail(DIR, 0, `ID ${id} used (${count}x) but never defined by a heading/bold/table cell`);
 
 console.log(`\nfiles: ${files.join(', ')}`);
-console.log(`diagrams+tables+links checked; ids: ${idDefs.size} defined, ${idUses.size} distinct referenced`);
+console.log(
+  `diagrams+tables+links checked; ids: ${idDefs.size} defined, ${idUses.size} distinct referenced`
+);
 console.log(failures ? `\n${failures} PROBLEM(S)` : '\nOK');
 process.exit(failures ? 1 : 0);

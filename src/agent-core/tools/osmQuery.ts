@@ -129,10 +129,7 @@ async function overpassFetch(
 }
 
 export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQueryInput> {
-  const handler = async (
-    input: OsmQueryInput,
-    ctx: AgentToolContext
-  ): Promise<ToolResult> => {
+  const handler = async (input: OsmQueryInput, ctx: AgentToolContext): Promise<ToolResult> => {
     const query = typeof input.query === 'string' ? input.query.trim() : '';
     if (!query) {
       throw new Error('osm_query requires a non-empty Overpass QL `query` string');
@@ -170,9 +167,7 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       throw new Error(`Overpass runtime remark: ${payload.remark}`);
     }
 
-    const elements = Array.isArray(payload.elements)
-      ? payload.elements.slice(0, maxElements)
-      : [];
+    const elements = Array.isArray(payload.elements) ? payload.elements.slice(0, maxElements) : [];
 
     const compact = elements.map((el) => ({
       type: el.type,

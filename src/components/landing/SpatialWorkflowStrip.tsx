@@ -61,17 +61,17 @@
  * ============================================================
  */
 
-import React from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { Disc3, MapPinned, Blend, Calculator, FileDown } from "lucide-react";
-import { DataSourceChip } from "@/components/landing/DataSourceChip";
+import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { Disc3, MapPinned, Blend, Calculator, FileDown } from 'lucide-react';
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
 import {
   SpatialSectionHeader,
   SpatialStepBadge,
   GeoConnection,
-} from "@/components/landing/spatial/SpatialPrimitives";
+} from '@/components/landing/spatial/SpatialPrimitives';
 
-type StepAccent = "primary" | "cyan" | "emerald" | "amber" | "rose";
+type StepAccent = 'primary' | 'cyan' | 'emerald' | 'amber' | 'rose';
 
 interface WorkflowStep {
   icon: React.ComponentType<{ className?: string }>;
@@ -84,58 +84,58 @@ interface WorkflowStep {
 }
 
 const ACCENT_BORDER: Record<StepAccent, string> = {
-  primary: "border-primary-500/30 hover:border-primary-500/60",
-  cyan: "border-accent-cyan-500/30 hover:border-accent-cyan-500/60",
-  emerald: "border-accent-emerald-500/30 hover:border-accent-emerald-500/60",
-  amber: "border-accent-amber-500/30 hover:border-accent-amber-500/60",
-  rose: "border-accent-rose-500/30 hover:border-accent-rose-500/60",
+  primary: 'border-primary-500/30 hover:border-primary-500/60',
+  cyan: 'border-accent-cyan-500/30 hover:border-accent-cyan-500/60',
+  emerald: 'border-accent-emerald-500/30 hover:border-accent-emerald-500/60',
+  amber: 'border-accent-amber-500/30 hover:border-accent-amber-500/60',
+  rose: 'border-accent-rose-500/30 hover:border-accent-rose-500/60',
 };
 
 const STEPS: WorkflowStep[] = [
   {
     icon: Disc3,
-    title: "1. Buffer",
-    shortTitle: "Buffer",
-    desc: "Geodesic Turf.js buffer (default 500 m, steps 64) around a freeze point in EPSG:4326, with null-island guardrails.",
-    accent: "primary",
-    iconBg: "bg-primary-500/10",
-    iconColor: "text-primary-400",
+    title: '1. Buffer',
+    shortTitle: 'Buffer',
+    desc: 'Geodesic Turf.js buffer (default 500 m, steps 64) around a freeze point in EPSG:4326, with null-island guardrails.',
+    accent: 'primary',
+    iconBg: 'bg-primary-500/10',
+    iconColor: 'text-primary-400',
   },
   {
     icon: MapPinned,
-    title: "2. Parcels",
-    shortTitle: "Parcels",
-    desc: "Match the buffer against the parcel and zoning layers the platform can reach, and report which records actually came back. Coverage is partial: an erf the lookup cannot resolve is shown as unresolved, not guessed.",
-    accent: "cyan",
-    iconBg: "bg-accent-cyan-500/10",
-    iconColor: "text-accent-cyan-400",
+    title: '2. Parcels',
+    shortTitle: 'Parcels',
+    desc: 'Match the buffer against the parcel and zoning layers the platform can reach, and report which records actually came back. Coverage is partial: an erf the lookup cannot resolve is shown as unresolved, not guessed.',
+    accent: 'cyan',
+    iconBg: 'bg-accent-cyan-500/10',
+    iconColor: 'text-accent-cyan-400',
   },
   {
     icon: Blend,
-    title: "3. Intersect",
-    shortTitle: "Intersect",
-    desc: "Vector intersection between the buffer geometry and zoning/intensity layers, computing empirical overlap evidence.",
-    accent: "emerald",
-    iconBg: "bg-accent-emerald-500/10",
-    iconColor: "text-accent-emerald-400",
+    title: '3. Intersect',
+    shortTitle: 'Intersect',
+    desc: 'Vector intersection between the buffer geometry and zoning/intensity layers, computing empirical overlap evidence.',
+    accent: 'emerald',
+    iconBg: 'bg-accent-emerald-500/10',
+    iconColor: 'text-accent-emerald-400',
   },
   {
     icon: Calculator,
-    title: "4. Valuations",
-    shortTitle: "Valuations",
+    title: '4. Valuations',
+    shortTitle: 'Valuations',
     desc: "Apply the FY2025 residential and commercial rate bands held in the platform's own table to a taxable valuation, and derive monthly rates plus fixed service charges. Advisory only: that table is implementation evidence, not confirmation of the current statutory tariff.",
-    accent: "amber",
-    iconBg: "bg-accent-amber-500/10",
-    iconColor: "text-accent-amber-400",
+    accent: 'amber',
+    iconBg: 'bg-accent-amber-500/10',
+    iconColor: 'text-accent-amber-400',
   },
   {
     icon: FileDown,
-    title: "5. Export",
-    shortTitle: "Export",
-    desc: "Compile the per-step citations and a SHA-256 fingerprint over the compiled report payload. That proves those exact fields were not altered after the snapshot was taken. It is not a hash of the exported file, so it cannot prove anything about the bytes a visitor downloads, and it does not certify the figures inside or make the report legally authoritative.",
-    accent: "primary",
-    iconBg: "bg-primary-500/10",
-    iconColor: "text-primary-400",
+    title: '5. Export',
+    shortTitle: 'Export',
+    desc: 'Compile the per-step citations and a SHA-256 fingerprint over the compiled report payload. That proves those exact fields were not altered after the snapshot was taken. It is not a hash of the exported file, so it cannot prove anything about the bytes a visitor downloads, and it does not certify the figures inside or make the report legally authoritative.',
+    accent: 'primary',
+    iconBg: 'bg-primary-500/10',
+    iconColor: 'text-primary-400',
   },
 ];
 
@@ -193,9 +193,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
                     <h3 className="mb-1.5 font-display text-sm font-bold text-white lg:mb-2">
                       {step.title}
                     </h3>
-                    <p className="text-xs leading-relaxed text-surface-400">
-                      {step.desc}
-                    </p>
+                    <p className="text-xs leading-relaxed text-surface-400">{step.desc}</p>
                   </div>
                 </motion.div>
 
@@ -214,18 +212,16 @@ export const SpatialWorkflowStrip: React.FC = () => {
         {/* Bottom provenance strip */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-6 rounded-2xl border border-surface-800/60 bg-surface-900/40 px-6 py-4 backdrop-blur-sm">
           {[
-            { label: "Data Jurisdiction", value: "City of Cape Town" },
-            { label: "Spatial Standard", value: "EPSG:4326" },
-            { label: "Computation", value: "Turf.js offline" },
-            { label: "Export integrity", value: "SHA-256 data fingerprint" },
+            { label: 'Data Jurisdiction', value: 'City of Cape Town' },
+            { label: 'Spatial Standard', value: 'EPSG:4326' },
+            { label: 'Computation', value: 'Turf.js offline' },
+            { label: 'Export integrity', value: 'SHA-256 data fingerprint' },
           ].map(({ label, value }) => (
             <div key={label} className="text-center">
               <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
                 {label}
               </div>
-              <div className="font-mono text-xs font-semibold text-surface-200">
-                {value}
-              </div>
+              <div className="font-mono text-xs font-semibold text-surface-200">{value}</div>
             </div>
           ))}
         </div>

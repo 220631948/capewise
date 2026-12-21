@@ -69,11 +69,17 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
   if (!feature) return null;
 
   const props = feature.properties || {};
-  const erfNum = record?.erfNumber || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Parcel';
-  const suburb = record?.allotmentArea || props.ALLOTMENT_AREA || props.ADRS_SBRB || props.suburb || 'Cape Town';
+  const erfNum =
+    record?.erfNumber || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Parcel';
+  const suburb =
+    record?.allotmentArea || props.ALLOTMENT_AREA || props.ADRS_SBRB || props.suburb || 'Cape Town';
   const zoning = record?.zoning || props.ZONING || props.zoning || 'SR1 - Single Residential';
   const valuation = record?.lastValuation || props.VALUATION || props.lastValuation || 3850000;
-  const areaSqm = props.SHAPE_AREA ? Math.round(props.SHAPE_AREA) : (record?.pricePerSqm ? Math.round(valuation / record.pricePerSqm) : 620);
+  const areaSqm = props.SHAPE_AREA
+    ? Math.round(props.SHAPE_AREA)
+    : record?.pricePerSqm
+      ? Math.round(valuation / record.pricePerSqm)
+      : 620;
 
   // P0 TRUST (AGENTS.md §5): statutory rates math is single-sourced via the
   // canonical coctFY2025() entry — rate factors are never hardcoded here.
@@ -129,28 +135,42 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
         </div>
         <div className="flex items-center gap-1.5 text-xs">
           <Tag className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-          <span className="truncate text-surface-600 dark:text-surface-300 tabular-nums font-mono text-xs">{zoning}</span>
+          <span className="truncate text-surface-600 dark:text-surface-300 tabular-nums font-mono text-xs">
+            {zoning}
+          </span>
         </div>
       </div>
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-2 gap-1.5 pt-1 text-xs">
         <div className="p-2 rounded-xl bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/60">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Market Val</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+            Market Val
+          </div>
           <div className="tabular-nums font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-            {valuation >= 1000000 ? `R ${(valuation / 1000000).toFixed(2)}M` : `R ${(valuation / 1000).toFixed(0)}k`}
+            {valuation >= 1000000
+              ? `R ${(valuation / 1000000).toFixed(2)}M`
+              : `R ${(valuation / 1000).toFixed(0)}k`}
           </div>
         </div>
         <div className="p-2 rounded-xl bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/60">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Est. Rates</div>
-          <div className="tabular-nums font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">R {monthlyRatesZar.toLocaleString()} / mo</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+            Est. Rates
+          </div>
+          <div className="tabular-nums font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">
+            R {monthlyRatesZar.toLocaleString()} / mo
+          </div>
         </div>
       </div>
 
       {/* Footer Area Tag */}
       <div className="flex items-center justify-between text-xs pt-1 border-t border-surface-200/70 dark:border-surface-700/60">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Cadastral Extent:</span>
-        <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">{areaSqm.toLocaleString()} m²</span>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+          Cadastral Extent:
+        </span>
+        <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">
+          {areaSqm.toLocaleString()} m²
+        </span>
       </div>
     </motion.div>
   );

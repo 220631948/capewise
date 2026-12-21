@@ -53,15 +53,15 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { 
-  ShieldAlert, 
-  AlertTriangle, 
-  CheckCircle2, 
-  RefreshCw, 
-  Wrench, 
-  Database, 
-  Users, 
-  Lock
+import {
+  ShieldAlert,
+  AlertTriangle,
+  CheckCircle2,
+  RefreshCw,
+  Wrench,
+  Database,
+  Users,
+  Lock,
 } from 'lucide-react';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useProfile } from '@/contexts/useProfile';
@@ -69,7 +69,12 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 export interface UserMismatchItem {
   id: string;
-  type: 'LEGACY_NON_AUTH_UID' | 'MISSING_IN_AUTH' | 'MISSING_IN_SQL' | 'EMAIL_MISMATCH' | 'ORPHANED_FIRESTORE_PROFILE';
+  type:
+    | 'LEGACY_NON_AUTH_UID'
+    | 'MISSING_IN_AUTH'
+    | 'MISSING_IN_SQL'
+    | 'EMAIL_MISMATCH'
+    | 'ORPHANED_FIRESTORE_PROFILE';
   severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
   targetUidOrId: string;
   email: string;
@@ -104,7 +109,11 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fixResults, setFixResults] = useState<{ success: boolean; actionsTaken: string[]; message: string } | null>(null);
+  const [fixResults, setFixResults] = useState<{
+    success: boolean;
+    actionsTaken: string[];
+    message: string;
+  } | null>(null);
   const [filter, setFilter] = useState('');
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
@@ -127,7 +136,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
       setReport(data);
     } catch (err: any) {
-      console.error("[USER_MISMATCH_PANEL_ERR]", err);
+      console.error('[USER_MISMATCH_PANEL_ERR]', err);
       setError(err.message || 'Error executing diagnostic report');
     } finally {
       setLoading(false);
@@ -139,7 +148,8 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
     setConfirmDialog({
       open: true,
       title: 'Identity Reconciliation',
-      description: "Run identity reconciliation? This will map legacy identifiers like 'usr-3' to active Firebase Auth UIDs and synchronize the SQL users table.",
+      description:
+        "Run identity reconciliation? This will map legacy identifiers like 'usr-3' to active Firebase Auth UIDs and synchronize the SQL users table.",
       onConfirm: async () => {
         setFixing(true);
         setError(null);
@@ -147,7 +157,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
         try {
           const res = await fetchWithAuthRetry('/api/admin/fix-user-mismatch', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' }
+            headers: { 'Content-Type': 'application/json' },
           });
 
           const data = await res.json();
@@ -159,7 +169,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
           // Refresh report after fix
           await fetchReport();
         } catch (err: any) {
-          console.error("[FIX_MISMATCH_ERR]", err);
+          console.error('[FIX_MISMATCH_ERR]', err);
           setError(err.message || 'Error executing mismatch reconciliation');
         } finally {
           setFixing(false);
@@ -174,15 +184,19 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
   if (!isSuperAdmin) return null;
 
-  const filteredMismatches = (report?.mismatches || []).filter(m => 
-    m.targetUidOrId.toLowerCase().includes(filter.toLowerCase()) ||
-    m.email.toLowerCase().includes(filter.toLowerCase()) ||
-    m.issueDescription.toLowerCase().includes(filter.toLowerCase()) ||
-    m.type.toLowerCase().includes(filter.toLowerCase())
+  const filteredMismatches = (report?.mismatches || []).filter(
+    (m) =>
+      m.targetUidOrId.toLowerCase().includes(filter.toLowerCase()) ||
+      m.email.toLowerCase().includes(filter.toLowerCase()) ||
+      m.issueDescription.toLowerCase().includes(filter.toLowerCase()) ||
+      m.type.toLowerCase().includes(filter.toLowerCase())
   );
 
   return (
-    <div id="auth-sql-mismatch-panel" className="p-5 rounded-xl bg-surface-50 border border-surface-200 shadow-md space-y-5">
+    <div
+      id="auth-sql-mismatch-panel"
+      className="p-5 rounded-xl bg-surface-50 border border-surface-200 shadow-md space-y-5"
+    >
       {/* Panel Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-surface-900">
         <div className="space-y-1">
@@ -193,7 +207,12 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
             </h3>
           </div>
           <p className="text-xs text-surface-500 dark:text-surface-400">
-            Queries Firebase Authentication against PostgreSQL <code className="text-amber-600 dark:text-amber-400 font-mono">users</code> table and Firestore <code className="text-emerald-600 dark:text-emerald-400 font-mono">user_profiles</code> to diagnose impersonation errors (e.g. <span className="font-mono text-rose-600 dark:text-rose-400 font-bold">usr-3</span>).
+            Queries Firebase Authentication against PostgreSQL{' '}
+            <code className="text-amber-600 dark:text-amber-400 font-mono">users</code> table and
+            Firestore{' '}
+            <code className="text-emerald-600 dark:text-emerald-400 font-mono">user_profiles</code>{' '}
+            to diagnose impersonation errors (e.g.{' '}
+            <span className="font-mono text-rose-600 dark:text-rose-400 font-bold">usr-3</span>).
           </p>
         </div>
 
@@ -253,7 +272,10 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
         <div className="min-h-[150px] space-y-3" aria-hidden="true">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-[68px] rounded-lg bg-surface-100 dark:bg-surface-900/40 animate-pulse" />
+              <div
+                key={i}
+                className="h-[68px] rounded-lg bg-surface-100 dark:bg-surface-900/40 animate-pulse"
+              />
             ))}
           </div>
           <div className="h-8 rounded-lg bg-surface-100 dark:bg-surface-900/40 animate-pulse" />
@@ -266,37 +288,55 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="p-3.5 rounded-lg bg-surface-50 dark:bg-surface-900/50 border border-surface-200 dark:border-surface-800 flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">Firebase Auth Users</span>
-              <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">{report.summary.totalAuthUsers}</span>
+              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">
+                Firebase Auth Users
+              </span>
+              <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">
+                {report.summary.totalAuthUsers}
+              </span>
             </div>
             <Users className="w-5 h-5 text-primary-500" />
           </div>
 
           <div className="p-3.5 rounded-lg bg-surface-50 dark:bg-surface-900/50 border border-surface-200 dark:border-surface-800 flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">SQL Users Table Rows</span>
-              <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">{report.summary.totalSqlUsers}</span>
+              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">
+                SQL Users Table Rows
+              </span>
+              <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">
+                {report.summary.totalSqlUsers}
+              </span>
             </div>
             <Database className="w-5 h-5 text-cyan-500" />
           </div>
 
           <div className="p-3.5 rounded-lg bg-surface-50 dark:bg-surface-900/50 border border-surface-200 dark:border-surface-800 flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block font-medium">Discrepancies Count</span>
-              <span className={`text-xl font-bold font-mono ${report.summary.totalMismatches > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block font-medium">
+                Discrepancies Count
+              </span>
+              <span
+                className={`text-xl font-bold font-mono ${report.summary.totalMismatches > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}
+              >
                 {report.summary.totalMismatches}
               </span>
             </div>
-            <ShieldAlert className={`w-5 h-5 ${report.summary.totalMismatches > 0 ? 'text-amber-500' : 'text-emerald-500'}`} />
+            <ShieldAlert
+              className={`w-5 h-5 ${report.summary.totalMismatches > 0 ? 'text-amber-500' : 'text-emerald-500'}`}
+            />
           </div>
 
-          <div className={`p-3.5 rounded-lg border flex items-center justify-between ${
-            report.summary.usr3ErrorDetected 
-              ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-300' 
-              : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
-          }`}>
+          <div
+            className={`p-3.5 rounded-lg border flex items-center justify-between ${
+              report.summary.usr3ErrorDetected
+                ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-300'
+                : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
+            }`}
+          >
             <div>
-              <span className="text-[10px] font-mono uppercase font-bold block opacity-80">usr-3 Impersonation Blocker</span>
+              <span className="text-[10px] font-mono uppercase font-bold block opacity-80">
+                usr-3 Impersonation Blocker
+              </span>
               <span className="text-xs font-bold block mt-0.5">
                 {report.summary.usr3ErrorDetected ? '⚠️ MISMATCH DETECTED' : '✅ READY / RESOLVED'}
               </span>
@@ -314,7 +354,19 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
             <span>Root Cause Analysis — 'usr-3' Impersonation Failure</span>
           </div>
           <p className="text-xs leading-relaxed">
-            The database or user profile registry references the legacy identifier <code className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/60 rounded font-mono font-bold">usr-3</code>. When SuperAdmins click <span className="font-semibold">"Impersonate"</span>, the backend attempts to generate a custom token via Firebase Auth using UID <code className="font-mono font-bold">usr-3</code>. Because Firebase Auth uses hash UIDs (e.g., <code className="font-mono text-[10px]">eKcr8xAB...</code>), Firebase Auth rejects the request with <code className="font-mono text-[10px] text-rose-700 dark:text-rose-400">auth/user-not-found</code>.
+            The database or user profile registry references the legacy identifier{' '}
+            <code className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/60 rounded font-mono font-bold">
+              usr-3
+            </code>
+            . When SuperAdmins click <span className="font-semibold">"Impersonate"</span>, the
+            backend attempts to generate a custom token via Firebase Auth using UID{' '}
+            <code className="font-mono font-bold">usr-3</code>. Because Firebase Auth uses hash UIDs
+            (e.g., <code className="font-mono text-[10px]">eKcr8xAB...</code>), Firebase Auth
+            rejects the request with{' '}
+            <code className="font-mono text-[10px] text-rose-700 dark:text-rose-400">
+              auth/user-not-found
+            </code>
+            .
           </p>
           <div className="flex items-center gap-2 pt-1">
             <button
@@ -343,7 +395,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
               type="text"
               placeholder="Filter mismatches by UID, email, or issue..."
               value={filter}
-              onChange={e => setFilter(e.target.value)}
+              onChange={(e) => setFilter(e.target.value)}
               className="px-2.5 py-1 text-xs bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded outline-none focus:border-emerald-500 text-surface-900 dark:text-white w-64"
             />
           </div>
@@ -351,8 +403,13 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
           {filteredMismatches.length === 0 ? (
             <div className="p-8 text-center bg-surface-50 dark:bg-surface-900/30 rounded-xl border border-surface-200 dark:border-surface-800 text-xs text-surface-500 dark:text-surface-400 space-y-1">
               <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1" />
-              <p className="font-semibold text-surface-800 dark:text-surface-200">No User Identity Mismatches Found</p>
-              <p className="text-[11px] text-surface-400">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
+              <p className="font-semibold text-surface-800 dark:text-surface-200">
+                No User Identity Mismatches Found
+              </p>
+              <p className="text-[11px] text-surface-400">
+                Firebase Auth, SQL users table, and Firestore user profiles are in 100%
+                synchronization.
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto border border-surface-200 dark:border-surface-900 rounded-xl">
@@ -368,16 +425,21 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {filteredMismatches.map((item) => (
-                    <tr key={item.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/30 transition-colors">
+                    <tr
+                      key={item.id}
+                      className="hover:bg-surface-50 dark:hover:bg-surface-900/30 transition-colors"
+                    >
                       <td className="py-3 px-3">
                         <div className="flex flex-col gap-1">
-                          <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold uppercase inline-block w-max border ${
-                            item.severity === 'CRITICAL' 
-                              ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900'
-                              : item.severity === 'HIGH'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-900'
-                              : 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-400 dark:border-cyan-900'
-                          }`}>
+                          <span
+                            className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold uppercase inline-block w-max border ${
+                              item.severity === 'CRITICAL'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900'
+                                : item.severity === 'HIGH'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-900'
+                                  : 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-400 dark:border-cyan-900'
+                            }`}
+                          >
                             {item.severity}
                           </span>
                           <span className="text-[10px] font-mono text-surface-500">
@@ -387,7 +449,9 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-3 font-mono font-bold text-[11px] text-surface-900 dark:text-white">
-                        <span className={`px-1.5 py-0.5 rounded ${item.targetUidOrId === 'usr-3' ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300' : ''}`}>
+                        <span
+                          className={`px-1.5 py-0.5 rounded ${item.targetUidOrId === 'usr-3' ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300' : ''}`}
+                        >
                           {item.targetUidOrId}
                         </span>
                       </td>
@@ -397,7 +461,9 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-3 max-w-[280px]">
-                        <p className="text-xs text-surface-800 dark:text-surface-200">{item.issueDescription}</p>
+                        <p className="text-xs text-surface-800 dark:text-surface-200">
+                          {item.issueDescription}
+                        </p>
                         <span className="text-[10px] text-rose-600 dark:text-rose-400 block mt-0.5 italic">
                           Impact: {item.impact}
                         </span>
@@ -416,7 +482,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
       )}
       <ConfirmDialog
         open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        onOpenChange={(open) => setConfirmDialog((prev) => ({ ...prev, open }))}
         title={confirmDialog.title}
         description={confirmDialog.description}
         confirmText="Run Reconciliation"

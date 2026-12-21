@@ -32,7 +32,7 @@ test.beforeEach(async ({ context, baseURL }) => {
     throw new Error('These map startup tests require a local preview URL.');
   }
   const localOrigin = new URL(baseURL).origin;
-  await context.route('**/*', route => {
+  await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
     if (/^https?:$/.test(url.protocol) && url.origin !== localOrigin) {
       return route.abort('blockedbyclient');
@@ -44,9 +44,11 @@ test.beforeEach(async ({ context, baseURL }) => {
   });
 });
 
-test('mounts WebGL2 without a disposable WebGL1 probe despite blocked services', async ({ page }) => {
+test('mounts WebGL2 without a disposable WebGL1 probe despite blocked services', async ({
+  page,
+}) => {
   const pageErrors: string[] = [];
-  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
     const calls: string[] = [];
@@ -60,7 +62,9 @@ test('mounts WebGL2 without a disposable WebGL1 probe despite blocked services',
   await expect(page.locator(MAIN_CANVAS)).toBeVisible({ timeout: 30000 });
   await expect(page.locator('button[aria-label^="Copy center coordinates"]')).toBeVisible();
   await expect(page.getByText('WebGL Graphics Acceleration Required')).toHaveCount(0);
-  const requests = await page.evaluate(() => Reflect.get(window, '__mapContextRequests') as string[]);
+  const requests = await page.evaluate(
+    () => Reflect.get(window, '__mapContextRequests') as string[]
+  );
   expect(requests).toContain('webgl2');
   expect(requests).not.toContain('webgl');
   expect(requests).not.toContain('experimental-webgl');
@@ -69,7 +73,7 @@ test('mounts WebGL2 without a disposable WebGL1 probe despite blocked services',
 
 test('shows the graphics fallback when actual WebGL2 initialization fails', async ({ page }) => {
   const pageErrors: string[] = [];
-  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (kind: string, ...args: unknown[]) {
@@ -77,7 +81,9 @@ test('shows the graphics fallback when actual WebGL2 initialization fails', asyn
     } as typeof original;
   });
   await page.goto('/app/map');
-  await expect(page.getByText('WebGL Graphics Acceleration Required')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('WebGL Graphics Acceleration Required')).toBeVisible({
+    timeout: 30000,
+  });
   await expect(page.locator(MAIN_CANVAS)).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });

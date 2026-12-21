@@ -55,18 +55,13 @@
  *   - Grid math must stay deterministic (no Math.random).
  * ============================================================
  */
-import type {
-  Feature,
-  LineString,
-  Polygon,
-  Position,
-} from "geojson";
+import type { Feature, LineString, Polygon, Position } from 'geojson';
 import type {
   FlowProperties,
   HeroSceneDataBundle,
   ParcelAttributes,
   RingProperties,
-} from "./heroCanvasTypes";
+} from './heroCanvasTypes';
 
 const SCENE_CENTER: [number, number] = [18.4241, -33.9243];
 
@@ -76,36 +71,31 @@ const STEP_LON = 0.00045;
 const PARCEL_FRACTION = 0.8;
 
 const STREETS = [
-  "St Georges Mall",
-  "Adderley Street",
-  "Long Street",
-  "Bree Street",
-  "Loop Street",
-  "Strand Street",
-  "Riebeeck Street",
-  "Darling Street",
-  "Hout Street",
-  "Roeland Street",
+  'St Georges Mall',
+  'Adderley Street',
+  'Long Street',
+  'Bree Street',
+  'Loop Street',
+  'Strand Street',
+  'Riebeeck Street',
+  'Darling Street',
+  'Hout Street',
+  'Roeland Street',
 ] as const;
 
-const ZONING = ["MU", "GB1", "GR1", "SR2", "GN1"] as const;
+const ZONING = ['MU', 'GB1', 'GR1', 'SR2', 'GN1'] as const;
 
 const RING_RADII_KM = [1.5, 2.75, 4.5] as const;
 
 const FLOW_TARGETS: ReadonlyArray<{ to: Position; label: string }> = [
-  { to: [18.6674, -34.0403], label: "Khayelitsha" },
-  { to: [18.3775, -33.9055], label: "Sea Point / Atlantic Fringe" },
-  { to: [18.445, -33.925], label: "Woodstock / Salt River" },
+  { to: [18.6674, -34.0403], label: 'Khayelitsha' },
+  { to: [18.3775, -33.9055], label: 'Sea Point / Atlantic Fringe' },
+  { to: [18.445, -33.925], label: 'Woodstock / Salt River' },
 ];
 
-function parcelPolygon(
-  x0: number,
-  x1: number,
-  y0: number,
-  y1: number
-): Polygon {
+function parcelPolygon(x0: number, x1: number, y0: number, y1: number): Polygon {
   return {
-    type: "Polygon",
+    type: 'Polygon',
     coordinates: [
       [
         [x0, y0],
@@ -130,7 +120,7 @@ function circlePolygon(radiusKm: number, segments = 64): Polygon {
       centerLat + Math.cos(angle) * radiusKm * kmToDeg,
     ]);
   }
-  return { type: "Polygon", coordinates: [coords] };
+  return { type: 'Polygon', coordinates: [coords] };
 }
 
 function flowLine(from: Position, to: Position, bend = 0.06, points = 40): LineString {
@@ -152,7 +142,7 @@ function flowLine(from: Position, to: Position, bend = 0.06, points = 40): LineS
       mt * mt * y0 + 2 * mt * t * cy + t * t * y1,
     ]);
   }
-  return { type: "LineString", coordinates: coords };
+  return { type: 'LineString', coordinates: coords };
 }
 
 const parcelFeatures: Feature<Polygon, ParcelAttributes>[] = [];
@@ -171,13 +161,13 @@ for (let row = -GRID_EXTENT; row <= GRID_EXTENT; row += 1) {
     const street = STREETS[(row + col + STREETS.length) % STREETS.length];
     const zoning = ZONING[(Math.abs(row) + Math.abs(col)) % ZONING.length];
     parcelFeatures.push({
-      type: "Feature",
+      type: 'Feature',
       id: `parcel-${row}-${col}`,
       properties: {
         erfNo,
         address: `${30 + Math.abs(col) * 7 + Math.abs(row) * 3} ${street}`,
         zoning,
-        ward: "115",
+        ward: '115',
       },
       geometry: parcelPolygon(x0, x1, y0, y1),
     });
@@ -185,30 +175,26 @@ for (let row = -GRID_EXTENT; row <= GRID_EXTENT; row += 1) {
   }
 }
 
-const ringFeatures: Feature<Polygon, RingProperties>[] = RING_RADII_KM.map(
-  (radiusKm) => ({
-    type: "Feature",
-    id: `ring-${radiusKm}`,
-    properties: { radiusKm },
-    geometry: circlePolygon(radiusKm),
-  })
-);
+const ringFeatures: Feature<Polygon, RingProperties>[] = RING_RADII_KM.map((radiusKm) => ({
+  type: 'Feature',
+  id: `ring-${radiusKm}`,
+  properties: { radiusKm },
+  geometry: circlePolygon(radiusKm),
+}));
 
-const flowFeatures: Feature<LineString, FlowProperties>[] = FLOW_TARGETS.map(
-  (target, index) => ({
-    type: "Feature",
-    id: `flow-${index}`,
-    properties: {
-      flowId: `flow-${index}`,
-      label: target.label,
-    },
-    geometry: flowLine(SCENE_CENTER, target.to),
-  })
-);
+const flowFeatures: Feature<LineString, FlowProperties>[] = FLOW_TARGETS.map((target, index) => ({
+  type: 'Feature',
+  id: `flow-${index}`,
+  properties: {
+    flowId: `flow-${index}`,
+    label: target.label,
+  },
+  geometry: flowLine(SCENE_CENTER, target.to),
+}));
 
 export const heroSceneData: HeroSceneDataBundle = {
   sceneCenter: SCENE_CENTER,
-  parcels: { type: "FeatureCollection", features: parcelFeatures },
-  rings: { type: "FeatureCollection", features: ringFeatures },
-  flows: { type: "FeatureCollection", features: flowFeatures },
+  parcels: { type: 'FeatureCollection', features: parcelFeatures },
+  rings: { type: 'FeatureCollection', features: ringFeatures },
+  flows: { type: 'FeatureCollection', features: flowFeatures },
 };

@@ -119,7 +119,11 @@ async function main(): Promise<void> {
     cancelUrl: `${BASE_URL}/app/map`,
   });
   assert(sessionResp.status === 200, 'Session creation returns 200');
-  const sessionData = sessionResp.data as { sessionId?: string; checkoutUrl?: string; amountZar?: number };
+  const sessionData = sessionResp.data as {
+    sessionId?: string;
+    checkoutUrl?: string;
+    amountZar?: number;
+  };
   assert(typeof sessionData.sessionId === 'string', 'Session ID returned');
   assert(typeof sessionData.checkoutUrl === 'string', 'Checkout URL returned');
   assert(sessionData.amountZar === 199, 'Amount is R199');

@@ -43,7 +43,10 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useMapRuntime
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement) => Promise<void>;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',
@@ -121,11 +124,7 @@ describe('useMapRuntime (Slice 1, Stage 1 commit 3)', () => {
       const Harness = () => {
         const hook = useMapRuntime();
         renders.push(hook);
-        return React.createElement(
-          'button',
-          { onClick: () => hook.setCanMountMap(true) },
-          'mount'
-        );
+        return React.createElement('button', { onClick: () => hook.setCanMountMap(true) }, 'mount');
       };
 
       await mount(React.createElement(Harness));

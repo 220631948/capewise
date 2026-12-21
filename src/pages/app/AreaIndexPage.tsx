@@ -44,7 +44,6 @@ import { Map as MapIcon, Filter } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 
-
 export const AreaIndexPage = () => {
   return (
     <div className="flex flex-col h-full bg-surface-50">
@@ -55,7 +54,9 @@ export const AreaIndexPage = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 Areas & Precincts
-                <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
+                <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                  DEMO
+                </span>
               </h1>
               <p className="text-surface-500 mt-1 text-sm">
                 Explore local planning areas, suburbs, and strategic zones.
@@ -65,7 +66,11 @@ export const AreaIndexPage = () => {
         </div>
       </header>
 
-      <div role="region" aria-label="Area Index Content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div
+        role="region"
+        aria-label="Area Index Content"
+        className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8"
+      >
         <div className="max-w-7xl mx-auto space-y-6">
           {/* TRACK R10 copy-only: placeholder shell — no verified area dataset is wired yet; map workspace is the live path. */}
           <DataStatusBanner
@@ -74,20 +79,25 @@ export const AreaIndexPage = () => {
             status="Placeholder shell: verified precinct/suburb datasets are pending integration, so this index shows no live areas. Use the map workspace (live parcels, zoning, buffers) until area sources land."
           />
 
-           <div className="bg-surface-50 p-4 border border-surface-200 rounded-lg shadow-sm flex items-center gap-4">
-             <div className="relative flex-1">
-               <div className="text-sm text-surface-500 py-2">Use Omni-Search (Cmd+K) to find areas</div>
-             </div>
-             <Button variant="outline" disabled>
-               <Filter className="w-4 h-4 mr-2" /> Filters
-             </Button>
+          <div className="bg-surface-50 p-4 border border-surface-200 rounded-lg shadow-sm flex items-center gap-4">
+            <div className="relative flex-1">
+              <div className="text-sm text-surface-500 py-2">
+                Use Omni-Search (Cmd+K) to find areas
+              </div>
+            </div>
+            <Button variant="outline" disabled>
+              <Filter className="w-4 h-4 mr-2" /> Filters
+            </Button>
           </div>
 
           <div className="border-2 border-dashed border-surface-300 rounded-xl p-12 flex flex-col items-center justify-center text-center bg-surface-50 min-h-[400px]">
             <MapIcon className="w-16 h-16 text-surface-300 mb-6" />
-            <h2 className="text-xl font-semibold text-surface-900 mb-2">No area datasets connected yet.</h2>
+            <h2 className="text-xl font-semibold text-surface-900 mb-2">
+              No area datasets connected yet.
+            </h2>
             <p className="text-surface-500 max-w-md">
-               Area intelligence will appear here once verified sources are connected. Use the map to explore regions currently.
+              Area intelligence will appear here once verified sources are connected. Use the map to
+              explore regions currently.
             </p>
             <div className="mt-6 flex items-center gap-4">
               <Button asChild>
@@ -99,7 +109,6 @@ export const AreaIndexPage = () => {
               </Button>
             </div>
           </div>
-
         </div>
       </div>
     </div>

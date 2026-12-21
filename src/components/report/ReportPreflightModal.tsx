@@ -45,26 +45,26 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { 
-  FileCheck, 
-  ShieldCheck, 
-  Lock, 
-  Printer, 
-  X, 
-  CheckCircle2, 
-  AlertCircle, 
-  HelpCircle 
+import {
+  FileCheck,
+  ShieldCheck,
+  Lock,
+  Printer,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  HelpCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { useAuth } from '@/contexts/AuthContext';
 import { ReportPreflightService } from '@/services/ReportPreflightService';
-import { 
-  PreflightResult, 
-  ImmutableReportSnapshot, 
-  SpatialFinding, 
-  VerifiedEvidenceItem, 
-  ResearchBrief 
+import {
+  PreflightResult,
+  ImmutableReportSnapshot,
+  SpatialFinding,
+  VerifiedEvidenceItem,
+  ResearchBrief,
 } from '@/types/evidence';
 
 interface ReportPreflightModalProps {
@@ -98,7 +98,7 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
   findings,
   evidence,
   researchBrief,
-  onSnapshotCreated
+  onSnapshotCreated,
 }) => {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -117,12 +117,23 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
         findings,
         evidence,
         researchBrief,
-        evaluatorUid: user?.uid || 'analyst-authenticated'
+        evaluatorUid: user?.uid || 'analyst-authenticated',
       });
       setPreflightResult(result);
       setSnapshot(null);
     }
-  }, [isOpen, propertyId, erfNumber, suburb, municipality, coordinates, findings, evidence, researchBrief, user]);
+  }, [
+    isOpen,
+    propertyId,
+    erfNumber,
+    suburb,
+    municipality,
+    coordinates,
+    findings,
+    evidence,
+    researchBrief,
+    user,
+  ]);
 
   if (!isOpen || !preflightResult) return null;
 
@@ -139,7 +150,7 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
           municipality,
           zoning,
           valuationZar,
-          coordinates
+          coordinates,
         },
         findings,
         evidence,
@@ -150,8 +161,8 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
           approverRole: (user as any)?.role || 'standard_user',
           approvedAt: new Date().toISOString(),
           signatureSha256: `sha256-${Date.now()}-${user?.uid?.substring(0, 8) || 'session'}`,
-          decisionNotes: 'Preflight verified with 100% evidence provenance.'
-        }
+          decisionNotes: 'Preflight verified with 100% evidence provenance.',
+        },
       });
 
       setSnapshot(newSnapshot);
@@ -159,14 +170,14 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
         onSnapshotCreated(newSnapshot);
       }
       toast({
-        title: "Report Sealed & Cryptographically Hashed",
-        description: `Generated immutable SHA-256 snapshot: ${newSnapshot.contentHashSha256.substring(0, 16)}...`
+        title: 'Report Sealed & Cryptographically Hashed',
+        description: `Generated immutable SHA-256 snapshot: ${newSnapshot.contentHashSha256.substring(0, 16)}...`,
       });
     } catch (err: any) {
       toast({
-        title: "Snapshot Sealing Failed",
-        description: err.message || "An unexpected preflight error occurred.",
-        variant: "destructive"
+        title: 'Snapshot Sealing Failed',
+        description: err.message || 'An unexpected preflight error occurred.',
+        variant: 'destructive',
       });
     } finally {
       setIsSealing(false);
@@ -178,15 +189,14 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
   };
 
   return (
-    <div 
+    <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto"
       onClick={onClose}
     >
-      <div 
+      <div
         className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8"
         onClick={(e) => e.stopPropagation()}
       >
-        
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-800 pb-4">
           <div className="flex items-center gap-2.5">
@@ -203,8 +213,8 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
             </div>
           </div>
 
-          <button 
-            onClick={onClose} 
+          <button
+            onClick={onClose}
             className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 p-1.5 rounded-lg transition-colors"
             aria-label="Close modal"
           >
@@ -232,17 +242,18 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
           <div className="flex items-center justify-between text-xs font-semibold text-surface-700 dark:text-surface-300">
             <span>Preflight Quality Rules</span>
             <span className={preflightResult.canPublish ? 'text-emerald-500' : 'text-rose-500'}>
-              {preflightResult.checks.filter(c => c.passed).length} / {preflightResult.checks.length} Passed
+              {preflightResult.checks.filter((c) => c.passed).length} /{' '}
+              {preflightResult.checks.length} Passed
             </span>
           </div>
 
           <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
             {preflightResult.checks.map((check) => (
-              <div 
-                key={check.id} 
+              <div
+                key={check.id}
                 className={`p-2.5 rounded-xl border text-xs flex items-start gap-2.5 transition-colors ${
-                  check.passed 
-                    ? 'bg-emerald-500/5 border-emerald-500/20 text-surface-800 dark:text-surface-200' 
+                  check.passed
+                    ? 'bg-emerald-500/5 border-emerald-500/20 text-surface-800 dark:text-surface-200'
                     : check.severity === 'fatal'
                       ? 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
                       : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'
@@ -259,13 +270,9 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold">{check.name}</span>
-                    <span className="text-[10px] font-mono uppercase opacity-75">
-                      {check.id}
-                    </span>
+                    <span className="text-[10px] font-mono uppercase opacity-75">{check.id}</span>
                   </div>
-                  <p className="text-[11px] opacity-80 mt-0.5">
-                    {check.message}
-                  </p>
+                  <p className="text-[11px] opacity-80 mt-0.5">{check.message}</p>
                 </div>
               </div>
             ))}
@@ -299,12 +306,7 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
 
         {/* Modal Actions */}
         <div className="flex items-center justify-between border-t border-surface-200 dark:border-surface-800 pt-4">
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            onClick={onClose}
-            className="text-xs"
-          >
+          <Button variant="ghost" size="sm" onClick={onClose} className="text-xs">
             Cancel
           </Button>
 
@@ -331,7 +333,6 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
             )}
           </div>
         </div>
-
       </div>
     </div>
   );

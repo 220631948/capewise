@@ -38,7 +38,13 @@
  * ============================================================
  */
 import React, { useState } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
@@ -56,7 +62,7 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
   isOpen,
   onClose,
   featureInfo,
-  onVerifyComplete
+  onVerifyComplete,
 }) => {
   const { saveVerification } = useOSINTVerification();
   const [loading, setLoading] = useState(false);
@@ -67,47 +73,47 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
 
   const [lat, setLat] = useState<string>(initialLat.toString());
   const [lng, setLng] = useState<string>(initialLng.toString());
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState('');
 
   // Update inputs if featureInfo changes
   React.useEffect(() => {
     if (featureInfo) {
-      setLat(featureInfo.feature.geometry?.coordinates?.[1]?.toString() || "0");
-      setLng(featureInfo.feature.geometry?.coordinates?.[0]?.toString() || "0");
-      setReason("");
+      setLat(featureInfo.feature.geometry?.coordinates?.[1]?.toString() || '0');
+      setLng(featureInfo.feature.geometry?.coordinates?.[0]?.toString() || '0');
+      setReason('');
     }
   }, [featureInfo]);
 
   const handleSave = async () => {
     if (!featureInfo) return;
-    
+
     // basic validation
     const parsedLat = parseFloat(lat);
     const parsedLng = parseFloat(lng);
-    
+
     if (isNaN(parsedLat) || isNaN(parsedLng)) {
       toast({
-        title: "Invalid Coordinates",
-        description: "Please enter valid numeric latitude and longitude coordinates.",
-        variant: "warning",
+        title: 'Invalid Coordinates',
+        description: 'Please enter valid numeric latitude and longitude coordinates.',
+        variant: 'warning',
       });
       return;
     }
-    
+
     if (!reason.trim()) {
       toast({
-        title: "Justification Required",
-        description: "Please provide a reason for the location override.",
-        variant: "warning",
+        title: 'Justification Required',
+        description: 'Please provide a reason for the location override.',
+        variant: 'warning',
       });
       return;
     }
-    
+
     setLoading(true);
     try {
       const fId = featureInfo.feature.properties.OBJECTID || featureInfo.feature.properties.id;
       const strippedLayerId = featureInfo.layerId.replace('layer-', '');
-      
+
       await saveVerification(
         strippedLayerId,
         fId.toString(),
@@ -115,19 +121,19 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
         [parsedLng, parsedLat],
         reason
       );
-      
+
       toast({
-        title: "Location Corrected",
-        description: "OSINT location override saved successfully.",
-        variant: "success",
+        title: 'Location Corrected',
+        description: 'OSINT location override saved successfully.',
+        variant: 'success',
       });
       onVerifyComplete?.();
       onClose();
     } catch (e: any) {
       toast({
-        title: "Error Saving Location",
-        description: e.message || "An error occurred while saving verification.",
-        variant: "destructive",
+        title: 'Error Saving Location',
+        description: e.message || 'An error occurred while saving verification.',
+        variant: 'destructive',
       });
     } finally {
       setLoading(false);
@@ -166,7 +172,7 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
               />
             </div>
           </div>
-          
+
           <div className="space-y-2">
             <label className="text-sm font-medium">Verification Reason</label>
             <Textarea

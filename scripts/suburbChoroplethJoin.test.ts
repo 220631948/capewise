@@ -44,33 +44,24 @@ describe('suburb choropleth name join', () => {
   it('matches names that differ only in case and punctuation', () => {
     assert.strictEqual(
       normalizeSuburbName('Camps Bay / Bakoven'),
-      normalizeSuburbName('CAMPS BAY/BAKOVEN'),
+      normalizeSuburbName('CAMPS BAY/BAKOVEN')
     );
   });
 
   it('matches names that differ only by a trailing extension marker', () => {
-    assert.strictEqual(
-      normalizeSuburbName('MONTANA EXTENSION'),
-      normalizeSuburbName('Montana'),
-    );
+    assert.strictEqual(normalizeSuburbName('MONTANA EXTENSION'), normalizeSuburbName('Montana'));
   });
 
   it('matches hyphenated and space-separated variants', () => {
     assert.strictEqual(
       normalizeSuburbName('NIEUW MAASTRECHT-2'),
-      normalizeSuburbName('NIEUW MAASTRECHT 2'),
+      normalizeSuburbName('NIEUW MAASTRECHT 2')
     );
   });
 
   it('does not merge genuinely different suburbs', () => {
-    assert.notStrictEqual(
-      normalizeSuburbName('SEA POINT'),
-      normalizeSuburbName('GREEN POINT'),
-    );
-    assert.notStrictEqual(
-      normalizeSuburbName('MONTRISHEIM'),
-      normalizeSuburbName('MONTANA'),
-    );
+    assert.notStrictEqual(normalizeSuburbName('SEA POINT'), normalizeSuburbName('GREEN POINT'));
+    assert.notStrictEqual(normalizeSuburbName('MONTRISHEIM'), normalizeSuburbName('MONTANA'));
   });
 
   it('never maps two distinct suburbs onto the same key in a realistic set', () => {

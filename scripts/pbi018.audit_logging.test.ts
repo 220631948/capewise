@@ -66,10 +66,7 @@ test('AuditLogService - redactAuditMetadata strips sensitive secrets and masks e
       contactEmail: 'partner@example.com',
       count: 42,
     },
-    list: [
-      { key: 'safe' },
-      { token: 'nested-leak' },
-    ],
+    list: [{ key: 'safe' }, { token: 'nested-leak' }],
     // ADM-005: email-shaped values that are not object property values.
     // Assembled from fragments so no address literal is written to the fixture.
     emailList: [ADM005_EMAIL, 'plain-string'],
@@ -265,13 +262,15 @@ test('server.ts - GET /api/admin/audit-logs route contract, CSV injection guard,
   const serverPath = path.resolve(process.cwd(), 'server.ts');
   const serverContent = fs.readFileSync(serverPath, 'utf8');
 
-  const match = serverContent.match(/app\.get\(\s*['"]\/api\/admin\/audit-logs['"]([\s\S]*?)(?:=>|function)/);
+  const match = serverContent.match(
+    /app\.get\(\s*['"]\/api\/admin\/audit-logs['"]([\s\S]*?)(?:=>|function)/
+  );
   assert.ok(match, 'GET /api/admin/audit-logs route must be registered in server.ts');
   const middlewareChain = match[1];
   assert.ok(
     middlewareChain.includes("adminRequireRole(['tenant_admin', 'super_admin'])") ||
-    middlewareChain.includes("adminRequireRole(['super_admin', 'tenant_admin'])") ||
-    (middlewareChain.includes('requireRole(') && middlewareChain.includes('tenant_admin')),
+      middlewareChain.includes("adminRequireRole(['super_admin', 'tenant_admin'])") ||
+      (middlewareChain.includes('requireRole(') && middlewareChain.includes('tenant_admin')),
     `GET /api/admin/audit-logs must be guarded by adminRequireRole for tenant_admin and super_admin. Got: ${middlewareChain}`
   );
 

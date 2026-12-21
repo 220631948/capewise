@@ -72,7 +72,10 @@ export interface MockParcelFixtureProperties {
 
 export type MockParcelFeature = GeoJSON.Feature<GeoJSON.Geometry, MockParcelFixtureProperties>;
 
-export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, MockParcelFixtureProperties> = {
+export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<
+  GeoJSON.Geometry,
+  MockParcelFixtureProperties
+> = {
   type: 'FeatureCollection',
   features: [
     {
@@ -80,13 +83,15 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
       id: 'mock-1029',
       geometry: {
         type: 'Polygon',
-        coordinates: [[
-          [18.47175, -34.05785],
-          [18.47225, -34.05785],
-          [18.47225, -34.05815],
-          [18.47175, -34.05815],
-          [18.47175, -34.05785]
-        ]]
+        coordinates: [
+          [
+            [18.47175, -34.05785],
+            [18.47225, -34.05785],
+            [18.47225, -34.05815],
+            [18.47175, -34.05815],
+            [18.47175, -34.05785],
+          ],
+        ],
       },
       properties: {
         OBJECTID: 1029,
@@ -101,21 +106,24 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         layerId: 'wcgp-cadastre-vector',
         isMockFixture: true,
         provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
-      }
+        provenanceNote:
+          'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.',
+      },
     },
     {
       type: 'Feature',
       id: 'mock-2045',
       geometry: {
         type: 'Polygon',
-        coordinates: [[
-          [18.4107, -33.9078],
-          [18.4113, -33.9078],
-          [18.4113, -33.9082],
-          [18.4107, -33.9082],
-          [18.4107, -33.9078]
-        ]]
+        coordinates: [
+          [
+            [18.4107, -33.9078],
+            [18.4113, -33.9078],
+            [18.4113, -33.9082],
+            [18.4107, -33.9082],
+            [18.4107, -33.9078],
+          ],
+        ],
       },
       properties: {
         OBJECTID: 2045,
@@ -130,21 +138,24 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         layerId: 'wcgp-cadastre-vector',
         isMockFixture: true,
         provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
-      }
+        provenanceNote:
+          'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.',
+      },
     },
     {
       type: 'Feature',
       id: 'mock-3112',
       geometry: {
         type: 'Polygon',
-        coordinates: [[
-          [18.4477, -33.9268],
-          [18.4483, -33.9268],
-          [18.4483, -33.9272],
-          [18.4477, -33.9272],
-          [18.4477, -33.9268]
-        ]]
+        coordinates: [
+          [
+            [18.4477, -33.9268],
+            [18.4483, -33.9268],
+            [18.4483, -33.9272],
+            [18.4477, -33.9272],
+            [18.4477, -33.9268],
+          ],
+        ],
       },
       properties: {
         OBJECTID: 3112,
@@ -159,15 +170,16 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         layerId: 'wcgp-zoning',
         isMockFixture: true,
         provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
-      }
+        provenanceNote:
+          'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.',
+      },
     },
     {
       type: 'Feature',
       id: 'mock-point-school',
       geometry: {
         type: 'Point',
-        coordinates: [18.465, -33.98]
+        coordinates: [18.465, -33.98],
       },
       properties: {
         OBJECTID: 9001,
@@ -182,15 +194,16 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         layerId: 'schools',
         isMockFixture: true,
         provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
-      }
+        provenanceNote:
+          'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.',
+      },
     },
     {
       type: 'Feature',
       id: 'mock-point-clinic',
       geometry: {
         type: 'Point',
-        coordinates: [18.423, -33.925]
+        coordinates: [18.423, -33.925],
       },
       properties: {
         OBJECTID: 9002,
@@ -205,8 +218,9 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         layerId: 'health_care',
         isMockFixture: true,
         provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
-      }
+        provenanceNote:
+          'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.',
+      },
     },
     {
       type: 'Feature',
@@ -216,8 +230,8 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         coordinates: [
           [18.4231, -33.9184],
           [18.441, -33.935],
-          [18.4682, -33.9812]
-        ]
+          [18.4682, -33.9812],
+        ],
       },
       properties: {
         OBJECTID: 9101,
@@ -232,21 +246,24 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         layerId: 'electricity_substations',
         isMockFixture: true,
         provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
-      }
+        provenanceNote:
+          'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.',
+      },
     },
     {
       type: 'Feature',
       id: 'mock-poly-heritage',
       geometry: {
         type: 'Polygon',
-        coordinates: [[
-          [18.41, -33.95],
-          [18.44, -33.95],
-          [18.44, -33.925],
-          [18.41, -33.925],
-          [18.41, -33.95]
-        ]]
+        coordinates: [
+          [
+            [18.41, -33.95],
+            [18.44, -33.95],
+            [18.44, -33.925],
+            [18.41, -33.925],
+            [18.41, -33.95],
+          ],
+        ],
       },
       properties: {
         OBJECTID: 9201,
@@ -261,21 +278,24 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         layerId: 'heritage_protection_overlay',
         isMockFixture: true,
         provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
-      }
+        provenanceNote:
+          'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.',
+      },
     },
     {
       type: 'Feature',
       id: 'mock-poly-small',
       geometry: {
         type: 'Polygon',
-        coordinates: [[
-          [18.472, -34.0579],
-          [18.4724, -34.0579],
-          [18.4724, -34.0583],
-          [18.472, -34.0583],
-          [18.472, -34.0579]
-        ]]
+        coordinates: [
+          [
+            [18.472, -34.0579],
+            [18.4724, -34.0579],
+            [18.4724, -34.0583],
+            [18.472, -34.0583],
+            [18.472, -34.0579],
+          ],
+        ],
       },
       properties: {
         OBJECTID: 102930,
@@ -290,13 +310,15 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         layerId: 'wcgp-cadastre-vector',
         isMockFixture: true,
         provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
-      }
-    }
-  ]
+        provenanceNote:
+          'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.',
+      },
+    },
+  ],
 };
 
-export const MOCK_PARCEL_FEATURES: MockParcelFeature[] = MOCK_PARCEL_FIXTURES.features as MockParcelFeature[];
+export const MOCK_PARCEL_FEATURES: MockParcelFeature[] =
+  MOCK_PARCEL_FIXTURES.features as MockParcelFeature[];
 
 export function toMockParcelRecords(): Array<{
   id: string;
@@ -334,7 +356,7 @@ export function toMockParcelRecords(): Array<{
       center: { lng, lat },
       provenance: f.properties.provenance,
       provenanceNote: f.properties.provenanceNote,
-      feature: f
+      feature: f,
     };
   });
 }

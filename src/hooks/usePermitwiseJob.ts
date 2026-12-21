@@ -36,18 +36,17 @@ export interface UsePermitwiseJobReturn {
   stageProgressPercent: number;
   isLoading: boolean;
   error: string | null;
-  startAssessment: (sg26: string, proposal?: Record<string, unknown>, force?: boolean) => Promise<string | null>;
+  startAssessment: (
+    sg26: string,
+    proposal?: Record<string, unknown>,
+    force?: boolean
+  ) => Promise<string | null>;
   cancelAssessment: () => void;
   reset: () => void;
 }
 
 export function usePermitwiseJob(options: UsePermitwiseJobOptions = {}): UsePermitwiseJobReturn {
-  const {
-    pollingIntervalMs = 2000,
-    maxPollAttempts = 30,
-    onCompleted,
-    onError,
-  } = options;
+  const { pollingIntervalMs = 2000, maxPollAttempts = 30, onCompleted, onError } = options;
 
   const [job, setJob] = useState<PermitwiseJobRecord | null>(null);
   const [status, setStatus] = useState<PermitwiseJobStatus | 'IDLE'>('IDLE');
@@ -104,7 +103,9 @@ export function usePermitwiseJob(options: UsePermitwiseJobOptions = {}): UsePerm
           throw new Error(`Failed to poll status: HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as PermitwiseJobRecord & { retryAfterSeconds?: number };
+        const data = (await response.json()) as PermitwiseJobRecord & {
+          retryAfterSeconds?: number;
+        };
 
         if (activeJobIdRef.current !== jobId) return;
 
@@ -130,7 +131,7 @@ export function usePermitwiseJob(options: UsePermitwiseJobOptions = {}): UsePerm
         }
 
         // Schedule next poll using retry-after or configured interval
-        const delay = (data.retryAfterSeconds ? data.retryAfterSeconds * 1000 : pollingIntervalMs);
+        const delay = data.retryAfterSeconds ? data.retryAfterSeconds * 1000 : pollingIntervalMs;
         pollTimerRef.current = setTimeout(() => {
           void pollJobStatus(jobId);
         }, delay);
@@ -146,7 +147,11 @@ export function usePermitwiseJob(options: UsePermitwiseJobOptions = {}): UsePerm
   );
 
   const startAssessment = useCallback(
-    async (sg26: string, proposal?: Record<string, unknown>, force = false): Promise<string | null> => {
+    async (
+      sg26: string,
+      proposal?: Record<string, unknown>,
+      force = false
+    ): Promise<string | null> => {
       reset();
       setIsLoading(true);
 

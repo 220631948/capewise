@@ -162,12 +162,23 @@ async function evaluatePageVisuals(page) {
       // Must have direct visible text
       const text = el.innerText ? el.innerText.trim() : '';
       if (!text || text.length < 2) continue;
-      
+
       const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0 || rect.bottom < 0 || rect.top > window.innerHeight * 2) continue;
-      
+      if (
+        rect.width === 0 ||
+        rect.height === 0 ||
+        rect.bottom < 0 ||
+        rect.top > window.innerHeight * 2
+      )
+        continue;
+
       const style = window.getComputedStyle(el);
-      if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) < 0.1) continue;
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        parseFloat(style.opacity) < 0.1
+      )
+        continue;
 
       const fg = parseColor(style.color);
       if (!fg) continue;
@@ -183,7 +194,10 @@ async function evaluatePageVisuals(page) {
       const threshold = isLargeText ? 3.0 : 4.5;
 
       if (ratio < threshold) {
-        const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
+        const cls =
+          typeof el.className === 'string'
+            ? el.className.trim().split(/\s+/).slice(0, 3).join('.')
+            : '';
         contrastViolations.push({
           tag: el.tagName.toLowerCase(),
           // A finding without a locator cannot be fixed: the text snippet alone
@@ -202,19 +216,21 @@ async function evaluatePageVisuals(page) {
 
     // 3. Interactive element collision / overlap detection
     const interactiveSelectors = 'button, a, input, select';
-    const interactiveEls = Array.from(document.querySelectorAll(interactiveSelectors)).filter((el) => {
-      const rect = el.getBoundingClientRect();
-      const style = window.getComputedStyle(el);
-      return (
-        rect.width > 10 &&
-        rect.height > 10 &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        parseFloat(style.opacity) > 0.1 &&
-        rect.bottom > 0 &&
-        rect.top < window.innerHeight
-      );
-    });
+    const interactiveEls = Array.from(document.querySelectorAll(interactiveSelectors)).filter(
+      (el) => {
+        const rect = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        return (
+          rect.width > 10 &&
+          rect.height > 10 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          parseFloat(style.opacity) > 0.1 &&
+          rect.bottom > 0 &&
+          rect.top < window.innerHeight
+        );
+      }
+    );
 
     const collisions = [];
     for (let i = 0; i < interactiveEls.length; i++) {
@@ -240,8 +256,14 @@ async function evaluatePageVisuals(page) {
         const rectB = elB.getBoundingClientRect();
 
         // Calculate overlap area
-        const overlapX = Math.max(0, Math.min(rectA.right, rectB.right) - Math.max(rectA.left, rectB.left));
-        const overlapY = Math.max(0, Math.min(rectA.bottom, rectB.bottom) - Math.max(rectA.top, rectB.top));
+        const overlapX = Math.max(
+          0,
+          Math.min(rectA.right, rectB.right) - Math.max(rectA.left, rectB.left)
+        );
+        const overlapY = Math.max(
+          0,
+          Math.min(rectA.bottom, rectB.bottom) - Math.max(rectA.top, rectB.top)
+        );
         const overlapArea = overlapX * overlapY;
 
         // If elements overlap by more than 20% of the smaller element area
@@ -350,12 +372,21 @@ async function runAudit() {
           results.summary.totalCollisions += metrics.collisions.length;
           results.summary.totalContrastViolations += metrics.contrastViolations.length;
 
-          const isClean = !metrics.hasHorizontalOverflow && metrics.collisions.length === 0 && metrics.contrastViolations.length === 0;
+          const isClean =
+            !metrics.hasHorizontalOverflow &&
+            metrics.collisions.length === 0 &&
+            metrics.contrastViolations.length === 0;
           if (isClean) results.summary.cleanVisits++;
 
-          console.log(`  - Overflow: ${metrics.hasHorizontalOverflow ? `FAIL (${metrics.overflowDiff}px)` : 'PASS'}`);
-          console.log(`  - Collisions: ${metrics.collisions.length === 0 ? 'PASS (0)' : `WARN (${metrics.collisions.length})`}`);
-          console.log(`  - Contrast: ${metrics.contrastViolations.length === 0 ? 'PASS (0 violations)' : `FAIL (${metrics.contrastViolations.length} violations)`}`);
+          console.log(
+            `  - Overflow: ${metrics.hasHorizontalOverflow ? `FAIL (${metrics.overflowDiff}px)` : 'PASS'}`
+          );
+          console.log(
+            `  - Collisions: ${metrics.collisions.length === 0 ? 'PASS (0)' : `WARN (${metrics.collisions.length})`}`
+          );
+          console.log(
+            `  - Contrast: ${metrics.contrastViolations.length === 0 ? 'PASS (0 violations)' : `FAIL (${metrics.contrastViolations.length} violations)`}`
+          );
           console.log(`  - Screenshot: ${shotPath}`);
 
           results.routesAudited.push({
@@ -411,7 +442,9 @@ async function runAudit() {
           await page.fill('#email', process.env.DEV_TEST_USER_EMAIL || 'dev-user@example.local');
           await page.fill('#password', process.env.DEV_TEST_USER_PASSWORD || 'CHANGE_ME_USER');
           await page.click('button[type="submit"]');
-          await page.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), { timeout: 20000 });
+          await page.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), {
+            timeout: 20000,
+          });
           await page.waitForTimeout(1500);
 
           // Navigate to target route
@@ -437,12 +470,21 @@ async function runAudit() {
           results.summary.totalCollisions += metrics.collisions.length;
           results.summary.totalContrastViolations += metrics.contrastViolations.length;
 
-          const isClean = !metrics.hasHorizontalOverflow && metrics.collisions.length === 0 && metrics.contrastViolations.length === 0;
+          const isClean =
+            !metrics.hasHorizontalOverflow &&
+            metrics.collisions.length === 0 &&
+            metrics.contrastViolations.length === 0;
           if (isClean) results.summary.cleanVisits++;
 
-          console.log(`  - Overflow: ${metrics.hasHorizontalOverflow ? `FAIL (${metrics.overflowDiff}px)` : 'PASS'}`);
-          console.log(`  - Collisions: ${metrics.collisions.length === 0 ? 'PASS (0)' : `WARN (${metrics.collisions.length})`}`);
-          console.log(`  - Contrast: ${metrics.contrastViolations.length === 0 ? 'PASS (0 violations)' : `FAIL (${metrics.contrastViolations.length} violations)`}`);
+          console.log(
+            `  - Overflow: ${metrics.hasHorizontalOverflow ? `FAIL (${metrics.overflowDiff}px)` : 'PASS'}`
+          );
+          console.log(
+            `  - Collisions: ${metrics.collisions.length === 0 ? 'PASS (0)' : `WARN (${metrics.collisions.length})`}`
+          );
+          console.log(
+            `  - Contrast: ${metrics.contrastViolations.length === 0 ? 'PASS (0 violations)' : `FAIL (${metrics.contrastViolations.length} violations)`}`
+          );
           console.log(`  - Screenshot: ${shotPath}`);
 
           results.routesAudited.push({
@@ -495,10 +537,18 @@ async function runAudit() {
           // Sign in as super admin
           await page.goto(`${BASE_URL}/sign-in`, { waitUntil: 'domcontentloaded', timeout: 25000 });
           await page.waitForSelector('#email', { timeout: 10000 });
-          await page.fill('#email', process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local');
-          await page.fill('#password', process.env.DEV_TEST_SUPERADMIN_PASSWORD || 'CHANGE_ME_SUPERADMIN');
+          await page.fill(
+            '#email',
+            process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local'
+          );
+          await page.fill(
+            '#password',
+            process.env.DEV_TEST_SUPERADMIN_PASSWORD || 'CHANGE_ME_SUPERADMIN'
+          );
           await page.click('button[type="submit"]');
-          await page.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), { timeout: 20000 });
+          await page.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), {
+            timeout: 20000,
+          });
           await page.waitForTimeout(1500);
 
           // Navigate to admin
@@ -524,12 +574,21 @@ async function runAudit() {
           results.summary.totalCollisions += metrics.collisions.length;
           results.summary.totalContrastViolations += metrics.contrastViolations.length;
 
-          const isClean = !metrics.hasHorizontalOverflow && metrics.collisions.length === 0 && metrics.contrastViolations.length === 0;
+          const isClean =
+            !metrics.hasHorizontalOverflow &&
+            metrics.collisions.length === 0 &&
+            metrics.contrastViolations.length === 0;
           if (isClean) results.summary.cleanVisits++;
 
-          console.log(`  - Overflow: ${metrics.hasHorizontalOverflow ? `FAIL (${metrics.overflowDiff}px)` : 'PASS'}`);
-          console.log(`  - Collisions: ${metrics.collisions.length === 0 ? 'PASS (0)' : `WARN (${metrics.collisions.length})`}`);
-          console.log(`  - Contrast: ${metrics.contrastViolations.length === 0 ? 'PASS (0 violations)' : `FAIL (${metrics.contrastViolations.length} violations)`}`);
+          console.log(
+            `  - Overflow: ${metrics.hasHorizontalOverflow ? `FAIL (${metrics.overflowDiff}px)` : 'PASS'}`
+          );
+          console.log(
+            `  - Collisions: ${metrics.collisions.length === 0 ? 'PASS (0)' : `WARN (${metrics.collisions.length})`}`
+          );
+          console.log(
+            `  - Contrast: ${metrics.contrastViolations.length === 0 ? 'PASS (0 violations)' : `FAIL (${metrics.contrastViolations.length} violations)`}`
+          );
           console.log(`  - Screenshot: ${shotPath}`);
 
           results.routesAudited.push({
@@ -585,7 +644,9 @@ runAudit()
       console.log('✔ AUDIT PASS — every visit is clean');
       process.exit(0);
     }
-    console.log(`✖ AUDIT FAIL — ${failed.length}/${results.routesAudited.length} visit(s) not clean (${errored.length} harness error(s))`);
+    console.log(
+      `✖ AUDIT FAIL — ${failed.length}/${results.routesAudited.length} visit(s) not clean (${errored.length} harness error(s))`
+    );
     for (const r of failed) {
       const m = r.metrics ?? {};
       console.log(

@@ -41,12 +41,23 @@ test('GET feasibility never grants full results for a verifier result without a 
     await t.test(JSON.stringify(principal), async () => {
       let statusCode = 200;
       let body: any;
-      await handleZoningFeasibilityRequest({
-        params: { sg26: 'C01600070000102900000' }, headers: { authorization: 'Bearer opaque' },
-      }, {
-        status(code: number) { statusCode = code; return this; },
-        json(payload: any) { body = payload; return this; },
-      }, { verifyToken: async () => principal });
+      await handleZoningFeasibilityRequest(
+        {
+          params: { sg26: 'C01600070000102900000' },
+          headers: { authorization: 'Bearer opaque' },
+        },
+        {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(payload: any) {
+            body = payload;
+            return this;
+          },
+        },
+        { verifyToken: async () => principal }
+      );
       assert.equal(statusCode, 401);
       assert.equal(body.code, 'UNAUTHENTICATED');
       assert.equal(body.primaryUses, undefined);
@@ -57,19 +68,27 @@ test('GET feasibility never grants full results for a verifier result without a 
 test('GET feasibility handles malformed header arrays as guest without a server error', async () => {
   let statusCode = 200;
   let body: any;
-  await handleZoningFeasibilityRequest({
-    params: { sg26: 'C01600070000102900000' }, headers: { authorization: ['Bearer opaque'] },
-    query: { zoning: 'SR1' },
-  }, {
-    status(code: number) { statusCode = code; return this; },
-    json(payload: any) { body = payload; return this; },
-  });
+  await handleZoningFeasibilityRequest(
+    {
+      params: { sg26: 'C01600070000102900000' },
+      headers: { authorization: ['Bearer opaque'] },
+      query: { zoning: 'SR1' },
+    },
+    {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(payload: any) {
+        body = payload;
+        return this;
+      },
+    }
+  );
   assert.equal(statusCode, 200);
   assert.equal(body.requiresAuthForFullMatrix, true);
   assert.equal(body.primaryUses.length, 3);
 });
-
-
 
 test('dms2015RulesMatrix - resolves statutory SR1 base zone rights correctly', () => {
   const sr1 = getDmsZoningRules('SR1');
@@ -80,22 +99,43 @@ test('dms2015RulesMatrix - resolves statutory SR1 base zone rights correctly', (
 
   // Primary Permitted Uses
   const primaryNames = sr1.primaryUses.map((u) => u.useName);
-  assert.ok(primaryNames.includes('Dwelling house'), 'SR1 primary uses must include Dwelling house');
+  assert.ok(
+    primaryNames.includes('Dwelling house'),
+    'SR1 primary uses must include Dwelling house'
+  );
   assert.ok(primaryNames.includes('Private road'), 'SR1 primary uses must include Private road');
-  assert.ok(primaryNames.includes('Home occupation'), 'SR1 primary uses must include Home occupation');
+  assert.ok(
+    primaryNames.includes('Home occupation'),
+    'SR1 primary uses must include Home occupation'
+  );
 
   // Additional Use Rights (MPBL §35 second dwelling)
   const additionalNames = sr1.additionalUses.map((u) => u.useName);
-  assert.ok(additionalNames.includes('Second dwelling'), 'SR1 additional uses must include Second dwelling');
-  assert.ok(additionalNames.includes('Bed and breakfast establishment'), 'SR1 additional uses must include Bed & breakfast');
+  assert.ok(
+    additionalNames.includes('Second dwelling'),
+    'SR1 additional uses must include Second dwelling'
+  );
+  assert.ok(
+    additionalNames.includes('Bed and breakfast establishment'),
+    'SR1 additional uses must include Bed & breakfast'
+  );
 
   const secondDwelling = sr1.additionalUses.find((u) => u.useName === 'Second dwelling');
-  assert.ok(secondDwelling?.conditions?.includes('MPBL §35'), 'Second dwelling must reference MPBL §35 conditions');
+  assert.ok(
+    secondDwelling?.conditions?.includes('MPBL §35'),
+    'Second dwelling must reference MPBL §35 conditions'
+  );
 
   // Consent Uses
   const consentNames = sr1.consentUses.map((u) => u.useName);
-  assert.ok(consentNames.includes('Place of instruction'), 'SR1 consent uses must include Place of instruction');
-  assert.ok(consentNames.includes('Place of worship'), 'SR1 consent uses must include Place of worship');
+  assert.ok(
+    consentNames.includes('Place of instruction'),
+    'SR1 consent uses must include Place of instruction'
+  );
+  assert.ok(
+    consentNames.includes('Place of worship'),
+    'SR1 consent uses must include Place of worship'
+  );
   assert.ok(consentNames.includes('House shop'), 'SR1 consent uses must include House shop');
   assert.ok(consentNames.includes('Guest house'), 'SR1 consent uses must include Guest house');
 
@@ -111,7 +151,10 @@ test('dms2015RulesMatrix - resolves GB1 (General Business 1) and GI1 (General In
   const gb1Primary = gb1.primaryUses.map((u) => u.useName);
   assert.ok(gb1Primary.includes('Business premises'), 'GB1 must include Business premises');
   assert.ok(gb1Primary.includes('Restaurant'), 'GB1 must include Restaurant');
-  assert.ok(gb1Primary.includes('Place of instruction'), 'GB1 allows Place of instruction as Primary Right');
+  assert.ok(
+    gb1Primary.includes('Place of instruction'),
+    'GB1 allows Place of instruction as Primary Right'
+  );
 
   const gi1 = getDmsZoningRules('GI1');
   assert.ok(gi1, 'GI1 rules must exist');
@@ -216,8 +259,14 @@ test('handleZoningFeasibilityRequest - returns guest view for unauthenticated re
   let statusCode = 200;
   let body: any = null;
   const res = {
-    status(code: number) { statusCode = code; return this; },
-    json(data: any) { body = data; return this; }
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(data: any) {
+      body = data;
+      return this;
+    },
   };
 
   await handleZoningFeasibilityRequest(req as any, res as any);
@@ -241,8 +290,14 @@ test('handleZoningFeasibilityRequest - returns full schedule for authenticated r
   let statusCode = 200;
   let body: any = null;
   const res = {
-    status(code: number) { statusCode = code; return this; },
-    json(data: any) { body = data; return this; }
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(data: any) {
+      body = data;
+      return this;
+    },
   };
 
   const deps = {
@@ -269,8 +324,14 @@ test('handleZoningFeasibilityRequest - returns guest tier when token passed with
   let statusCode = 200;
   let body: any = null;
   const res = {
-    status(code: number) { statusCode = code; return this; },
-    json(data: any) { body = data; return this; }
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(data: any) {
+      body = data;
+      return this;
+    },
   };
 
   // Calling without deps
@@ -278,7 +339,11 @@ test('handleZoningFeasibilityRequest - returns guest tier when token passed with
 
   assert.strictEqual(statusCode, 200);
   assert.strictEqual(body.success, true);
-  assert.strictEqual(body.requiresAuthForFullMatrix, true, 'Fail closed: must require auth if auth verification is unavailable');
+  assert.strictEqual(
+    body.requiresAuthForFullMatrix,
+    true,
+    'Fail closed: must require auth if auth verification is unavailable'
+  );
   assert.strictEqual(body.primaryUses.length, 3, 'Guest view must cap primary uses to 3');
 });
 
@@ -291,8 +356,14 @@ test('handleZoningFeasibilityRequest - rejects invalid SG26 code with HTTP 400',
   let statusCode = 200;
   let body: any = null;
   const res = {
-    status(code: number) { statusCode = code; return this; },
-    json(data: any) { body = data; return this; }
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(data: any) {
+      body = data;
+      return this;
+    },
   };
 
   await handleZoningFeasibilityRequest(req as any, res as any);
@@ -311,8 +382,14 @@ test('handleZoningFeasibilityRequest - handles parcelsStore integration and head
   let statusCode = 200;
   let body: any = null;
   const res = {
-    status(code: number) { statusCode = code; return this; },
-    json(data: any) { body = data; return this; }
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(data: any) {
+      body = data;
+      return this;
+    },
   };
 
   const parcelsStore = [
@@ -342,12 +419,21 @@ test('handleZoningFeasibilityRequest - handles parcelsStore integration and head
 
 test('ParcelPlanningTab - exports valid React component for planning drawer integration', async () => {
   const { ParcelPlanningTab } = await import('../src/components/planning/ParcelPlanningTab');
-  assert.strictEqual(typeof ParcelPlanningTab, 'function', 'ParcelPlanningTab must export a valid component function');
+  assert.strictEqual(
+    typeof ParcelPlanningTab,
+    'function',
+    'ParcelPlanningTab must export a valid component function'
+  );
 });
 
 test('PermitRightsMatrixView - exports valid component and verifies intent matching and statutory rules integration', async () => {
-  const { PermitRightsMatrixView } = await import('../src/components/planning/permitwise/PermitRightsMatrixView');
-  assert.strictEqual(typeof PermitRightsMatrixView, 'function', 'PermitRightsMatrixView must export a valid component function');
+  const { PermitRightsMatrixView } =
+    await import('../src/components/planning/permitwise/PermitRightsMatrixView');
+  assert.strictEqual(
+    typeof PermitRightsMatrixView,
+    'function',
+    'PermitRightsMatrixView must export a valid component function'
+  );
 
   // Behavioral verification of intent search and DMS 2015 rules integration
   const intentMatch = matchLandUseIntent('granny flat', 'SR1');
@@ -357,7 +443,10 @@ test('PermitRightsMatrixView - exports valid component and verifies intent match
   const rules = getDmsZoningRules('SR1');
   assert.ok(rules, 'getDmsZoningRules must return rules for SR1');
   const additionalNames = rules.additionalUses.map((u) => u.useName);
-  assert.ok(additionalNames.includes('Second dwelling'), 'SR1 must include Second dwelling as additional permitted use');
+  assert.ok(
+    additionalNames.includes('Second dwelling'),
+    'SR1 must include Second dwelling as additional permitted use'
+  );
 });
 
 test('GET feasibility rejects an unresolvable zoning code instead of fabricating SR1', async () => {
@@ -372,12 +461,24 @@ test('GET feasibility rejects an unresolvable zoning code instead of fabricating
       let body: any;
       await handleZoningFeasibilityRequest(
         { params: { sg26: 'C01600070000102900000' }, headers: {}, query },
-        { status(code: number) { statusCode = code; return this; }, json(payload: any) { body = payload; return this; } },
-        { parcelsStore: [] },
+        {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(payload: any) {
+            body = payload;
+            return this;
+          },
+        },
+        { parcelsStore: [] }
       );
       assert.equal(statusCode, 400);
       assert.equal(body.code, 'MISSING_PARCEL_FACTS');
-      assert.ok(!JSON.stringify(body).includes('SR1'), 'a rejection must not leak a fabricated zone');
+      assert.ok(
+        !JSON.stringify(body).includes('SR1'),
+        'a rejection must not leak a fabricated zone'
+      );
     });
   }
 });
@@ -387,10 +488,18 @@ test('GET feasibility still resolves zoning from the parcel store when the calle
   let body: any;
   await handleZoningFeasibilityRequest(
     { params: { sg26: 'C01600070000102900000' }, headers: {}, query: {} },
-    { status(code: number) { statusCode = code; return this; }, json(payload: any) { body = payload; return this; } },
-    { parcelsStore: [{ id: 'C01600070000102900000', erfNumber: '1029', zoning: 'GB1' }] },
+    {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(payload: any) {
+        body = payload;
+        return this;
+      },
+    },
+    { parcelsStore: [{ id: 'C01600070000102900000', erfNumber: '1029', zoning: 'GB1' }] }
   );
   assert.equal(statusCode, 200);
   assert.equal(body.baseZone.code, 'GB1', 'store-supplied zone must be honoured, not defaulted');
 });
-

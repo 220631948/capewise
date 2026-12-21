@@ -14,7 +14,8 @@ export const DEFAULT_BRANDING_CONFIG: Omit<TenantBrandingConfig, 'tenantId' | 'u
   agencyName: 'CapeWise Urban Intelligence',
   primaryColorHex: '#0284c7', // Brand default primary cyan-blue
   secondaryColorHex: '#0f172a',
-  customDisclaimer: 'Statutory advisory notice: Evidence compiled via City of Cape Town statutory databases.',
+  customDisclaimer:
+    'Statutory advisory notice: Evidence compiled via City of Cape Town statutory databases.',
 };
 
 export interface TenantBrandingResult {
@@ -42,7 +43,11 @@ export class TenantBrandingStore {
     }
 
     try {
-      const docRef = this.db.collection('tenants').doc(tenantId).collection('settings').doc('branding');
+      const docRef = this.db
+        .collection('tenants')
+        .doc(tenantId)
+        .collection('settings')
+        .doc('branding');
       const snap = await docRef.get();
       if (!snap.exists) {
         return {
@@ -71,16 +76,31 @@ export class TenantBrandingStore {
   }
 
   async saveBranding(config: TenantBrandingConfig): Promise<void> {
-    const docRef = this.db.collection('tenants').doc(config.tenantId).collection('settings').doc('branding');
-    await docRef.set({
-      ...config,
-      updatedAt: new Date().toISOString(),
-    }, { merge: true });
+    const docRef = this.db
+      .collection('tenants')
+      .doc(config.tenantId)
+      .collection('settings')
+      .doc('branding');
+    await docRef.set(
+      {
+        ...config,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
   }
 
   static hexToRgbRatio(hex: string): BrandingResolvedColors {
     const cleanHex = hex.replace(/^#/, '');
-    const num = parseInt(cleanHex.length === 3 ? cleanHex.split('').map(c => c + c).join('') : cleanHex, 16);
+    const num = parseInt(
+      cleanHex.length === 3
+        ? cleanHex
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        : cleanHex,
+      16
+    );
     if (isNaN(num)) {
       return { r: 0.055, g: 0.596, b: 0.851 }; // default cyan-blue
     }

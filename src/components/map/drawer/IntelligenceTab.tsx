@@ -69,7 +69,7 @@ export const IntelligenceTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn('space-y-4 animate-in fade-in', className)}>
       {/* 1-Click CapeWise AI Assistant Prompt Bridge */}
       <div className="bg-primary-500/5 p-4 rounded-xl border border-primary-500/20 space-y-2 shadow-xs">
         <div className="flex items-center gap-2">
@@ -79,18 +79,21 @@ export const IntelligenceTab: React.FC<DrawerTabComponentProps> = ({
           </h4>
         </div>
         <p className="text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
-          Ask CapeWise AI to cross-reference zoning DMS parameters, statutory GV2025 valuation records, and adjacent development precedents for ERF {feature.erfNumber || feature.id}.
+          Ask CapeWise AI to cross-reference zoning DMS parameters, statutory GV2025 valuation
+          records, and adjacent development precedents for ERF {feature.erfNumber || feature.id}.
         </p>
         <Button
           type="button"
           size="sm"
           onClick={() => {
             window.dispatchEvent(new CustomEvent('capewise:open-gis-agent'));
-            window.dispatchEvent(new CustomEvent('capewise:gis-agent:query', {
-              detail: {
-                query: `Perform an urban feasibility review for ERF ${feature.erfNumber || feature.id} in ${feature.allotmentArea || (feature as any).suburb || 'Cape Town'}: evaluate permissible bulk, FAR, height, and coctFY2025 rates.`
-              }
-            }));
+            window.dispatchEvent(
+              new CustomEvent('capewise:gis-agent:query', {
+                detail: {
+                  query: `Perform an urban feasibility review for ERF ${feature.erfNumber || feature.id} in ${feature.allotmentArea || (feature as any).suburb || 'Cape Town'}: evaluate permissible bulk, FAR, height, and coctFY2025 rates.`,
+                },
+              })
+            );
           }}
           className="w-full min-h-[44px] text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >

@@ -59,16 +59,16 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals } from '@/hooks/useDeals';
 import { coctFY2025 } from '@/services/SpatialComputationService';
-import type { 
-  DealRecord, 
-  DealStage, 
-  DealPriority, 
-  DealEvidenceDossier, 
+import type {
+  DealRecord,
+  DealStage,
+  DealPriority,
+  DealEvidenceDossier,
   StatutoryUnderwritingSnapshot,
   ZoningEnvelopeSnapshot,
   SpatialFindingSnapshot,
   UnderwritingChecklistItem,
-  LngLatTuple
+  LngLatTuple,
 } from '@/types/domain';
 import { DEAL_STAGES_ORDERED, DEAL_STAGE_LABELS, isValidLngLat } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
@@ -76,25 +76,20 @@ import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/Dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
-import { 
-  Building2, 
-  MapPin, 
-  DollarSign, 
-  Calendar, 
-  ShieldCheck, 
+import {
+  Building2,
+  MapPin,
+  DollarSign,
+  Calendar,
+  ShieldCheck,
   ArrowRight,
   Layers,
   ChevronDown,
   ChevronUp,
   AlertCircle,
-  FileCheck
+  FileCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -135,7 +130,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
 
   useEffect(() => {
     if (initialData && isOpen) {
-      setProjectName(initialData.projectName || (initialData.parcelId ? `Acquisition: ${initialData.parcelId}` : ''));
+      setProjectName(
+        initialData.projectName ||
+          (initialData.parcelId ? `Acquisition: ${initialData.parcelId}` : '')
+      );
       setParcelId(initialData.parcelId || '');
       setAddress(initialData.address || '');
       setStage(initialData.stage || 'lead');
@@ -160,10 +158,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
     const numVal = parseFloat(value) || 0;
     const zoningHint = initialData?.zoningEnvelope?.zoningCode || notes || 'Single Residential 1';
     const matrix = coctFY2025(numVal, zoningHint);
-    const rateFactor = matrix.isCommercial 
-      ? matrix.band.commercialRateFactor 
+    const rateFactor = matrix.isCommercial
+      ? matrix.band.commercialRateFactor
       : matrix.band.residentialRateFactor;
-    
+
     return {
       matrix,
       isCommercial: matrix.isCommercial,
@@ -194,9 +192,13 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
     setIsSubmitting(true);
     try {
       const numVal = parseFloat(value) || 0;
-      const valTier = initialData?.valuationTier ?? (numVal > 0 ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE);
+      const valTier =
+        initialData?.valuationTier ??
+        (numVal > 0 ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE);
       const areaSqm = initialData?.areaSqm;
-      const areaTier = initialData?.areaTier ?? (areaSqm ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE);
+      const areaTier =
+        initialData?.areaTier ??
+        (areaSqm ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE);
 
       // Automated Due Diligence Gap Checklist compilation per SDD Decision D-2026-09-25-2
       const dueDiligenceChecklist: UnderwritingChecklistItem[] = [
@@ -205,9 +207,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           title: 'Deeds Office Title Deed & Servitudes Audit',
           category: 'legal',
           status: 'pending',
-          notes: 'Verify registered title deed, mortgage bonds, expropriations, and restrictive conditions.',
+          notes:
+            'Verify registered title deed, mortgage bonds, expropriations, and restrictive conditions.',
           requiredForStage: 'due_diligence',
-        }
+        },
       ];
 
       if (valTier === DataConfidenceTier.UNAVAILABLE || numVal <= 0) {
@@ -216,7 +219,8 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           title: 'Municipal Valuation Roll Verification',
           category: 'statutory',
           status: 'pending',
-          notes: 'Parcel valuation is unlisted or 0 on GV2025 roll. Obtain official section 49 certificate or private desktop valuation.',
+          notes:
+            'Parcel valuation is unlisted or 0 on GV2025 roll. Obtain official section 49 certificate or private desktop valuation.',
           requiredForStage: 'site_analysis',
         });
       }
@@ -227,15 +231,17 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           title: 'Surveyor-General Diagram Audit',
           category: 'cadastral',
           status: 'pending',
-          notes: 'Cadastral STArea extent missing from GIS layer. Request Surveyor-General approved diagram.',
+          notes:
+            'Cadastral STArea extent missing from GIS layer. Request Surveyor-General approved diagram.',
           requiredForStage: 'site_analysis',
         });
       }
 
-      const hasHeritageFinding = (initialData?.spatialFindings ?? []).some(f => 
-        f.title.toLowerCase().includes('heritage') || 
-        f.title.toLowerCase().includes('hpoz') || 
-        f.details.toLowerCase().includes('hpoz')
+      const hasHeritageFinding = (initialData?.spatialFindings ?? []).some(
+        (f) =>
+          f.title.toLowerCase().includes('heritage') ||
+          f.title.toLowerCase().includes('hpoz') ||
+          f.details.toLowerCase().includes('hpoz')
       );
       if (hasHeritageFinding) {
         dueDiligenceChecklist.push({
@@ -243,7 +249,8 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           title: 'Heritage Protection Overlay (HPOZ) Audit',
           category: 'environmental',
           status: 'pending',
-          notes: 'Property falls within or intersects an HPOZ conservation buffer. Review Section 162 municipal heritage consent requirements.',
+          notes:
+            'Property falls within or intersects an HPOZ conservation buffer. Review Section 162 municipal heritage consent requirements.',
           requiredForStage: 'site_analysis',
         });
       }
@@ -263,16 +270,17 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
         fiscalYear: 'FY2025',
       };
 
-      const coordinates = (initialData?.coordinates && isValidLngLat(initialData.coordinates))
-        ? initialData.coordinates
-        : undefined;
+      const coordinates =
+        initialData?.coordinates && isValidLngLat(initialData.coordinates)
+          ? initialData.coordinates
+          : undefined;
 
       const evidenceDossier: DealEvidenceDossier = {
         snapshotVersion: '1.0',
         capturedAt: new Date().toISOString(),
         capturedByUid: 'analyst',
         coordinates,
-        erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
+        erfNumber: initialData?.erfNumber || parcelId.replace(/^[a-z]+-/, ''),
         parcelId: parcelId.trim(),
         address: address.trim(),
         areaSqm,
@@ -286,7 +294,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
       const dealPayload: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'> = {
         projectName: projectName.trim(),
         parcelId: parcelId.trim(),
-        erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
+        erfNumber: initialData?.erfNumber || parcelId.replace(/^[a-z]+-/, ''),
         address: address.trim(),
         coordinates,
         stage,
@@ -330,7 +338,12 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <DialogContent className="bg-surface-900 border-surface-800 text-surface-100 sm:max-w-lg shadow-2xl">
         <DialogHeader>
           <div className="flex items-center gap-2 mb-1">
@@ -342,14 +355,18 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
             </DialogTitle>
           </div>
           <p className="text-xs text-surface-400">
-            Link cadastral parcel intelligence directly into the Salesforce-grade transaction pipeline.
+            Link cadastral parcel intelligence directly into the Salesforce-grade transaction
+            pipeline.
           </p>
         </DialogHeader>
 
         <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-3.5 mt-2">
           {/* Project Name */}
           <div>
-            <label htmlFor="modal-deal-projectName" className="text-[11px] font-semibold text-surface-300 block mb-1">
+            <label
+              htmlFor="modal-deal-projectName"
+              className="text-[11px] font-semibold text-surface-300 block mb-1"
+            >
               Acquisition / Project Name *
             </label>
             <Input
@@ -365,7 +382,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           {/* Parcel ID & Address Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-parcelId" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label
+                htmlFor="modal-deal-parcelId"
+                className="text-[11px] font-semibold text-surface-300 block mb-1"
+              >
                 Parcel ID / Erf Number *
               </label>
               <div className="relative">
@@ -382,7 +402,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
             </div>
 
             <div>
-              <label htmlFor="modal-deal-address" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label
+                htmlFor="modal-deal-address"
+                className="text-[11px] font-semibold text-surface-300 block mb-1"
+              >
                 Street Address / Suburb
               </label>
               <Input
@@ -398,7 +421,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           {/* Stage & Priority Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-stage" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label
+                htmlFor="modal-deal-stage"
+                className="text-[11px] font-semibold text-surface-300 block mb-1"
+              >
                 Initial Pipeline Stage
               </label>
               <div className="relative">
@@ -419,7 +445,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
             </div>
 
             <div>
-              <label htmlFor="modal-deal-priority" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label
+                htmlFor="modal-deal-priority"
+                className="text-[11px] font-semibold text-surface-300 block mb-1"
+              >
                 Deal Priority
               </label>
               <select
@@ -438,7 +467,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           {/* Valuation & Target Date Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-value" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label
+                htmlFor="modal-deal-value"
+                className="text-[11px] font-semibold text-surface-300 block mb-1"
+              >
                 Estimated Valuation (ZAR)
               </label>
               <div className="relative">
@@ -455,7 +487,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
             </div>
 
             <div>
-              <label htmlFor="modal-deal-targetDate" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label
+                htmlFor="modal-deal-targetDate"
+                className="text-[11px] font-semibold text-surface-300 block mb-1"
+              >
                 Target Close Date
               </label>
               <div className="relative">
@@ -476,12 +511,22 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
             <div className="p-3 rounded-xl bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-1.5 text-xs font-mono">
               <div className="flex items-center justify-between text-surface-600 dark:text-surface-300">
                 <span className="text-[11px]">CoCT Valuation (ZAR):</span>
-                <span className="font-bold text-surface-900 dark:text-surface-50">R {(parseFloat(value) || 0).toLocaleString()}</span>
+                <span className="font-bold text-surface-900 dark:text-surface-50">
+                  R {(parseFloat(value) || 0).toLocaleString()}
+                </span>
               </div>
               <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 text-[11px]">
                 <span>Zoning Tariff Scheme:</span>
-                <span className={cn("px-1.5 py-0.5 rounded font-semibold", liveUnderwriting.isCommercial ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20" : "bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20")}>
-                  {liveUnderwriting.isCommercial ? "Commercial / Business" : "Residential SR/GR"} ({((liveUnderwriting.rateFactor || 0) * 100).toFixed(2)}%)
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 rounded font-semibold',
+                    liveUnderwriting.isCommercial
+                      ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                      : 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20'
+                  )}
+                >
+                  {liveUnderwriting.isCommercial ? 'Commercial / Business' : 'Residential SR/GR'} (
+                  {((liveUnderwriting.rateFactor || 0) * 100).toFixed(2)}%)
                 </span>
               </div>
               {liveUnderwriting.rebateDeduction > 0 && (
@@ -492,11 +537,23 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               )}
               <div className="flex items-center justify-between text-[11px] text-surface-500 dark:text-surface-400">
                 <span>Fixed Services (Refuse + Water + Elec):</span>
-                <span>R {(liveUnderwriting.refuseCharge + liveUnderwriting.waterCharge + (liveUnderwriting.electricityCharge || 0)).toLocaleString()} / mo</span>
+                <span>
+                  R{' '}
+                  {(
+                    liveUnderwriting.refuseCharge +
+                    liveUnderwriting.waterCharge +
+                    (liveUnderwriting.electricityCharge || 0)
+                  ).toLocaleString()}{' '}
+                  / mo
+                </span>
               </div>
               <div className="flex items-center justify-between pt-1.5 border-t border-surface-200 dark:border-surface-800 font-bold">
-                <span className="text-surface-700 dark:text-surface-200">Total Est. Municipal Overhead:</span>
-                <span className="text-emerald-600 dark:text-emerald-400 text-sm">R {liveUnderwriting.totalMonthlyUtilityEstimateZar.toLocaleString()} / mo</span>
+                <span className="text-surface-700 dark:text-surface-200">
+                  Total Est. Municipal Overhead:
+                </span>
+                <span className="text-emerald-600 dark:text-emerald-400 text-sm">
+                  R {liveUnderwriting.totalMonthlyUtilityEstimateZar.toLocaleString()} / mo
+                </span>
               </div>
             </div>
           )}
@@ -521,7 +578,11 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                 <span className="text-[10px]">
                   {isEvidenceExpanded ? 'Collapse' : 'Preview Evidence'}
                 </span>
-                {isEvidenceExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                {isEvidenceExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
               </div>
             </button>
 
@@ -529,9 +590,13 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               <div className="p-3 pt-0 border-t border-surface-200 dark:border-surface-800/80 space-y-2 mt-2">
                 <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-surface-600 dark:text-surface-400">
                   <div>
-                    <span className="text-surface-400 dark:text-surface-500 block">Cadastral Area Extent:</span>
+                    <span className="text-surface-400 dark:text-surface-500 block">
+                      Cadastral Area Extent:
+                    </span>
                     <span className="font-semibold text-surface-800 dark:text-surface-200">
-                      {initialData?.areaSqm ? `${initialData.areaSqm.toLocaleString()} m²` : 'Not available'}
+                      {initialData?.areaSqm
+                        ? `${initialData.areaSqm.toLocaleString()} m²`
+                        : 'Not available'}
                     </span>
                     {initialData?.areaTier && (
                       <span className="ml-1 inline-block">
@@ -540,9 +605,12 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                     )}
                   </div>
                   <div>
-                    <span className="text-surface-400 dark:text-surface-500 block">Zoning Code & FAR:</span>
+                    <span className="text-surface-400 dark:text-surface-500 block">
+                      Zoning Code & FAR:
+                    </span>
                     <span className="font-semibold text-sky-600 dark:text-sky-300">
-                      {initialData?.zoningEnvelope?.zoningCode || 'GR4'} · FAR {initialData?.zoningEnvelope?.floorFactor ?? 1.5}
+                      {initialData?.zoningEnvelope?.zoningCode || 'GR4'} · FAR{' '}
+                      {initialData?.zoningEnvelope?.floorFactor ?? 1.5}
                     </span>
                   </div>
                 </div>
@@ -554,10 +622,17 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                     </span>
                     <div className="space-y-1">
                       {initialData.spatialFindings.map((finding) => (
-                        <div key={finding.id} className="p-1.5 rounded bg-surface-200/50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px] flex items-start justify-between gap-1.5">
+                        <div
+                          key={finding.id}
+                          className="p-1.5 rounded bg-surface-200/50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px] flex items-start justify-between gap-1.5"
+                        >
                           <div>
-                            <span className="font-semibold text-surface-800 dark:text-surface-200">{finding.title}</span>
-                            <p className="text-surface-500 dark:text-surface-400 text-[9px] line-clamp-1">{finding.details}</p>
+                            <span className="font-semibold text-surface-800 dark:text-surface-200">
+                              {finding.title}
+                            </span>
+                            <p className="text-surface-500 dark:text-surface-400 text-[9px] line-clamp-1">
+                              {finding.details}
+                            </p>
                           </div>
                           <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
                         </div>
@@ -569,7 +644,8 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                 <div className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" />
                   <span>
-                    Saving this deal will freeze these spatial findings, statutory rates, and due-diligence items into an audit-proof investment dossier on the CRM board.
+                    Saving this deal will freeze these spatial findings, statutory rates, and
+                    due-diligence items into an audit-proof investment dossier on the CRM board.
                   </span>
                 </div>
               </div>
@@ -578,7 +654,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
 
           {/* Notes & Zoning Context */}
           <div>
-            <label htmlFor="modal-deal-notes" className="text-[11px] font-semibold text-surface-300 block mb-1">
+            <label
+              htmlFor="modal-deal-notes"
+              className="text-[11px] font-semibold text-surface-300 block mb-1"
+            >
               Zoning, Due Diligence & Investment Notes
             </label>
             <Textarea
@@ -593,7 +672,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           {/* Statutory Compliance Footer Banner */}
           <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-900/60 border border-surface-800 text-[10px] text-surface-400">
             <ShieldCheck className="w-3.5 h-3.5 text-primary-400 shrink-0" />
-            <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas.</span>
+            <span>
+              Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town
+              sliding-tier formulas.
+            </span>
           </div>
 
           {/* Modal Actions */}

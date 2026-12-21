@@ -12,25 +12,31 @@
  * ============================================================
  */
 
-import assert from "node:assert/strict";
-import test from "node:test";
-import { createMapRefBridge } from "../mapRefBridge";
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createMapRefBridge } from '../mapRefBridge';
 
-test("keeps the latest absolute target and replays camera modifiers in order", () => {
+test('keeps the latest absolute target and replays camera modifiers in order', () => {
   const calls: Array<[string, unknown[]]> = [];
   const mapRef = {
     getMap: () => ({ ready: true }),
-    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
-    jumpTo: (...args: unknown[]) => calls.push(["jumpTo", args]),
-    easeTo: (...args: unknown[]) => calls.push(["easeTo", args]),
-    fitBounds: (...args: unknown[]) => calls.push(["fitBounds", args]),
-    resize: (...args: unknown[]) => calls.push(["resize", args]),
+    flyTo: (...args: unknown[]) => calls.push(['flyTo', args]),
+    jumpTo: (...args: unknown[]) => calls.push(['jumpTo', args]),
+    easeTo: (...args: unknown[]) => calls.push(['easeTo', args]),
+    fitBounds: (...args: unknown[]) => calls.push(['fitBounds', args]),
+    resize: (...args: unknown[]) => calls.push(['resize', args]),
   };
   const bridge = createMapRefBridge();
 
   bridge.flyTo({ center: [18.4, -33.9], zoom: 14 });
   bridge.easeTo({ pitch: 45, duration: 200 });
-  bridge.fitBounds([[18.3, -34], [18.5, -33.8]], { padding: 40 });
+  bridge.fitBounds(
+    [
+      [18.3, -34],
+      [18.5, -33.8],
+    ],
+    { padding: 40 }
+  );
   bridge.flyTo({ center: [18.6, -33.95], zoom: 17, duration: 700 });
   bridge.easeTo({ bearing: 25, duration: 100 });
   bridge.attach(mapRef);
@@ -41,18 +47,18 @@ test("keeps the latest absolute target and replays camera modifiers in order", (
   bridge.markReady();
 
   assert.deepEqual(calls, [
-    ["jumpTo", [{ center: [18.6, -33.95], zoom: 17, duration: 700 }]],
-    ["easeTo", [{ pitch: 45, duration: 200 }]],
-    ["easeTo", [{ bearing: 25, duration: 100 }]],
+    ['jumpTo', [{ center: [18.6, -33.95], zoom: 17, duration: 700 }]],
+    ['easeTo', [{ pitch: 45, duration: 200 }]],
+    ['easeTo', [{ bearing: 25, duration: 100 }]],
   ]);
   assert.deepEqual(bridge.getMap(), { ready: true });
 });
 
-test("settles a queued recenter before replaying a later 3D camera modifier", () => {
+test('settles a queued recenter before replaying a later 3D camera modifier', () => {
   const calls: Array<[string, unknown[]]> = [];
   const mapRef = {
-    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
-    jumpTo: (...args: unknown[]) => calls.push(["jumpTo", args]),
+    flyTo: (...args: unknown[]) => calls.push(['flyTo', args]),
+    jumpTo: (...args: unknown[]) => calls.push(['jumpTo', args]),
   };
   const bridge = createMapRefBridge();
   const orientation = { pitch: 55, bearing: 30, duration: 1500, essential: true };
@@ -64,18 +70,21 @@ test("settles a queued recenter before replaying a later 3D camera modifier", ()
   bridge.markReady();
 
   assert.deepEqual(calls, [
-    ["jumpTo", [recenter]],
-    ["flyTo", [orientation]],
+    ['jumpTo', [recenter]],
+    ['flyTo', [orientation]],
   ]);
 });
 
-test("settles queued fitBounds targets before replaying camera modifiers", () => {
+test('settles queued fitBounds targets before replaying camera modifiers', () => {
   const calls: Array<[string, unknown[]]> = [];
   const mapRef = {
-    fitBounds: (...args: unknown[]) => calls.push(["fitBounds", args]),
-    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+    fitBounds: (...args: unknown[]) => calls.push(['fitBounds', args]),
+    flyTo: (...args: unknown[]) => calls.push(['flyTo', args]),
   };
-  const bounds = [[18.3, -34], [18.5, -33.8]];
+  const bounds = [
+    [18.3, -34],
+    [18.5, -33.8],
+  ];
   const orientation = { pitch: 55, bearing: 30, duration: 1500, essential: true };
 
   const bridge = createMapRefBridge();
@@ -85,17 +94,17 @@ test("settles queued fitBounds targets before replaying camera modifiers", () =>
   bridge.markReady();
 
   assert.deepEqual(calls, [
-    ["fitBounds", [bounds, { padding: 40, duration: 0 }]],
-    ["flyTo", [orientation]],
+    ['fitBounds', [bounds, { padding: 40, duration: 0 }]],
+    ['flyTo', [orientation]],
   ]);
 });
 
-test("coalesces pre-load resize and passes later commands through immediately", () => {
+test('coalesces pre-load resize and passes later commands through immediately', () => {
   const calls: string[] = [];
   const mapRef = {
     getMap: () => ({ ready: true }),
-    resize: () => calls.push("resize"),
-    zoomIn: () => calls.push("zoomIn"),
+    resize: () => calls.push('resize'),
+    zoomIn: () => calls.push('zoomIn'),
     jumpTo: (options: unknown) => calls.push(`jumpTo:${JSON.stringify(options)}`),
   };
   const bridge = createMapRefBridge();
@@ -107,5 +116,5 @@ test("coalesces pre-load resize and passes later commands through immediately", 
   bridge.markReady();
   bridge.zoomIn({ duration: 250 });
 
-  assert.deepEqual(calls, ["resize", 'jumpTo:{"zoom":15}', "zoomIn"]);
+  assert.deepEqual(calls, ['resize', 'jumpTo:{"zoom":15}', 'zoomIn']);
 });

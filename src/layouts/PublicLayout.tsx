@@ -68,7 +68,7 @@ export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
-  
+
   return (
     <div className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30">
       <a
@@ -79,38 +79,72 @@ export const PublicLayout: React.FC = () => {
       </a>
       <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/80 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+          <Link
+            to="/"
+            className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
             <div className="w-10 h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-6 w-6" />
             </div>
             <div className="font-bold text-white leading-none tracking-tighter text-lg sr-only sm:not-sr-only sm:block font-display">
               CapeWise GIS
-              <span className="ml-2 inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
-              <br/><span className="text-surface-200 font-light text-[11px] uppercase tracking-[0.2em]">Urban Property Intelligence</span>
+              <span className="ml-2 inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">
+                Beta
+              </span>
+              <br />
+              <span className="text-surface-200 font-light text-[11px] uppercase tracking-[0.2em]">
+                Urban Property Intelligence
+              </span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+          <nav
+            aria-label="Primary"
+            className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono"
+          >
             {/* min-h-[36px] satisfies WCAG 2.2 SC 2.5.8 target size */}
-            <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
-            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
-            <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
-            <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
+            <Link
+              to="/app/map"
+              className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+            >
+              Live Map
+            </Link>
+            <Link
+              to="/rates"
+              className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+            >
+              Rates Calculator
+            </Link>
+            <Link
+              to="/sources"
+              className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+            >
+              Catalog
+            </Link>
+            <Link
+              to="/verify"
+              className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+            >
+              Verify Report
+            </Link>
           </nav>
           <div className="flex items-center gap-4">
             {user ? (
               <div className="flex items-center gap-3">
-                <Button asChild className="rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold px-6 shadow-xl border-0">
+                <Button
+                  asChild
+                  className="rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold px-6 shadow-xl border-0"
+                >
                   <Link to="/app/map">Workbench</Link>
                 </Button>
-                <Button 
+                <Button
                   onClick={async () => {
                     try {
                       await logout();
                     } catch (err) {
-                      console.error("Logout failed:", err);
+                      console.error('Logout failed:', err);
                     }
                   }}
-                  variant="outline" 
+                  variant="outline"
                   className="rounded-full border border-surface-700 text-surface-200 hover:bg-surface-800 hover:text-white font-semibold px-4 shadow-xl"
                 >
                   Sign Out
@@ -118,10 +152,17 @@ export const PublicLayout: React.FC = () => {
               </div>
             ) : (
               <>
-                <Button variant="ghost" asChild className="hidden sm:inline-flex text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
+                <Button
+                  variant="ghost"
+                  asChild
+                  className="hidden sm:inline-flex text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs"
+                >
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
-                <Button asChild className="bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
+                <Button
+                  asChild
+                  className="bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-6 shadow-lg shadow-primary-600/20 border-0 text-xs"
+                >
                   <Link to="/register-tenant">Get Started</Link>
                 </Button>
               </>
@@ -130,7 +171,10 @@ export const PublicLayout: React.FC = () => {
         </div>
       </header>
       {/* ADD-ONLY mobile nav (<md): same destinations as desktop, >=44px targets, focus-visible ring. */}
-      <nav aria-label="Mobile" className="md:hidden border-b border-surface-800 bg-surface-950/95 backdrop-blur-xl">
+      <nav
+        aria-label="Mobile"
+        className="md:hidden border-b border-surface-800 bg-surface-950/95 backdrop-blur-xl"
+      >
         <div className="max-w-7xl mx-auto px-6 py-2 flex flex-wrap items-center gap-2 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
           <Link
             to="/app/map"
@@ -168,11 +212,11 @@ export const PublicLayout: React.FC = () => {
           )}
         </div>
       </nav>
-      
+
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col pb-8 md:pb-0">
         <Outlet />
       </main>
-      
+
       <footer className="border-t border-surface-800 bg-surface-950 py-12 pb-24 md:pb-12">
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-8">
           <div className="flex flex-col items-center md:items-start gap-4">
@@ -190,14 +234,54 @@ export const PublicLayout: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono flex-wrap">
-            <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
-            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
-            <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
-            <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
-            <Link to="/privacy" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
-            <Link to="/paia" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">PAIA Manual</Link>
-            <Link to="/terms" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Terms</Link>
-            <Link to="/support" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Support</Link>
+            <Link
+              to="/app/map"
+              className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Live Map
+            </Link>
+            <Link
+              to="/rates"
+              className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Rates Calculator
+            </Link>
+            <Link
+              to="/sources"
+              className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Data Catalog
+            </Link>
+            <Link
+              to="/verify"
+              className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Verify Report
+            </Link>
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Privacy
+            </Link>
+            <Link
+              to="/paia"
+              className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              PAIA Manual
+            </Link>
+            <Link
+              to="/terms"
+              className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Terms
+            </Link>
+            <Link
+              to="/support"
+              className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Support
+            </Link>
           </div>
         </div>
       </footer>

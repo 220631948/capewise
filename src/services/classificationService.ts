@@ -40,7 +40,7 @@
  */
 
 export enum ClassificationMethod {
-  NATURAL_BREAKS = 'natural_breaks',      // Jenks
+  NATURAL_BREAKS = 'natural_breaks', // Jenks
   QUANTILE = 'quantile',
   EQUAL_INTERVAL = 'equal_interval',
   GEOMETRIC_INTERVAL = 'geometric_interval',
@@ -51,7 +51,7 @@ export enum ClassificationMethod {
 export interface ClassificationResult {
   method: ClassificationMethod;
   classCount: number;
-  breaks: number[];           // Upper bounds of each class (length = classCount)
+  breaks: number[]; // Upper bounds of each class (length = classCount)
   min: number;
   max: number;
   mean?: number;
@@ -65,13 +65,16 @@ export interface ClassificationResult {
 }
 
 export interface ManualBreaksOptions {
-  breaks: number[];           // User-specified upper bounds (must be sorted)
+  breaks: number[]; // User-specified upper bounds (must be sorted)
 }
 
 // ------------------------------------------------------------
 // Helper: normalize input data
 // ------------------------------------------------------------
-function prepareData(values: (number | null | undefined)[]): { clean: number[]; nullCount: number } {
+function prepareData(values: (number | null | undefined)[]): {
+  clean: number[];
+  nullCount: number;
+} {
   const clean = values
     .filter((v): v is number => typeof v === 'number' && isFinite(v))
     .sort((a, b) => a - b);
@@ -295,7 +298,12 @@ export function calculateBreaks(
       min: clean[0],
       max: clean[clean.length - 1],
       mean: clean.reduce((a, b) => a + b, 0) / clean.length,
-      stdDev: Math.sqrt(clean.reduce((sum, v) => sum + (v - clean.reduce((a, b) => a + b, 0) / clean.length) ** 2, 0) / clean.length),
+      stdDev: Math.sqrt(
+        clean.reduce(
+          (sum, v) => sum + (v - clean.reduce((a, b) => a + b, 0) / clean.length) ** 2,
+          0
+        ) / clean.length
+      ),
       metadata: {
         dataCount: clean.length,
         uniqueValues,
@@ -357,7 +365,7 @@ export function calculateBreaks(
   // Ensure breaks are within data bounds and monotonic
   const min = clean[0];
   const max = clean[clean.length - 1];
-  breaks = breaks.map(b => Math.min(Math.max(b, min), max));
+  breaks = breaks.map((b) => Math.min(Math.max(b, min), max));
   for (let i = 1; i < breaks.length; i++) {
     if (breaks[i] < breaks[i - 1]) breaks[i] = breaks[i - 1];
   }

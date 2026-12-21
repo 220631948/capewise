@@ -49,10 +49,7 @@ import type {
   GA4EventParams,
   GetIdToken,
 } from '../../types/analytics';
-import {
-  ANALYTICS_CONSENT_CACHE_KEY,
-  GA4_MEASUREMENT_ID_ENV,
-} from '../../types/analytics';
+import { ANALYTICS_CONSENT_CACHE_KEY, GA4_MEASUREMENT_ID_ENV } from '../../types/analytics';
 import { scrubEventParams } from './ga4EventCatalog';
 import { hashParcelRefWithQuarter } from './parcelHashSalt';
 
@@ -74,9 +71,8 @@ let consent: AnalyticsConsentState = 'unknown';
 function readMeasurementId(): string | null {
   try {
     const viteValue: unknown = import.meta.env?.[GA4_MEASUREMENT_ID_ENV];
-    const nodeValue: unknown = typeof process !== 'undefined'
-      ? process.env[GA4_MEASUREMENT_ID_ENV]
-      : undefined;
+    const nodeValue: unknown =
+      typeof process !== 'undefined' ? process.env[GA4_MEASUREMENT_ID_ENV] : undefined;
     const raw = viteValue ?? nodeValue;
     if (typeof raw !== 'string') return null;
     const trimmed = raw.trim();
@@ -208,7 +204,7 @@ export async function emitParcelEvent(
   event: GA4EventName,
   parcelRef: string,
   params: GA4EventParams = {},
-  getIdToken?: GetIdToken,
+  getIdToken?: GetIdToken
 ): Promise<boolean> {
   try {
     const linked = await hashParcelRefWithQuarter(parcelRef, getIdToken);

@@ -81,17 +81,23 @@ async function runTests() {
   let fetcherCalls = 0;
   const sharedFetcher = async () => {
     fetcherCalls++;
-    await new Promise(r => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 50));
     return { status: 'ok', value: 42 };
   };
 
   const [res1, res2] = await Promise.all([
     governor.executeGovernedQuery('test_key_coalesce', sharedFetcher),
-    governor.executeGovernedQuery('test_key_coalesce', sharedFetcher)
+    governor.executeGovernedQuery('test_key_coalesce', sharedFetcher),
   ]);
 
-  assert(fetcherCalls === 1, `In-flight request coalescing executed fetcher exactly once (calls: ${fetcherCalls})`);
-  assert(res1.data?.value === 42 && res2.data?.value === 42, 'Both concurrent callers received identical data');
+  assert(
+    fetcherCalls === 1,
+    `In-flight request coalescing executed fetcher exactly once (calls: ${fetcherCalls})`
+  );
+  assert(
+    res1.data?.value === 42 && res2.data?.value === 42,
+    'Both concurrent callers received identical data'
+  );
 
   // Cache-hit check
   const cachedRes = await governor.executeGovernedQuery('test_key_coalesce', sharedFetcher);
@@ -108,20 +114,23 @@ async function runTests() {
     async () => ({ reading: 'baseline_sample' }),
     { ttlMs: 10, staleWhileRevalidateMs: 5000 }
   );
-  await new Promise(r => setTimeout(r, 20)); // wait for fresh TTL to expire
+  await new Promise((r) => setTimeout(r, 20)); // wait for fresh TTL to expire
 
   const staleRes = await governor.executeGovernedQuery('test_key_stale', failingFetcher, {
     staleWhileRevalidateMs: 5000,
-    maxRetries: 0
+    maxRetries: 0,
   });
-  assert(staleRes.state === 'STALE', `Fail-soft served stale data on upstream failure (state: ${staleRes.state})`);
+  assert(
+    staleRes.state === 'STALE',
+    `Fail-soft served stale data on upstream failure (state: ${staleRes.state})`
+  );
   assert(staleRes.data?.reading === 'baseline_sample', 'Stale payload preserved intact');
 
   // In-flight failure coalescing: verify 2 concurrent callers execute failing fetcher only ONCE
   let failingFetcherCalls = 0;
   const failingSharedFetcher = async (): Promise<{ reading: string }> => {
     failingFetcherCalls++;
-    await new Promise(r => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 40));
     throw new Error('Upstream 503 Provider Unavailable');
   };
 
@@ -129,17 +138,23 @@ async function runTests() {
     governor.executeGovernedQuery('test_key_stale_shared', failingSharedFetcher, {
       ttlMs: 0,
       staleWhileRevalidateMs: 10000,
-      maxRetries: 0
+      maxRetries: 0,
     }),
     governor.executeGovernedQuery('test_key_stale_shared', failingSharedFetcher, {
       ttlMs: 0,
       staleWhileRevalidateMs: 10000,
-      maxRetries: 0
-    })
+      maxRetries: 0,
+    }),
   ]);
 
-  assert(failingFetcherCalls === 1, `In-flight failure coalescing executed failing fetcher exactly once (calls: ${failingFetcherCalls})`);
-  assert(failRes1.state === failRes2.state, `Both concurrent failing callers received identical state (${failRes1.state})`);
+  assert(
+    failingFetcherCalls === 1,
+    `In-flight failure coalescing executed failing fetcher exactly once (calls: ${failingFetcherCalls})`
+  );
+  assert(
+    failRes1.state === failRes2.state,
+    `Both concurrent failing callers received identical state (${failRes1.state})`
+  );
 
   // True LRU eviction check: accessing existing key promotes it and preserves it from eviction
   const lruGov = new DataGovernor(2);
@@ -150,8 +165,12 @@ async function runTests() {
   // Insert k3 (should evict k2, NOT k1)
   await lruGov.executeGovernedQuery('lru_k3', async () => 'v3', { ttlMs: 10000 });
 
-  const lruK1Check = await lruGov.executeGovernedQuery('lru_k1', async () => 'miss', { ttlMs: 10000 });
-  const lruK2Check = await lruGov.executeGovernedQuery('lru_k2', async () => 'miss', { ttlMs: 10000 });
+  const lruK1Check = await lruGov.executeGovernedQuery('lru_k1', async () => 'miss', {
+    ttlMs: 10000,
+  });
+  const lruK2Check = await lruGov.executeGovernedQuery('lru_k2', async () => 'miss', {
+    ttlMs: 10000,
+  });
   assert(lruK1Check.fromCache === true, 'True LRU cache preserved recently accessed key (k1)');
   assert(lruK2Check.fromCache === false, 'True LRU cache evicted least recently used key (k2)');
 
@@ -160,23 +179,45 @@ async function runTests() {
   await lruGov2.executeGovernedQuery('k_alpha', async () => 'alpha_1', { ttlMs: 10000 });
   await lruGov2.executeGovernedQuery('k_beta', async () => 'beta_1', { ttlMs: 10000 });
   // Refresh k_beta with forceFresh (cache is full at capacity 2)
-  await lruGov2.executeGovernedQuery('k_beta', async () => 'beta_2', { ttlMs: 10000, forceFresh: true });
+  await lruGov2.executeGovernedQuery('k_beta', async () => 'beta_2', {
+    ttlMs: 10000,
+    forceFresh: true,
+  });
   // Cache metrics must still show exactly 2 entries (not prematurely shrunk to 1)
-  assert(lruGov2.getMetrics().entryCount === 2, 'Updating existing key maintains cache capacity without premature shrinking');
+  assert(
+    lruGov2.getMetrics().entryCount === 2,
+    'Updating existing key maintains cache capacity without premature shrinking'
+  );
   // Now insert k_gamma (k_alpha was least recently used since k_beta was refreshed, so k_alpha is evicted)
   await lruGov2.executeGovernedQuery('k_gamma', async () => 'gamma_1', { ttlMs: 10000 });
-  const betaCheck = await lruGov2.executeGovernedQuery('k_beta', async () => 'miss', { ttlMs: 10000 });
-  const alphaCheck = await lruGov2.executeGovernedQuery('k_alpha', async () => 'miss', { ttlMs: 10000 });
-  assert(betaCheck.fromCache === true, 'Refreshed key (k_beta) preserved at MRU position after eviction of LRU key');
-  assert(alphaCheck.fromCache === false, 'Least recently used key (k_alpha) evicted on new insertion');
+  const betaCheck = await lruGov2.executeGovernedQuery('k_beta', async () => 'miss', {
+    ttlMs: 10000,
+  });
+  const alphaCheck = await lruGov2.executeGovernedQuery('k_alpha', async () => 'miss', {
+    ttlMs: 10000,
+  });
+  assert(
+    betaCheck.fromCache === true,
+    'Refreshed key (k_beta) preserved at MRU position after eviction of LRU key'
+  );
+  assert(
+    alphaCheck.fromCache === false,
+    'Least recently used key (k_alpha) evicted on new insertion'
+  );
 
   // Negative zero coordinate normalization
   const negZeroKey = governor.roundCoordinateGrid(-0.00001, 0.00001, 0.01);
-  assert(negZeroKey === '0.0000,0.0000', `Negative zero normalized to canonical grid key (${negZeroKey})`);
+  assert(
+    negZeroKey === '0.0000,0.0000',
+    `Negative zero normalized to canonical grid key (${negZeroKey})`
+  );
 
   // Precision degrees sanitization check in roundCoordinateGrid
   const zeroPrecisionKey = governor.roundCoordinateGrid(18.4241, -33.9248, 0);
-  assert(zeroPrecisionKey === '18.4200,-33.9200', 'DataGovernor sanitizes zero/invalid precision to default 0.01');
+  assert(
+    zeroPrecisionKey === '18.4200,-33.9200',
+    'DataGovernor sanitizes zero/invalid precision to default 0.01'
+  );
 
   // Non-finite coordinates in roundCoordinateGrid
   let nonFiniteGridCaught = false;
@@ -185,7 +226,10 @@ async function runTests() {
   } catch (err: any) {
     nonFiniteGridCaught = err.message.includes('SpatialBoundaryFailure');
   }
-  assert(nonFiniteGridCaught, 'DataGovernor strictly rejects non-finite coordinates in roundCoordinateGrid');
+  assert(
+    nonFiniteGridCaught,
+    'DataGovernor strictly rejects non-finite coordinates in roundCoordinateGrid'
+  );
 
   // -------------------------------------------------------------------------
   // 2. EPSG:4326 & Null-Island [0,0] Guardrails
@@ -267,20 +311,35 @@ async function runTests() {
   console.log('\n[3] Provider Catalog & Statutory Metadata Declarations');
   const weatherLayers = await weather.discoverLayers();
   assert(weatherLayers.length > 0, 'Weather provider discovered valid layer definitions');
-  assert(weatherLayers[0].metadata.license === 'CC BY 4.0', 'Weather provider enforces CC BY 4.0 license metadata');
-  assert(weather.defaultAttribution.includes('Open-Meteo.com'), 'Weather default attribution includes Open-Meteo link');
+  assert(
+    weatherLayers[0].metadata.license === 'CC BY 4.0',
+    'Weather provider enforces CC BY 4.0 license metadata'
+  );
+  assert(
+    weather.defaultAttribution.includes('Open-Meteo.com'),
+    'Weather default attribution includes Open-Meteo link'
+  );
 
   const fireLayers = await fire.discoverLayers();
   assert(fireLayers.length > 0, 'FIRMS fire provider discovered active fire layer');
-  assert(fire.defaultAttribution.includes('NASA FIRMS'), 'FIRMS attribution includes NASA EOSDIS citation');
+  assert(
+    fire.defaultAttribution.includes('NASA FIRMS'),
+    'FIRMS attribution includes NASA EOSDIS citation'
+  );
 
   const seismicLayers = await seismic.discoverLayers();
   assert(seismicLayers.length > 0, 'USGS provider discovered regional seismic layer');
-  assert(seismic.defaultAttribution.includes('Geological Survey'), 'USGS attribution includes USGS citation');
+  assert(
+    seismic.defaultAttribution.includes('Geological Survey'),
+    'USGS attribution includes USGS citation'
+  );
 
   const transportLayers = await transport.discoverLayers();
   assert(transportLayers.length > 0, 'OSM transport provider discovered transit layer');
-  assert(transport.defaultAttribution.includes('ODbL'), 'OSM transport enforces ODbL 1.0 attribution');
+  assert(
+    transport.defaultAttribution.includes('ODbL'),
+    'OSM transport enforces ODbL 1.0 attribution'
+  );
 
   // -------------------------------------------------------------------------
   // 4. PropertySpatialContextService Dossier Compilation (Cape Town)
@@ -295,19 +354,40 @@ async function runTests() {
     address: '5 Retreat Road',
     suburb: 'Cafda Village',
     zoningCode: 'SR1',
-    marketValuationZar: 1850000
+    marketValuationZar: 1850000,
   });
 
-  assert(dossier.propertyIdentity.erfNumber === '82142', 'Property erf number preserved in dossier');
+  assert(
+    dossier.propertyIdentity.erfNumber === '82142',
+    'Property erf number preserved in dossier'
+  );
   assert(dossier.propertyIdentity.coordinates[0] === 18.4985, 'EPSG:4326 longitude preserved');
-  assert(dossier.statutoryPlanning.applicableRebateZar === 300000, 'CoCT FY2025 R300k statutory rebate applied');
-  assert(dossier.statutoryPlanning.estimatedMonthlyRatesZar > 0, 'CoCT monthly rates calculated deterministically');
-  assert(dossier.environmentalContext.fireRisk !== null, 'Environmental fire hazard risk summary generated');
-  assert(dossier.environmentalContext.seismicRisk !== null, 'Environmental seismic risk summary generated');
-  assert(dossier.provenanceTrail.length >= 5, `Complete provenance trail attached (${dossier.provenanceTrail.length} sources)`);
+  assert(
+    dossier.statutoryPlanning.applicableRebateZar === 300000,
+    'CoCT FY2025 R300k statutory rebate applied'
+  );
+  assert(
+    dossier.statutoryPlanning.estimatedMonthlyRatesZar > 0,
+    'CoCT monthly rates calculated deterministically'
+  );
+  assert(
+    dossier.environmentalContext.fireRisk !== null,
+    'Environmental fire hazard risk summary generated'
+  );
+  assert(
+    dossier.environmentalContext.seismicRisk !== null,
+    'Environmental seismic risk summary generated'
+  );
+  assert(
+    dossier.provenanceTrail.length >= 5,
+    `Complete provenance trail attached (${dossier.provenanceTrail.length} sources)`
+  );
 
-  const licenses = dossier.provenanceTrail.map(p => p.license);
-  assert(licenses.includes('OGL-CCT Open Government Licence'), 'Provenance contains City of Cape Town Open Data license');
+  const licenses = dossier.provenanceTrail.map((p) => p.license);
+  assert(
+    licenses.includes('OGL-CCT Open Government Licence'),
+    'Provenance contains City of Cape Town Open Data license'
+  );
   assert(licenses.includes('CC BY 4.0'), 'Provenance contains Open-Meteo CC BY 4.0 license');
   assert(licenses.includes('ODbL 1.0'), 'Provenance contains OpenStreetMap ODbL 1.0 license');
 
@@ -322,7 +402,7 @@ async function runTests() {
   try {
     await contextService.assemblePropertyDossier({
       erfNumber: '82142',
-      coordinates: [NaN, -34.0582]
+      coordinates: [NaN, -34.0582],
     });
   } catch (err: any) {
     dossierNaNCaught = err.message.includes('SpatialBoundaryFailure');
@@ -341,7 +421,7 @@ async function runTests() {
   }
 }
 
-runTests().catch(err => {
+runTests().catch((err) => {
   console.error('Unhandled test failure:', err);
   process.exit(1);
 });

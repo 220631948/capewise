@@ -49,14 +49,14 @@
  */
 
 export const CATEGORY_PLACE_TYPES = {
-  education:          ['school', 'primary_school', 'secondary_school', 'university'],
-  healthcare:         ['hospital', 'doctor', 'pharmacy'],
-  public_transport:   ['transit_station', 'bus_station', 'train_station', 'light_rail_station'],
-  parks:              ['park'],
-  shopping:           ['shopping_mall', 'supermarket', 'grocery_store'],
-  food:               ['restaurant', 'cafe'],
-  government:         ['local_government_office', 'city_hall'],
-  recreation:         ['gym', 'stadium'],
+  education: ['school', 'primary_school', 'secondary_school', 'university'],
+  healthcare: ['hospital', 'doctor', 'pharmacy'],
+  public_transport: ['transit_station', 'bus_station', 'train_station', 'light_rail_station'],
+  parks: ['park'],
+  shopping: ['shopping_mall', 'supermarket', 'grocery_store'],
+  food: ['restaurant', 'cafe'],
+  government: ['local_government_office', 'city_hall'],
+  recreation: ['gym', 'stadium'],
   emergency_services: ['police', 'fire_station'],
 } as const;
 
@@ -85,27 +85,29 @@ export const DETAILS_FIELD_MASK = [
 ].join(',');
 
 export const ALLOWED_RADII = [800, 1500, 3000] as const;
-export type AllowedRadius = typeof ALLOWED_RADII[number];
+export type AllowedRadius = (typeof ALLOWED_RADII)[number];
 
 export const DEFAULT_RADIUS: AllowedRadius = 1500;
 export const MAX_RESULTS_PER_CATEGORY = 20;
 export const MAX_CATEGORY_REQUEST_BUDGET = 9;
 
 export const CATEGORY_LABELS: Record<AmenityCategory, string> = {
-  education:          'Education',
-  healthcare:         'Healthcare',
-  public_transport:   'Public Transport',
-  parks:              'Parks & Green Spaces',
-  shopping:           'Shopping & Groceries',
-  food:               'Food & Dining',
-  government:         'Civic & Government',
-  recreation:         'Recreation & Sports',
+  education: 'Education',
+  healthcare: 'Healthcare',
+  public_transport: 'Public Transport',
+  parks: 'Parks & Green Spaces',
+  shopping: 'Shopping & Groceries',
+  food: 'Food & Dining',
+  government: 'Civic & Government',
+  recreation: 'Recreation & Sports',
   emergency_services: 'Emergency Services',
 };
 
 export const CATEGORY_COVERAGE_CAVEATS: Partial<Record<AmenityCategory, string>> = {
-  public_transport: 'Minibus taxi ranks and routes are the dominant transit mode across Cape Town and are under-represented by Google transit types. MyCiTi and Metrorail stations are reflected.',
-  emergency_services: 'CoCT Law Enforcement outposts and Neighbourhood Watch mobile stations may not be fully indexed.',
+  public_transport:
+    'Minibus taxi ranks and routes are the dominant transit mode across Cape Town and are under-represented by Google transit types. MyCiTi and Metrorail stations are reflected.',
+  emergency_services:
+    'CoCT Law Enforcement outposts and Neighbourhood Watch mobile stations may not be fully indexed.',
 };
 
 /**
@@ -121,20 +123,19 @@ export function isAllowedRadius(radius: number): radius is AllowedRadius {
  * Replaces O(N * M) nested loops over category entries and candidate types arrays.
  */
 const PLACE_TYPE_TO_CATEGORY_MAP = new Map<string, AmenityCategory>();
-(Object.entries(CATEGORY_PLACE_TYPES) as [AmenityCategory, readonly string[]][]).forEach(([category, placeTypes]) => {
-  placeTypes.forEach(pt => {
-    PLACE_TYPE_TO_CATEGORY_MAP.set(pt.toLowerCase(), category);
-  });
-});
+(Object.entries(CATEGORY_PLACE_TYPES) as [AmenityCategory, readonly string[]][]).forEach(
+  ([category, placeTypes]) => {
+    placeTypes.forEach((pt) => {
+      PLACE_TYPE_TO_CATEGORY_MAP.set(pt.toLowerCase(), category);
+    });
+  }
+);
 
 /**
  * Classifies Google Places / OSM types into a canonical AmenityCategory.
  * Utilizes pre-built Map lookup for O(1) classification per place candidate.
  */
-export function classifyPlaceTypes(
-  types?: string[],
-  primaryType?: string
-): AmenityCategory | null {
+export function classifyPlaceTypes(types?: string[], primaryType?: string): AmenityCategory | null {
   if (primaryType) {
     const match = PLACE_TYPE_TO_CATEGORY_MAP.get(primaryType.toLowerCase());
     if (match) return match;

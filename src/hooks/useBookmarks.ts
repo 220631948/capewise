@@ -42,8 +42,16 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  deleteDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
@@ -92,13 +100,21 @@ export function useBookmarks(projectId?: string) {
         where('tenantId', '==', user.tenantId || user.uid)
       );
       if (projectId) {
-         baseQ = query(baseQ, where('projectId', '==', projectId));
+        baseQ = query(baseQ, where('projectId', '==', projectId));
       }
       const snap = await withFirestoreRetry(() => getDocs(baseQ));
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Bookmark));
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as Bookmark);
       data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        const timeA = a.updatedAt?.toMillis
+          ? a.updatedAt.toMillis()
+          : a.updatedAt?.seconds
+            ? a.updatedAt.seconds * 1000
+            : 0;
+        const timeB = b.updatedAt?.toMillis
+          ? b.updatedAt.toMillis()
+          : b.updatedAt?.seconds
+            ? b.updatedAt.seconds * 1000
+            : 0;
         return timeB - timeA;
       });
       setBookmarks(data);
@@ -119,16 +135,18 @@ export function useBookmarks(projectId?: string) {
     }
   }, [user, projectId, fetchBookmarks]);
 
-  const q = user ? (() => {
-    let baseQ = query(
-      collection(db, 'bookmarks'),
-      where('tenantId', '==', user.tenantId || user.uid)
-    );
-    if (projectId) {
-       baseQ = query(baseQ, where('projectId', '==', projectId));
-    }
-    return baseQ;
-  })() : null;
+  const q = user
+    ? (() => {
+        let baseQ = query(
+          collection(db, 'bookmarks'),
+          where('tenantId', '==', user.tenantId || user.uid)
+        );
+        if (projectId) {
+          baseQ = query(baseQ, where('projectId', '==', projectId));
+        }
+        return baseQ;
+      })()
+    : null;
 
   const listenerId = user ? `bookmarks-${user.tenantId || user.uid}-${projectId || 'all'}` : '';
 
@@ -136,10 +154,18 @@ export function useBookmarks(projectId?: string) {
     listenerId,
     q,
     (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Bookmark));
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as Bookmark);
       data.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        const timeA = a.updatedAt?.toMillis
+          ? a.updatedAt.toMillis()
+          : a.updatedAt?.seconds
+            ? a.updatedAt.seconds * 1000
+            : 0;
+        const timeB = b.updatedAt?.toMillis
+          ? b.updatedAt.toMillis()
+          : b.updatedAt?.seconds
+            ? b.updatedAt.seconds * 1000
+            : 0;
         return timeB - timeA;
       });
       setBookmarks(data);
@@ -152,8 +178,10 @@ export function useBookmarks(projectId?: string) {
     [user?.uid, user?.tenantId, projectId]
   );
 
-  const createBookmark = async (newBookmark: Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>): Promise<string> => {
-    if (!user) throw new Error("Must be logged in.");
+  const createBookmark = async (
+    newBookmark: Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>
+  ): Promise<string> => {
+    if (!user) throw new Error('Must be logged in.');
     const id = crypto.randomUUID();
     const optimisticBookmark: Bookmark = {
       ...newBookmark,
@@ -165,7 +193,7 @@ export function useBookmarks(projectId?: string) {
     } as Bookmark;
 
     // Optimistic add: show immediately, revert if the write fails.
-    setBookmarks(prev => [optimisticBookmark, ...prev]);
+    setBookmarks((prev) => [optimisticBookmark, ...prev]);
 
     try {
       const bookmarkToSave = sanitizeForFirestore({
@@ -181,35 +209,39 @@ export function useBookmarks(projectId?: string) {
       return id;
     } catch (err) {
       // Rollback: remove the optimistic entry.
-      setBookmarks(prev => prev.filter(b => b.id !== id));
+      setBookmarks((prev) => prev.filter((b) => b.id !== id));
       throw err;
     }
   };
 
   const updateBookmark = async (id: string, updates: Partial<Bookmark>): Promise<void> => {
-    if (!user) throw new Error("Must be logged in.");
-    const prevData = bookmarks.find(b => b.id === id) ? { ...bookmarks.find(b => b.id === id)! } : null;
+    if (!user) throw new Error('Must be logged in.');
+    const prevData = bookmarks.find((b) => b.id === id)
+      ? { ...bookmarks.find((b) => b.id === id)! }
+      : null;
 
     // Optimistic update
-    setBookmarks(prev => prev.map(b => b.id === id ? { ...b, ...updates, updatedAt: serverTimestamp() } : b));
+    setBookmarks((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, ...updates, updatedAt: serverTimestamp() } : b))
+    );
 
     try {
       await updateDoc(doc(db, 'bookmarks', id), { ...updates, updatedAt: serverTimestamp() });
       await fetchBookmarks();
     } catch (err) {
       // Rollback: restore previous snapshot.
-      if (prevData) setBookmarks(prev => prev.map(b => b.id === id ? prevData : b));
+      if (prevData) setBookmarks((prev) => prev.map((b) => (b.id === id ? prevData : b)));
       throw err;
     }
   };
 
   const deleteBookmark = async (id: string): Promise<void> => {
-    if (!user) throw new Error("Must be logged in.");
+    if (!user) throw new Error('Must be logged in.');
     const prev = bookmarks;
-    const removed = prev.find(b => b.id === id);
+    const removed = prev.find((b) => b.id === id);
 
     // Optimistic delete
-    setBookmarks(prev => prev.filter(b => b.id !== id));
+    setBookmarks((prev) => prev.filter((b) => b.id !== id));
 
     try {
       await deleteDoc(doc(db, 'bookmarks', id));
@@ -221,5 +253,13 @@ export function useBookmarks(projectId?: string) {
     }
   };
 
-  return { bookmarks, isLoading, error, fetchBookmarks, createBookmark, updateBookmark, deleteBookmark };
+  return {
+    bookmarks,
+    isLoading,
+    error,
+    fetchBookmarks,
+    createBookmark,
+    updateBookmark,
+    deleteBookmark,
+  };
 }

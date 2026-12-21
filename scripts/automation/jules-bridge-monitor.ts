@@ -95,14 +95,18 @@ function loadJulesApiKey(): string | null {
   return null;
 }
 
-async function julesFetch(endpoint: string, apiKey: string, options: RequestInit = {}): Promise<any> {
+async function julesFetch(
+  endpoint: string,
+  apiKey: string,
+  options: RequestInit = {}
+): Promise<any> {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
   const url = `${API_BASE_URL}${cleanEndpoint}`;
   const headers: Record<string, string> = {
     'X-Goog-Api-Key': apiKey,
     'Content-Type': 'application/json',
     'User-Agent': 'capewise-jules-monitor/1.0.0',
-    ...(options.headers as Record<string, string> || {})
+    ...((options.headers as Record<string, string>) || {}),
   };
 
   const response = await fetch(url, { ...options, headers });
@@ -122,7 +126,9 @@ export async function runMonitorCycle(): Promise<{
 }> {
   const apiKey = loadJulesApiKey();
   if (!apiKey) {
-    throw new Error('JULES_API_KEY could not be located in process.env or ~/.config/antigravity/mcp_secrets.env');
+    throw new Error(
+      'JULES_API_KEY could not be located in process.env or ~/.config/antigravity/mcp_secrets.env'
+    );
   }
 
   const logDir = path.join(process.cwd(), '.ai-memory');
@@ -147,11 +153,11 @@ export async function runMonitorCycle(): Promise<{
   // 1. Fetch sessions
   const res = await julesFetch('/v1alpha/sessions?pageSize=50', apiKey);
   const sessions: JulesSession[] = res.sessions || [];
-  const capeWiseSessions = sessions.filter(
-    (s) => s.sourceContext?.source === TARGET_REPO
-  );
+  const capeWiseSessions = sessions.filter((s) => s.sourceContext?.source === TARGET_REPO);
 
-  logEntry(`Discovered ${sessions.length} total sessions (${capeWiseSessions.length} CapeWise sessions).`);
+  logEntry(
+    `Discovered ${sessions.length} total sessions (${capeWiseSessions.length} CapeWise sessions).`
+  );
 
   let pendingCount = 0;
   let approvedCount = 0;
@@ -177,13 +183,15 @@ export async function runMonitorCycle(): Promise<{
         title.toLowerCase().includes('sql injection');
 
       if (isSafeCategory) {
-        logEntry(`Session ${sessionId} qualifies as low-risk safe task. Submitting: "${APPROVED_DIRECTIVE}"...`);
+        logEntry(
+          `Session ${sessionId} qualifies as low-risk safe task. Submitting: "${APPROVED_DIRECTIVE}"...`
+        );
         try {
           await julesFetch(`/v1alpha/sessions/${sessionId}:sendMessage`, apiKey, {
             method: 'POST',
             body: JSON.stringify({
-              prompt: APPROVED_DIRECTIVE
-            })
+              prompt: APPROVED_DIRECTIVE,
+            }),
           });
           approvedCount++;
           const note = `Approved session ${sessionId} (${title}) with directive: "${APPROVED_DIRECTIVE}"`;
@@ -211,17 +219,14 @@ export async function runMonitorCycle(): Promise<{
     capeWiseSessions: capeWiseSessions.length,
     pendingCount,
     approvedCount,
-    details
+    details,
   };
 }
 
 async function main() {
   const args = process.argv.slice(2);
   const isDaemon = args.includes('--daemon');
-  const intervalSec = parseInt(
-    args.find((a, i) => args[i - 1] === '--interval') || '300',
-    10
-  );
+  const intervalSec = parseInt(args.find((a, i) => args[i - 1] === '--interval') || '300', 10);
 
   if (isDaemon) {
     console.log(`Starting Jules Bridge Monitor daemon (polling every ${intervalSec}s)...`);

@@ -39,7 +39,15 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, doc, deleteDoc, serverTimestamp, orderBy } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  where,
+  doc,
+  deleteDoc,
+  serverTimestamp,
+  orderBy,
+} from 'firebase/firestore';
 import { setDoc, getDocs } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -73,7 +81,7 @@ export function usePropertyAttachments(propertyId?: string) {
         orderBy('createdAt', 'desc')
       );
       const snap = await getDocs(q);
-      setAttachments(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as PropertyAttachment)));
+      setAttachments(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as PropertyAttachment));
     } catch (err: any) {
       console.error('Failed to fetch property attachments:', err);
       // Fallback in case index is not built yet
@@ -83,7 +91,7 @@ export function usePropertyAttachments(propertyId?: string) {
           where('propertyId', '==', propertyId)
         );
         const snap = await getDocs(q2);
-        const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as PropertyAttachment));
+        const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as PropertyAttachment);
         data.sort((a, b) => {
           const tA = a.createdAt?.seconds || 0;
           const tB = b.createdAt?.seconds || 0;
@@ -102,15 +110,17 @@ export function usePropertyAttachments(propertyId?: string) {
     fetchAttachments();
   }, [fetchAttachments]);
 
-  const addAttachment = async (attachment: Omit<PropertyAttachment, 'id' | 'ownerUid' | 'ownerEmail' | 'createdAt'>) => {
-    if (!user) throw new Error("Authentication required.");
+  const addAttachment = async (
+    attachment: Omit<PropertyAttachment, 'id' | 'ownerUid' | 'ownerEmail' | 'createdAt'>
+  ) => {
+    if (!user) throw new Error('Authentication required.');
     const id = crypto.randomUUID();
     const newAttachment: PropertyAttachment = {
       ...attachment,
       id,
       ownerUid: user.uid,
       ownerEmail: user.email || 'unknown',
-      createdAt: serverTimestamp()
+      createdAt: serverTimestamp(),
     };
 
     await setDoc(doc(db, 'property_attachments', id), newAttachment);
@@ -119,10 +129,17 @@ export function usePropertyAttachments(propertyId?: string) {
   };
 
   const removeAttachment = async (id: string) => {
-    if (!user) throw new Error("Authentication required.");
+    if (!user) throw new Error('Authentication required.');
     await deleteDoc(doc(db, 'property_attachments', id));
     await fetchAttachments();
   };
 
-  return { attachments, isLoading, error, addAttachment, removeAttachment, refreshAttachments: fetchAttachments };
+  return {
+    attachments,
+    isLoading,
+    error,
+    addAttachment,
+    removeAttachment,
+    refreshAttachments: fetchAttachments,
+  };
 }

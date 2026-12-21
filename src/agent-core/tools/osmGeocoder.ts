@@ -98,14 +98,10 @@ function assertValidLngLat(input: LngLatInput): void {
     throw new Error('osm_geocoder requires finite numeric lat and lon');
   }
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-    throw new Error(
-      `osm_geocoder lat/lon out of EPSG:4326 range: provided [${lon}, ${lat}]`
-    );
+    throw new Error(`osm_geocoder lat/lon out of EPSG:4326 range: provided [${lon}, ${lat}]`);
   }
   if (lat === 0 && lon === 0) {
-    throw new Error(
-      'osm_geocoder refuses to reverse-geocode the Null-Island [0, 0] coordinate'
-    );
+    throw new Error('osm_geocoder refuses to reverse-geocode the Null-Island [0, 0] coordinate');
   }
 }
 
@@ -122,13 +118,8 @@ function compactResult(r: NominatimResult) {
   };
 }
 
-export function createOsmGeocoderTool(
-  deps: AgentEngineDeps
-): CapeWiseTool<OsmGeocoderInput> {
-  const handler = async (
-    input: OsmGeocoderInput,
-    ctx: AgentToolContext
-  ): Promise<ToolResult> => {
+export function createOsmGeocoderTool(deps: AgentEngineDeps): CapeWiseTool<OsmGeocoderInput> {
+  const handler = async (input: OsmGeocoderInput, ctx: AgentToolContext): Promise<ToolResult> => {
     const query = typeof input.query === 'string' ? input.query.trim() : '';
     const hasQuery = query.length > 0;
     const hasLat = typeof input.lat === 'number';
@@ -141,9 +132,7 @@ export function createOsmGeocoderTool(
       );
     }
     if (!hasQuery && !hasLatLon) {
-      throw new Error(
-        'osm_geocoder requires a `query` string or a `lat`+`lon` pair'
-      );
+      throw new Error('osm_geocoder requires a `query` string or a `lat`+`lon` pair');
     }
 
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
@@ -187,9 +176,9 @@ export function createOsmGeocoderTool(
     const results =
       mode === 'forward'
         ? (raw as NominatimResult[]).slice(0, limit)
-        : ((raw as NominatimResult).error
-            ? []
-            : [raw as NominatimResult]);
+        : (raw as NominatimResult).error
+          ? []
+          : [raw as NominatimResult];
 
     if (results.length === 0) {
       throw new Error(

@@ -69,7 +69,7 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult[]> 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ q: address.trim() }),
-      },
+      }
     );
     return data?.results ?? [];
   } catch (e) {
@@ -93,7 +93,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeR
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lat, lng }),
-      },
+      }
     );
     return data?.result ?? null;
   } catch (e) {

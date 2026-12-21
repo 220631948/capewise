@@ -65,14 +65,15 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn('space-y-4 animate-in fade-in', className)}>
       {/* 3D Volumetric Massing Envelope */}
       <Parcel3DMassingCard
         feature={feature}
         onToggle3dEnvelope={(active) => {
           if (onToggle3dEnvelope) {
             const featAny = feature as unknown as Record<string, any>;
-            const rawArea = feature.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
+            const rawArea =
+              feature.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
             const scenario = calculateScenarioBulk(
               Number(rawArea) > 0 ? Number(rawArea) : 500,
               feature.zoning || 'SR1'
@@ -88,7 +89,13 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Multi-Parcel Site Assembly Studio */}
       {assembledParcels.length > 0 && (
-        <Suspense fallback={<div className="p-4 text-xs font-mono text-surface-500">Loading Site Assembly Studio…</div>}>
+        <Suspense
+          fallback={
+            <div className="p-4 text-xs font-mono text-surface-500">
+              Loading Site Assembly Studio…
+            </div>
+          }
+        >
           <SiteAssemblyStudio
             parcels={assembledParcels}
             onRemoveParcel={onRemoveAssembledParcel || (() => {})}

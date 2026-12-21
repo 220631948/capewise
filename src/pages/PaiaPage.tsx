@@ -72,9 +72,9 @@ export const PaiaPage: React.FC = () => {
             Promotion of Access to Information Act Manual
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            Prepared in accordance with Section 51 of the Promotion of Access to Information Act, 2000
-            (Act No. 2 of 2000) and read together with the Protection of Personal Information Act, 2013
-            (POPIA).
+            Prepared in accordance with Section 51 of the Promotion of Access to Information Act,
+            2000 (Act No. 2 of 2000) and read together with the Protection of Personal Information
+            Act, 2013 (POPIA).
           </p>
         </header>
 
@@ -89,19 +89,22 @@ export const PaiaPage: React.FC = () => {
               Pre-Launch Draft (Not Legal Advice — Pending Legal Review)
             </p>
             <p className="text-xs leading-relaxed text-amber-200/90">
-              This manual is a pre-launch transparency draft published prior to formal corporate registration
-              finalisation and Information Regulator officer filing. Confirmed statutory contact details
-              and formal prescribed forms will be updated here upon commercial release.
+              This manual is a pre-launch transparency draft published prior to formal corporate
+              registration finalisation and Information Regulator officer filing. Confirmed
+              statutory contact details and formal prescribed forms will be updated here upon
+              commercial release.
             </p>
           </div>
         </div>
 
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-xl font-bold text-surface-50">1. Information Officer &amp; Request Channel</h2>
+          <h2 className="text-xl font-bold text-surface-50">
+            1. Information Officer &amp; Request Channel
+          </h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            CapeWise is currently operating in pre-launch evaluation mode. Requests for access to records
-            under PAIA Section 51, or data subject access, correction, and deletion requests under
-            POPIA Section 18 and Section 24, are handled through our verified support channel.
+            CapeWise is currently operating in pre-launch evaluation mode. Requests for access to
+            records under PAIA Section 51, or data subject access, correction, and deletion requests
+            under POPIA Section 18 and Section 24, are handled through our verified support channel.
           </p>
           <div className="pt-1">
             <Link
@@ -118,18 +121,22 @@ export const PaiaPage: React.FC = () => {
           <h2 className="text-xl font-bold text-surface-50">2. Categories of Records Held</h2>
           <ul className="space-y-2.5 text-sm text-surface-300 list-disc pl-5">
             <li>
-              <strong className="text-surface-100">Account &amp; Tenant Administration:</strong> Firebase
-              Authentication identity records, assigned role claims, and user workspace preferences stored
-              under tenant-scoped access controls.
+              <strong className="text-surface-100">Account &amp; Tenant Administration:</strong>{' '}
+              Firebase Authentication identity records, assigned role claims, and user workspace
+              preferences stored under tenant-scoped access controls.
             </li>
             <li>
-              <strong className="text-surface-100">User-Uploaded Spatial Files:</strong> Datasets uploaded
-              by authenticated users into private storage partitions under Azure Blob Storage.
+              <strong className="text-surface-100">User-Uploaded Spatial Files:</strong> Datasets
+              uploaded by authenticated users into private storage partitions under Azure Blob
+              Storage.
             </li>
             <li>
-              <strong className="text-surface-100">Public Municipal &amp; Open Geospatial Data:</strong>{' '}
+              <strong className="text-surface-100">
+                Public Municipal &amp; Open Geospatial Data:
+              </strong>{' '}
               Publicly accessible City of Cape Town open data layers, valuation roll extracts, and
-              published tariff schedules (sourced from official public portals, not held as private owner records).
+              published tariff schedules (sourced from official public portals, not held as private
+              owner records).
             </li>
           </ul>
         </section>
@@ -138,10 +145,12 @@ export const PaiaPage: React.FC = () => {
           <div className="flex items-start gap-3">
             <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-surface-50">3. Relationship to Privacy &amp; Terms</h2>
+              <h2 className="text-xl font-bold text-surface-50">
+                3. Relationship to Privacy &amp; Terms
+              </h2>
               <p className="text-sm text-surface-300 leading-relaxed">
-                For full details on cross-border processors (POPIA Section 72), retention periods, and
-                cookie consent defaults, consult the{' '}
+                For full details on cross-border processors (POPIA Section 72), retention periods,
+                and cookie consent defaults, consult the{' '}
                 <Link
                   to="/privacy"
                   className="text-primary-400 hover:text-primary-300 underline underline-offset-4"

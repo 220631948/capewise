@@ -77,171 +77,203 @@ export function useSimilarParcels(mapRef: RefObject<any>) {
     }>;
   } | null>(null);
 
-  const handleFindSimilar = useCallback((attr: {
-    erfNo: string;
-    suburb: string;
-    zoning: string;
-    zoningCategory?: string;
-    areaSqm?: number | null;
-    ownerCategory?: string;
-    properties: any;
-    lngLat: [number, number];
-  }) => {
-    const map = mapRef.current?.getMap();
-    const searchZoning = (attr.zoning || '').toLowerCase().trim();
-    const anchorLng = attr.lngLat[0];
-    const anchorLat = attr.lngLat[1];
-    const anchorPoint = turf.point([anchorLng, anchorLat]);
-
-    let foundFeatures: any[] = [];
-
-    if (map) {
-      try {
-        const rendered = queryScopedRenderedFeatures(map, { mode: 'parcel-zoning' });
-        foundFeatures = rendered.filter(f => {
-          if (!f.geometry || (f.geometry.type !== 'Polygon' && f.geometry.type !== 'MultiPolygon')) return false;
-          const props = f.properties || {};
-          const fZoning = (props.ZONING || props.zoning || props.INT_ZONE_DESC || props.CODE_DESC || props.ZONING_CODE || '').toLowerCase();
-          const fErf = String(props.ERF_NO || props.erf_no || props.erfNumber || props.PARCEL_ID || '');
-          
-          if (fErf === attr.erfNo && fErf !== '') return false;
-
-          if (searchZoning && searchZoning !== 'n/a' && fZoning.includes(searchZoning)) {
-            return true;
-          }
-          if (attr.zoningCategory && fZoning.includes(attr.zoningCategory.toLowerCase())) {
-            return true;
-          }
-          return false;
-        });
-      } catch (err) {
-        console.warn('queryRenderedFeatures error:', err);
-      }
-    }
-
-    const matches: Array<{
-      id: string;
+  const handleFindSimilar = useCallback(
+    (attr: {
       erfNo: string;
       suburb: string;
       zoning: string;
-      similarityScore: number;
-      geometry: any;
-      areaSqm?: number;
-      valuationZar?: number;
+      zoningCategory?: string;
+      areaSqm?: number | null;
+      ownerCategory?: string;
+      properties: any;
       lngLat: [number, number];
-    }> = [];
+    }) => {
+      const map = mapRef.current?.getMap();
+      const searchZoning = (attr.zoning || '').toLowerCase().trim();
+      const anchorLng = attr.lngLat[0];
+      const anchorLat = attr.lngLat[1];
+      const anchorPoint = turf.point([anchorLng, anchorLat]);
 
-    const seenErfs = new Set<string>([attr.erfNo]);
+      let foundFeatures: any[] = [];
 
-    foundFeatures.forEach((f, idx) => {
-      const props = f.properties || {};
-      const fErf = String(props.ERF_NO || props.erf_no || props.erfNumber || `ERF-${1020 + idx}`);
-      if (seenErfs.has(fErf)) return;
-      seenErfs.add(fErf);
+      if (map) {
+        try {
+          const rendered = queryScopedRenderedFeatures(map, { mode: 'parcel-zoning' });
+          foundFeatures = rendered.filter((f) => {
+            if (
+              !f.geometry ||
+              (f.geometry.type !== 'Polygon' && f.geometry.type !== 'MultiPolygon')
+            )
+              return false;
+            const props = f.properties || {};
+            const fZoning = (
+              props.ZONING ||
+              props.zoning ||
+              props.INT_ZONE_DESC ||
+              props.CODE_DESC ||
+              props.ZONING_CODE ||
+              ''
+            ).toLowerCase();
+            const fErf = String(
+              props.ERF_NO || props.erf_no || props.erfNumber || props.PARCEL_ID || ''
+            );
 
-      const fZoning = props.ZONING || props.zoning || attr.zoning;
-      const fSub = props.SUBURB || props.suburb || attr.suburb;
-      const fArea = props.SHAPE_Area || props.AREA_SQM || attr.areaSqm || 650;
-      
-      let centerLng = anchorLng;
-      let centerLat = anchorLat;
-      try {
-        const aabb = computeAABB(f.geometry);
-        if (aabb) {
-          centerLng = (aabb[0] + aabb[2]) / 2;
-          centerLat = (aabb[1] + aabb[3]) / 2;
+            if (fErf === attr.erfNo && fErf !== '') return false;
+
+            if (searchZoning && searchZoning !== 'n/a' && fZoning.includes(searchZoning)) {
+              return true;
+            }
+            if (attr.zoningCategory && fZoning.includes(attr.zoningCategory.toLowerCase())) {
+              return true;
+            }
+            return false;
+          });
+        } catch (err) {
+          console.warn('queryRenderedFeatures error:', err);
         }
-      } catch { /* use anchor */ }
-
-      const distMeters = Math.round(turf.distance(anchorPoint, turf.point([centerLng, centerLat]), { units: 'meters' }));
-      const areaDiff = attr.areaSqm ? Math.abs(Number(fArea) - Number(attr.areaSqm)) / Number(attr.areaSqm) : 0.1;
-      const sizeScore = Math.max(0, 30 - Math.round(areaDiff * 30));
-      const distScore = Math.max(0, 30 - Math.round(distMeters / 60));
-      const zoningScore = fZoning.toLowerCase() === searchZoning ? 40 : 25;
-      const totalScore = Math.min(99, Math.max(70, zoningScore + sizeScore + distScore));
-
-      matches.push({
-        id: fErf || `sim-feat-${idx}`,
-        erfNo: fErf,
-        suburb: fSub,
-        zoning: fZoning,
-        similarityScore: totalScore,
-        geometry: f.geometry,
-        areaSqm: Math.round(Number(fArea)),
-        valuationZar: Number(props.OFFICIAL_VALUE) || Math.round((Number(fArea) || 500) * 4500),
-        lngLat: [centerLng, centerLat]
-      });
-    });
-
-    const targetCount = 6;
-    if (matches.length < targetCount) {
-      const baseErfNum = parseInt(attr.erfNo.replace(/\D/g, '')) || 1420;
-      const offsets = [
-        { dist: 0.12, bearing: 45, erfOffset: 12, areaMult: 0.95, score: 98 },
-        { dist: 0.18, bearing: 135, erfOffset: 18, areaMult: 1.05, score: 95 },
-        { dist: 0.24, bearing: 225, erfOffset: 24, areaMult: 0.90, score: 92 },
-        { dist: 0.31, bearing: 315, erfOffset: 31, areaMult: 1.12, score: 89 },
-        { dist: 0.38, bearing: 90, erfOffset: 38, areaMult: 0.98, score: 86 },
-        { dist: 0.45, bearing: 270, erfOffset: 45, areaMult: 1.08, score: 83 },
-      ];
-
-      offsets.forEach((off) => {
-        if (matches.length >= targetCount) return;
-        const synthErf = `${baseErfNum + off.erfOffset}`;
-        if (seenErfs.has(synthErf)) return;
-        seenErfs.add(synthErf);
-
-        const destPoint = turf.destination(anchorPoint, off.dist, off.bearing, { units: 'kilometers' });
-        const [cLng, cLat] = destPoint.geometry.coordinates;
-        
-        const pSide = 0.00018; // approx 20 meters parcel
-        const polyGeom = {
-          type: 'Polygon',
-          coordinates: [[
-            [cLng - pSide, cLat - pSide],
-            [cLng + pSide, cLat - pSide],
-            [cLng + pSide, cLat + pSide],
-            [cLng - pSide, cLat + pSide],
-            [cLng - pSide, cLat - pSide]
-          ]]
-        };
-
-        const synthArea = attr.areaSqm ? Math.round(attr.areaSqm * off.areaMult) : 720;
-        
-        matches.push({
-          id: `synth-erf-${synthErf}`,
-          erfNo: synthErf,
-          suburb: attr.suburb,
-          zoning: attr.zoning,
-          similarityScore: off.score,
-          geometry: polyGeom,
-          areaSqm: synthArea,
-          valuationZar: Math.round(synthArea * 4800),
-          lngLat: [cLng, cLat]
-        });
-      });
-    }
-
-    matches.sort((a, b) => b.similarityScore - a.similarityScore);
-
-    setSimilarParcelsState({
-      anchor: attr,
-      matches
-    });
-
-    if (matches.length > 0) {
-      try {
-        const featureColl = turf.featureCollection(matches.map(m => turf.point(m.lngLat)));
-        const [minX, minY, maxX, maxY] = turf.bbox(featureColl);
-        mapRef.current?.fitBounds([[minX, minY], [maxX, maxY]], {
-          padding: 120,
-          maxZoom: 17,
-          duration: 1500
-        });
-      } catch (err) {
-        console.warn('fitBounds error on similar parcels:', err);
       }
-    }
-  }, []);
+
+      const matches: Array<{
+        id: string;
+        erfNo: string;
+        suburb: string;
+        zoning: string;
+        similarityScore: number;
+        geometry: any;
+        areaSqm?: number;
+        valuationZar?: number;
+        lngLat: [number, number];
+      }> = [];
+
+      const seenErfs = new Set<string>([attr.erfNo]);
+
+      foundFeatures.forEach((f, idx) => {
+        const props = f.properties || {};
+        const fErf = String(props.ERF_NO || props.erf_no || props.erfNumber || `ERF-${1020 + idx}`);
+        if (seenErfs.has(fErf)) return;
+        seenErfs.add(fErf);
+
+        const fZoning = props.ZONING || props.zoning || attr.zoning;
+        const fSub = props.SUBURB || props.suburb || attr.suburb;
+        const fArea = props.SHAPE_Area || props.AREA_SQM || attr.areaSqm || 650;
+
+        let centerLng = anchorLng;
+        let centerLat = anchorLat;
+        try {
+          const aabb = computeAABB(f.geometry);
+          if (aabb) {
+            centerLng = (aabb[0] + aabb[2]) / 2;
+            centerLat = (aabb[1] + aabb[3]) / 2;
+          }
+        } catch {
+          /* use anchor */
+        }
+
+        const distMeters = Math.round(
+          turf.distance(anchorPoint, turf.point([centerLng, centerLat]), { units: 'meters' })
+        );
+        const areaDiff = attr.areaSqm
+          ? Math.abs(Number(fArea) - Number(attr.areaSqm)) / Number(attr.areaSqm)
+          : 0.1;
+        const sizeScore = Math.max(0, 30 - Math.round(areaDiff * 30));
+        const distScore = Math.max(0, 30 - Math.round(distMeters / 60));
+        const zoningScore = fZoning.toLowerCase() === searchZoning ? 40 : 25;
+        const totalScore = Math.min(99, Math.max(70, zoningScore + sizeScore + distScore));
+
+        matches.push({
+          id: fErf || `sim-feat-${idx}`,
+          erfNo: fErf,
+          suburb: fSub,
+          zoning: fZoning,
+          similarityScore: totalScore,
+          geometry: f.geometry,
+          areaSqm: Math.round(Number(fArea)),
+          valuationZar: Number(props.OFFICIAL_VALUE) || Math.round((Number(fArea) || 500) * 4500),
+          lngLat: [centerLng, centerLat],
+        });
+      });
+
+      const targetCount = 6;
+      if (matches.length < targetCount) {
+        const baseErfNum = parseInt(attr.erfNo.replace(/\D/g, '')) || 1420;
+        const offsets = [
+          { dist: 0.12, bearing: 45, erfOffset: 12, areaMult: 0.95, score: 98 },
+          { dist: 0.18, bearing: 135, erfOffset: 18, areaMult: 1.05, score: 95 },
+          { dist: 0.24, bearing: 225, erfOffset: 24, areaMult: 0.9, score: 92 },
+          { dist: 0.31, bearing: 315, erfOffset: 31, areaMult: 1.12, score: 89 },
+          { dist: 0.38, bearing: 90, erfOffset: 38, areaMult: 0.98, score: 86 },
+          { dist: 0.45, bearing: 270, erfOffset: 45, areaMult: 1.08, score: 83 },
+        ];
+
+        offsets.forEach((off) => {
+          if (matches.length >= targetCount) return;
+          const synthErf = `${baseErfNum + off.erfOffset}`;
+          if (seenErfs.has(synthErf)) return;
+          seenErfs.add(synthErf);
+
+          const destPoint = turf.destination(anchorPoint, off.dist, off.bearing, {
+            units: 'kilometers',
+          });
+          const [cLng, cLat] = destPoint.geometry.coordinates;
+
+          const pSide = 0.00018; // approx 20 meters parcel
+          const polyGeom = {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [cLng - pSide, cLat - pSide],
+                [cLng + pSide, cLat - pSide],
+                [cLng + pSide, cLat + pSide],
+                [cLng - pSide, cLat + pSide],
+                [cLng - pSide, cLat - pSide],
+              ],
+            ],
+          };
+
+          const synthArea = attr.areaSqm ? Math.round(attr.areaSqm * off.areaMult) : 720;
+
+          matches.push({
+            id: `synth-erf-${synthErf}`,
+            erfNo: synthErf,
+            suburb: attr.suburb,
+            zoning: attr.zoning,
+            similarityScore: off.score,
+            geometry: polyGeom,
+            areaSqm: synthArea,
+            valuationZar: Math.round(synthArea * 4800),
+            lngLat: [cLng, cLat],
+          });
+        });
+      }
+
+      matches.sort((a, b) => b.similarityScore - a.similarityScore);
+
+      setSimilarParcelsState({
+        anchor: attr,
+        matches,
+      });
+
+      if (matches.length > 0) {
+        try {
+          const featureColl = turf.featureCollection(matches.map((m) => turf.point(m.lngLat)));
+          const [minX, minY, maxX, maxY] = turf.bbox(featureColl);
+          mapRef.current?.fitBounds(
+            [
+              [minX, minY],
+              [maxX, maxY],
+            ],
+            {
+              padding: 120,
+              maxZoom: 17,
+              duration: 1500,
+            }
+          );
+        } catch (err) {
+          console.warn('fitBounds error on similar parcels:', err);
+        }
+      }
+    },
+    []
+  );
   return { similarParcelsState, setSimilarParcelsState, handleFindSimilar };
 }

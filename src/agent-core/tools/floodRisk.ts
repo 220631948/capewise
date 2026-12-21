@@ -55,13 +55,7 @@
  *   - No egress hosts declared (computed locally).
  * ============================================================
  */
-import type {
-  AgentToolContext,
-  CapeWiseTool,
-  EvidenceItem,
-  LngLat,
-  ToolResult,
-} from '../types';
+import type { AgentToolContext, CapeWiseTool, EvidenceItem, LngLat, ToolResult } from '../types';
 
 export interface FloodRiskInput {
   center: LngLat;
@@ -69,10 +63,7 @@ export interface FloodRiskInput {
 }
 
 export type FloodVerdict =
-  | 'HAZARD_INTERSECTS'
-  | 'BUFFER_PROXIMITY'
-  | 'NO_MAPPED_INTERSECTION'
-  | 'UNKNOWN';
+  'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION' | 'UNKNOWN';
 
 export interface FloodRiskOutput {
   verdict: FloodVerdict;
@@ -89,15 +80,15 @@ const COASTLINE_POINTS: LngLat[] = [
   [18.4157, -33.9137], // Table Bay / Woodbridge Island
   [18.4241, -33.9059], // Table Bay / Durbanville coast
   [18.4667, -33.9249], // Table Bay / Salt River mouth area
-  [18.4833, -33.9500], // False Bay / Muizenberg
-  [18.4200, -34.0500], // False Bay / Strandfontein
-  [18.3500, -33.9500], // Atlantic / Sea Point
-  [18.3900, -34.0000], // Atlantic / Camps Bay
-  [18.4300, -34.1000], // False Bay / Gordon's Bay area
+  [18.4833, -33.95], // False Bay / Muizenberg
+  [18.42, -34.05], // False Bay / Strandfontein
+  [18.35, -33.95], // Atlantic / Sea Point
+  [18.39, -34.0], // Atlantic / Camps Bay
+  [18.43, -34.1], // False Bay / Gordon's Bay area
 ];
 
 // Approximate Cape Flats low-lying catchment centroid ([lng, lat]).
-const CAPE_FLATS_CENTROID: LngLat = [18.5500, -34.0000];
+const CAPE_FLATS_CENTROID: LngLat = [18.55, -34.0];
 
 // Distance thresholds (km) for classification.
 const COASTAL_BUFFER_KM = 2.0; // within 2 km of coast = coastal setback zone
@@ -111,9 +102,7 @@ function haversineKm(a: LngLat, b: LngLat): number {
   const dLon = toRad(lon2 - lon1);
   const rLat1 = toRad(lat1);
   const rLat2 = toRad(lat2);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(rLat1) * Math.cos(rLat2) * Math.sin(dLon / 2) ** 2;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rLat1) * Math.cos(rLat2) * Math.sin(dLon / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.sqrt(h)); // Earth radius in km
 }
 
@@ -196,14 +185,10 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
       throw new Error('center must contain finite numbers');
     }
     if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(
-        `center out of range: lng ${lon} ([-180,180]), lat ${lat} ([-90,90])`
-      );
+      throw new Error(`center out of range: lng ${lon} ([-180,180]), lat ${lat} ([-90,90])`);
     }
     if (lon === 0 && lat === 0) {
-      throw new Error(
-        'Null-Island guardrail: refusing flood assessment centered on [0,0]'
-      );
+      throw new Error('Null-Island guardrail: refusing flood assessment centered on [0,0]');
     }
 
     const center: LngLat = [lon, lat];
@@ -212,11 +197,7 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
     const distToCoastKm = distanceToNearestCoast(center);
     const distToCapeFlatsKm = distanceToCapeFlats(center);
 
-    const verdict = classifyVerdict(
-      distToCoastKm,
-      distToCapeFlatsKm,
-      includeCoastalSetback
-    );
+    const verdict = classifyVerdict(distToCoastKm, distToCapeFlatsKm, includeCoastalSetback);
     const floodVulnerabilityIndex = floodIndexFromVerdict(verdict);
 
     const contributingFactors: string[] = [];
@@ -227,12 +208,8 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
         `Nearest coastline approximately ${distToCoastKm.toFixed(1)} km away`
       );
       if (distToCoastKm <= COASTAL_BUFFER_KM) {
-        contributingFactors.push(
-          'Within coastal setback buffer (<= 2 km from coast)'
-        );
-        recommendations.push(
-          'Verify coastal management setback lines before development planning'
-        );
+        contributingFactors.push('Within coastal setback buffer (<= 2 km from coast)');
+        recommendations.push('Verify coastal management setback lines before development planning');
       }
     }
 
@@ -257,16 +234,14 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
     recommendations.push(
       'Confirm with official municipal floodline data and a site-specific survey'
     );
-    recommendations.push(
-      'This is an indicative pre-screen, not a statutory flood determination'
-    );
+    recommendations.push('This is an indicative pre-screen, not a statutory flood determination');
 
     const advisory =
       verdict === 'HAZARD_INTERSECTS'
         ? 'Indicative pre-screen: parcel is within or adjacent to a coastal setback zone — elevated flood/erosion exposure; not an authoritative flood certificate. Verify with municipal floodline data.'
         : verdict === 'BUFFER_PROXIMITY'
-        ? 'Indicative pre-screen: parcel is near a low-lying or coastal area — moderate flood exposure; not an authoritative flood certificate. Confirm with official flood data.'
-        : 'Indicative pre-screen: no significant flood or coastal proximity factors detected at screening resolution; not an authoritative flood certificate. Still verify with official municipal floodline data before relying on this result.';
+          ? 'Indicative pre-screen: parcel is near a low-lying or coastal area — moderate flood exposure; not an authoritative flood certificate. Confirm with official flood data.'
+          : 'Indicative pre-screen: no significant flood or coastal proximity factors detected at screening resolution; not an authoritative flood certificate. Still verify with official municipal floodline data before relying on this result.';
 
     const output: FloodRiskOutput = {
       verdict,

@@ -42,21 +42,11 @@
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-} from 'firebase/firestore';
+import { collection, query, where, getDocs, doc } from 'firebase/firestore';
 import { setDoc, deleteDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
-import type {
-  Scenario,
-  ScenarioParcelModification,
-  ScenarioEngineState,
-} from '@/types/scenario';
+import type { Scenario, ScenarioParcelModification, ScenarioEngineState } from '@/types/scenario';
 
 const COLLECTION = 'scenarios';
 
@@ -131,10 +121,12 @@ export function useScenarioEngine(): ScenarioEngineState {
   }, []);
 
   const createScenario = useCallback(
-    async (scenarioInput: Omit<
-      Scenario,
-      'id' | 'createdAt' | 'updatedAt' | 'createdByUid' | 'updatedByUid'
-    >) => {
+    async (
+      scenarioInput: Omit<
+        Scenario,
+        'id' | 'createdAt' | 'updatedAt' | 'createdByUid' | 'updatedByUid'
+      >
+    ) => {
       if (!uid || !tenantId) throw new Error('Must be logged in to create a scenario');
       const id = `scenario_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
       const now = new Date().toISOString();
@@ -158,13 +150,23 @@ export function useScenarioEngine(): ScenarioEngineState {
     async (scenarioId: string, updates: Partial<Scenario>) => {
       if (!uid || !tenantId) throw new Error('Must be logged in to update a scenario');
       const ref = doc(db, COLLECTION, scenarioId);
-      await setDoc(ref, { ...updates, updatedByUid: uid, updatedAt: new Date().toISOString() }, { merge: true });
+      await setDoc(
+        ref,
+        { ...updates, updatedByUid: uid, updatedAt: new Date().toISOString() },
+        { merge: true }
+      );
       setScenarios((prev) =>
-        prev.map((s) => (s.id === scenarioId ? { ...s, ...updates, updatedByUid: uid, updatedAt: new Date().toISOString() } : s))
+        prev.map((s) =>
+          s.id === scenarioId
+            ? { ...s, ...updates, updatedByUid: uid, updatedAt: new Date().toISOString() }
+            : s
+        )
       );
       if (activeScenario?.id === scenarioId) {
         setActiveScenarioState((prev) =>
-          prev ? { ...prev, ...updates, updatedByUid: uid, updatedAt: new Date().toISOString() } : null
+          prev
+            ? { ...prev, ...updates, updatedByUid: uid, updatedAt: new Date().toISOString() }
+            : null
         );
       }
     },
@@ -189,7 +191,9 @@ export function useScenarioEngine(): ScenarioEngineState {
   const addParcelModification = useCallback((modification: ScenarioParcelModification) => {
     setParcelModifications((prev) => {
       // Replace any existing modification for the same erfId + field
-      const existing = prev.find((m) => m.erfId === modification.erfId && m.field === modification.field);
+      const existing = prev.find(
+        (m) => m.erfId === modification.erfId && m.field === modification.field
+      );
       if (existing) {
         return prev.map((m) =>
           m.erfId === modification.erfId && m.field === modification.field ? modification : m

@@ -104,10 +104,13 @@ const SR1_BANDS: DmsSr1EnvelopeBand[] = [
 
 export function resolveSr1Envelope(areaSqm: number) {
   const roundedArea = Math.max(1, areaSqm);
-  const band = SR1_BANDS.find((b) => roundedArea > b.minArea && roundedArea <= b.maxArea) ?? SR1_BANDS[SR1_BANDS.length - 1];
-  const permissibleGfaSqm = typeof band.maxFloorSpaceSqm === 'function'
-    ? band.maxFloorSpaceSqm(roundedArea)
-    : band.maxFloorSpaceSqm;
+  const band =
+    SR1_BANDS.find((b) => roundedArea > b.minArea && roundedArea <= b.maxArea) ??
+    SR1_BANDS[SR1_BANDS.length - 1];
+  const permissibleGfaSqm =
+    typeof band.maxFloorSpaceSqm === 'function'
+      ? band.maxFloorSpaceSqm(roundedArea)
+      : band.maxFloorSpaceSqm;
   const maxCoverageSqm = Math.round(roundedArea * (band.coveragePct / 100) * 100) / 100;
   const floorFactor = Math.round((permissibleGfaSqm / roundedArea) * 100) / 100;
 
@@ -259,8 +262,14 @@ export class ConsolidationYieldService {
     });
 
     const totalBaselineArea = baselineParcels.reduce((acc, p) => acc + p.areaSqm, 0);
-    const totalBaselinePermissibleGfa = baselineParcels.reduce((acc, p) => acc + p.permissibleGfaSqm, 0);
-    const totalBaselineBuiltGfa = baselineParcels.reduce((acc, p) => acc + p.estimatedBuiltGfaSqm, 0);
+    const totalBaselinePermissibleGfa = baselineParcels.reduce(
+      (acc, p) => acc + p.permissibleGfaSqm,
+      0
+    );
+    const totalBaselineBuiltGfa = baselineParcels.reduce(
+      (acc, p) => acc + p.estimatedBuiltGfaSqm,
+      0
+    );
     const totalBaselineUnits = baselineParcels.reduce((acc, p) => acc + p.maxDwellingUnits, 0);
 
     // 2. Evaluate split-zoning vs uniform zoning
@@ -282,7 +291,9 @@ export class ConsolidationYieldService {
       consolidatedMaxHeightMeters = unifiedEnvelope.maxHeightMeters;
       // In Cape Town MPBL §35, consolidation allows additional units / townhouses
       consolidatedMaxUnits = primaryZoningCode.startsWith('SR')
-        ? (totalBaselineArea >= 1000 ? 3 : 2)
+        ? totalBaselineArea >= 1000
+          ? 3
+          : 2
         : Math.floor(totalBaselineArea / 100);
     } else {
       // Split-zoned assemblage: compute area-weighted sub-envelope sum
@@ -300,54 +311,68 @@ export class ConsolidationYieldService {
     // Internal boundary setback sterilizes ~1.5m - 3.0m on each side.
     // Dissolving common boundary length × typical setback width (e.g. 1.5m each side = 3.0m width)
     const dissolvedSetbackWidthMeters = 3.0;
-    const buildableFootprintExpansionSqm = Math.round(internalCommonBoundaryMeters * dissolvedSetbackWidthMeters * 100) / 100;
+    const buildableFootprintExpansionSqm =
+      Math.round(internalCommonBoundaryMeters * dissolvedSetbackWidthMeters * 100) / 100;
 
-    const effectiveFloorFactor = Math.round((consolidatedPermissibleGfa / totalBaselineArea) * 100) / 100;
+    const effectiveFloorFactor =
+      Math.round((consolidatedPermissibleGfa / totalBaselineArea) * 100) / 100;
 
     // 4. Compute Net Lift
-    const gfaLiftSqm = Math.round((consolidatedPermissibleGfa - totalBaselinePermissibleGfa) * 100) / 100;
-    const gfaLiftPercent = totalBaselinePermissibleGfa > 0
-      ? Math.round((gfaLiftSqm / totalBaselinePermissibleGfa) * 10000) / 100
-      : 0;
+    const gfaLiftSqm =
+      Math.round((consolidatedPermissibleGfa - totalBaselinePermissibleGfa) * 100) / 100;
+    const gfaLiftPercent =
+      totalBaselinePermissibleGfa > 0
+        ? Math.round((gfaLiftSqm / totalBaselinePermissibleGfa) * 10000) / 100
+        : 0;
 
     const baselineCoverageSqm = baselineParcels.reduce((acc, p) => acc + p.maxCoverageSqm, 0);
     const footprintExpansionSqm = buildableFootprintExpansionSqm;
-    const footprintExpansionPercent = baselineCoverageSqm > 0
-      ? Math.round((footprintExpansionSqm / baselineCoverageSqm) * 10000) / 100
-      : 0;
+    const footprintExpansionPercent =
+      baselineCoverageSqm > 0
+        ? Math.round((footprintExpansionSqm / baselineCoverageSqm) * 10000) / 100
+        : 0;
 
     const dwellingUnitLift = Math.max(0, consolidatedMaxUnits - totalBaselineUnits);
 
     // Headroom calculation
     const customBuiltOverride = request.options?.customBuiltFloorSpaceSqm;
-    const actualBuiltGfa = typeof customBuiltOverride === 'number'
-      ? customBuiltOverride
-      : totalBaselineBuiltGfa;
+    const actualBuiltGfa =
+      typeof customBuiltOverride === 'number' ? customBuiltOverride : totalBaselineBuiltGfa;
 
-    const activeProvenance: BuiltBulkProvenance = typeof customBuiltOverride === 'number'
-      ? 'PROVENANCE_USER_OVERRIDE'
-      : (baselineParcels.some((p) => p.provenance === 'PROVENANCE_GIS_POLYGON')
-        ? 'PROVENANCE_GIS_POLYGON'
-        : 'PROVENANCE_ASSUMED_VACANT');
+    const activeProvenance: BuiltBulkProvenance =
+      typeof customBuiltOverride === 'number'
+        ? 'PROVENANCE_USER_OVERRIDE'
+        : baselineParcels.some((p) => p.provenance === 'PROVENANCE_GIS_POLYGON')
+          ? 'PROVENANCE_GIS_POLYGON'
+          : 'PROVENANCE_ASSUMED_VACANT';
 
     const rawHeadroom = consolidatedPermissibleGfa - actualBuiltGfa;
     const unutilizedHeadroomSqm = Math.max(0, Math.round(rawHeadroom * 100) / 100);
-    const unutilizedHeadroomPercent = consolidatedPermissibleGfa > 0
-      ? Math.round((unutilizedHeadroomSqm / consolidatedPermissibleGfa) * 10000) / 100
-      : 0;
+    const unutilizedHeadroomPercent =
+      consolidatedPermissibleGfa > 0
+        ? Math.round((unutilizedHeadroomSqm / consolidatedPermissibleGfa) * 10000) / 100
+        : 0;
 
     const advisories: string[] = [];
     if (!isContiguous) {
-      advisories.push('DISCONTIGUOUS_SITE_ASSEMBLY: Parcels do not share a common physical boundary. Statutory consolidation requires contiguous land.');
+      advisories.push(
+        'DISCONTIGUOUS_SITE_ASSEMBLY: Parcels do not share a common physical boundary. Statutory consolidation requires contiguous land.'
+      );
     }
     if (isSplitZoned) {
-      advisories.push('SPLIT_ZONING_APPLICATION_REQUIRED: Site contains multiple base zonings. A formal rezoning or consent application under MPBL Section 42(a) is required to establish a uniform development rights regime.');
+      advisories.push(
+        'SPLIT_ZONING_APPLICATION_REQUIRED: Site contains multiple base zonings. A formal rezoning or consent application under MPBL Section 42(a) is required to establish a uniform development rights regime.'
+      );
     }
     if (activeProvenance === 'PROVENANCE_ASSUMED_VACANT') {
-      advisories.push('BUILT_BULK_UNVERIFIED: Existing building footprint polygons were not resolved. Permissible bulk assumes vacant ground; verify on-site improvements.');
+      advisories.push(
+        'BUILT_BULK_UNVERIFIED: Existing building footprint polygons were not resolved. Permissible bulk assumes vacant ground; verify on-site improvements.'
+      );
     }
     if (rawHeadroom < 0) {
-      advisories.push('NON_CONFORMING_EXISTING_OVERBULK: Current built floor space exceeds maximum statutory permissible bulk. Existing rights are preserved under MPBL Section 38 non-conforming use protections.');
+      advisories.push(
+        'NON_CONFORMING_EXISTING_OVERBULK: Current built floor space exceeds maximum statutory permissible bulk. Existing rights are preserved under MPBL Section 38 non-conforming use protections.'
+      );
     }
 
     // 5. Context-Aware 1,000m² Rezoning Opportunity Ladder
@@ -398,7 +423,7 @@ export class ConsolidationYieldService {
 
   private static buildRezoningLadder(
     siteAreaSqm: number,
-    currentConsolidatedGfa: number,
+    currentConsolidatedGfa: number
   ): RezoningOpportunityOption[] {
     const isAbove1000 = siteAreaSqm >= 1000;
 
@@ -446,7 +471,10 @@ export class ConsolidationYieldService {
 
     return candidates.map((cand) => {
       const potentialGfaSqm = Math.round(siteAreaSqm * cand.floorFactor * 100) / 100;
-      const incrementalGfaSqm = Math.max(0, Math.round((potentialGfaSqm - currentConsolidatedGfa) * 100) / 100);
+      const incrementalGfaSqm = Math.max(
+        0,
+        Math.round((potentialGfaSqm - currentConsolidatedGfa) * 100) / 100
+      );
 
       return {
         zoneCode: cand.zoneCode,
@@ -464,7 +492,7 @@ export class ConsolidationYieldService {
 
   private static buildDevelopmentChargesAdvisory(
     gfaLiftSqm: number,
-    dwellingUnitLift: number,
+    dwellingUnitLift: number
   ): DevelopmentChargesAdvisory {
     const isTriggered = gfaLiftSqm > 0 || dwellingUnitLift > 0;
 
@@ -505,7 +533,7 @@ export async function handleConsolidationYieldRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
-  _deps?: ConsolidationRouteDeps,
+  _deps?: ConsolidationRouteDeps
 ): Promise<void> {
   const uid = req.auth?.decodedToken?.uid;
   if (typeof uid !== 'string' || uid.trim() === '') {
@@ -524,7 +552,8 @@ export async function handleConsolidationYieldRequest(
     res.status(400).json({
       success: false,
       code: 'INVALID_ASSEMBLY_PAYLOAD',
-      error: 'Consolidation yield requires at least 2 cadastral parcels or an existing assembly evaluation.',
+      error:
+        'Consolidation yield requires at least 2 cadastral parcels or an existing assembly evaluation.',
     });
     return;
   }
@@ -548,4 +577,3 @@ export async function handleConsolidationYieldRequest(
     });
   }
 }
-

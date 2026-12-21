@@ -70,9 +70,7 @@ export function bboxKey(bbox: ViewportBBox | null): string {
  * Parse a drawing/annotation geometry that may be a JSON string or an
  * already-parsed object. Returns null when missing or unparseable.
  */
-export function parseGeometrySafe(
-  geometry: unknown
-): GeoJSON.Geometry | GeoJSON.Feature | null {
+export function parseGeometrySafe(geometry: unknown): GeoJSON.Geometry | GeoJSON.Feature | null {
   if (!geometry) return null;
   try {
     if (typeof geometry === 'string') {

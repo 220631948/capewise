@@ -99,7 +99,10 @@ export class InMemoryTenantInviteStore implements TenantInviteStore {
   }
 
   async createInvite(invite: TenantInviteRecord): Promise<void> {
-    this.invites.set(invite.code.trim().toUpperCase(), { ...invite, claimedBy: [...invite.claimedBy] });
+    this.invites.set(invite.code.trim().toUpperCase(), {
+      ...invite,
+      claimedBy: [...invite.claimedBy],
+    });
   }
 
   async listInvites(tenantId?: string): Promise<TenantInviteRecord[]> {
@@ -135,11 +138,19 @@ export class InMemoryTenantInviteStore implements TenantInviteStore {
       }
 
       if (inv.revokedAt) {
-        throw new TenantInviteError('This invitation code has been revoked', 'INVITE_EXPIRED_OR_REVOKED', 410);
+        throw new TenantInviteError(
+          'This invitation code has been revoked',
+          'INVITE_EXPIRED_OR_REVOKED',
+          410
+        );
       }
 
       if (inv.expiresAt && new Date(inv.expiresAt).getTime() <= Date.now()) {
-        throw new TenantInviteError('This invitation code has expired', 'INVITE_EXPIRED_OR_REVOKED', 410);
+        throw new TenantInviteError(
+          'This invitation code has expired',
+          'INVITE_EXPIRED_OR_REVOKED',
+          410
+        );
       }
 
       const targetEmail = inv.targetEmail || inv.email;
@@ -208,7 +219,11 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
     } else {
       const existing = await docRef.get();
       if (existing.exists) {
-        throw new TenantInviteError('Invite code collision detected; retry creation', 'INVITE_CODE_COLLISION', 409);
+        throw new TenantInviteError(
+          'Invite code collision detected; retry creation',
+          'INVITE_CODE_COLLISION',
+          409
+        );
       }
       await docRef.set(invite);
     }
@@ -222,7 +237,7 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
     }
     q = q.orderBy('createdAt', 'desc').limit(50);
     const snap = await q.get();
-    return snap.docs.map((d: any) => ({ code: d.id, ...d.data() } as TenantInviteRecord));
+    return snap.docs.map((d: any) => ({ code: d.id, ...d.data() }) as TenantInviteRecord);
   }
 
   async revokeInvite(code: string, revokedByUid: string): Promise<TenantInviteRecord> {
@@ -259,11 +274,19 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
       const data = snap.data() as TenantInviteRecord;
 
       if (data.revokedAt) {
-        throw new TenantInviteError('This invitation code has been revoked', 'INVITE_EXPIRED_OR_REVOKED', 410);
+        throw new TenantInviteError(
+          'This invitation code has been revoked',
+          'INVITE_EXPIRED_OR_REVOKED',
+          410
+        );
       }
 
       if (data.expiresAt && new Date(data.expiresAt).getTime() <= Date.now()) {
-        throw new TenantInviteError('This invitation code has expired', 'INVITE_EXPIRED_OR_REVOKED', 410);
+        throw new TenantInviteError(
+          'This invitation code has expired',
+          'INVITE_EXPIRED_OR_REVOKED',
+          410
+        );
       }
 
       const targetEmail = data.targetEmail || data.email;
@@ -290,8 +313,10 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
         return { invite: data, alreadyClaimed: true };
       }
 
-      const effectiveUsedCount = typeof data.usedCount === 'number' ? data.usedCount : ((data as any).claimsCount ?? 0);
-      const effectiveMaxUses = typeof data.maxUses === 'number' ? data.maxUses : ((data as any).maxClaims ?? 1);
+      const effectiveUsedCount =
+        typeof data.usedCount === 'number' ? data.usedCount : ((data as any).claimsCount ?? 0);
+      const effectiveMaxUses =
+        typeof data.maxUses === 'number' ? data.maxUses : ((data as any).maxClaims ?? 1);
 
       if (effectiveUsedCount >= effectiveMaxUses || !data.active) {
         throw new TenantInviteError(
@@ -347,7 +372,11 @@ export class TenantInviteService {
     const isTenantAdmin = requester.role === 'tenant_admin';
 
     if (!isSuper && !isTenantAdmin) {
-      throw new TenantInviteError('Only tenant administrators or platform admins can mint invitations', 'PERMISSION_DENIED', 403);
+      throw new TenantInviteError(
+        'Only tenant administrators or platform admins can mint invitations',
+        'PERMISSION_DENIED',
+        403
+      );
     }
 
     const assignedRole: CanonicalRole = params.role || 'standard_user';
@@ -359,7 +388,11 @@ export class TenantInviteService {
       );
     }
     if (!isSuper && assignedRole === 'super_admin') {
-      throw new TenantInviteError('Tenant administrators cannot mint super_admin invitations', 'ROLE_ESCALATION_FORBIDDEN', 403);
+      throw new TenantInviteError(
+        'Tenant administrators cannot mint super_admin invitations',
+        'ROLE_ESCALATION_FORBIDDEN',
+        403
+      );
     }
 
     const callerTenantId = typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
@@ -371,7 +404,9 @@ export class TenantInviteService {
       );
     }
 
-    const effectiveTenantId = isSuper ? (params.tenantId || callerTenantId || 'default') : callerTenantId;
+    const effectiveTenantId = isSuper
+      ? params.tenantId || callerTenantId || 'default'
+      : callerTenantId;
     if (!isSuper && params.tenantId && params.tenantId !== callerTenantId) {
       throw new TenantInviteError(
         `Cannot mint invitations for other tenants (requested: ${params.tenantId})`,
@@ -382,12 +417,20 @@ export class TenantInviteService {
 
     const maxUses = params.maxUses ?? 1;
     if (typeof maxUses !== 'number' || !Number.isInteger(maxUses) || maxUses < 1 || maxUses > 100) {
-      throw new TenantInviteError('maxUses must be an integer between 1 and 100', 'INVALID_INVITE_PARAMS', 400);
+      throw new TenantInviteError(
+        'maxUses must be an integer between 1 and 100',
+        'INVALID_INVITE_PARAMS',
+        400
+      );
     }
 
     const expiresInHours = params.expiresInHours ?? 72;
     if (typeof expiresInHours !== 'number' || expiresInHours < 1 || expiresInHours > 720) {
-      throw new TenantInviteError('expiresInHours must be between 1 and 720 (30 days)', 'INVALID_INVITE_PARAMS', 400);
+      throw new TenantInviteError(
+        'expiresInHours must be between 1 and 720 (30 days)',
+        'INVALID_INVITE_PARAMS',
+        400
+      );
     }
 
     const rawHex = randomBytes(6).toString('hex').toUpperCase();
@@ -439,10 +482,15 @@ export class TenantInviteService {
     const isSuper = requester.role === 'super_admin';
     const isTenantAdmin = requester.role === 'tenant_admin';
     if (!isSuper && !isTenantAdmin) {
-      throw new TenantInviteError('Only tenant administrators or platform admins can list invitations', 'PERMISSION_DENIED', 403);
+      throw new TenantInviteError(
+        'Only tenant administrators or platform admins can list invitations',
+        'PERMISSION_DENIED',
+        403
+      );
     }
     if (!isSuper) {
-      const callerTenantId = typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
+      const callerTenantId =
+        typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
       if (!callerTenantId) {
         throw new TenantInviteError(
           'Tenant administrator must be bound to a valid tenantId to list invitations',
@@ -469,7 +517,11 @@ export class TenantInviteService {
     const isSuper = requester.role === 'super_admin';
     const isTenantAdmin = requester.role === 'tenant_admin';
     if (!isSuper && !isTenantAdmin) {
-      throw new TenantInviteError('Only tenant administrators or platform admins can revoke invitations', 'PERMISSION_DENIED', 403);
+      throw new TenantInviteError(
+        'Only tenant administrators or platform admins can revoke invitations',
+        'PERMISSION_DENIED',
+        403
+      );
     }
     const callerTenantId = typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
     if (!isSuper && !callerTenantId) {

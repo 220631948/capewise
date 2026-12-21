@@ -31,21 +31,21 @@
  *   - Keep surface-200/700 token for theme-consistent dividers
  * ============================================================
  */
-import * as React from "react";
-import * as SeparatorPrimitive from "@radix-ui/react-separator";
-import { cn } from "@/lib/utils";
+import * as React from 'react';
+import * as SeparatorPrimitive from '@radix-ui/react-separator';
+import { cn } from '@/lib/utils';
 
 const Separator = React.forwardRef<
   React.ElementRef<typeof SeparatorPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof SeparatorPrimitive.Root>
->(({ className, orientation = "horizontal", decorative = true, ...props }, ref) => (
+>(({ className, orientation = 'horizontal', decorative = true, ...props }, ref) => (
   <SeparatorPrimitive.Root
     ref={ref}
     decorative={decorative}
     orientation={orientation}
     className={cn(
-      "shrink-0 bg-surface-200 dark:bg-surface-700",
-      orientation === "horizontal" ? "h-[1px] w-full" : "h-full w-[1px]",
+      'shrink-0 bg-surface-200 dark:bg-surface-700',
+      orientation === 'horizontal' ? 'h-[1px] w-full' : 'h-full w-[1px]',
       className
     )}
     {...props}

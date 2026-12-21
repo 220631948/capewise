@@ -58,9 +58,9 @@ async function proxiedFetch(url: string, options: RequestInit = {}) {
   const fetchOptions: RequestInit = {
     ...options,
     headers: {
-      'Accept': 'application/json, text/plain, */*',
-      ...(options.headers || {})
-    }
+      Accept: 'application/json, text/plain, */*',
+      ...(options.headers || {}),
+    },
   };
 
   const response = await fetch(proxyUrl.toString(), fetchOptions);
@@ -84,8 +84,8 @@ async function safeParseJson(response: Response): Promise<any> {
 }
 
 export async function fetchArcGISLayerAsGeoJSON(
-  url: string, 
-  outFields: string = '*', 
+  url: string,
+  outFields: string = '*',
   onProgress?: (loaded: number, total: number | null) => void,
   bbox?: [number, number, number, number] | null,
   signal?: AbortSignal,
@@ -95,58 +95,58 @@ export async function fetchArcGISLayerAsGeoJSON(
   let objectIds: number[] = [];
 
   try {
-     const countParams = new URLSearchParams({
-       where: '1=1',
-       returnIdsOnly: 'true',
-       f: 'json'
-     });
+    const countParams = new URLSearchParams({
+      where: '1=1',
+      returnIdsOnly: 'true',
+      f: 'json',
+    });
 
-     if (bbox) {
-       countParams.append('geometry', bbox.join(','));
-       countParams.append('geometryType', 'esriGeometryEnvelope');
-       countParams.append('inSR', '4326');
-       countParams.append('spatialRel', 'esriSpatialRelIntersects');
-     }
+    if (bbox) {
+      countParams.append('geometry', bbox.join(','));
+      countParams.append('geometryType', 'esriGeometryEnvelope');
+      countParams.append('inSR', '4326');
+      countParams.append('spatialRel', 'esriSpatialRelIntersects');
+    }
 
-     const countReq = await proxiedFetch(`${url}/query`, {
-       method: 'POST',
-       headers: {
-         'Content-Type': 'application/x-www-form-urlencoded'
-       },
-       body: countParams,
-       signal
-     });
-      if (countReq.ok) {
-        const countData = await safeParseJson(countReq);
-        if (countData.objectIds && Array.isArray(countData.objectIds)) {
-          objectIds = countData.objectIds;
-          totalCount = objectIds.length;
-        } else {
-          // Fallback to get count only
-          const countOnlyParams = new URLSearchParams(countParams.toString());
-          countOnlyParams.set('returnCountOnly', 'true');
-          countOnlyParams.delete('returnIdsOnly');
-          try {
-            const countOnlyReq = await proxiedFetch(`${url}/query`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-              body: countOnlyParams,
-              signal
-            });
-            if (countOnlyReq.ok) {
-               const res = await safeParseJson(countOnlyReq);
-               if (res.count !== undefined) {
-                  totalCount = res.count;
-               }
+    const countReq = await proxiedFetch(`${url}/query`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: countParams,
+      signal,
+    });
+    if (countReq.ok) {
+      const countData = await safeParseJson(countReq);
+      if (countData.objectIds && Array.isArray(countData.objectIds)) {
+        objectIds = countData.objectIds;
+        totalCount = objectIds.length;
+      } else {
+        // Fallback to get count only
+        const countOnlyParams = new URLSearchParams(countParams.toString());
+        countOnlyParams.set('returnCountOnly', 'true');
+        countOnlyParams.delete('returnIdsOnly');
+        try {
+          const countOnlyReq = await proxiedFetch(`${url}/query`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: countOnlyParams,
+            signal,
+          });
+          if (countOnlyReq.ok) {
+            const res = await safeParseJson(countOnlyReq);
+            if (res.count !== undefined) {
+              totalCount = res.count;
             }
-          } catch {
-              // Ignore count error
           }
+        } catch {
+          // Ignore count error
         }
       }
-   } catch (e: any) {
-      if (e.name === 'AbortError') throw e;
-   }
+    }
+  } catch (e: any) {
+    if (e.name === 'AbortError') throw e;
+  }
 
   // Viewport-bounded queries use 500-feature chunks for optimal throughput (~1s initial render, 3-4s total)
   const maxRecordCount = bbox ? 500 : 1000;
@@ -158,7 +158,7 @@ export async function fetchArcGISLayerAsGeoJSON(
   if (objectIds.length > 0) {
     // Query by IDs chunked
     const idsToFetch = objectIds.slice(0, effectiveMaxFeatures);
-    
+
     // Batch processing with slightly more efficient loop. A 429 stops all
     // remaining chunks: the proxy limiter window is exhausted, so each further
     // POST would only burn another token and 429 again.
@@ -168,73 +168,82 @@ export async function fetchArcGISLayerAsGeoJSON(
       let retryCount = 0;
       let success = false;
       while (!success && retryCount <= maxRetries) {
-         if (signal?.aborted) throw new Error('Aborted');
-         try {
-           const req = await proxiedFetch(`${url}/query`, {
-             method: 'POST',
-             headers: {
-               'Content-Type': 'application/x-www-form-urlencoded'
-             },
-             body: new URLSearchParams({
-                objectIds: chunkIds.join(','),
-                outFields: outFields,
-                outSR: '4326',
-                f: 'geojson'
-             }),
-             signal
-           });
-           if (!req.ok) {
-             // 404 = layer gone; 429 = proxy rate limited — neither is retried.
-             if (req.status === 429) {
-                rateLimited = true;
-                break;
-             }
-             if (req.status === 404) {
-                break;
-             }
-             throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
-           }
-           const data = await safeParseJson(req);
-           
-           if (data.fallback) {
-             if (data.features && Array.isArray(data.features)) {
-               allFeatures = allFeatures.concat(data.features);
-               if (onBatch) onBatch([...allFeatures]);
-             }
-             success = true;
-             break;
-           }
+        if (signal?.aborted) throw new Error('Aborted');
+        try {
+          const req = await proxiedFetch(`${url}/query`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({
+              objectIds: chunkIds.join(','),
+              outFields: outFields,
+              outSR: '4326',
+              f: 'geojson',
+            }),
+            signal,
+          });
+          if (!req.ok) {
+            // 404 = layer gone; 429 = proxy rate limited — neither is retried.
+            if (req.status === 429) {
+              rateLimited = true;
+              break;
+            }
+            if (req.status === 404) {
+              break;
+            }
+            throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
+          }
+          const data = await safeParseJson(req);
 
-           if (data.error) {
-             const errStr = typeof data.error === 'string' ? data.error : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
-             const errCode = typeof data.error === 'object' ? data.error?.code : undefined;
-             // Surface upstream outages instead of silent empty: Token Required (499)
-             // and Service not started (500) must reach ActiveVectorLayer error banner.
-             if (errCode === 499 || errStr.includes('Token Required') || errStr.includes('not started')) {
-               throw new Error(`CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`);
-             }
-             throw new Error(`ArcGIS Error: ${errStr}`);
-           }
+          if (data.fallback) {
+            if (data.features && Array.isArray(data.features)) {
+              allFeatures = allFeatures.concat(data.features);
+              if (onBatch) onBatch([...allFeatures]);
+            }
+            success = true;
+            break;
+          }
 
-           if (data.features && Array.isArray(data.features)) {
-             allFeatures = allFeatures.concat(data.features);
-             if (onProgress) {
-               onProgress(allFeatures.length, totalCount);
-             }
-             if (onBatch) {
-               onBatch([...allFeatures]);
-             }
-           }
-           success = true;
-         } catch (err: any) {
-           if (err.name === 'AbortError' || signal?.aborted) throw err;
-           if (err.message?.includes('CoCT EGISViewer unavailable')) throw err;
-           retryCount++;
-           if (retryCount > maxRetries) {
-             break;
-           }
-           await new Promise(res => setTimeout(res, 500 * Math.pow(2, retryCount)));
-         }
+          if (data.error) {
+            const errStr =
+              typeof data.error === 'string'
+                ? data.error
+                : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
+            const errCode = typeof data.error === 'object' ? data.error?.code : undefined;
+            // Surface upstream outages instead of silent empty: Token Required (499)
+            // and Service not started (500) must reach ActiveVectorLayer error banner.
+            if (
+              errCode === 499 ||
+              errStr.includes('Token Required') ||
+              errStr.includes('not started')
+            ) {
+              throw new Error(
+                `CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`
+              );
+            }
+            throw new Error(`ArcGIS Error: ${errStr}`);
+          }
+
+          if (data.features && Array.isArray(data.features)) {
+            allFeatures = allFeatures.concat(data.features);
+            if (onProgress) {
+              onProgress(allFeatures.length, totalCount);
+            }
+            if (onBatch) {
+              onBatch([...allFeatures]);
+            }
+          }
+          success = true;
+        } catch (err: any) {
+          if (err.name === 'AbortError' || signal?.aborted) throw err;
+          if (err.message?.includes('CoCT EGISViewer unavailable')) throw err;
+          retryCount++;
+          if (retryCount > maxRetries) {
+            break;
+          }
+          await new Promise((res) => setTimeout(res, 500 * Math.pow(2, retryCount)));
+        }
       }
     }
   } else {
@@ -245,14 +254,14 @@ export async function fetchArcGISLayerAsGeoJSON(
 
     while (hasMore && allFeatures.length < effectiveMaxFeatures) {
       if (signal?.aborted) throw new Error('Aborted');
-      
+
       const queryParams = new URLSearchParams({
         where: '1=1',
         outFields: outFields,
         outSR: '4326',
         f: 'geojson',
         resultOffset: offset.toString(),
-        resultRecordCount: maxRecordCount.toString()
+        resultRecordCount: maxRecordCount.toString(),
       });
 
       if (bbox) {
@@ -266,22 +275,22 @@ export async function fetchArcGISLayerAsGeoJSON(
         const req = await proxiedFetch(`${url}/query`, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/x-www-form-urlencoded'
+            'Content-Type': 'application/x-www-form-urlencoded',
           },
           body: queryParams,
-          signal
+          signal,
         });
         if (!req.ok) {
           // 429 = proxy rate limited; stop paginating instead of retrying
           // (each retry burns another limiter token and 429s again).
           if (req.status === 404 || req.status === 429) {
-             hasMore = false;
-             break;
+            hasMore = false;
+            break;
           }
           throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
         }
         const data = await safeParseJson(req);
-        
+
         if (data.fallback) {
           if (data.features && Array.isArray(data.features)) {
             allFeatures = allFeatures.concat(data.features);
@@ -292,10 +301,19 @@ export async function fetchArcGISLayerAsGeoJSON(
         }
 
         if (data.error) {
-          const errStr = typeof data.error === 'string' ? data.error : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
+          const errStr =
+            typeof data.error === 'string'
+              ? data.error
+              : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
           const errCode = typeof data.error === 'object' ? data.error?.code : undefined;
-          if (errCode === 499 || errStr.includes('Token Required') || errStr.includes('not started')) {
-            throw new Error(`CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`);
+          if (
+            errCode === 499 ||
+            errStr.includes('Token Required') ||
+            errStr.includes('not started')
+          ) {
+            throw new Error(
+              `CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`
+            );
           }
           throw new Error(`ArcGIS Error: ${errStr}`);
         }
@@ -318,8 +336,8 @@ export async function fetchArcGISLayerAsGeoJSON(
         if (data.exceededTransferLimit) {
           offset += maxRecordCount;
         } else if (data.features.length === maxRecordCount) {
-           // Some older servers don't return exceededTransferLimit but still paginate
-           offset += maxRecordCount;
+          // Some older servers don't return exceededTransferLimit but still paginate
+          offset += maxRecordCount;
         } else {
           hasMore = false;
         }
@@ -327,7 +345,10 @@ export async function fetchArcGISLayerAsGeoJSON(
         if (err.name === 'AbortError' || err.message === 'Aborted') throw err;
         if (err.message?.includes('CoCT EGISViewer unavailable')) throw err;
         if (err.message?.includes('Token Required') && !err.message?.includes('EGISViewer')) {
-          throw new Error(`CoCT EGISViewer unavailable (upstream): ${err.message} for URL: ${url}. Toggle shows error with retry; see diagnostics.`, { cause: err });
+          throw new Error(
+            `CoCT EGISViewer unavailable (upstream): ${err.message} for URL: ${url}. Toggle shows error with retry; see diagnostics.`,
+            { cause: err }
+          );
         }
         console.error(err);
         retryCount++;
@@ -335,9 +356,11 @@ export async function fetchArcGISLayerAsGeoJSON(
           console.error('Max retries reached, aborting fetch.');
           hasMore = false;
         } else {
-          console.log(`Retrying chunk offset ${offset} (attempt ${retryCount} of ${maxRetries})...`);
+          console.log(
+            `Retrying chunk offset ${offset} (attempt ${retryCount} of ${maxRetries})...`
+          );
           // Add exponential backoff
-          await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, retryCount)));
+          await new Promise((resolve) => setTimeout(resolve, 1000 * Math.pow(2, retryCount)));
         }
       }
     }
@@ -348,52 +371,52 @@ export async function fetchArcGISLayerAsGeoJSON(
   // South Africa: Lon 16 to 33, Lat -35 to -22
   // Deduplicate before geometry check
   const seenIds = new Set();
-  const deduplicatedFeatures = allFeatures.filter(f => {
-      const id = f.properties?.OBJECTID || f.properties?.id;
-      if (id !== undefined) {
-         if (seenIds.has(id)) return false;
-         seenIds.add(id);
-      }
-      return true;
+  const deduplicatedFeatures = allFeatures.filter((f) => {
+    const id = f.properties?.OBJECTID || f.properties?.id;
+    if (id !== undefined) {
+      if (seenIds.has(id)) return false;
+      seenIds.add(id);
+    }
+    return true;
   });
 
-  const cleanedFeatures = deduplicatedFeatures.filter(feature => {
+  const cleanedFeatures = deduplicatedFeatures.filter((feature) => {
     if (!feature.geometry) return false;
-    
+
     // Check if Point type and sanitize
     if (feature.geometry.type === 'Point') {
-       let [lon, lat] = feature.geometry.coordinates;
-       
-       // Handle flipped coordinates (assuming SA bounds)
-       if (lat > 0 && lon < 0) {
-          // Both signs flipped
-          feature.geometry.coordinates = [-lon, -lat];
-          lon = feature.geometry.coordinates[0];
-          lat = feature.geometry.coordinates[1];
-       } else if (lat > 16 && lon < -22) {
-          // Swapped lon and lat
-          feature.geometry.coordinates = [lat, lon];
-          lon = feature.geometry.coordinates[0];
-          lat = feature.geometry.coordinates[1];
-       } else if (lon >= 16 && lon <= 33 && lat >= 22 && lat <= 35) {
-          // Missing negative sign on latitude
-          feature.geometry.coordinates = [lon, -lat];
-          lon = feature.geometry.coordinates[0];
-          lat = feature.geometry.coordinates[1];
-       } else if (lat >= 16 && lat <= 33 && lon >= 22 && lon <= 35) {
-          // Swapped and missing negative sign
-          feature.geometry.coordinates = [lat, -lon];
-          lon = feature.geometry.coordinates[0];
-          lat = feature.geometry.coordinates[1];
-       }
+      let [lon, lat] = feature.geometry.coordinates;
 
-       // Final bounds check for South Africa to avoid ocean placements (0,0 etc)
-       if (lon >= 16 && lon <= 33 && lat >= -35 && lat <= -22) {
-          return true;
-       }
-       return false;
+      // Handle flipped coordinates (assuming SA bounds)
+      if (lat > 0 && lon < 0) {
+        // Both signs flipped
+        feature.geometry.coordinates = [-lon, -lat];
+        lon = feature.geometry.coordinates[0];
+        lat = feature.geometry.coordinates[1];
+      } else if (lat > 16 && lon < -22) {
+        // Swapped lon and lat
+        feature.geometry.coordinates = [lat, lon];
+        lon = feature.geometry.coordinates[0];
+        lat = feature.geometry.coordinates[1];
+      } else if (lon >= 16 && lon <= 33 && lat >= 22 && lat <= 35) {
+        // Missing negative sign on latitude
+        feature.geometry.coordinates = [lon, -lat];
+        lon = feature.geometry.coordinates[0];
+        lat = feature.geometry.coordinates[1];
+      } else if (lat >= 16 && lat <= 33 && lon >= 22 && lon <= 35) {
+        // Swapped and missing negative sign
+        feature.geometry.coordinates = [lat, -lon];
+        lon = feature.geometry.coordinates[0];
+        lat = feature.geometry.coordinates[1];
+      }
+
+      // Final bounds check for South Africa to avoid ocean placements (0,0 etc)
+      if (lon >= 16 && lon <= 33 && lat >= -35 && lat <= -22) {
+        return true;
+      }
+      return false;
     }
-    
+
     // Allow Polygons/Lines to pass through for now, or could check centroid
     return true;
   });
@@ -401,6 +424,6 @@ export async function fetchArcGISLayerAsGeoJSON(
   return {
     type: 'FeatureCollection',
     features: cleanedFeatures,
-    totalCount
+    totalCount,
   };
 }

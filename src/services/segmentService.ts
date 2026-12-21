@@ -63,14 +63,14 @@ export function determineMarketSegment(
   municipality?: string
 ): MarketSegmentResult {
   const timestamp = new Date().toISOString();
-  
+
   if (!areaSqm && !zoning && !municipality) {
     return {
       segment: 'Uncategorized',
       confidence: 10,
       drivers: [{ feature: 'Missing Data', impact: 'Insufficient attributes for segmentation' }],
       topComparableCluster: 'Unknown',
-      evaluatedAt: timestamp
+      evaluatedAt: timestamp,
     };
   }
 
@@ -82,9 +82,15 @@ export function determineMarketSegment(
   const isCoastal = typeof distanceToCoast === 'number' && distanceToCoast < 1500;
   const isLarge = areaSqm && areaSqm > 10000;
   const isSmall = areaSqm && areaSqm < 400;
-  const isCommercial = zoning && (zoning.toLowerCase().includes('commer') || zoning.toLowerCase().includes('indus') || zoning.toLowerCase().includes('busin'));
-  const isMixedUse = zoning && (zoning.toLowerCase().includes('mixed') || zoning.toLowerCase().includes('mu'));
-  const isAgri = zoning && (zoning.toLowerCase().includes('agri') || zoning.toLowerCase().includes('rural'));
+  const isCommercial =
+    zoning &&
+    (zoning.toLowerCase().includes('commer') ||
+      zoning.toLowerCase().includes('indus') ||
+      zoning.toLowerCase().includes('busin'));
+  const isMixedUse =
+    zoning && (zoning.toLowerCase().includes('mixed') || zoning.toLowerCase().includes('mu'));
+  const isAgri =
+    zoning && (zoning.toLowerCase().includes('agri') || zoning.toLowerCase().includes('rural'));
 
   if (isCoastal && valuation && valuation > 3000000) {
     segment = 'Coastal Premium';
@@ -95,7 +101,10 @@ export function determineMarketSegment(
   } else if (isAgri || (isLarge && !isCommercial)) {
     segment = areaSqm && areaSqm > 50000 ? 'Rural / Agricultural' : 'Peri-Urban';
     confidence = 80;
-    drivers.push({ feature: 'Zoning/Size', impact: isAgri ? 'Agricultural zoning' : 'Large parcel size indicative of peri-urban/rural' });
+    drivers.push({
+      feature: 'Zoning/Size',
+      impact: isAgri ? 'Agricultural zoning' : 'Large parcel size indicative of peri-urban/rural',
+    });
     cluster = 'Farms & Smallholdings';
   } else if (isCommercial) {
     segment = 'Commercial / Industrial';
@@ -124,7 +133,7 @@ export function determineMarketSegment(
   }
 
   if (municipality) {
-     cluster = `${cluster} - ${municipality}`;
+    cluster = `${cluster} - ${municipality}`;
   }
 
   // Adjust confidence based on available data
@@ -137,6 +146,6 @@ export function determineMarketSegment(
     confidence: Math.max(10, Math.min(100, confidence)),
     drivers,
     topComparableCluster: cluster,
-    evaluatedAt: timestamp
+    evaluatedAt: timestamp,
   };
 }

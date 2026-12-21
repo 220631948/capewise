@@ -86,13 +86,10 @@ export const SoftDeleteManager = () => {
       // Simulate/mock fetching recently soft-deleted items across some common collections
       // In a real database we wouldn't use collectionGroup for this unless indexed,
       // but for demonstration we'll look for deleted user profiles specifically.
-      const q = query(
-        collection(db, 'user_profiles'),
-        where('deletedAt', '!=', null)
-      );
+      const q = query(collection(db, 'user_profiles'), where('deletedAt', '!=', null));
       const snap = await getDocs(q);
       const items: DeletedEntity[] = [];
-      snap.forEach(d => {
+      snap.forEach((d) => {
         const data = d.data();
         if (data.deletedAt) {
           items.push({
@@ -101,7 +98,7 @@ export const SoftDeleteManager = () => {
             type: 'User Profile',
             name: data.fullName || data.email || d.id,
             deletedAt: data.deletedAt,
-            deletedBy: data.deletedBy || 'unknown'
+            deletedBy: data.deletedBy || 'unknown',
           });
         }
       });
@@ -121,9 +118,9 @@ export const SoftDeleteManager = () => {
     if (!isSuperAdmin || !auth.currentUser) return;
     if (!justification.trim()) {
       toast({
-        title: "Justification Required",
-        description: "Please provide a restoration justification note.",
-        variant: "warning",
+        title: 'Justification Required',
+        description: 'Please provide a restoration justification note.',
+        variant: 'warning',
       });
       return;
     }
@@ -131,13 +128,13 @@ export const SoftDeleteManager = () => {
     setActionLoadingId(entity.id);
     try {
       const ref = doc(db, entity.collectionId, entity.id);
-      
+
       // We perform a safe restoration update
       await updateDoc(ref, {
         deletedAt: null,
         deletedBy: null,
         restoredAt: serverTimestamp(),
-        restoredBy: auth.currentUser.uid
+        restoredBy: auth.currentUser.uid,
       });
 
       // Audit Log
@@ -146,22 +143,22 @@ export const SoftDeleteManager = () => {
         targetId: entity.id,
         targetTenant: 'system',
         justification: justification,
-        metadata: { restoredType: entity.type }
+        metadata: { restoredType: entity.type },
       });
 
       setJustification('');
-      setDeletedEntities(prev => prev.filter(e => e.id !== entity.id));
+      setDeletedEntities((prev) => prev.filter((e) => e.id !== entity.id));
       toast({
-        title: "Entity Restored",
+        title: 'Entity Restored',
         description: `Successfully restored ${entity.name}.`,
-        variant: "success",
+        variant: 'success',
       });
     } catch (err: any) {
       console.error('[SoftDeleteManager] Restore failed:', err);
       toast({
-        title: "Restoration Failed",
+        title: 'Restoration Failed',
         description: err.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setActionLoadingId(null);
@@ -171,9 +168,10 @@ export const SoftDeleteManager = () => {
   const handleHardDelete = async (entity: DeletedEntity) => {
     // In actual implementation here we'd run a backend function to securely hard delete and bypass all soft checks
     toast({
-      title: "Action Restricted",
-      description: "Hard deletion must be requested via administrative CLIs with multi-factor auth for security purposes.",
-      variant: "destructive",
+      title: 'Action Restricted',
+      description:
+        'Hard deletion must be requested via administrative CLIs with multi-factor auth for security purposes.',
+      variant: 'destructive',
     });
   };
 
@@ -192,17 +190,27 @@ export const SoftDeleteManager = () => {
               <p className="text-xs text-surface-400">Manage soft-deleted system entities</p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={fetchDeletedRecords} disabled={loading} className="h-8 border-surface-700 hover:bg-surface-800">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={fetchDeletedRecords}
+            disabled={loading}
+            className="h-8 border-surface-700 hover:bg-surface-800"
+          >
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <RefreshCcw className="w-4 h-4" />
+            )}
           </Button>
         </div>
       </CardHeader>
       <CardContent className="p-6">
         <div className="mb-4">
-          <Input 
-            placeholder="Audit justification code or note (Required for Restore)" 
+          <Input
+            placeholder="Audit justification code or note (Required for Restore)"
             value={justification}
-            onChange={e => setJustification(e.target.value)}
+            onChange={(e) => setJustification(e.target.value)}
             className="bg-surface-800/50 border-surface-700 text-sm h-10 w-full"
           />
         </div>
@@ -210,12 +218,17 @@ export const SoftDeleteManager = () => {
         {deletedEntities.length === 0 ? (
           <div className="text-center py-10 bg-surface-800/20 rounded-xl border border-dashed border-surface-700/50">
             <UserX className="w-8 h-8 text-surface-600 mx-auto mb-3" />
-            <p className="text-sm font-medium text-surface-400">No deleted entities detected in retention window</p>
+            <p className="text-sm font-medium text-surface-400">
+              No deleted entities detected in retention window
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {deletedEntities.map(ent => (
-              <div key={ent.id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-xl bg-surface-800/30 border border-surface-700/50">
+            {deletedEntities.map((ent) => (
+              <div
+                key={ent.id}
+                className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-xl bg-surface-800/30 border border-surface-700/50"
+              >
                 <div className="mb-3 sm:mb-0">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-sm font-semibold text-surface-200">{ent.name}</span>
@@ -228,19 +241,23 @@ export const SoftDeleteManager = () => {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    variant="outline"
+                    size="sm"
                     disabled={actionLoadingId === ent.id}
                     onClick={() => handleRestore(ent)}
                     className="border-amber-500/30 text-amber-500 hover:bg-amber-500/10 hover:border-amber-500/50 gap-1.5"
                   >
-                    {actionLoadingId === ent.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCcw className="w-3.5 h-3.5" />}
+                    {actionLoadingId === ent.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCcw className="w-3.5 h-3.5" />
+                    )}
                     Restore
                   </Button>
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => handleHardDelete(ent)}
                     className="border-rose-500/30 text-rose-500 hover:bg-rose-500/10 hover:border-rose-500/50 gap-1.5"
                   >

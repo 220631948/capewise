@@ -37,25 +37,25 @@ export function convertGeoJsonToCsv(geojson: any): string {
   if (!geojson || !geojson.features || geojson.features.length === 0) {
     return 'id,latitude,longitude,properties\n';
   }
-  
+
   const features = geojson.features;
-  
+
   // Collect all unique property keys
   const propKeysSet = new Set<string>();
   features.forEach((f: any) => {
     if (f.properties) {
-      Object.keys(f.properties).forEach(k => propKeysSet.add(k));
+      Object.keys(f.properties).forEach((k) => propKeysSet.add(k));
     }
   });
   const propKeys = Array.from(propKeysSet);
-  
+
   // Headers: id, latitude, longitude, and then the property keys
   const headers = ['id', 'latitude', 'longitude', ...propKeys];
-  
+
   const rows = features.map((f: any) => {
     let lat = '';
     let lng = '';
-    
+
     if (f.geometry) {
       if (f.geometry.type === 'Point') {
         lng = String(f.geometry.coordinates[0]);
@@ -63,9 +63,10 @@ export function convertGeoJsonToCsv(geojson: any): string {
       } else if (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon') {
         // Compute approximate centroid from first ring coord boundary for CSV plotting
         try {
-          const coords = f.geometry.type === 'Polygon' 
-            ? f.geometry.coordinates[0][0]
-            : f.geometry.coordinates[0][0][0];
+          const coords =
+            f.geometry.type === 'Polygon'
+              ? f.geometry.coordinates[0][0]
+              : f.geometry.coordinates[0][0][0];
           if (coords) {
             lng = String(coords[0]);
             lat = String(coords[1]);
@@ -85,22 +86,22 @@ export function convertGeoJsonToCsv(geojson: any): string {
         }
       }
     }
-    
+
     const rowValues = [
       f.id || f.properties?.id || f.properties?.OBJECTID || '',
       lat,
       lng,
-      ...propKeys.map(k => {
+      ...propKeys.map((k) => {
         const val = f.properties?.[k];
         if (val === undefined || val === null) return '';
         if (typeof val === 'object') return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
         return `"${String(val).replace(/"/g, '""')}"`;
-      })
+      }),
     ];
-    
+
     return rowValues.join(',');
   });
-  
+
   return [headers.join(','), ...rows].join('\n');
 }
 
@@ -114,7 +115,12 @@ export function convertGeoJsonToKml(geojson: any): string {
   const features = geojson?.features || (geojson ? [geojson] : []);
 
   features.forEach((f: any, idx: number) => {
-    const name = f.properties?.title || f.properties?.erfNumber || f.properties?.name || f.id || `Feature_${idx + 1}`;
+    const name =
+      f.properties?.title ||
+      f.properties?.erfNumber ||
+      f.properties?.name ||
+      f.id ||
+      `Feature_${idx + 1}`;
     const desc = Object.entries(f.properties || {})
       .map(([k, v]) => `<b>${k}:</b> ${typeof v === 'object' ? JSON.stringify(v) : v}`)
       .join('<br/>');
@@ -177,4 +183,3 @@ export function convertGeoJsonToKml(geojson: any): string {
   kml += `</kml>\n`;
   return kml;
 }
-

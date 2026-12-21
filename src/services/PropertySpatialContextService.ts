@@ -134,18 +134,24 @@ export class PropertySpatialContextService {
   /**
    * Assembles a comprehensive spatial intelligence dossier for a selected property parcel.
    */
-  public async assemblePropertyDossier(params: AssembleDossierParams): Promise<PropertySpatialDossier> {
+  public async assemblePropertyDossier(
+    params: AssembleDossierParams
+  ): Promise<PropertySpatialDossier> {
     const [lon, lat] = params.coordinates;
 
     // Strict EPSG:4326, finite coordinate, and Null-Island guardrail
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`);
+      throw new Error(
+        `SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`
+      );
     }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
     }
     if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`);
+      throw new Error(
+        `SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`
+      );
     }
 
     const erf = params.erfNumber || 'UNKNOWN_ERF';
@@ -165,11 +171,21 @@ export class PropertySpatialContextService {
     const eoProvider = this.registry.getStacSentinelProvider();
 
     const [weatherRes, fireRes, seismicRes, transportRes, eoRes] = await Promise.allSettled([
-      weatherProvider ? weatherProvider.getObservation(lon, lat) : Promise.reject('Weather provider unconfigured'),
-      fireProvider ? fireProvider.getPropertyFireRisk(lon, lat) : Promise.reject('Fire provider unconfigured'),
-      seismicProvider ? seismicProvider.getPropertySeismicRisk(lon, lat) : Promise.reject('Seismic provider unconfigured'),
-      transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured'),
-      eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured')
+      weatherProvider
+        ? weatherProvider.getObservation(lon, lat)
+        : Promise.reject('Weather provider unconfigured'),
+      fireProvider
+        ? fireProvider.getPropertyFireRisk(lon, lat)
+        : Promise.reject('Fire provider unconfigured'),
+      seismicProvider
+        ? seismicProvider.getPropertySeismicRisk(lon, lat)
+        : Promise.reject('Seismic provider unconfigured'),
+      transportProvider
+        ? transportProvider.getPropertyTransitSummary(lon, lat, 800)
+        : Promise.reject('Transport provider unconfigured'),
+      eoProvider
+        ? eoProvider.getParcelObservation(lon, lat)
+        : Promise.reject('EO provider unconfigured'),
     ]);
 
     const weatherData = weatherRes.status === 'fulfilled' ? weatherRes.value.data : null;
@@ -182,7 +198,8 @@ export class PropertySpatialContextService {
     const seismicState = seismicRes.status === 'fulfilled' ? seismicRes.value.state : 'UNAVAILABLE';
 
     const transportData = transportRes.status === 'fulfilled' ? transportRes.value.data : null;
-    const transportState = transportRes.status === 'fulfilled' ? transportRes.value.state : 'UNAVAILABLE';
+    const transportState =
+      transportRes.status === 'fulfilled' ? transportRes.value.state : 'UNAVAILABLE';
 
     const eoData = eoRes.status === 'fulfilled' ? eoRes.value.data : null;
     const eoState = eoRes.status === 'fulfilled' ? eoRes.value.state : 'UNAVAILABLE';
@@ -214,40 +231,62 @@ export class PropertySpatialContextService {
     const riskFlags: string[] = [];
 
     if (transportData && transportData.transitScore >= 60) {
-      opportunities.push(`Strong multimodal connectivity (Transit Score: ${transportData.transitScore}/100, nearest stop: ${transportData.nearestTransitStop?.name || 'Local Stop'}).`);
+      opportunities.push(
+        `Strong multimodal connectivity (Transit Score: ${transportData.transitScore}/100, nearest stop: ${transportData.nearestTransitStop?.name || 'Local Stop'}).`
+      );
     } else if (transportData && transportData.transitScore < 40) {
-      riskFlags.push(`Transit Access Constraint: Below-average accessibility score (${transportData.transitScore}/100); car-dependent transit corridor.`);
+      riskFlags.push(
+        `Transit Access Constraint: Below-average accessibility score (${transportData.transitScore}/100); car-dependent transit corridor.`
+      );
     }
     if (zoning.startsWith('GB') || zoning.startsWith('MU')) {
-      opportunities.push('High-density mixed-use or commercial development allowances under City of Cape Town DMS.');
+      opportunities.push(
+        'High-density mixed-use or commercial development allowances under City of Cape Town DMS.'
+      );
     }
     if (ratesResult.exemptValueZar > 0) {
-      opportunities.push(`Statutory residential municipal rebate of R${ratesResult.exemptValueZar.toLocaleString()} applies.`);
+      opportunities.push(
+        `Statutory residential municipal rebate of R${ratesResult.exemptValueZar.toLocaleString()} applies.`
+      );
     }
 
     // Earth Observation derived opportunities & risks
     if (eoData) {
       if (eoData.ndvi > 0.5) {
-        opportunities.push(`High vegetative canopy vigor (NDVI: ${eoData.ndvi.toFixed(2)}) supports microclimate cooling and urban biodiversity.`);
+        opportunities.push(
+          `High vegetative canopy vigor (NDVI: ${eoData.ndvi.toFixed(2)}) supports microclimate cooling and urban biodiversity.`
+        );
       }
       if (eoData.urbanHeatResilienceIndex === 'VULNERABLE') {
-        riskFlags.push(`Urban Heat Vulnerability: Minimal vegetative canopy (NDVI: ${eoData.ndvi.toFixed(2)}) indicates heightened surface heat island exposure.`);
+        riskFlags.push(
+          `Urban Heat Vulnerability: Minimal vegetative canopy (NDVI: ${eoData.ndvi.toFixed(2)}) indicates heightened surface heat island exposure.`
+        );
       }
       if (eoData.burnScarRiskTier === 'HIGH') {
-        riskFlags.push(`Burn Scar / Vegetation Depletion: Depressed photosynthetic signal indicates potential burn scar or severe vegetative depletion.`);
+        riskFlags.push(
+          `Burn Scar / Vegetation Depletion: Depressed photosynthetic signal indicates potential burn scar or severe vegetative depletion.`
+        );
       } else if (eoData.burnScarRiskTier === 'ELEVATED') {
-        riskFlags.push(`Vegetation Fuel Load: Elevated combustible dry-season biomass adjacent to wildland interface.`);
+        riskFlags.push(
+          `Vegetation Fuel Load: Elevated combustible dry-season biomass adjacent to wildland interface.`
+        );
       }
     }
 
     if (fireData && (fireData.wuiRiskTier === 'HIGH' || fireData.wuiRiskTier === 'EXTREME')) {
-      riskFlags.push(`Wildfire Hazard: Situated in elevated ${fireData.wuiRiskTier} urban-wildland interface risk zone.`);
+      riskFlags.push(
+        `Wildfire Hazard: Situated in elevated ${fireData.wuiRiskTier} urban-wildland interface risk zone.`
+      );
     }
     if (floodIndex === 'HIGH' || floodIndex === 'ELEVATED') {
-      riskFlags.push(`Precipitation Vulnerability: Active rainfall (${weatherData?.precipitationMm ?? 0}mm) indicates storm-water drainage vigilance.`);
+      riskFlags.push(
+        `Precipitation Vulnerability: Active rainfall (${weatherData?.precipitationMm ?? 0}mm) indicates storm-water drainage vigilance.`
+      );
     }
     if (seismicData && seismicData.nearestFaultDistanceEstimateKm < 15) {
-      riskFlags.push(`Geological Context: Within ~${seismicData.nearestFaultDistanceEstimateKm}km of ${seismicData.nearestFaultZone}.`);
+      riskFlags.push(
+        `Geological Context: Within ~${seismicData.nearestFaultDistanceEstimateKm}km of ${seismicData.nearestFaultZone}.`
+      );
     }
 
     // 5. Build Provenance Trail
@@ -260,7 +299,7 @@ export class PropertySpatialContextService {
         attribution: 'City of Cape Town Open Data Portal',
         lifecycleState: 'STATIC',
         retrievedAt: nowIso,
-        confidence: 'CONFIRMED'
+        confidence: 'CONFIRMED',
       },
       {
         layer: 'Live Weather & Precipitation',
@@ -269,7 +308,7 @@ export class PropertySpatialContextService {
         attribution: 'Weather data by Open-Meteo.com (CC BY 4.0)',
         lifecycleState: weatherState,
         retrievedAt: nowIso,
-        confidence: weatherData ? 'CONFIRMED' : 'INFERRED'
+        confidence: weatherData ? 'CONFIRMED' : 'INFERRED',
       },
       {
         layer: 'Sentinel-2 Multispectral & NDVI Vegetation Health',
@@ -278,7 +317,7 @@ export class PropertySpatialContextService {
         attribution: 'Contains modified Copernicus Sentinel data (ESA) processed via STAC',
         lifecycleState: eoState,
         retrievedAt: nowIso,
-        confidence: eoData ? 'CONFIRMED' : 'INFERRED'
+        confidence: eoData ? 'CONFIRMED' : 'INFERRED',
       },
       {
         layer: 'Wildfire Hotspots & WUI Risk',
@@ -287,7 +326,7 @@ export class PropertySpatialContextService {
         attribution: 'NASA FIRMS (EOSDIS) / CSIR Western Cape Fire Watch',
         lifecycleState: fireState,
         retrievedAt: nowIso,
-        confidence: fireData ? 'CONFIRMED' : 'PROBABLE'
+        confidence: fireData ? 'CONFIRMED' : 'PROBABLE',
       },
       {
         layer: 'Regional Faults & Seismic History',
@@ -296,7 +335,7 @@ export class PropertySpatialContextService {
         attribution: 'Data courtesy of U.S. Geological Survey / Council for Geoscience',
         lifecycleState: seismicState,
         retrievedAt: nowIso,
-        confidence: seismicData ? 'CONFIRMED' : 'PROBABLE'
+        confidence: seismicData ? 'CONFIRMED' : 'PROBABLE',
       },
       {
         layer: 'Transport & Walkability Network',
@@ -305,8 +344,8 @@ export class PropertySpatialContextService {
         attribution: '© OpenStreetMap contributors (ODbL 1.0)',
         lifecycleState: transportState,
         retrievedAt: nowIso,
-        confidence: transportData ? 'CORROBORATED' : 'INFERRED'
-      }
+        confidence: transportData ? 'CORROBORATED' : 'INFERRED',
+      },
     ];
 
     // Compute holistic composite score (0-100)
@@ -327,7 +366,7 @@ export class PropertySpatialContextService {
         suburb,
         address,
         coordinates: [lon, lat],
-        assembledAt: nowIso
+        assembledAt: nowIso,
       },
       statutoryPlanning: {
         zoningCode: zoning,
@@ -335,22 +374,22 @@ export class PropertySpatialContextService {
         municipalValuationZar: valuation,
         estimatedMonthlyRatesZar: ratesResult.monthlyPropertyRatesZar,
         applicableRebateZar: ratesResult.exemptValueZar,
-        statutoryRatesBand: ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band'
+        statutoryRatesBand: ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band',
       },
       environmentalContext: {
         weather: weatherData,
         fireRisk: fireData,
         seismicRisk: seismicData,
         earthObservation: eoData,
-        floodVulnerabilityIndex: floodIndex
+        floodVulnerabilityIndex: floodIndex,
       },
       transportAccessibility: transportData,
       compositeIntelligence: {
         compositeScore: composite,
         primaryOpportunities: opportunities,
-        primaryRiskFlags: riskFlags
+        primaryRiskFlags: riskFlags,
       },
-      provenanceTrail
+      provenanceTrail,
     };
   }
 }

@@ -77,12 +77,12 @@ export const SignUpPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
-  
+
   useEffect(() => {
     const gpuTier = navigator.hardwareConcurrency || 4;
     setIsLowGPU(window.innerWidth < 768 && gpuTier < 4);
   }, []);
-  
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -125,7 +125,7 @@ export const SignUpPage = () => {
       document.getElementById('confirmPassword')?.focus();
       return;
     }
-    
+
     try {
       setError('');
       setErrorField(null);
@@ -157,81 +157,108 @@ export const SignUpPage = () => {
   return (
     <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-rose-500/30">
       <WebGLBackground className="opacity-40" />
-      <motion.div 
-         initial={{ opacity: 0, y: 20, scale: 0.98 }}
-         animate={{ opacity: 1, y: 0, scale: 1 }}
-         transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-         className="flex flex-col items-center justify-center p-4 w-full relative z-10"
+      <motion.div
+        initial={{ opacity: 0, y: 20, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+        className="flex flex-col items-center justify-center p-4 w-full relative z-10"
       >
         <div className="mb-10 text-center flex flex-col items-center">
           <div className="w-16 h-16 bg-white/5 rounded-3xl flex items-center justify-center border border-white/10 mb-6 backdrop-blur-xl rotate-3 shadow-2xl">
             <UserPlus className="h-8 w-8 text-white opacity-80" />
           </div>
-          <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">Create Credentials</h1>
-          <p className="text-surface-200 font-light tracking-wide italic">Join the secure spatial intelligence network</p>
+          <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">
+            Create Credentials
+          </h1>
+          <p className="text-surface-200 font-light tracking-wide italic">
+            Join the secure spatial intelligence network
+          </p>
         </div>
 
-        <Card 
+        <Card
           className={cn(
-            "w-full max-w-sm shrink-0 border-white/10 bg-surface-900/40 text-white shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative rounded-[2.5rem] overflow-hidden",
-            !isLowGPU && "backdrop-blur-3xl"
+            'w-full max-w-sm shrink-0 border-white/10 bg-surface-900/40 text-white shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative rounded-[2.5rem] overflow-hidden',
+            !isLowGPU && 'backdrop-blur-3xl'
           )}
         >
           <CardContent className="p-10 space-y-8">
             <form onSubmit={handleEmailSignUp} className="space-y-6">
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="email" className="text-xs font-medium text-surface-200 pl-1">Email Address</label>
-                  <Input 
+                  <label htmlFor="email" className="text-xs font-medium text-surface-200 pl-1">
+                    Email Address
+                  </label>
+                  <Input
                     id="email"
                     name="email"
-                    type="email" 
+                    type="email"
                     autoComplete="email"
-                    placeholder="name@company.com" 
+                    placeholder="name@company.com"
                     aria-label="Email Address"
                     aria-invalid={errorField === 'email' ? true : undefined}
                     aria-describedby={errorField === 'email' ? 'signup-error' : undefined}
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={email} 
-                    onChange={(e) => setEmail(e.target.value)} 
-                    required 
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="password" className="text-xs font-medium text-surface-200 pl-1">Password</label>
-                  <Input 
+                  <label htmlFor="password" className="text-xs font-medium text-surface-200 pl-1">
+                    Password
+                  </label>
+                  <Input
                     id="password"
                     name="password"
-                    type="password" 
+                    type="password"
                     autoComplete="new-password"
-                    placeholder="••••••••" 
+                    placeholder="••••••••"
                     aria-label="Password"
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={password} 
-                    onChange={(e) => setPassword(e.target.value)} 
-                    required 
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="confirmPassword" className="text-xs font-medium text-surface-200 pl-1">Confirm Password</label>
-                  <Input 
+                  <label
+                    htmlFor="confirmPassword"
+                    className="text-xs font-medium text-surface-200 pl-1"
+                  >
+                    Confirm Password
+                  </label>
+                  <Input
                     id="confirmPassword"
                     name="confirmPassword"
-                    type="password" 
+                    type="password"
                     autoComplete="new-password"
-                    placeholder="••••••••" 
+                    placeholder="••••••••"
                     aria-label="Confirm Password"
                     aria-invalid={errorField === 'confirmPassword' ? true : undefined}
                     aria-describedby={errorField === 'confirmPassword' ? 'signup-error' : undefined}
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={confirmPassword} 
-                    onChange={(e) => setConfirmPassword(e.target.value)} 
-                    required 
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
                   />
                 </div>
-                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4" />{error}</div>}
+                {error && (
+                  <div
+                    id="signup-error"
+                    role="alert"
+                    aria-live="assertive"
+                    className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"
+                  >
+                    <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                    {error}
+                  </div>
+                )}
               </div>
-              <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading}>
+              <Button
+                type="submit"
+                className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
+                disabled={isLoading || isGoogleLoading}
+              >
                 {isLoading ? 'Verifying...' : 'Complete Registration'}
               </Button>
             </form>
@@ -241,14 +268,16 @@ export const SignUpPage = () => {
                 <span className="w-full border-t border-white/5" />
               </div>
               <div className="relative flex justify-center text-[10px] uppercase tracking-[0.3em] font-bold">
-                <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">Identity Sync</span>
+                <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">
+                  Identity Sync
+                </span>
               </div>
             </div>
 
-            <Button 
-              type="button" 
-              variant="outline" 
-              className="w-full border-white/5 bg-white/5 hover:bg-white/10 text-white min-h-[56px] rounded-2xl transition-all" 
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full border-white/5 bg-white/5 hover:bg-white/10 text-white min-h-[56px] rounded-2xl transition-all"
               onClick={handleGoogleSignUp}
               disabled={isLoading || isGoogleLoading}
             >
@@ -277,7 +306,11 @@ export const SignUpPage = () => {
           </CardContent>
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
-              <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
+              <Button
+                variant="ghost"
+                className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent"
+                asChild
+              >
                 <Link to="/sign-in">Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
@@ -285,16 +318,18 @@ export const SignUpPage = () => {
                 <span>Verified Endpoints</span>
               </div>
             </div>
-            
+
             <div className="w-full">
-              <Link 
-                to="/register-tenant" 
+              <Link
+                to="/register-tenant"
                 className="flex flex-col items-center justify-center gap-2 w-full p-6 rounded-3xl border border-dashed border-white/10 text-white/60 hover:text-white hover:border-white/20 hover:bg-white/5 transition-all group"
               >
                 <div className="p-2 bg-white/5 rounded-xl group-hover:scale-110 transition-transform">
                   <Building2 className="h-5 w-5 text-primary-400" />
                 </div>
-                <span className="text-[10px] font-bold uppercase tracking-[0.2em] font-mono">Register Organization</span>
+                <span className="text-[10px] font-bold uppercase tracking-[0.2em] font-mono">
+                  Register Organization
+                </span>
               </Link>
             </div>
           </CardFooter>

@@ -91,10 +91,7 @@ function scanObjectForCoordinates(obj: unknown): string | null {
     }
   } else {
     const record = obj as Record<string, unknown>;
-    if (
-      ('lng' in record || 'longitude' in record) &&
-      ('lat' in record || 'latitude' in record)
-    ) {
+    if (('lng' in record || 'longitude' in record) && ('lat' in record || 'latitude' in record)) {
       const lng = Number(record.lng ?? record.longitude);
       const lat = Number(record.lat ?? record.latitude);
       const err = validateCoordinates(lng, lat);
@@ -166,7 +163,10 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
     seenStepIds.set(step.stepId, i);
 
     if (!step.toolName || !ALLOWED_TOOL_NAMES.has(step.toolName)) {
-      return { valid: false, error: `Step '${step.stepId}' references unregistered tool: '${step.toolName}'` };
+      return {
+        valid: false,
+        error: `Step '${step.stepId}' references unregistered tool: '${step.toolName}'`,
+      };
     }
 
     if (!step.input || typeof step.input !== 'object') {
@@ -175,7 +175,10 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
 
     const coordError = scanObjectForCoordinates(step.input);
     if (coordError) {
-      return { valid: false, error: `Step '${step.stepId}' failed coordinate validation: ${coordError}` };
+      return {
+        valid: false,
+        error: `Step '${step.stepId}' failed coordinate validation: ${coordError}`,
+      };
     }
 
     const refs = extractStepReferences(step.input);

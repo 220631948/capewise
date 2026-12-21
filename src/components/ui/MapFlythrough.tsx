@@ -54,20 +54,20 @@ interface MapFlythroughProps {
 // Controller component to adjust camera based on scroll
 const CameraController = ({ scrollYProgress }: { scrollYProgress: MotionValue<number> }) => {
   const { current: map } = useMap();
-  
+
   useEffect(() => {
     if (!map) return;
-    
+
     return scrollYProgress.onChange((v) => {
-      // Create a smooth flythrough effect 
+      // Create a smooth flythrough effect
       // Cape Town coordinates roughly
       const centerLng = 18.4232;
       const centerLat = -33.9249;
-      
-      const zoom = 12 + (v * 2.5); // Zoom in as we scroll
-      const pitch = 45 + (v * 20); // Tilt more
+
+      const zoom = 12 + v * 2.5; // Zoom in as we scroll
+      const pitch = 45 + v * 20; // Tilt more
       const bearing = v * 60; // Rotate
-      
+
       map.jumpTo({
         center: [centerLng, centerLat],
         zoom,
@@ -76,7 +76,7 @@ const CameraController = ({ scrollYProgress }: { scrollYProgress: MotionValue<nu
       });
     });
   }, [map, scrollYProgress]);
-  
+
   return null;
 };
 
@@ -85,35 +85,44 @@ export const MapFlythrough = ({ className, scrollYProgress }: MapFlythroughProps
   const activeScroll = scrollYProgress || proxyScroll;
 
   return (
-    <div className={cn("relative w-full h-[600px] overflow-hidden rounded-xl bg-surface-900 border border-surface-800", className)}>
+    <div
+      className={cn(
+        'relative w-full h-[600px] overflow-hidden rounded-xl bg-surface-900 border border-surface-800',
+        className
+      )}
+    >
       <Map
         initialViewState={{
           longitude: 18.4232,
           latitude: -33.9249,
           zoom: 12,
           pitch: 45,
-          bearing: 0
+          bearing: 0,
         }}
         interactive={false}
         mapStyle={{
           version: 8,
           sources: {},
-          layers: [{
-            id: 'background',
-            type: 'background',
-            paint: { 'background-color': '#000000' }
-          }]
+          layers: [
+            {
+              id: 'background',
+              type: 'background',
+              paint: { 'background-color': '#000000' },
+            },
+          ],
         }}
         style={{ width: '100%', height: '100%' }}
       >
-        <Source 
-          id="esri-world-imagery" 
-          type="raster" 
-          tiles={['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}']} 
-          tileSize={256} 
+        <Source
+          id="esri-world-imagery"
+          type="raster"
+          tiles={[
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          ]}
+          tileSize={256}
           maxzoom={19}
         >
-          <Layer id="esri-world-imagery-layer" type="raster" paint={{ "raster-opacity": 0.8 }} />
+          <Layer id="esri-world-imagery-layer" type="raster" paint={{ 'raster-opacity': 0.8 }} />
         </Source>
         <CameraController scrollYProgress={activeScroll} />
       </Map>

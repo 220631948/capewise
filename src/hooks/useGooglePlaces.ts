@@ -62,29 +62,33 @@ export const useGooglePlaces = () => {
     setIsSearching(true);
     try {
       const response = await fetch('/api/maps/places', {
-         method: 'POST',
-         headers: { 'Content-Type': 'application/json' },
-         body: JSON.stringify({ 
-             textQuery: query,
-             // Optional: bias towards Cape Town coords
-             locationBias: {
-                 circle: {
-                     center: { latitude: -33.9249, longitude: 18.4241 },
-                     radius: 50000.0
-                 }
-             }
-         })
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          textQuery: query,
+          // Optional: bias towards Cape Town coords
+          locationBias: {
+            circle: {
+              center: { latitude: -33.9249, longitude: 18.4241 },
+              radius: 50000.0,
+            },
+          },
+        }),
       });
       const data = await response.json();
 
       if (data.places) {
-        setResults(data.places.map((p: any) => ({
-          id: p.id || p.name,
-          displayName: p.displayName?.text || '',
-          formattedAddress: p.formattedAddress || '',
-          location: p.location ? { lat: p.location.latitude, lng: p.location.longitude } : { lat: 0, lng: 0 },
-          types: p.primaryType ? [p.primaryType] : []
-        })));
+        setResults(
+          data.places.map((p: any) => ({
+            id: p.id || p.name,
+            displayName: p.displayName?.text || '',
+            formattedAddress: p.formattedAddress || '',
+            location: p.location
+              ? { lat: p.location.latitude, lng: p.location.longitude }
+              : { lat: 0, lng: 0 },
+            types: p.primaryType ? [p.primaryType] : [],
+          }))
+        );
       } else {
         setResults([]);
       }
@@ -110,21 +114,21 @@ export const useGooglePlaces = () => {
 
   const autocompletePlaces = useCallback(async (query: string, sessionToken?: string) => {
     if (!query || query.length < 3) return [];
-    
+
     try {
       const response = await fetch('/api/maps/autocomplete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           input: query,
           sessionToken,
           locationBias: {
             circle: {
               center: { latitude: -33.9249, longitude: 18.4241 },
-              radius: 50000.0
-            }
-          }
-        })
+              radius: 50000.0,
+            },
+          },
+        }),
       });
       const data = await response.json();
       return data.suggestions || [];

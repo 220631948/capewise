@@ -166,7 +166,10 @@ describe('suburbRoutes mount and HTTP contract', () => {
     }) as typeof fetch;
 
     const app = buildTestApp();
-    const res = await requestJson(app, '/api/suburbs?search=sea&sort=medianValueZar&dir=desc&page=1&pageSize=10');
+    const res = await requestJson(
+      app,
+      '/api/suburbs?search=sea&sort=medianValueZar&dir=desc&page=1&pageSize=10'
+    );
 
     assert.equal(res.status, 200);
     assert.match(res.contentType ?? '', /application\/json/);
@@ -237,7 +240,9 @@ describe('suburbRoutes mount and HTTP contract', () => {
       assert.equal(choroplethRes.status, 200);
       assert.equal(choroplethRes.body.type, 'FeatureCollection');
       assert.equal(choroplethRes.body.metric, 'zarPerSqm');
-      assert.ok(Array.isArray(choroplethRes.body.features) && choroplethRes.body.features.length > 0);
+      assert.ok(
+        Array.isArray(choroplethRes.body.features) && choroplethRes.body.features.length > 0
+      );
       assert.equal(typeof choroplethRes.body.matched, 'number');
       assert.equal(typeof choroplethRes.body.unmatched, 'number');
     } else {

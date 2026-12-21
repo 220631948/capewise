@@ -86,7 +86,7 @@ export const RBACGuard: React.FC<RBACGuardProps> = ({
   // Check permissions prop (handling both string and string[])
   if (permission) {
     const permissions = Array.isArray(permission) ? permission : [permission];
-    const satisfiesAll = permissions.every(p => hasPermission(p));
+    const satisfiesAll = permissions.every((p) => hasPermission(p));
     if (!satisfiesAll) {
       return <>{fallback}</>;
     }

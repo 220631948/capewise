@@ -66,12 +66,10 @@ export const FloodRiskSource: MapSourceContract = {
   license: 'CC-BY-4.0',
   attribution: 'City of Cape Town / WCG',
   coverage: 'Western Cape',
-  userMessages: [
-    { type: 'info', text: 'Indicative mapping of flood hazard/precautionary zones.' }
-  ],
+  userMessages: [{ type: 'info', text: 'Indicative mapping of flood hazard/precautionary zones.' }],
   mapLibreSource: {
     type: 'geojson',
-    data: { type: 'FeatureCollection', features: [] } // Real implementation would connect to WFS/FeatureServer
+    data: { type: 'FeatureCollection', features: [] }, // Real implementation would connect to WFS/FeatureServer
   },
   mapLibreLayers: [
     {
@@ -80,8 +78,8 @@ export const FloodRiskSource: MapSourceContract = {
       source: 'flood-risk',
       paint: {
         'fill-color': '#0ea5e9',
-        'fill-opacity': 0.3
-      }
+        'fill-opacity': 0.3,
+      },
     },
     {
       id: 'flood-risk-line',
@@ -90,10 +88,10 @@ export const FloodRiskSource: MapSourceContract = {
       paint: {
         'line-color': '#0369a1',
         'line-width': 1,
-        'line-dasharray': [2, 2]
-      }
-    }
-  ]
+        'line-dasharray': [2, 2],
+      },
+    },
+  ],
 };
 
 export const ComplianceRiskSource: MapSourceContract = {
@@ -107,12 +105,10 @@ export const ComplianceRiskSource: MapSourceContract = {
   license: 'CC-BY-4.0',
   attribution: 'City of Cape Town',
   coverage: 'Western Cape',
-  userMessages: [
-    { type: 'info', text: 'Precautionary and non-compliance risk indicators.' }
-  ],
+  userMessages: [{ type: 'info', text: 'Precautionary and non-compliance risk indicators.' }],
   mapLibreSource: {
     type: 'geojson',
-    data: { type: 'FeatureCollection', features: [] }
+    data: { type: 'FeatureCollection', features: [] },
   },
   mapLibreLayers: [
     {
@@ -121,8 +117,8 @@ export const ComplianceRiskSource: MapSourceContract = {
       source: 'compliance-risk',
       paint: {
         'fill-color': '#f43f5e',
-        'fill-opacity': 0.2
-      }
-    }
-  ]
+        'fill-opacity': 0.2,
+      },
+    },
+  ],
 };

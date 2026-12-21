@@ -17,12 +17,15 @@
  * ============================================================
  */
 
-import { stacSentinelProvider, type StacSceneSummary } from '@/services/geospatialProviders/StacSentinelProvider';
+import {
+  stacSentinelProvider,
+  type StacSceneSummary,
+} from '@/services/geospatialProviders/StacSentinelProvider';
 import type {
   Bbox,
   EarthObservationProvenance,
   NdviQueryInput,
-  NormalizedStacScene
+  NormalizedStacScene,
 } from '@/types/earthObservation';
 
 const CANONICAL_NDVI = '(B08-B04)/(B08+B04)' as const;
@@ -36,7 +39,7 @@ const MAX_RESULTS = 20;
  */
 const NDVI_ASSET_HOST_ALLOWLIST: ReadonlySet<string> = new Set([
   'sentinel-cogs.s3.us-west-2.amazonaws.com',
-  'ai4edataeuwest.blob.core.windows.net'
+  'ai4edataeuwest.blob.core.windows.net',
 ]);
 
 export function validateNdviAssetUrl(raw: string): string {
@@ -79,7 +82,7 @@ function parseBbox(value: unknown): Bbox {
   }
 
   const bbox = raw.map(Number);
-  if (bbox.some(coordinate => !Number.isFinite(coordinate))) {
+  if (bbox.some((coordinate) => !Number.isFinite(coordinate))) {
     throw new NdviQueryValidationError('bbox coordinates must be finite numbers');
   }
 
@@ -96,11 +99,14 @@ function parseBbox(value: unknown): Bbox {
 function parseDate(value: unknown): string {
   const date = String(value ?? '');
   const parts = date.split('/');
-  if ((parts.length !== 1 && parts.length !== 2) || parts.some(part => !/^\d{4}-\d{2}-\d{2}$/.test(part))) {
+  if (
+    (parts.length !== 1 && parts.length !== 2) ||
+    parts.some((part) => !/^\d{4}-\d{2}-\d{2}$/.test(part))
+  ) {
     throw new NdviQueryValidationError('date must be an ISO date or ISO date range');
   }
-  const parsed = parts.map(part => new Date(`${part}T00:00:00.000Z`));
-  if (parsed.some(item => Number.isNaN(item.getTime()))) {
+  const parsed = parts.map((part) => new Date(`${part}T00:00:00.000Z`));
+  if (parsed.some((item) => Number.isNaN(item.getTime()))) {
     throw new NdviQueryValidationError('date contains an invalid calendar date');
   }
   if (parsed.length === 2 && parsed[0].getTime() > parsed[1].getTime()) {
@@ -124,7 +130,7 @@ export function validateNdviQuery(input: Record<string, unknown>): NdviQueryInpu
     bbox: parseBbox(input.bbox),
     date: parseDate(input.date),
     maxCloudCover,
-    expression: CANONICAL_NDVI
+    expression: CANONICAL_NDVI,
   };
 }
 
@@ -149,11 +155,16 @@ export function validateNdviTileQuery(input: Record<string, unknown>): void {
 }
 
 function dateRange(query: NdviQueryInput): { start: number; end: number } {
-  const [start, end = start] = query.date.split('/').map(value => Date.parse(`${value}T23:59:59.999Z`));
+  const [start, end = start] = query.date
+    .split('/')
+    .map((value) => Date.parse(`${value}T23:59:59.999Z`));
   return { start, end };
 }
 
-export function normalizeStacScene(scene: StacSceneSummary, retrievedAt = new Date().toISOString()): NormalizedStacScene {
+export function normalizeStacScene(
+  scene: StacSceneSummary,
+  retrievedAt = new Date().toISOString()
+): NormalizedStacScene {
   const red = scene.assets.redUrl;
   const nir = scene.assets.nirUrl;
   const provenance: EarthObservationProvenance = {
@@ -164,7 +175,7 @@ export function normalizeStacScene(scene: StacSceneSummary, retrievedAt = new Da
     retrievedAt,
     sceneId: scene.id,
     acquisitionDate: scene.datetime,
-    assetUrls: { red, nir }
+    assetUrls: { red, nir },
   };
 
   return {
@@ -172,7 +183,7 @@ export function normalizeStacScene(scene: StacSceneSummary, retrievedAt = new Da
     acquisitionDate: scene.datetime,
     cloudCoverPercent: scene.cloudCoverPercent,
     assets: { red, nir, visual: scene.assets.visualUrl },
-    provenance
+    provenance,
   };
 }
 
@@ -186,7 +197,8 @@ export class NdviStacService {
   private readonly timeoutMs: number;
 
   public constructor(options: Partial<NdviSceneSearch> = {}) {
-    this.search = options.search ?? ((bbox, _signal) => stacSentinelProvider.fetchStacScenes(bbox, 90));
+    this.search =
+      options.search ?? ((bbox, _signal) => stacSentinelProvider.fetchStacScenes(bbox, 90));
     this.timeoutMs = Math.min(Math.max(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1), MAX_TIMEOUT_MS);
   }
 
@@ -201,17 +213,17 @@ export class NdviStacService {
             controller.abort();
             reject(new Error(`STAC search timed out after ${this.timeoutMs}ms`));
           }, this.timeoutMs);
-        })
+        }),
       ]);
       const { start, end } = dateRange(query);
       return scenes
-        .filter(scene => scene.cloudCoverPercent <= query.maxCloudCover)
-        .filter(scene => {
+        .filter((scene) => scene.cloudCoverPercent <= query.maxCloudCover)
+        .filter((scene) => {
           const time = Date.parse(scene.datetime);
           return Number.isFinite(time) && time >= start && time <= end;
         })
         .slice(0, MAX_RESULTS)
-        .map(scene => normalizeStacScene(scene));
+        .map((scene) => normalizeStacScene(scene));
     } catch (error) {
       if (controller.signal.aborted) {
         throw new Error(`STAC search timed out after ${this.timeoutMs}ms`, { cause: error });

@@ -57,12 +57,7 @@ import type { DossierProfile } from '@/components/commercial/DossierTierComparis
 
 /** Canonical 5-category information architecture for RightDetailDrawer */
 export type CanonicalDrawerTab =
-  | 'overview'
-  | 'planning'
-  | 'valuation'
-  | 'environment'
-  | 'deals'
-  | 'zoning';
+  'overview' | 'planning' | 'valuation' | 'environment' | 'deals' | 'zoning';
 
 /** Legacy 14 flat tab identifiers maintained for backward compatibility */
 export type LegacyDrawerTab =
@@ -157,7 +152,12 @@ export interface DrawerTabContext {
   setIsEditingNote: (editing: boolean) => void;
   editingNote: Annotation | null;
   setEditingNote: (note: Annotation | null) => void;
-  handleSaveNote: (data: { title: string; body: string; projectId: string | null; sourceRefs: string[] }) => Promise<void>;
+  handleSaveNote: (data: {
+    title: string;
+    body: string;
+    projectId: string | null;
+    sourceRefs: string[];
+  }) => Promise<void>;
   startEditNote: (note: Annotation) => void;
   deleteAnnotation: (id: string) => Promise<void>;
   getProjectName: (projectId?: string) => string | null | undefined;

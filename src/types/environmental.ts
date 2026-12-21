@@ -121,7 +121,7 @@ export interface OpenAqStationReading {
   stationName: string;
   distanceKm: number;
   coordinates: Wgs84Coord;
-  measuredAt: string;           // ISO 8601 timestamp
+  measuredAt: string; // ISO 8601 timestamp
   parameters: {
     pm25?: number;
     pm10?: number;
@@ -129,10 +129,10 @@ export interface OpenAqStationReading {
     o3?: number;
     so2?: number;
     co?: number;
-    bc?: number;                // black carbon
+    bc?: number; // black carbon
   };
   unit: 'µg/m³';
-  attribution: string;          // 'OpenAQ measured station'
+  attribution: string; // 'OpenAQ measured station'
   role: 'measured';
 }
 
@@ -142,8 +142,8 @@ export interface OpenAqStationReading {
 export interface AirQualityResult {
   status: 'available' | 'partial' | 'unavailable';
   center: Wgs84Coord;
-  current: OpenMeteoAirObservation | null;          // modelled (CAMS)
-  measured: OpenAqStationReading | null;             // measured, when nearby
+  current: OpenMeteoAirObservation | null; // modelled (CAMS)
+  measured: OpenAqStationReading | null; // measured, when nearby
   historicalStations: CoctPm10Station[];
   evidenceBadge: TierBadge;
   retrievedAt: string;
@@ -153,9 +153,9 @@ export interface AirQualityResult {
  * Solar coverage boundary for pilot bake (PMTiles extent + validity).
  */
 export interface SolarCoverageBoundary {
-  extentPolygon: GeoJSON.Polygon;     // GeoJSON polygon of baked coverage
-  bakedAt: string;                    // ISO 8601 timestamp
-  validUntil: string;                 // ISO 8601 (bakedAt + 30 days; Service Specific Terms §20.2 requires deletion after 30 consecutive calendar days)
+  extentPolygon: GeoJSON.Polygon; // GeoJSON polygon of baked coverage
+  bakedAt: string; // ISO 8601 timestamp
+  validUntil: string; // ISO 8601 (bakedAt + 30 days; Service Specific Terms §20.2 requires deletion after 30 consecutive calendar days)
   tileScheme: 'PMTiles' | 'XYZ';
   sourceProvider: 'google-solar-dataLayers';
   attribution: string;
@@ -166,12 +166,12 @@ export interface SolarCoverageBoundary {
  * Used by Firestore cache invalidation and quota tracking.
  */
 export const EVIDENCE_CLASS_TTL_MS = {
-  solar: 30 * 24 * 60 * 60 * 1000,           // 30 days (§20.2 bound)
-  zoning: 30 * 24 * 60 * 60 * 1000,          // 30 days (quarterly cadence)
-  osm: 24 * 60 * 60 * 1000,                  // 24 hours (daily drift)
-  environmental: 30 * 60 * 1000,             // 30 minutes (AQ minute-scale, solar static)
-  valuation: 365 * 24 * 60 * 60 * 1000,      // fiscal year (CoCT annual)
-  demographics: 365 * 24 * 60 * 60 * 1000,   // census year (immutable)
+  solar: 30 * 24 * 60 * 60 * 1000, // 30 days (§20.2 bound)
+  zoning: 30 * 24 * 60 * 60 * 1000, // 30 days (quarterly cadence)
+  osm: 24 * 60 * 60 * 1000, // 24 hours (daily drift)
+  environmental: 30 * 60 * 1000, // 30 minutes (AQ minute-scale, solar static)
+  valuation: 365 * 24 * 60 * 60 * 1000, // fiscal year (CoCT annual)
+  demographics: 365 * 24 * 60 * 60 * 1000, // census year (immutable)
 } as const;
 
 /**
@@ -179,12 +179,12 @@ export const EVIDENCE_CLASS_TTL_MS = {
  */
 export interface TenantQuotaDoc {
   tenantId: string;
-  date: string;                      // 'YYYY-MM-DD'
-  geminiCalls: number;               // increments only on successful Gemini call
-  googleSolarCalls: number;          // buildingInsights + dataLayers
+  date: string; // 'YYYY-MM-DD'
+  geminiCalls: number; // increments only on successful Gemini call
+  googleSolarCalls: number; // buildingInsights + dataLayers
   openAqCalls: number;
   openMeteoCalls: number;
-  updatedAt: string;                 // ISO 8601
+  updatedAt: string; // ISO 8601
 }
 
 export const isNullIsland = (c: Wgs84Coord): boolean =>

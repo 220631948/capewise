@@ -76,11 +76,12 @@ export interface PropertyLeadsRouteDependencies {
 
 /** GET /api/db/property-leads/:propertyId — list, scoped to the caller. */
 export function createListPropertyLeadsHandler(
-  deps: PropertyLeadsRouteDependencies,
+  deps: PropertyLeadsRouteDependencies
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db)
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { propertyId } = req.params;
 
@@ -88,7 +89,10 @@ export function createListPropertyLeadsHandler(
       // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
       // RequesterScope (Phase C): super_admin sees all, others only own rows.
       const { decodedToken, identity } = (req as AuthedRequest).auth;
-      const leads = await deps.getPropertyLeads(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
+      const leads = await deps.getPropertyLeads(String(propertyId), db, {
+        uid: decodedToken.uid,
+        isSuperAdmin: identity.isSuperAdmin,
+      });
       res.json(leads);
     } catch (err: any) {
       console.error('[API] Loading leads failed:', err);
@@ -99,11 +103,12 @@ export function createListPropertyLeadsHandler(
 
 /** POST /api/db/property-leads/:propertyId — create a lead for property intake. */
 export function createSavePropertyLeadHandler(
-  deps: PropertyLeadsRouteDependencies,
+  deps: PropertyLeadsRouteDependencies
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db)
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const propertyId = String(req.params.propertyId);
     // No `?? {}` here on purpose: the original inline handler destructured req.body
     // outside the try, so a bodyless POST threw before the try block.
@@ -114,15 +119,19 @@ export function createSavePropertyLeadHandler(
       const uid = (req as AuthedRequest).auth.decodedToken.uid;
       const email = (req as AuthedRequest).auth.decodedToken.email || '';
 
-      const savedLead = await deps.savePropertyLead(propertyId, {
-        userUid: uid,
-        userEmail: email,
-        clientName: clientName || '',
-        clientContact: clientContact || '',
-        interestLevel: interestLevel || 'cold',
-        notes: notes || '',
-        budgetZar: budgetZar ? Number(budgetZar) : undefined
-      }, db);
+      const savedLead = await deps.savePropertyLead(
+        propertyId,
+        {
+          userUid: uid,
+          userEmail: email,
+          clientName: clientName || '',
+          clientContact: clientContact || '',
+          interestLevel: interestLevel || 'cold',
+          notes: notes || '',
+          budgetZar: budgetZar ? Number(budgetZar) : undefined,
+        },
+        db
+      );
 
       res.json({ success: true, lead: savedLead });
     } catch (err: any) {

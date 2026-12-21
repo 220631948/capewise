@@ -57,7 +57,7 @@ interface ImpersonationContextType {
 
 const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
 
-export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ children }) => {
+export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isImpersonating, setIsImpersonating] = useState<boolean>(false);
   const [impersonatingAdminUid, setImpersonatingAdminUid] = useState<string | null>(null);
   const [impersonatorRole, setImpersonatorRole] = useState<string | null>(null);
@@ -94,7 +94,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
             setIsReadOnly(false);
           }
         } catch (e) {
-          console.error("Error reading token claims:", e);
+          console.error('Error reading token claims:', e);
         }
       } else {
         setIsImpersonating(false);
@@ -124,10 +124,13 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
 
     const interval = setInterval(() => {
       if (Date.now() - lastActivity > INACTIVITY_TIMEOUT_MS) {
-        console.warn('[ImpersonationContext] Active impersonation session timed out due to 30m inactivity.');
+        console.warn(
+          '[ImpersonationContext] Active impersonation session timed out due to 30m inactivity.'
+        );
         setToast({
-          message: 'Impersonation session timed out after 30 minutes of inactivity for security compliance.',
-          type: 'error'
+          message:
+            'Impersonation session timed out after 30 minutes of inactivity for security compliance.',
+          type: 'error',
         });
         stopImpersonation().catch((err) => {
           console.error('[ImpersonationContext] Error during auto-timeout stopImpersonation:', err);
@@ -146,11 +149,13 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
 
   const fetchSecureJson = async (url: string, options: RequestInit) => {
     const res = await fetch(url, options);
-    const contentType = res.headers.get("content-type") || "";
+    const contentType = res.headers.get('content-type') || '';
     const status = res.status;
 
-    if (contentType.includes("text/html") || contentType.includes("html")) {
-      throw new Error(`Authentication server returned HTML error response [HTTP ${status}]. Please check endpoint configuration and permissions.`);
+    if (contentType.includes('text/html') || contentType.includes('html')) {
+      throw new Error(
+        `Authentication server returned HTML error response [HTTP ${status}]. Please check endpoint configuration and permissions.`
+      );
     }
 
     let textBody: string;
@@ -160,15 +165,20 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
       throw new Error(`Failed to read response body [HTTP ${status}].`, { cause: readErr });
     }
 
-    if (textBody.trim().startsWith("<!DOCTYPE html>") || textBody.trim().startsWith("<html")) {
-      throw new Error(`Authentication endpoint returned unexpected HTML document [HTTP ${status}]. Please verify proxy bindings and access paths.`);
+    if (textBody.trim().startsWith('<!DOCTYPE html>') || textBody.trim().startsWith('<html')) {
+      throw new Error(
+        `Authentication endpoint returned unexpected HTML document [HTTP ${status}]. Please verify proxy bindings and access paths.`
+      );
     }
 
     let data;
     try {
       data = textBody ? JSON.parse(textBody) : {};
     } catch (parseErr) {
-      throw new Error(`Failed to parse response payload as valid JSON [HTTP ${status}]. Raw: ${textBody.substring(0, 100)}`, { cause: parseErr });
+      throw new Error(
+        `Failed to parse response payload as valid JSON [HTTP ${status}]. Raw: ${textBody.substring(0, 100)}`,
+        { cause: parseErr }
+      );
     }
 
     if (!res.ok) {
@@ -181,9 +191,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   const impersonateUser = async (targetUid: string) => {
     setError(null);
     try {
-      if (!auth.currentUser) throw new Error("Must be logged in to impersonate");
+      if (!auth.currentUser) throw new Error('Must be logged in to impersonate');
       const idToken = await auth.currentUser.getIdToken();
-      
+
       const adminUid = auth.currentUser.uid;
 
       // Pre-flight server-side check using Firebase Admin SDK
@@ -191,14 +201,16 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${idToken}`
+          Accept: 'application/json',
+          Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ targetUid })
+        body: JSON.stringify({ targetUid }),
       });
 
       if (!checkData || !checkData.exists) {
-        throw new Error(`The target user account '${targetUid}' does not exist in the system. Impersonation aborted.`);
+        throw new Error(
+          `The target user account '${targetUid}' does not exist in the system. Impersonation aborted.`
+        );
       }
 
       const resolvedUid = checkData.uid || targetUid;
@@ -207,12 +219,12 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${idToken}`
+          Accept: 'application/json',
+          Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ targetUid: resolvedUid })
+        body: JSON.stringify({ targetUid: resolvedUid }),
       });
-      
+
       await signInWithCustomToken(auth, data.customToken);
 
       // Audit Log for impersonation start
@@ -221,19 +233,18 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
           action: 'impersonation_start',
           targetId: targetUid,
           targetTenant: 'system',
-          metadata: { adminUid }
+          metadata: { adminUid },
         });
       } catch (logErr) {
-        console.error("Failed to log impersonation_start", logErr);
+        console.error('Failed to log impersonation_start', logErr);
       }
-
     } catch (err: any) {
-      console.error("[IMPERSONATION CALLBACK ERROR]", err);
+      console.error('[IMPERSONATION CALLBACK ERROR]', err);
       setImpersonatingAdminUid(null);
       setImpersonatorRole(null);
       setIsImpersonating(false);
-      
-      const errorMsg = err.message || "An unexpected impersonation error occurred.";
+
+      const errorMsg = err.message || 'An unexpected impersonation error occurred.';
       setError(errorMsg);
       setToast({ message: errorMsg, type: 'error' });
       throw err;
@@ -243,9 +254,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   const stopImpersonation = async () => {
     setError(null);
     try {
-      if (!auth.currentUser) throw new Error("Not logged in");
+      if (!auth.currentUser) throw new Error('Not logged in');
       const idToken = await auth.currentUser.getIdToken();
-      
+
       const impersonatedUid = auth.currentUser.uid;
       const adminUid = impersonatingAdminUid;
 
@@ -253,11 +264,11 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        }
+          Accept: 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
       });
-      
+
       await signInWithCustomToken(auth, data.customToken);
 
       // Audit Log for impersonation end
@@ -267,40 +278,41 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
             action: 'impersonation_end',
             targetId: impersonatedUid,
             targetTenant: 'system',
-            metadata: { adminUid }
+            metadata: { adminUid },
           });
         } catch (logErr) {
-          console.error("Failed to log impersonation_end", logErr);
+          console.error('Failed to log impersonation_end', logErr);
         }
       }
-
     } catch (err: any) {
       console.error(err);
       setError(err.message);
-      setToast({ message: err.message || "Failed to stop impersonation", type: 'error' });
+      setToast({ message: err.message || 'Failed to stop impersonation', type: 'error' });
       throw err;
     }
   };
 
   return (
-    <ImpersonationContext.Provider value={{
-      isImpersonating,
-      impersonatingAdminUid,
-      impersonatorRole,
-      isReadOnly,
-      impersonateUser,
-      stopImpersonation,
-      error
-    }}>
+    <ImpersonationContext.Provider
+      value={{
+        isImpersonating,
+        impersonatingAdminUid,
+        impersonatorRole,
+        isReadOnly,
+        impersonateUser,
+        stopImpersonation,
+        error,
+      }}
+    >
       {children}
       {toast && (
-        <div 
+        <div
           id="impersonation-toast"
           className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3.5 bg-red-950/95 border border-red-500/30 text-red-100 text-sm font-semibold rounded-lg shadow-2xl animate-bounce max-w-sm"
         >
           <AlertTriangle className="h-5 w-5 text-red-500 shrink-0" />
           <span className="flex-1">{toast.message}</span>
-          <button 
+          <button
             onClick={() => setToast(null)}
             className="text-red-400 hover:text-red-200 transition-colors cursor-pointer text-lg font-bold p-1 leading-none"
           >

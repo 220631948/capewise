@@ -100,7 +100,8 @@ export const useStorage = () => {
           // Fall through to report the primary (Azure) error below.
         }
       }
-      const message = primaryError instanceof Error ? primaryError.message : 'Failed to upload image.';
+      const message =
+        primaryError instanceof Error ? primaryError.message : 'Failed to upload image.';
       console.error('Upload failed:', primaryError);
       setUploadError(message);
       return null;

@@ -120,7 +120,12 @@ function pageAudit(opts) {
   };
   const blend = (fg, bg) => {
     const p = fg.a;
-    return { r: fg.r * p + bg.r * (1 - p), g: fg.g * p + bg.g * (1 - p), b: fg.b * p + bg.b * (1 - p), a: 1 };
+    return {
+      r: fg.r * p + bg.r * (1 - p),
+      g: fg.g * p + bg.g * (1 - p),
+      b: fg.b * p + bg.b * (1 - p),
+      a: 1,
+    };
   };
   const lum = (c) => {
     const f = (v) => {
@@ -139,7 +144,8 @@ function pageAudit(opts) {
     while (node && node.nodeType === 1) {
       const c = parse(getComputedStyle(node).backgroundColor);
       if (c && c.a > 0) {
-        if (c.a < 1 && node.parentElement) return blend(c, resolveBg(node.parentElement) || { r: 255, g: 255, b: 255, a: 1 });
+        if (c.a < 1 && node.parentElement)
+          return blend(c, resolveBg(node.parentElement) || { r: 255, g: 255, b: 255, a: 1 });
         return c;
       }
       node = node.parentElement;
@@ -155,7 +161,9 @@ function pageAudit(opts) {
   const label = (el) =>
     el.tagName.toLowerCase() +
     (el.id ? `#${el.id}` : '') +
-    (typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}` : '');
+    (typeof el.className === 'string' && el.className.trim()
+      ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}`
+      : '');
 
   const contrast = [];
   const gradient = [];
@@ -173,7 +181,8 @@ function pageAudit(opts) {
     // a colour, so the ratio computed here would be 1:1 nonsense. Counted
     // separately as UNMEASURABLE — never as a pass, never as a failure.
     const fill = parse(s.webkitTextFillColor || s.color);
-    const clipped = (s.backgroundClip === 'text' || s.webkitBackgroundClip === 'text') && (!fill || fill.a === 0);
+    const clipped =
+      (s.backgroundClip === 'text' || s.webkitBackgroundClip === 'text') && (!fill || fill.a === 0);
     if (clipped) {
       gradient.push({ sel: label(el), text: el.textContent.trim().slice(0, 40) });
       continue;
@@ -185,7 +194,13 @@ function pageAudit(opts) {
     const need = isLarge ? thresholdLarge : thresholdNormal;
     const got = ratio(blend(fg, bg), bg);
     if (got < need) {
-      contrast.push({ sel: label(el), text: el.textContent.trim().slice(0, 40), got: +got.toFixed(2), need, px: +size.toFixed(1) });
+      contrast.push({
+        sel: label(el),
+        text: el.textContent.trim().slice(0, 40),
+        got: +got.toFixed(2),
+        need,
+        px: +size.toFixed(1),
+      });
     }
   }
 
@@ -194,7 +209,10 @@ function pageAudit(opts) {
   for (const el of document.querySelectorAll('body *')) {
     const s = getComputedStyle(el);
     const pos = s.position;
-    const painted = s.backgroundColor !== 'rgba(0, 0, 0, 0)' || s.backgroundImage !== 'none' || s.boxShadow !== 'none';
+    const painted =
+      s.backgroundColor !== 'rgba(0, 0, 0, 0)' ||
+      s.backgroundImage !== 'none' ||
+      s.boxShadow !== 'none';
     const interactive = ['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName);
     // A decorative layer is not "chrome hiding content": it cannot be clicked,
     // contributes almost no ink, and is hidden from assistive tech. Excluding it
@@ -207,7 +225,16 @@ function pageAudit(opts) {
     if (decorative) continue;
     if ((pos === 'fixed' || pos === 'sticky') && (painted || interactive) && vis(el)) {
       const r = el.getBoundingClientRect();
-      boxes.push({ el, sel: label(el), x: r.x, y: r.y, w: r.width, h: r.height, area: r.width * r.height, pos });
+      boxes.push({
+        el,
+        sel: label(el),
+        x: r.x,
+        y: r.y,
+        w: r.width,
+        h: r.height,
+        area: r.width * r.height,
+        pos,
+      });
     }
   }
   const main = document.querySelector('main') || document.body.firstElementChild;
@@ -223,7 +250,12 @@ function pageAudit(opts) {
         const inter = ox * oy;
         if (inter <= 0) continue;
         if (inter / (r.width * r.height) > 0.35) {
-          overlap.push({ under: el.tagName.toLowerCase() + (el.textContent || '').trim().slice(0, 24), over: b.sel, pos: b.pos, pct: Math.round((inter / (r.width * r.height)) * 100) });
+          overlap.push({
+            under: el.tagName.toLowerCase() + (el.textContent || '').trim().slice(0, 24),
+            over: b.sel,
+            pos: b.pos,
+            pct: Math.round((inter / (r.width * r.height)) * 100),
+          });
           break;
         }
       }
@@ -247,14 +279,18 @@ function pageAudit(opts) {
 }
 
 async function auditPage(browser, route, viewport) {
-  const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+  const ctx = await browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+  });
   const page = await ctx.newPage();
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 160)));
   page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 160)));
 
   const url = BASE_URL + route.path;
-  const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => null);
+  const res = await page
+    .goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 })
+    .catch(() => null);
   if (!res) {
     record('FAIL', `${route.label}@${viewport.name}`, `navigation failed — ${url} unreachable`);
     checks += 1;
@@ -271,8 +307,15 @@ async function auditPage(browser, route, viewport) {
     await ctx.close();
     return;
   }
-  if (landed !== route.path && (landed.includes('sign-in') || landed.includes('login') || landed === '/')) {
-    record('SKIP', `${route.label}@${viewport.name}`, `redirected to ${landed} — requires auth, UI not verified`);
+  if (
+    landed !== route.path &&
+    (landed.includes('sign-in') || landed.includes('login') || landed === '/')
+  ) {
+    record(
+      'SKIP',
+      `${route.label}@${viewport.name}`,
+      `redirected to ${landed} — requires auth, UI not verified`
+    );
     skipped += 1;
     checks += 1;
     await ctx.close();
@@ -288,12 +331,21 @@ async function auditPage(browser, route, viewport) {
     }, mode);
     await page.waitForTimeout(400);
 
-    const out = await page.evaluate(pageAudit, { thresholdNormal: THRESHOLD_NORMAL, thresholdLarge: THRESHOLD_LARGE, largePx: LARGE_PX });
+    const out = await page.evaluate(pageAudit, {
+      thresholdNormal: THRESHOLD_NORMAL,
+      thresholdLarge: THRESHOLD_LARGE,
+      largePx: LARGE_PX,
+    });
     const where = `${route.label}/${mode}@${viewport.name}`;
     checks += 1;
 
     const toggledOk = out.darkMode === (mode === 'dark');
-    if (!toggledOk) record('WARN', where, '`.dark` class not reflected on <html> — theme may be driven elsewhere; contrast still measured on resolved colours');
+    if (!toggledOk)
+      record(
+        'WARN',
+        where,
+        '`.dark` class not reflected on <html> — theme may be driven elsewhere; contrast still measured on resolved colours'
+      );
     if (out.contrastCount > 0) {
       record('FAIL', where, `${out.contrastCount} text node(s) below WCAG AA`);
       for (const c of out.contrast.slice(0, 6)) {
@@ -312,7 +364,11 @@ async function auditPage(browser, route, viewport) {
       unmeasurable += out.gradientCount;
     }
     if (out.overlapCount > 0) {
-      record('FAIL', where, `${out.overlapCount} content block(s) overlapped by fixed/sticky chrome`);
+      record(
+        'FAIL',
+        where,
+        `${out.overlapCount} content block(s) overlapped by fixed/sticky chrome`
+      );
       for (const o of out.overlap.slice(0, 5)) {
         console.log(`        <${o.under}> hidden under ${o.over} [${o.pos}] (${o.pct}%)`);
       }
@@ -320,7 +376,11 @@ async function auditPage(browser, route, viewport) {
       record('PASS', where, 'no chrome/content overlap');
     }
     if (out.scrollWidth > out.innerWidth + 1) {
-      record('FAIL', where, `horizontal overflow: scrollWidth ${out.scrollWidth} > viewport ${out.innerWidth}`);
+      record(
+        'FAIL',
+        where,
+        `horizontal overflow: scrollWidth ${out.scrollWidth} > viewport ${out.innerWidth}`
+      );
     } else {
       record('PASS', where, `no horizontal overflow (${out.scrollWidth}/${out.innerWidth})`);
     }
@@ -360,7 +420,9 @@ async function launchBrowser() {
   }
   console.log('BLOCKED: no launchable Chromium/Chrome found. Tried:');
   for (const e of errors) console.log(`  - ${e}`);
-  console.log('Fix locally with `npx playwright install chromium` and re-run. An unrun check is never a pass.');
+  console.log(
+    'Fix locally with `npx playwright install chromium` and re-run. An unrun check is never a pass.'
+  );
   return null;
 }
 
@@ -380,7 +442,9 @@ async function main() {
   }
 
   console.log(`Live UI verification — ${BASE_URL}`);
-  console.log(`WCAG AA thresholds: normal ${THRESHOLD_NORMAL}:1, large/sbold ${THRESHOLD_LARGE}:1\n`);
+  console.log(
+    `WCAG AA thresholds: normal ${THRESHOLD_NORMAL}:1, large/sbold ${THRESHOLD_LARGE}:1\n`
+  );
 
   const browser = await launchBrowser();
   if (!browser) return 2;
@@ -394,10 +458,17 @@ async function main() {
 
   const fails = findings.filter((f) => f.level === 'FAIL').length;
   const warns = findings.filter((f) => f.level === 'WARN').length;
-  console.log(`\nSUMMARY checks=${checks} fail=${fails} warn=${warns} skip_auth=${skipped} unmeasurable_text=${unmeasurable}`);
-  if (fails === 0) console.log('PASS — no contrast, overlap, overflow or console failures on the verified surfaces.');
+  console.log(
+    `\nSUMMARY checks=${checks} fail=${fails} warn=${warns} skip_auth=${skipped} unmeasurable_text=${unmeasurable}`
+  );
+  if (fails === 0)
+    console.log(
+      'PASS — no contrast, overlap, overflow or console failures on the verified surfaces.'
+    );
   else console.log('FAIL — findings above are from a real browser on a real server.');
-  console.log('Scope: initial render only, both themes, three widths. Authenticated app routes are skipped, not certified.');
+  console.log(
+    'Scope: initial render only, both themes, three widths. Authenticated app routes are skipped, not certified.'
+  );
   return fails === 0 ? 0 : 1;
 }
 

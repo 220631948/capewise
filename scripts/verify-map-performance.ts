@@ -15,19 +15,14 @@ async function runVerification() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu'
-    ]
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
 
   const consoleErrors: string[] = [];
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     if (msg.type() === 'error') {
       consoleErrors.push(msg.text());
     }
@@ -36,7 +31,7 @@ async function runVerification() {
   // Track network requests
   let networkRequestsCount = 0;
   let totalBytesReceived = 0;
-  page.on('response', async res => {
+  page.on('response', async (res) => {
     networkRequestsCount++;
     try {
       const buffer = await res.body();
@@ -55,8 +50,29 @@ async function runVerification() {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'tenant_admin', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'admin');
@@ -64,12 +80,15 @@ async function runVerification() {
     localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
     localStorage.setItem('capewise_tour_completed', 'true');
     localStorage.setItem('vite-ui-theme', 'dark');
-    localStorage.setItem('capewise_map_session_state', JSON.stringify({
-      center: { lat: -33.9249, lng: 18.4241 },
-      zoom: 14,
-      activeLayers: ['erf_boundaries', 'zoning_dms'],
-      baseMap: 'hybrid'
-    }));
+    localStorage.setItem(
+      'capewise_map_session_state',
+      JSON.stringify({
+        center: { lat: -33.9249, lng: 18.4241 },
+        zoom: 14,
+        activeLayers: ['erf_boundaries', 'zoning_dms'],
+        baseMap: 'hybrid',
+      })
+    );
   });
 
   const startTime = Date.now();
@@ -96,7 +115,9 @@ async function runVerification() {
     if (box) {
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2 + 150, box.y + box.height / 2 + 100, { steps: 10 });
+      await page.mouse.move(box.x + box.width / 2 + 150, box.y + box.height / 2 + 100, {
+        steps: 10,
+      });
       await page.mouse.up();
       console.log('✅ Panning gesture completed without throwing');
     }
@@ -104,7 +125,9 @@ async function runVerification() {
 
   // 4. Test Opening Cadastre Table (Virtualization Verification)
   console.log('📋 Testing Cadastre Data Table Modal (Virtualization Check)...');
-  const tableBtn = await page.$('button[aria-label*="Table"], button:has-text("Table"), button[title*="Table"]');
+  const tableBtn = await page.$(
+    'button[aria-label*="Table"], button:has-text("Table"), button[title*="Table"]'
+  );
   let virtualRowsCount = 0;
   if (tableBtn) {
     await tableBtn.click();
@@ -116,10 +139,14 @@ async function runVerification() {
       const rows = table.querySelectorAll('tbody tr');
       return rows.length;
     });
-    console.log(`📊 Virtualized Table Rendered Rows in DOM: ${virtualRowsCount} (Virtualization active)`);
-    
+    console.log(
+      `📊 Virtualized Table Rendered Rows in DOM: ${virtualRowsCount} (Virtualization active)`
+    );
+
     // Close table modal
-    const closeBtn = await page.$('[role="dialog"] button[aria-label*="Close"], [role="dialog"] button:has-text("Close")');
+    const closeBtn = await page.$(
+      '[role="dialog"] button[aria-label*="Close"], [role="dialog"] button:has-text("Close")'
+    );
     if (closeBtn) await closeBtn.click();
     await page.waitForTimeout(500);
   } else {
@@ -127,15 +154,18 @@ async function runVerification() {
   }
 
   // 5. Screenshot Capture
-  const screenshotPath = '/home/mr/.gemini/antigravity/brain/af283cbd-5ddd-4d79-85b6-59d94eeadc73/map_perf_verified.png';
+  const screenshotPath =
+    '/home/mr/.gemini/antigravity/brain/af283cbd-5ddd-4d79-85b6-59d94eeadc73/map_perf_verified.png';
   await page.screenshot({ path: screenshotPath });
   console.log(`📸 Screenshot captured to ${screenshotPath}`);
 
   // 6. Memory & Performance Summary
   const perfData = await page.evaluate(() => {
     return {
-      jsHeapMB: (performance as any).memory ? Math.round((performance as any).memory.usedJSHeapSize / (1024 * 1024)) : null,
-      fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime || null
+      jsHeapMB: (performance as any).memory
+        ? Math.round((performance as any).memory.usedJSHeapSize / (1024 * 1024))
+        : null,
+      fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime || null,
     };
   });
 
@@ -154,7 +184,7 @@ async function runVerification() {
   await browser.close();
 }
 
-runVerification().catch(err => {
+runVerification().catch((err) => {
   console.error('Verification failed:', err);
   process.exit(1);
 });

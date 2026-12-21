@@ -56,17 +56,17 @@ const openCacheDB = (): Promise<IDBDatabase> => {
     const request = indexedDB.open(CACHE_DB_NAME, CACHE_DB_VERSION);
     request.onupgradeneeded = (event) => {
       const db = (event.target as IDBOpenDBRequest).result;
-      
+
       // Store 1: Property Details
       if (!db.objectStoreNames.contains('properties')) {
         db.createObjectStore('properties', { keyPath: 'key' });
       }
-      
+
       // Store 2: Search Queries
       if (!db.objectStoreNames.contains('search_queries')) {
         db.createObjectStore('search_queries', { keyPath: 'key' });
       }
-      
+
       // Store 3: Project Assets
       if (!db.objectStoreNames.contains('project_assets')) {
         db.createObjectStore('project_assets', { keyPath: 'key' });
@@ -81,7 +81,11 @@ export const appCacheService = {
   /**
    * Retrieves a record from the specfied object store if it hasn't expired.
    */
-  async get<T>(storeName: 'properties' | 'search_queries' | 'project_assets', key: string, maxAgeMs: number = 24 * 60 * 60 * 1000): Promise<T | null> {
+  async get<T>(
+    storeName: 'properties' | 'search_queries' | 'project_assets',
+    key: string,
+    maxAgeMs: number = 24 * 60 * 60 * 1000
+  ): Promise<T | null> {
     try {
       const db = await openCacheDB();
       return new Promise((resolve) => {
@@ -115,7 +119,11 @@ export const appCacheService = {
   /**
    * Stores data into a specific store in IndexedDB.
    */
-  async set<T>(storeName: 'properties' | 'search_queries' | 'project_assets', key: string, data: T): Promise<void> {
+  async set<T>(
+    storeName: 'properties' | 'search_queries' | 'project_assets',
+    key: string,
+    data: T
+  ): Promise<void> {
     try {
       const db = await openCacheDB();
       return new Promise((resolve, reject) => {
@@ -124,7 +132,7 @@ export const appCacheService = {
         const record: CacheRecord<T> = {
           key,
           data,
-          timestamp: Date.now()
+          timestamp: Date.now(),
         };
         store.put(record);
         transaction.oncomplete = () => resolve();
@@ -138,7 +146,10 @@ export const appCacheService = {
   /**
    * Deletes a record from the cache.
    */
-  async delete(storeName: 'properties' | 'search_queries' | 'project_assets', key: string): Promise<void> {
+  async delete(
+    storeName: 'properties' | 'search_queries' | 'project_assets',
+    key: string
+  ): Promise<void> {
     try {
       const db = await openCacheDB();
       return new Promise((resolve) => {
@@ -167,5 +178,5 @@ export const appCacheService = {
     } catch (e) {
       console.warn(`Cache clear failed for store ${storeName}:`, e);
     }
-  }
+  },
 };

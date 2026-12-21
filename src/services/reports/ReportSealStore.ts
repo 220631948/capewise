@@ -175,7 +175,8 @@ export function verifyArtifactIntegrity(
       sealId: record.id,
       shortCode: record.shortCode,
       verifiedAt: now,
-      attestationText: 'Seal record has no artefact digest — artefact-bound verification unavailable',
+      attestationText:
+        'Seal record has no artefact digest — artefact-bound verification unavailable',
       integrityClaim: 'No pdfBinarySha256 on record — artefact integrity cannot be verified',
       issuerAuthenticityClaim: 'Seal exists but was issued before artefact binding (pre-PBI-042)',
       sourceTruthClaim: 'Cannot confirm — no artefact digest on record',
@@ -210,9 +211,11 @@ export function verifyArtifactIntegrity(
     verifiedAt: now,
     attestationText: 'PDF bytes differ from sealed digest — document may have been altered',
     integrityClaim: `SHA-256 of supplied PDF bytes (${computedDigest.slice(0, 16)}…) does NOT match sealed record digest (${storedDigest.slice(0, 16)}…)`,
-    issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042) but artefact integrity failed',
+    issuerAuthenticityClaim:
+      'Seal issued by CapeWise ReportSealEngine (PBI-042) but artefact integrity failed',
     sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-    professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
+    professionalApprovalClaim:
+      'Not applicable — artefact integrity failed, professional approval void',
   };
 }
 

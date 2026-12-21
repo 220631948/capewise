@@ -54,38 +54,46 @@
 import React, { useState, useEffect } from 'react';
 import { useProfile } from '@/contexts/useProfile';
 import { getTenant, updateTenant } from '@/lib/tenancy';
-import { 
-  Shield, 
-  Building2, 
-  BarChart3, 
-  Save, 
-  AlertTriangle, 
-  Globe, 
-  RefreshCw, 
-  Trash2, 
-  Key, 
-  Eye, 
-  EyeOff, 
-  Palette, 
-  Upload, 
-  Check, 
-  Lock, 
-  Clock, 
-  CreditCard
+import {
+  Shield,
+  Building2,
+  BarChart3,
+  Save,
+  AlertTriangle,
+  Globe,
+  RefreshCw,
+  Trash2,
+  Key,
+  Eye,
+  EyeOff,
+  Palette,
+  Upload,
+  Check,
+  Lock,
+  Clock,
+  CreditCard,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Switch';
-import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
+import {
+  MapsDiagnostics,
+  subscribeMapsDiagnostics,
+  MapsDiagnosticEvent,
+} from '@/utils/mapsDiagnostics';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
-import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import {
+  getAnalyticsConsent,
+  isAnalyticsEnabled,
+  setAnalyticsConsent,
+} from '@/services/analytics/ga4AnalyticsHelper';
 
 export const TenantSettingsPage: React.FC = () => {
   const { profile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  
+
   // Tab states & active setting values
   const [activeTab, setActiveTab] = useState('general');
   const [orgName, setOrgName] = useState('');
@@ -145,7 +153,7 @@ export const TenantSettingsPage: React.FC = () => {
           setTenant(t);
           setOrgName(t?.name || '');
         } catch (e: any) {
-          console.error("Error loading tenant", e);
+          console.error('Error loading tenant', e);
         }
       }
       if (isMounted) {
@@ -153,7 +161,7 @@ export const TenantSettingsPage: React.FC = () => {
       }
     }
     loadData();
-    
+
     // Load map diagnostics
     setMapsEvents(MapsDiagnostics.getEvents());
     const unsubscribeDiagnostics = subscribeMapsDiagnostics(() => {
@@ -174,12 +182,12 @@ export const TenantSettingsPage: React.FC = () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    
+
     setSaving(true);
     setSuccessMsg(null);
     setErrorMsg(null);
     try {
-      await updateTenant(profile.tenantId, { 
+      await updateTenant(profile.tenantId, {
         name: orgName,
         primaryDomain,
         currency,
@@ -191,7 +199,7 @@ export const TenantSettingsPage: React.FC = () => {
         auditLogEnabled,
         themeAccent,
         whiteLabeling,
-        defaultZoom
+        defaultZoom,
       } as any);
       setSuccessMsg('Organization configurations saved successfully.');
       setTimeout(() => setSuccessMsg(null), 5000);
@@ -242,17 +250,17 @@ export const TenantSettingsPage: React.FC = () => {
 
   const handleRevokeApiKeyConfirm = () => {
     if (!keyToRevoke) return;
-    setApiKeys(apiKeys.filter(k => k.id !== keyToRevoke.id));
+    setApiKeys(apiKeys.filter((k) => k.id !== keyToRevoke.id));
     toast({
-      title: "API Token Revoked",
+      title: 'API Token Revoked',
       description: `Permanently revoked API token: "${keyToRevoke.name}"`,
-      variant: "success",
+      variant: 'success',
     });
     setKeyToRevoke(null);
   };
 
   const toggleKeyVisibility = (id: string) => {
-    setApiKeys(apiKeys.map(k => k.id === id ? { ...k, isVisible: !k.isVisible } : k));
+    setApiKeys(apiKeys.map((k) => (k.id === id ? { ...k, isVisible: !k.isVisible } : k)));
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -288,9 +296,9 @@ export const TenantSettingsPage: React.FC = () => {
     setLogoPreview(null);
     setErrorMsg(null);
     toast({
-      title: "Changes Discarded",
-      description: "Form reset to saved status.",
-      variant: "info",
+      title: 'Changes Discarded',
+      description: 'Form reset to saved status.',
+      variant: 'info',
     });
     setShowResetConfirm(false);
   };
@@ -308,7 +316,6 @@ export const TenantSettingsPage: React.FC = () => {
 
   return (
     <div className="p-8 max-w-6xl mx-auto space-y-8 font-sans pb-32 relative">
-      
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 pb-6">
         <div>
@@ -316,7 +323,8 @@ export const TenantSettingsPage: React.FC = () => {
             Organization Control Center
           </h1>
           <p className="text-sm text-surface-500 mt-1">
-            Review spatial boundaries, administrative access policies, API profiles, and tenant alignments.
+            Review spatial boundaries, administrative access policies, API profiles, and tenant
+            alignments.
           </p>
         </div>
         <div className="flex items-center gap-3 self-start md:self-center">
@@ -343,11 +351,12 @@ export const TenantSettingsPage: React.FC = () => {
 
       {/* Main Structural Settings Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-        
         {/* Navigation Sidebar/Tabs Trigger */}
         <div className="lg:col-span-1 space-y-4">
           <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
-            <h2 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</h2>
+            <h2 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">
+              Settings Navigation
+            </h2>
             <div className="flex flex-col gap-1">
               <button
                 onClick={() => setActiveTab('general')}
@@ -402,22 +411,28 @@ export const TenantSettingsPage: React.FC = () => {
             <div className="bg-gradient-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
               <div className="flex items-center gap-2 text-primary-400">
                 <CreditCard className="w-4 h-4" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">Storage & Seats</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider">
+                  Storage & Seats
+                </span>
               </div>
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-[10px] font-mono opacity-80">
                     <span>Active Seats</span>
-                    <span>{tenant.currentUsers || 1} / {tenant.maxUsers || 50}</span>
+                    <span>
+                      {tenant.currentUsers || 1} / {tenant.maxUsers || 50}
+                    </span>
                   </div>
                   <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-                    <div 
-                      className="h-full bg-emerald-400 transition-all duration-500" 
-                      style={{ width: `${((tenant.currentUsers || 1) / (tenant.maxUsers || 50)) * 100}%` }} 
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-500"
+                      style={{
+                        width: `${((tenant.currentUsers || 1) / (tenant.maxUsers || 50)) * 100}%`,
+                      }}
                     />
                   </div>
                 </div>
-                
+
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-[10px] font-mono opacity-80">
                     <span>GeoJSON Buffer</span>
@@ -428,7 +443,10 @@ export const TenantSettingsPage: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <Button size="sm" className="w-full text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg">
+              <Button
+                size="sm"
+                className="w-full text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg"
+              >
                 Upgrade Workspace
               </Button>
             </div>
@@ -438,7 +456,6 @@ export const TenantSettingsPage: React.FC = () => {
         {/* Configurations Active Form Panel */}
         <div className="lg:col-span-3">
           <div className="bg-surface-50 rounded-3xl border border-surface-200 shadow-sm p-6 md:p-8 min-h-[450px]">
-            
             {/* General Settings Tab content */}
             {activeTab === 'general' && (
               <div className="space-y-6">
@@ -448,19 +465,23 @@ export const TenantSettingsPage: React.FC = () => {
                     Workspace Identity & Localization
                   </h2>
                   <p className="text-xs text-surface-500 mt-1">
-                    Manage corporate tenant identifiers, public registry domains, and local municipal currency defaults.
+                    Manage corporate tenant identifiers, public registry domains, and local
+                    municipal currency defaults.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-org-name" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label
+                      htmlFor="tenant-org-name"
+                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                    >
                       Organization Name
                     </label>
-                    <input 
+                    <input
                       id="tenant-org-name"
                       name="tenantOrgName"
-                      type="text" 
+                      type="text"
                       value={orgName}
                       onChange={(e) => setOrgName(e.target.value)}
                       placeholder="e.g. Cape Town Property Analysts"
@@ -470,18 +491,23 @@ export const TenantSettingsPage: React.FC = () => {
                       `}
                     />
                     {!orgName.trim() && (
-                       <span className="text-[10px] text-rose-500 font-semibold block">Organization Name is mandatory.</span>
+                      <span className="text-[10px] text-rose-500 font-semibold block">
+                        Organization Name is mandatory.
+                      </span>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-primary-domain" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label
+                      htmlFor="tenant-primary-domain"
+                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                    >
                       Primary Sub-domain
                     </label>
-                    <input 
+                    <input
                       id="tenant-primary-domain"
                       name="tenantPrimaryDomain"
-                      type="text" 
+                      type="text"
                       value={primaryDomain}
                       onChange={(e) => setPrimaryDomain(e.target.value)}
                       placeholder="e.g. cityanalysts.com"
@@ -493,7 +519,10 @@ export const TenantSettingsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border-t border-surface-100 pt-5">
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-primary-currency" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label
+                      htmlFor="tenant-primary-currency"
+                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                    >
                       Primary Currency
                     </label>
                     <select
@@ -511,7 +540,10 @@ export const TenantSettingsPage: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-platform-language" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label
+                      htmlFor="tenant-platform-language"
+                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                    >
                       Platform Language
                     </label>
                     <select
@@ -529,7 +561,10 @@ export const TenantSettingsPage: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-timezone" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label
+                      htmlFor="tenant-timezone"
+                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                    >
                       Administrative Time Zone
                     </label>
                     <select
@@ -548,20 +583,24 @@ export const TenantSettingsPage: React.FC = () => {
                 </div>
 
                 <div className="border-t border-surface-100 pt-5 space-y-1.5">
-                  <label htmlFor="tenant-geo-region" className="block text-xs font-bold uppercase tracking-wider text-surface-400">
+                  <label
+                    htmlFor="tenant-geo-region"
+                    className="block text-xs font-bold uppercase tracking-wider text-surface-400"
+                  >
                     Geographic Region (Statutory Lock)
                   </label>
-                  <input 
+                  <input
                     id="tenant-geo-region"
                     name="tenantGeoRegion"
-                    type="text" 
-                    readOnly 
+                    type="text"
+                    readOnly
                     value="Western Cape Municipality (CoCT Invariant EPSG:4326)"
                     aria-label="Geographic Region (Statutory Lock)"
                     className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-500 cursor-not-allowed font-mono"
                   />
                   <span className="text-[10px] text-surface-400 block leading-relaxed">
-                    This workspace is anchored to standard CoCT Municipal structures. It is non-modifiable to enforce mathematical coordinate system properties.
+                    This workspace is anchored to standard CoCT Municipal structures. It is
+                    non-modifiable to enforce mathematical coordinate system properties.
                   </span>
                 </div>
               </div>
@@ -576,33 +615,38 @@ export const TenantSettingsPage: React.FC = () => {
                     Organization Security Mandates
                   </h2>
                   <p className="text-xs text-surface-500 mt-1">
-                    Enforce multi-factor authentication, access token life cycles, session timeouts, and spatial boundaries.
+                    Enforce multi-factor authentication, access token life cycles, session timeouts,
+                    and spatial boundaries.
                   </p>
                 </div>
 
                 <div className="space-y-4 pt-3">
-                  
                   {/* Dynamic security cards */}
                   <div className="flex items-start gap-4 p-4 bg-emerald-50 border border-emerald-100 rounded-xl shadow-xs">
                     <div className="p-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
                       <Lock className="w-4 h-4 text-emerald-600" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-emerald-950">System Invariant: Row-Level Isolation (RLS)</h4>
+                      <h4 className="text-xs font-bold text-emerald-950">
+                        System Invariant: Row-Level Isolation (RLS)
+                      </h4>
                       <p className="text-[11px] text-emerald-800 leading-relaxed mt-0.5">
-                        Multi-tenant boundaries are validated at the Firebase database level. Users cannot cross-request elements of adjacent tenant ids.
+                        Multi-tenant boundaries are validated at the Firebase database level. Users
+                        cannot cross-request elements of adjacent tenant ids.
                       </p>
                     </div>
                   </div>
 
                   <div className="border border-surface-200 rounded-2xl divide-y divide-surface-100 overflow-hidden bg-surface-50/45">
-                    
                     {/* MFA Row */}
                     <div className="flex items-center justify-between p-4 bg-surface-50">
                       <div>
-                        <span className="text-xs font-bold text-surface-900 block">Enforce Multi-Factor Authentication (MFA)</span>
+                        <span className="text-xs font-bold text-surface-900 block">
+                          Enforce Multi-Factor Authentication (MFA)
+                        </span>
                         <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
-                          Require team analysts to coordinate login with external authenticator apps.
+                          Require team analysts to coordinate login with external authenticator
+                          apps.
                         </span>
                       </div>
                       <Switch
@@ -616,7 +660,9 @@ export const TenantSettingsPage: React.FC = () => {
                     {/* Audit Logs Row */}
                     <div className="flex items-center justify-between p-4 bg-surface-50">
                       <div>
-                        <span className="text-xs font-bold text-surface-900 block">Impersonation & Access Logs</span>
+                        <span className="text-xs font-bold text-surface-900 block">
+                          Impersonation & Access Logs
+                        </span>
                         <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
                           Publish continuous user behavior metrics to the central system registry.
                         </span>
@@ -632,7 +678,9 @@ export const TenantSettingsPage: React.FC = () => {
                     {/* Password Expiration Options */}
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
                       <div>
-                        <span className="text-xs font-bold text-surface-900 block">Password Expiration Policy</span>
+                        <span className="text-xs font-bold text-surface-900 block">
+                          Password Expiration Policy
+                        </span>
                         <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
                           Periodically force user credential invalidation in local accounts.
                         </span>
@@ -658,9 +706,12 @@ export const TenantSettingsPage: React.FC = () => {
                     {/* Session Timeout Settings */}
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
                       <div>
-                        <span className="text-xs font-bold text-surface-900 block">Inactivity Browser Timeout</span>
+                        <span className="text-xs font-bold text-surface-900 block">
+                          Inactivity Browser Timeout
+                        </span>
                         <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
-                          Disconnect idling frames to secure physical workspaces and prevent credential theft.
+                          Disconnect idling frames to secure physical workspaces and prevent
+                          credential theft.
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -691,18 +742,23 @@ export const TenantSettingsPage: React.FC = () => {
                         <Globe className="w-4 h-4 text-primary-500" />
                         Maps Ingress Live Engine Diagnostic logs
                       </h3>
-                      <p className="text-[10px] text-surface-400">Live monitoring of municipal geocoding layer activities.</p>
+                      <p className="text-[10px] text-surface-400">
+                        Live monitoring of municipal geocoding layer activities.
+                      </p>
                     </div>
                     <div className="flex gap-2 shrink-0">
-                      <button 
+                      <button
                         onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
                         aria-label="Refresh maps diagnostic logs"
                         className="p-1 hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600 transition cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
-                      <button 
-                        onClick={() => { MapsDiagnostics.clearEvents(); setMapsEvents([]); }}
+                      <button
+                        onClick={() => {
+                          MapsDiagnostics.clearEvents();
+                          setMapsEvents([]);
+                        }}
                         className="p-1 px-2.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded text-[10px] font-bold transition flex items-center gap-1.5"
                       >
                         <Trash2 className="w-3" /> Clear
@@ -712,12 +768,14 @@ export const TenantSettingsPage: React.FC = () => {
 
                   {mapsEvents.length === 0 ? (
                     <div className="text-center py-6 bg-surface-50 border border-dashed border-surface-200 rounded-xl">
-                      <p className="text-[10px] text-surface-400 font-medium">No diagnostic anomalies or network failures reported.</p>
+                      <p className="text-[10px] text-surface-400 font-medium">
+                        No diagnostic anomalies or network failures reported.
+                      </p>
                     </div>
                   ) : (
                     <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                       {mapsEvents.map((event) => (
-                        <div 
+                        <div
                           key={event.id}
                           className="bg-surface-50 border border-surface-100 p-2 text-[11px] rounded-lg flex flex-col gap-1 font-mono"
                         >
@@ -743,14 +801,17 @@ export const TenantSettingsPage: React.FC = () => {
                     Privacy & Analytics
                   </h2>
                   <p className="text-xs text-surface-500 mt-1">
-                    Control Google Analytics (GA4) data collection for this workspace. Consent is denied by default.
+                    Control Google Analytics (GA4) data collection for this workspace. Consent is
+                    denied by default.
                   </p>
                 </div>
 
                 <div className="bg-surface-50 border border-surface-100 rounded-xl p-4 flex items-center justify-between gap-4">
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-surface-900">Google Analytics</span>
+                      <span className="text-sm font-semibold text-surface-900">
+                        Google Analytics
+                      </span>
                       <span
                         className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
                           analyticsStatus.tone === 'success'
@@ -785,10 +846,13 @@ export const TenantSettingsPage: React.FC = () => {
                 <div className="border border-state-info/20 bg-state-info/10 rounded-xl p-4 flex gap-3">
                   <AlertTriangle className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
                   <div className="flex flex-col gap-1">
-                    <span className="text-xs font-semibold text-surface-900">POPIA — consent denied by default</span>
+                    <span className="text-xs font-semibold text-surface-900">
+                      POPIA — consent denied by default
+                    </span>
                     <p className="text-[11px] text-surface-600">
-                      Analytics features remain off until you explicitly enable them. No personally identifiable
-                      information or property coordinates are sent to analytics providers.
+                      Analytics features remain off until you explicitly enable them. No personally
+                      identifiable information or property coordinates are sent to analytics
+                      providers.
                     </p>
                   </div>
                 </div>
@@ -804,13 +868,19 @@ export const TenantSettingsPage: React.FC = () => {
                     Developer Tokens & API Authorization
                   </h2>
                   <p className="text-xs text-surface-500 mt-1">
-                    Manage service account access tokens. Masked values can be toggled using security controls.
+                    Manage service account access tokens. Masked values can be toggled using
+                    security controls.
                   </p>
                 </div>
 
                 {/* API Key Creation Form */}
-                <form onSubmit={handleCreateApiKey} className="flex gap-2 pt-3 border-b border-surface-100 pb-5">
-                  <label htmlFor="new-api-key-name" className="sr-only">New API token name</label>
+                <form
+                  onSubmit={handleCreateApiKey}
+                  className="flex gap-2 pt-3 border-b border-surface-100 pb-5"
+                >
+                  <label htmlFor="new-api-key-name" className="sr-only">
+                    New API token name
+                  </label>
                   <input
                     id="new-api-key-name"
                     name="newApiKeyName"
@@ -821,7 +891,11 @@ export const TenantSettingsPage: React.FC = () => {
                     aria-label="New API token name"
                     className="flex-1 px-3.5 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs focus:ring-1 focus:ring-primary-500 outline-none"
                   />
-                  <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4"
+                  >
                     Create Token
                   </Button>
                 </form>
@@ -830,24 +904,36 @@ export const TenantSettingsPage: React.FC = () => {
                 <div className="space-y-3 pt-3">
                   {apiKeys.length === 0 ? (
                     <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
-                      <p className="text-xs text-surface-400 font-medium">No custom service account tokens active currently.</p>
+                      <p className="text-xs text-surface-400 font-medium">
+                        No custom service account tokens active currently.
+                      </p>
                     </div>
                   ) : (
                     apiKeys.map((key) => (
-                      <div key={key.id} className="p-4 border border-surface-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-surface-50/50 transition">
+                      <div
+                        key={key.id}
+                        className="p-4 border border-surface-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-surface-50/50 transition"
+                      >
                         <div className="space-y-1 w-full max-w-md">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-surface-900 shrink-0">{key.name}</span>
-                            <span className="text-[9px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">Issued {key.createdAt}</span>
+                            <span className="text-xs font-bold text-surface-900 shrink-0">
+                              {key.name}
+                            </span>
+                            <span className="text-[9px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">
+                              Issued {key.createdAt}
+                            </span>
                           </div>
-                          
+
                           {/* Masked Password Style field */}
                           <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
-                            <label htmlFor={`api-token-${key.id}`} className="sr-only">{`API Token value for ${key.name}`}</label>
+                            <label
+                              htmlFor={`api-token-${key.id}`}
+                              className="sr-only"
+                            >{`API Token value for ${key.name}`}</label>
                             <input
                               id={`api-token-${key.id}`}
                               name={`apiToken_${key.id}`}
-                              type={key.isVisible ? "text" : "password"}
+                              type={key.isVisible ? 'text' : 'password'}
                               readOnly
                               value={key.token}
                               aria-label={`API Token value for ${key.name}`}
@@ -856,11 +942,19 @@ export const TenantSettingsPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => toggleKeyVisibility(key.id)}
-                              aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
+                              aria-label={
+                                key.isVisible
+                                  ? `Hide API Key ${key.name}`
+                                  : `Reveal API Key ${key.name}`
+                              }
                               className="text-surface-400 hover:text-primary-600 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
-                              title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
+                              title={key.isVisible ? 'Hide API Key' : 'Reveal API Key'}
                             >
-                              {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                              {key.isVisible ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
                             </button>
                           </div>
                         </div>
@@ -895,7 +989,6 @@ export const TenantSettingsPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-3">
-                  
                   {/* Theme Presets */}
                   <div className="space-y-3">
                     <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
@@ -903,10 +996,22 @@ export const TenantSettingsPage: React.FC = () => {
                     </label>
                     <div className="grid grid-cols-4 gap-2">
                       {[
-                        { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
+                        {
+                          id: 'indigo',
+                          name: 'Indigo Core',
+                          class: 'bg-primary-600 border-primary-200',
+                        },
                         { id: 'teal', name: 'Teal Lagoon', class: 'bg-teal-600 border-teal-200' },
-                        { id: 'emerald', name: 'Bio Emerald', class: 'bg-emerald-600 border-emerald-200' },
-                        { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-surface-200' }
+                        {
+                          id: 'emerald',
+                          name: 'Bio Emerald',
+                          class: 'bg-emerald-600 border-emerald-200',
+                        },
+                        {
+                          id: 'slate',
+                          name: 'Raw Slate',
+                          class: 'bg-surface-800 border-surface-200',
+                        },
                       ].map((preset) => (
                         <button
                           key={preset.id}
@@ -918,7 +1023,9 @@ export const TenantSettingsPage: React.FC = () => {
                           `}
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
-                          <span className="text-[10px] font-bold text-surface-800 leading-relaxed truncate max-w-full">{preset.name}</span>
+                          <span className="text-[10px] font-bold text-surface-800 leading-relaxed truncate max-w-full">
+                            {preset.name}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -932,11 +1039,17 @@ export const TenantSettingsPage: React.FC = () => {
                     <div className="flex items-center gap-4 p-4 border border-surface-200 rounded-2xl bg-surface-50/50">
                       <div className="w-14 h-14 bg-surface-50 border border-surface-200 rounded-xl flex items-center justify-center text-surface-300 font-mono text-xs overflow-hidden shrink-0">
                         {logoPreview ? (
-                          <img src={logoPreview} alt="Logo preview" className="w-full h-full object-cover" />
+                          <img
+                            src={logoPreview}
+                            alt="Logo preview"
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
                           <div className="text-center flex flex-col items-center gap-0.5">
                             <Upload className="w-4 h-4 text-surface-400" />
-                            <span className="text-[11px] font-semibold text-surface-400">1:1 ratio</span>
+                            <span className="text-[11px] font-semibold text-surface-400">
+                              1:1 ratio
+                            </span>
                           </div>
                         )}
                       </div>
@@ -944,12 +1057,12 @@ export const TenantSettingsPage: React.FC = () => {
                         <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
                           <Upload className="w-3 h-3 mr-1.5" />
                           Upload PNG
-                          <input 
-                            type="file" 
-                            accept="image/png" 
-                            onChange={handleLogoUpload} 
+                          <input
+                            type="file"
+                            accept="image/png"
+                            onChange={handleLogoUpload}
                             aria-label="Upload PNG Brand Icon"
-                            className="hidden" 
+                            className="hidden"
                           />
                         </label>
                         <p className="text-[9px] text-surface-400 max-w-xs leading-normal">
@@ -961,10 +1074,12 @@ export const TenantSettingsPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 border-t border-surface-100 pt-5">
-                  
                   {/* Map Zoom Presets */}
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-default-zoom" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label
+                      htmlFor="tenant-default-zoom"
+                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                    >
                       Default Launch Zoom Level
                     </label>
                     <select
@@ -984,15 +1099,17 @@ export const TenantSettingsPage: React.FC = () => {
                   {/* Custom labeling Toggle */}
                   <div className="flex items-center justify-between p-4 bg-surface-50/50 border border-surface-200 rounded-2xl">
                     <div>
-                      <span className="text-xs font-bold text-surface-900 block">Remove CapeWise Branding</span>
+                      <span className="text-xs font-bold text-surface-900 block">
+                        Remove CapeWise Branding
+                      </span>
                       <span className="text-[10px] text-surface-500 leading-relaxed block mt-0.5">
                         Replace platform assets with custom organization banners.
                       </span>
                     </div>
                     <Switch
-                    checked={whiteLabeling}
-                    onCheckedChange={setWhiteLabeling}
-                    aria-label="Remove CapeWise Branding"
+                      checked={whiteLabeling}
+                      onCheckedChange={setWhiteLabeling}
+                      aria-label="Remove CapeWise Branding"
                     />
                   </div>
                 </div>
@@ -1006,8 +1123,12 @@ export const TenantSettingsPage: React.FC = () => {
       <div className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full">
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
           <div className="hidden sm:flex flex-col text-left">
-            <span className="text-xs font-bold text-surface-900 leading-none">Unsaved Panel Configurations</span>
-            <span className="text-[10px] text-surface-400 text-surface-500 mt-1 leading-none">Discarding changes will reset the entire form state.</span>
+            <span className="text-xs font-bold text-surface-900 leading-none">
+              Unsaved Panel Configurations
+            </span>
+            <span className="text-[10px] text-surface-400 text-surface-500 mt-1 leading-none">
+              Discarding changes will reset the entire form state.
+            </span>
           </div>
           <div className="flex gap-3 justify-end w-full sm:w-auto">
             <Button

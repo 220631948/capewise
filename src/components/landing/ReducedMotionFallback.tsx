@@ -65,9 +65,9 @@
  * ============================================================
  */
 
-import React from "react";
-import { HERO_INSPECT_POINTS, isValidLngLat } from "./heroInspectPoints";
-import type { HeroInspectPoint } from "./heroInspectPoints";
+import React from 'react';
+import { HERO_INSPECT_POINTS, isValidLngLat } from './heroInspectPoints';
+import type { HeroInspectPoint } from './heroInspectPoints';
 
 export interface ReducedMotionFallbackProps {
   points?: HeroInspectPoint[];
@@ -125,7 +125,7 @@ const VERTICAL_GRID = (() => {
     if (x < 0 || x > VIEW_BOX_W) continue;
     lines.push(`M ${toFixed(x, 0)} 0 V ${VIEW_BOX_H}`);
   }
-  return lines.join(" ");
+  return lines.join(' ');
 })();
 
 const HORIZONTAL_GRID = (() => {
@@ -135,7 +135,7 @@ const HORIZONTAL_GRID = (() => {
     if (y < 0 || y > VIEW_BOX_H) continue;
     lines.push(`M 0 ${toFixed(y, 0)} H ${VIEW_BOX_W}`);
   }
-  return lines.join(" ");
+  return lines.join(' ');
 })();
 
 const CAPE_PENINSULA_COASTLINE: Array<readonly [number, number]> = [
@@ -156,7 +156,7 @@ const CAPE_PENINSULA_COASTLINE: Array<readonly [number, number]> = [
   [18.358, -34.085],
   [18.36, -34.12],
   [18.325, -34.14],
-  [18.38, -34.20],
+  [18.38, -34.2],
   [18.42, -34.28],
   [18.49, -34.35],
   [18.485, -34.32],
@@ -173,8 +173,8 @@ const CAPE_PENINSULA_COASTLINE: Array<readonly [number, number]> = [
 const COASTLINE_PATH = (() => {
   return CAPE_PENINSULA_COASTLINE.map(([lng, lat], i) => {
     const [x, y] = proj([lng, lat]);
-    return `${i === 0 ? "M" : "L"} ${toFixed(x)} ${toFixed(y)}`;
-  }).join(" ");
+    return `${i === 0 ? 'M' : 'L'} ${toFixed(x)} ${toFixed(y)}`;
+  }).join(' ');
 })();
 
 const TABLE_MOUNTAIN_CONTOUR: Array<readonly [number, number]> = [
@@ -191,12 +191,14 @@ const TABLE_MOUNTAIN_PATH = (() => {
   return (
     TABLE_MOUNTAIN_CONTOUR.map(([lng, lat], i) => {
       const [x, y] = proj([lng, lat]);
-      return `${i === 0 ? "M" : "L"} ${toFixed(x)} ${toFixed(y)}`;
-    }).join(" ") + " Z"
+      return `${i === 0 ? 'M' : 'L'} ${toFixed(x)} ${toFixed(y)}`;
+    }).join(' ') + ' Z'
   );
 })();
 
-export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ points = HERO_INSPECT_POINTS }) => {
+export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({
+  points = HERO_INSPECT_POINTS,
+}) => {
   const validPoints = points.filter((p) => isValidLngLat(p.coordinates[0], p.coordinates[1]));
   const [cx, cy] = proj(SCENE_CENTER);
 
@@ -277,7 +279,14 @@ export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ po
 
         {/* Flow arcs to inspect points */}
         {validPoints.map((p) => (
-          <path key={`arc-${p.id}`} d={qArc(SCENE_CENTER, p.coordinates)} fill="none" stroke="#0e98d9" strokeWidth="1.5" opacity="0.6" />
+          <path
+            key={`arc-${p.id}`}
+            d={qArc(SCENE_CENTER, p.coordinates)}
+            fill="none"
+            stroke="#0e98d9"
+            strokeWidth="1.5"
+            opacity="0.6"
+          />
         ))}
 
         {/* Beacons for inspect points */}
@@ -285,7 +294,15 @@ export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ po
           const [x, y] = proj(p.coordinates);
           return (
             <g key={`beacon-${p.id}`}>
-              <circle cx={toFixed(x)} cy={toFixed(y)} r="12" fill="none" stroke="#59c2ff" strokeWidth="1" opacity="0.35" />
+              <circle
+                cx={toFixed(x)}
+                cy={toFixed(y)}
+                r="12"
+                fill="none"
+                stroke="#59c2ff"
+                strokeWidth="1"
+                opacity="0.35"
+              />
               <circle cx={toFixed(x)} cy={toFixed(y)} r="4" fill="#59c2ff" />
               <text
                 x={toFixed(x + 16)}

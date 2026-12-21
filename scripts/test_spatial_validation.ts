@@ -173,13 +173,16 @@ function runSpatialValidationTests() {
 
   // --- 6. isCommercialZoning & ZoningCode ---
   console.log('\n[6] isCommercialZoning & ZoningCode Enum');
-  check('Correctly classifies commercial, mixed-use, industrial, and government zoning codes', () => {
-    assert.equal(isCommercialZoning(ZoningCode.Commercial), true);
-    assert.equal(isCommercialZoning(ZoningCode.MixedUse), true);
-    assert.equal(isCommercialZoning(ZoningCode.Industrial), true);
-    assert.equal(isCommercialZoning(ZoningCode.Government), true);
-    assert.equal(isCommercialZoning(ZoningCode.ServiceCommercial), true);
-  });
+  check(
+    'Correctly classifies commercial, mixed-use, industrial, and government zoning codes',
+    () => {
+      assert.equal(isCommercialZoning(ZoningCode.Commercial), true);
+      assert.equal(isCommercialZoning(ZoningCode.MixedUse), true);
+      assert.equal(isCommercialZoning(ZoningCode.Industrial), true);
+      assert.equal(isCommercialZoning(ZoningCode.Government), true);
+      assert.equal(isCommercialZoning(ZoningCode.ServiceCommercial), true);
+    }
+  );
 
   check('Correctly identifies non-commercial zoning codes', () => {
     assert.equal(isCommercialZoning(ZoningCode.Residential), false);

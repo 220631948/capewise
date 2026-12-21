@@ -102,10 +102,7 @@ export function useGeographicScope(): GeographicScopeState {
   const scopeSize = activeSuburbs.size;
   const isCitywide = scopeSize === 0;
   const shouldCachePerSuburb = scopeSize > 0 && scopeSize < SUBURB_CACHE_THRESHOLD;
-  const scopeSuburbs = useMemo(
-    () => Array.from(activeSuburbs).sort(),
-    [activeSuburbs]
-  );
+  const scopeSuburbs = useMemo(() => Array.from(activeSuburbs).sort(), [activeSuburbs]);
 
   const addSuburb = useCallback((suburbName: string) => addSuburbToScope(suburbName), []);
   const removeSuburb = useCallback((suburbName: string) => removeSuburbFromScope(suburbName), []);

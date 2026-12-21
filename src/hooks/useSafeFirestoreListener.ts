@@ -89,23 +89,35 @@ export function useSafeFirestoreListener(
           try {
             onNextRef.current(snapshot);
           } catch (callbackErr) {
-            console.error(`[useSafeFirestoreListener] Error inside onNext callback for ${listenerId}:`, callbackErr);
+            console.error(
+              `[useSafeFirestoreListener] Error inside onNext callback for ${listenerId}:`,
+              callbackErr
+            );
           }
         },
         (error) => {
           if (!isMounted) return;
-          console.warn(`[useSafeFirestoreListener] Subscription error details for listener ${listenerId}:`, error);
+          console.warn(
+            `[useSafeFirestoreListener] Subscription error details for listener ${listenerId}:`,
+            error
+          );
           if (onErrorRef.current) {
             try {
               onErrorRef.current(error);
             } catch (errHook) {
-              console.error(`[useSafeFirestoreListener] Error inside error-reporter callback for ${listenerId}:`, errHook);
+              console.error(
+                `[useSafeFirestoreListener] Error inside error-reporter callback for ${listenerId}:`,
+                errHook
+              );
             }
           }
         }
       );
     } catch (err) {
-      console.error(`[useSafeFirestoreListener] Fatal exception setup during subscription for ${listenerId}:`, err);
+      console.error(
+        `[useSafeFirestoreListener] Fatal exception setup during subscription for ${listenerId}:`,
+        err
+      );
     }
 
     return () => {
@@ -114,10 +126,12 @@ export function useSafeFirestoreListener(
         try {
           unsubscribe();
         } catch (cleanupErr) {
-          console.warn(`[useSafeFirestoreListener] Subscription cleanup exception for ${listenerId}:`, cleanupErr);
+          console.warn(
+            `[useSafeFirestoreListener] Subscription cleanup exception for ${listenerId}:`,
+            cleanupErr
+          );
         }
       }
     };
-     
   }, [listenerId, ...deps]);
 }

@@ -45,16 +45,13 @@ export const PRODUCTION_CONTENT_SECURITY_POLICY =
   "object-src 'none'; " +
   "frame-ancestors 'none'; " +
   "base-uri 'self'; " +
-  "report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;";
+  'report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;';
 
 // Dev-only additions layered on top of the production contract.
 // Local Firebase/Firestore/Auth emulators reachable only on loopback in development.
-const DEV_CONNECT_ORIGINS = " http://127.0.0.1:18080 http://127.0.0.1:9099";
+const DEV_CONNECT_ORIGINS = ' http://127.0.0.1:18080 http://127.0.0.1:9099';
 
-export function contentSecurityPolicyForMode(
-  mode: string | undefined,
-  nonce?: string,
-): string {
+export function contentSecurityPolicyForMode(mode: string | undefined, nonce?: string): string {
   const isProduction = mode === 'production';
 
   if (isProduction) {
@@ -70,9 +67,12 @@ export function contentSecurityPolicyForMode(
     .replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`)
     .replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`)
     // Emulator origins reachable only on loopback in development.
-    .replace("https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; ", `https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net${DEV_CONNECT_ORIGINS}; `)
+    .replace(
+      'https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; ',
+      `https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net${DEV_CONNECT_ORIGINS}; `
+    )
     // Dev violations must not POST to the production report endpoint.
-    .replace(" report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;", ";");
+    .replace(' report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;', ';');
 
   return dev;
 }

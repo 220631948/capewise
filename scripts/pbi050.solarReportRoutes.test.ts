@@ -221,11 +221,17 @@ describe('PBI-050 routes: GET /api/solar/tariffs/staleness', () => {
     assert.equal(typeof captured.body.checkedAt, 'string');
 
     const checkedAtMs = new Date(captured.body.checkedAt).getTime();
-    assert.ok(checkedAtMs >= before && checkedAtMs <= after, 'checkedAt must reflect the handler clock');
+    assert.ok(
+      checkedAtMs >= before && checkedAtMs <= after,
+      'checkedAt must reflect the handler clock'
+    );
 
     assert.ok(Array.isArray(captured.body.warnings));
     assert.equal(captured.body.warningCount, captured.body.warnings.length);
-    assert.ok(captured.body.warnings.length > 0, 'shipped FY2024/2025 plans are past effectiveTo today');
+    assert.ok(
+      captured.body.warnings.length > 0,
+      'shipped FY2024/2025 plans are past effectiveTo today'
+    );
 
     for (const warning of captured.body.warnings) {
       assert.equal(typeof warning.tariffPlanId, 'string');

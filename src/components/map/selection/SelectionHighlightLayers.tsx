@@ -54,7 +54,7 @@ export interface SelectionHighlightLayersProps {
 
 export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> = ({
   selectionCollection,
-  visible = true
+  visible = true,
 }) => {
   if (!visible) return null;
   if (!selectionCollection.features || selectionCollection.features.length === 0) return null;
@@ -64,56 +64,76 @@ export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> =
       <Layer
         id="capewise-selection-fill"
         type="fill"
-        filter={['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon']]}
+        filter={[
+          'any',
+          ['==', ['geometry-type'], 'Polygon'],
+          ['==', ['geometry-type'], 'MultiPolygon'],
+        ]}
         paint={{
           'fill-color': '#0e98d9',
           'fill-opacity': 0.16,
-          'fill-outline-color': '#006699'
+          'fill-outline-color': '#006699',
         }}
       />
       <Layer
         id="capewise-selection-glow"
         type="line"
-        filter={['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon'], ['==', ['geometry-type'], 'LineString'], ['==', ['geometry-type'], 'MultiLineString']]}
+        filter={[
+          'any',
+          ['==', ['geometry-type'], 'Polygon'],
+          ['==', ['geometry-type'], 'MultiPolygon'],
+          ['==', ['geometry-type'], 'LineString'],
+          ['==', ['geometry-type'], 'MultiLineString'],
+        ]}
         paint={{
           'line-color': '#0e98d9',
           'line-width': 5,
           'line-opacity': 0.28,
-          'line-blur': 3
+          'line-blur': 3,
         }}
       />
       <Layer
         id="capewise-selection-line"
         type="line"
-        filter={['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon'], ['==', ['geometry-type'], 'LineString'], ['==', ['geometry-type'], 'MultiLineString']]}
+        filter={[
+          'any',
+          ['==', ['geometry-type'], 'Polygon'],
+          ['==', ['geometry-type'], 'MultiPolygon'],
+          ['==', ['geometry-type'], 'LineString'],
+          ['==', ['geometry-type'], 'MultiLineString'],
+        ]}
         paint={{
           'line-color': '#006699',
           'line-width': 2.5,
-          'line-opacity': 0.95
+          'line-opacity': 0.95,
         }}
       />
       <Layer
         id="capewise-selection-point"
         type="circle"
         filter={['==', ['geometry-type'], 'Point']}
-        paint={{
-          'circle-color': '#0e98d9',
-          'circle-radius': 6,
-          'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': 2,
-          'circle-opacity': 0.95
-        } as unknown as Record<string, unknown>}
+        paint={
+          {
+            'circle-color': '#0e98d9',
+            'circle-radius': 6,
+            'circle-stroke-color': '#ffffff',
+            'circle-stroke-width': 2,
+            'circle-opacity': 0.95,
+          } as unknown as Record<string, unknown>
+        }
       />
       <Layer
         id="capewise-selection-point-halo"
         type="circle"
         filter={['==', ['geometry-type'], 'Point']}
-        paint={{
-          'circle-color': '#0e98d9',
-          'circle-radius': 12,
-          'circle-opacity': 0.18,
-          'circle-stroke-width': 0
-        } as unknown as Record<string, unknown>}
+        paint={
+          {
+            'circle-color': '#0e98d9',
+            'circle-radius': 12,
+            'circle-opacity': 0.18,
+            'circle-stroke-width': 0,
+          } as unknown as Record<string, unknown>
+        }
       />
     </Source>
   );

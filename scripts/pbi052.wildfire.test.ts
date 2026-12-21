@@ -114,11 +114,11 @@ describe('PBI-052 wildfire environmental risk', () => {
   test('rejects invalid EPSG:4326 and Null-Island coordinates', async () => {
     await assert.rejects(
       queryWildfireRisk({ parcelSg26: 'SG26-1', coordinates: [0, 0] }, { now: () => NOW }),
-      (error: unknown) => error instanceof EnvironmentalRiskInputError,
+      (error: unknown) => error instanceof EnvironmentalRiskInputError
     );
     await assert.rejects(
       queryWildfireRisk({ parcelSg26: 'SG26-1', coordinates: [181, -33] }, { now: () => NOW }),
-      (error: unknown) => error instanceof EnvironmentalRiskInputError,
+      (error: unknown) => error instanceof EnvironmentalRiskInputError
     );
   });
 
@@ -129,7 +129,7 @@ describe('PBI-052 wildfire environmental risk', () => {
         now: () => NOW,
         endpoint: 'fixture://firms',
         fetchImpl: async () => response(fixture),
-      },
+      }
     );
 
     assert.equal(result.dataAvailability, 'available');
@@ -142,7 +142,7 @@ describe('PBI-052 wildfire environmental risk', () => {
     assert.equal(
       aggregateWildfireRiskScore(0.5, 2, 3),
       80,
-      'score aggregation must remain deterministic for equivalent inputs',
+      'score aggregation must remain deterministic for equivalent inputs'
     );
   });
 
@@ -152,10 +152,13 @@ describe('PBI-052 wildfire environmental risk', () => {
       {
         now: () => NOW,
         timeoutMs: 5,
-        fetchImpl: (_input, options) => new Promise((_resolve, reject) => {
-          options?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-        }),
-      },
+        fetchImpl: (_input, options) =>
+          new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            );
+          }),
+      }
     );
     assert.equal(result.dataAvailability, 'unavailable');
     assert.equal(result.unavailableReason, 'timeout');
@@ -169,7 +172,7 @@ describe('PBI-052 wildfire environmental risk', () => {
       {
         now: () => NOW,
         fetchImpl: async () => response({ error: 'offline' }, 503),
-      },
+      }
     );
     assert.equal(result.dataAvailability, 'unavailable');
     assert.equal(result.unavailableReason, 'upstream_error');
@@ -182,10 +185,13 @@ describe('PBI-052 wildfire environmental risk', () => {
     assert.equal(unauthenticated.captured.status, 401);
 
     const invalid = captureResponse();
-    await handleEnvironmentalRiskRequest(authenticatedRequest({
-      parcelSg26: 'SG26-1',
-      coordinates: [0, 0],
-    }) as any, invalid.response);
+    await handleEnvironmentalRiskRequest(
+      authenticatedRequest({
+        parcelSg26: 'SG26-1',
+        coordinates: [0, 0],
+      }) as any,
+      invalid.response
+    );
     assert.equal(invalid.captured.status, 400);
   });
 });

@@ -43,12 +43,7 @@
  * ============================================================
  */
 
-import type {
-  AgentToolContext,
-  CapeWiseTool,
-  EvidenceItem,
-  ToolResult,
-} from "../types";
+import type { AgentToolContext, CapeWiseTool, EvidenceItem, ToolResult } from '../types';
 
 export interface StacSentinelNdviInput {
   bbox: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
@@ -74,31 +69,31 @@ export interface StacSentinelNdviOutput {
 }
 
 export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
-  name: "stac_sentinel_ndvi",
+  name: 'stac_sentinel_ndvi',
   description:
-    "Retrieve Sentinel-2 L2A scene metadata and NDVI band asset URLs over a Cape Town bounding box. The vegetation index is not computed by this tool.",
+    'Retrieve Sentinel-2 L2A scene metadata and NDVI band asset URLs over a Cape Town bounding box. The vegetation index is not computed by this tool.',
   inputSchema: {
-    type: "object",
+    type: 'object',
     properties: {
       bbox: {
-        type: "array",
-        items: { type: "number" },
+        type: 'array',
+        items: { type: 'number' },
         minItems: 4,
         maxItems: 4,
-        description: "[minLng, minLat, maxLng, maxLat] in EPSG:4326",
+        description: '[minLng, minLat, maxLng, maxLat] in EPSG:4326',
       },
       daysLookback: {
-        type: "number",
+        type: 'number',
         default: 30,
-        description: "Days to look back for cloud-free scene (default 30)",
+        description: 'Days to look back for cloud-free scene (default 30)',
       },
     },
-    required: ["bbox"],
+    required: ['bbox'],
   },
-  tier: "spatial",
+  tier: 'spatial',
   costEstimateCent: 0,
   requiresAuth: true,
-  egress: ["earth-search.aws.element84.com", "planetarycomputer.microsoft.com"],
+  egress: ['earth-search.aws.element84.com', 'planetarycomputer.microsoft.com'],
   handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
     const [minLng, minLat, maxLng, maxLat] = input.bbox;
 
@@ -108,11 +103,11 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
       (minLng === 0 && minLat === 0 && maxLng === 0 && maxLat === 0) ||
       (Math.abs(centerLng) < 0.01 && Math.abs(centerLat) < 0.01)
     ) {
-      throw new Error("Null-Island guardrail: refusing to query satellite data for [0,0]");
+      throw new Error('Null-Island guardrail: refusing to query satellite data for [0,0]');
     }
 
     if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
-      throw new Error("Bounding box coordinates out of valid WGS84 range");
+      throw new Error('Bounding box coordinates out of valid WGS84 range');
     }
 
     const days = input.daysLookback ?? 30;
@@ -120,23 +115,23 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
     const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
     const datetime = `${startDate.toISOString()}/${now.toISOString()}`;
 
-    const stacEndpoint = "https://earth-search.aws.element84.com/v1/search";
+    const stacEndpoint = 'https://earth-search.aws.element84.com/v1/search';
     const body = {
-      collections: ["sentinel-2-l2a"],
+      collections: ['sentinel-2-l2a'],
       bbox: [minLng, minLat, maxLng, maxLat],
       datetime,
       query: {
-        "eo:cloud_cover": { lt: 25 },
+        'eo:cloud_cover': { lt: 25 },
       },
-      sortby: [{ field: "properties.eo:cloud_cover", direction: "asc" }],
+      sortby: [{ field: 'properties.eo:cloud_cover', direction: 'asc' }],
       limit: 1,
     };
 
     let scene: any = null;
     try {
       const res = await fetch(stacEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
 
@@ -147,22 +142,22 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
         }
       }
     } catch (err) {
-      console.warn("[stacSentinelNdvi] STAC search failed or sandboxed:", err);
+      console.warn('[stacSentinelNdvi] STAC search failed or sandboxed:', err);
     }
 
     if (!scene) {
       return {
         content: [
           {
-            type: "text",
-            text: `No cloud-free Sentinel-2 satellite passes found within ${days} days over bounding box [${input.bbox.join(", ")}]. External cloud occlusion or offline gateway.`,
+            type: 'text',
+            text: `No cloud-free Sentinel-2 satellite passes found within ${days} days over bounding box [${input.bbox.join(', ')}]. External cloud occlusion or offline gateway.`,
           },
         ],
         evidence: [],
       };
     }
 
-    const cloudCover = scene.properties["eo:cloud_cover"] ?? 0;
+    const cloudCover = scene.properties['eo:cloud_cover'] ?? 0;
     const isMarginalCloud = cloudCover > 15;
 
     // The previous implementation derived a "mean NDVI" from sun elevation and
@@ -175,7 +170,7 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
       cloudCoverPercent: cloudCover,
       indexComputed: false,
       indexUnavailableReason:
-        "NDVI requires B04/B08 pixel sampling through the raster backend; this tool returns scene metadata and band asset URLs only.",
+        'NDVI requires B04/B08 pixel sampling through the raster backend; this tool returns scene metadata and band asset URLs only.',
       assetUrls: {
         visualThumbnail: scene.assets?.thumbnail?.href,
         redBand: scene.assets?.red?.href || scene.assets?.B04?.href,
@@ -184,33 +179,35 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
     };
 
     const assertions = [
-      `Sentinel-2 L2A scene ${scene.id} acquired on ${new Date(scene.properties.datetime).toLocaleDateString("en-ZA")}`,
+      `Sentinel-2 L2A scene ${scene.id} acquired on ${new Date(scene.properties.datetime).toLocaleDateString('en-ZA')}`,
       `NDVI index not computed: B04/B08 band asset URLs returned without pixel sampling`,
     ];
     if (isMarginalCloud) {
-      assertions.push("[cloud-degraded] Marginal cloud cover (>15%) over observation sector");
+      assertions.push('[cloud-degraded] Marginal cloud cover (>15%) over observation sector');
     }
 
     const evidence: EvidenceItem = {
       id: `${ctx.traceId}:sentinel2:${scene.id}`,
-      source: "stac-sentinel2",
-      sourceUrl: "https://earth-search.aws.element84.com/v1",
-      toolName: "stac_sentinel_ndvi",
+      source: 'stac-sentinel2',
+      sourceUrl: 'https://earth-search.aws.element84.com/v1',
+      toolName: 'stac_sentinel_ndvi',
       capturedAt: new Date().toISOString(),
-      geometryType: "polygon",
-      confidence: isMarginalCloud ? "medium" : "high",
+      geometryType: 'polygon',
+      confidence: isMarginalCloud ? 'medium' : 'high',
       tier: 1,
       assertions,
     };
 
     return {
       content: [
-        { type: "json", data: output },
+        { type: 'json', data: output },
         {
-          type: "text",
+          type: 'text',
           text: `Sentinel-2 scene ${scene.id} for area. Acquisition: ${new Date(
             scene.properties.datetime
-          ).toLocaleDateString("en-ZA")} (Cloud cover: ${cloudCover.toFixed(1)}%). NDVI was not computed: B04/B08 pixel sampling requires the raster backend, and the band asset URLs are returned for downstream computation.`,
+          ).toLocaleDateString(
+            'en-ZA'
+          )} (Cloud cover: ${cloudCover.toFixed(1)}%). NDVI was not computed: B04/B08 pixel sampling requires the raster backend, and the band asset URLs are returned for downstream computation.`,
         },
       ],
       evidence: [evidence],

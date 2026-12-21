@@ -52,19 +52,19 @@ function collectErrors(page: Page): Collected {
     (text.includes('403') && text.includes('/api/maps/')) ||
     (text.includes('503') && text.includes('/api/search'));
 
-  page.on('pageerror', err => {
+  page.on('pageerror', (err) => {
     const msg = `${err.message}`.slice(0, 300);
     if (!isBenign(msg)) collected.pageErrors.push(msg);
   });
 
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     if (msg.type() === 'error') {
       const text = msg.text().slice(0, 300);
       if (!isBenign(text)) collected.consoleErrors.push(text);
     }
   });
 
-  page.on('response', res => {
+  page.on('response', (res) => {
     if (res.status() >= 400) {
       const url = res.url();
       if (
@@ -115,11 +115,16 @@ test.describe('Super-admin authenticated pages', () => {
       await page.waitForTimeout(1500);
 
       const title = await page.title().catch(() => '');
-      const bodyText = (await page.locator('body').textContent().catch(() => null)) ?? '';
+      const bodyText =
+        (await page
+          .locator('body')
+          .textContent()
+          .catch(() => null)) ?? '';
 
       // Header / app shell renders: CollapsibleSidebar navigation present on admin pages.
       const headerRenders =
-        (await page.locator('nav, [role="navigation"], aside, [role="banner"], header').count()) > 0;
+        (await page.locator('nav, [role="navigation"], aside, [role="banner"], header').count()) >
+        0;
 
       const result = {
         status: 'PASS' as const,
@@ -160,14 +165,16 @@ test.describe('Super-admin authenticated pages', () => {
           networkFails: errors.networkFails,
           bodyLen: bodyText.trim().length,
           failReason,
-        }),
+        })
       );
 
       if (result.status === 'FAIL') {
-        await page.screenshot({
-          path: `e2e-verification/failure-${p.name.replace(/\s+/g, '-')}.png`,
-          fullPage: true,
-        }).catch(() => {});
+        await page
+          .screenshot({
+            path: `e2e-verification/failure-${p.name.replace(/\s+/g, '-')}.png`,
+            fullPage: true,
+          })
+          .catch(() => {});
       }
 
       expect(result.status).toBe('PASS');

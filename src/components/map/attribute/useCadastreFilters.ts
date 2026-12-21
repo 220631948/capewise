@@ -55,9 +55,19 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { CadastreParcelRecord } from '@/components/map/CadastreDataTableModal';
 
-export type SortField = 'erfNumber' | 'suburb' | 'zoningCode' | 'extentM2' | 'valuationZar' | 'monthlyRatesZar';
+export type SortField =
+  'erfNumber' | 'suburb' | 'zoningCode' | 'extentM2' | 'valuationZar' | 'monthlyRatesZar';
 export type SortOrder = 'asc' | 'desc';
-export type ColumnKey = 'erfNumber' | 'address' | 'allotmentArea' | 'zoning' | 'extent' | 'valuation' | 'rates' | 'coords' | 'actions';
+export type ColumnKey =
+  | 'erfNumber'
+  | 'address'
+  | 'allotmentArea'
+  | 'zoning'
+  | 'extent'
+  | 'valuation'
+  | 'rates'
+  | 'coords'
+  | 'actions';
 
 export interface PerColumnFilters {
   erfNumber: string;
@@ -106,7 +116,7 @@ export function useCadastreFilters(params: UseCadastreFiltersParams) {
   }, [perColumnFilters, debounceMs]);
 
   const filteredData = useMemo(() => {
-    return rawData.filter(item => {
+    return rawData.filter((item) => {
       if (showSelectedOnly && effectiveSelectedIds.size > 0) {
         const hit = effectiveSelectedIds.has(item.id) || effectiveSelectedIds.has(item.erfNumber);
         if (!hit) return false;
@@ -123,7 +133,10 @@ export function useCadastreFilters(params: UseCadastreFiltersParams) {
         if (!matches) return false;
       }
       if (debouncedPerColumnFilters.erfNumber.trim()) {
-        if (!item.erfNumber.toLowerCase().includes(debouncedPerColumnFilters.erfNumber.toLowerCase())) return false;
+        if (
+          !item.erfNumber.toLowerCase().includes(debouncedPerColumnFilters.erfNumber.toLowerCase())
+        )
+          return false;
       }
       if (debouncedPerColumnFilters.suburb.trim()) {
         if (
@@ -134,8 +147,12 @@ export function useCadastreFilters(params: UseCadastreFiltersParams) {
       }
       if (debouncedPerColumnFilters.zoningCode.trim()) {
         if (
-          !item.zoningCode.toLowerCase().includes(debouncedPerColumnFilters.zoningCode.toLowerCase()) &&
-          !item.zoningDescription.toLowerCase().includes(debouncedPerColumnFilters.zoningCode.toLowerCase())
+          !item.zoningCode
+            .toLowerCase()
+            .includes(debouncedPerColumnFilters.zoningCode.toLowerCase()) &&
+          !item.zoningDescription
+            .toLowerCase()
+            .includes(debouncedPerColumnFilters.zoningCode.toLowerCase())
         )
           return false;
       }
@@ -148,14 +165,25 @@ export function useCadastreFilters(params: UseCadastreFiltersParams) {
         if (Number.isFinite(max) && item.valuationZar > max) return false;
       }
       if (selectedZoningCategory !== 'ALL') {
-        if (selectedZoningCategory === 'RESIDENTIAL') return item.zoningCode.startsWith('SR') || item.zoningCode.startsWith('GR');
-        if (selectedZoningCategory === 'BUSINESS') return item.zoningCode.startsWith('GB') || item.zoningCode.startsWith('MU');
-        if (selectedZoningCategory === 'OPEN_SPACE') return item.zoningCode.startsWith('OS') || item.zoningCode.startsWith('POS');
-        if (selectedZoningCategory === 'UTILITY') return item.zoningCode.startsWith('UT') || item.zoningCode.startsWith('TR');
+        if (selectedZoningCategory === 'RESIDENTIAL')
+          return item.zoningCode.startsWith('SR') || item.zoningCode.startsWith('GR');
+        if (selectedZoningCategory === 'BUSINESS')
+          return item.zoningCode.startsWith('GB') || item.zoningCode.startsWith('MU');
+        if (selectedZoningCategory === 'OPEN_SPACE')
+          return item.zoningCode.startsWith('OS') || item.zoningCode.startsWith('POS');
+        if (selectedZoningCategory === 'UTILITY')
+          return item.zoningCode.startsWith('UT') || item.zoningCode.startsWith('TR');
       }
       return true;
     });
-  }, [rawData, debouncedSearch, selectedZoningCategory, showSelectedOnly, effectiveSelectedIds, debouncedPerColumnFilters]);
+  }, [
+    rawData,
+    debouncedSearch,
+    selectedZoningCategory,
+    showSelectedOnly,
+    effectiveSelectedIds,
+    debouncedPerColumnFilters,
+  ]);
 
   const sortedData = useMemo(() => {
     return [...filteredData].sort((a, b) => {
@@ -171,8 +199,14 @@ export function useCadastreFilters(params: UseCadastreFiltersParams) {
     });
   }, [filteredData, sortField, sortOrder]);
 
-  const totalValuation = useMemo(() => filteredData.reduce((acc, c) => acc + c.valuationZar, 0), [filteredData]);
-  const totalExtent = useMemo(() => filteredData.reduce((acc, c) => acc + c.extentM2, 0), [filteredData]);
+  const totalValuation = useMemo(
+    () => filteredData.reduce((acc, c) => acc + c.valuationZar, 0),
+    [filteredData]
+  );
+  const totalExtent = useMemo(
+    () => filteredData.reduce((acc, c) => acc + c.extentM2, 0),
+    [filteredData]
+  );
 
   return {
     debouncedSearch,

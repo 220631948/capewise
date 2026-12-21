@@ -55,17 +55,10 @@ export function useMarketSegments({
   distanceToCoast,
   valuation,
   municipality,
-  disabled
+  disabled,
 }: UseMarketSegmentsProps): MarketSegmentResult | null {
   return useMemo(() => {
     if (disabled) return null;
     return determineMarketSegment(areaSqm, zoning, distanceToCoast, valuation, municipality);
-  }, [
-    areaSqm,
-    zoning,
-    distanceToCoast,
-    valuation,
-    municipality,
-    disabled
-  ]);
+  }, [areaSqm, zoning, distanceToCoast, valuation, municipality, disabled]);
 }

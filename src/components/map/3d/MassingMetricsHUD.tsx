@@ -57,14 +57,19 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
 
       {isWebGlFallback && (
         <div className="mt-2 p-2 bg-amber-500/10 border border-amber-500/30 rounded-lg text-[11px] text-amber-300">
-          <span className="flex items-center gap-1.5"><AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />3D acceleration unavailable. Displaying 2D statutory setback & footprint metrics.</span>
+          <span className="flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            3D acceleration unavailable. Displaying 2D statutory setback & footprint metrics.
+          </span>
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-3 my-3">
         <div className="bg-surface-800/60 rounded-lg p-2.5 border border-surface-700/40">
           <span className="text-[10px] text-surface-400 block font-medium">Permissible Bulk</span>
-          <span className="text-base font-bold text-emerald-400">{maxBulkM2.toLocaleString()} m²</span>
+          <span className="text-base font-bold text-emerald-400">
+            {maxBulkM2.toLocaleString()} m²
+          </span>
         </div>
         <div className="bg-surface-800/60 rounded-lg p-2.5 border border-surface-700/40">
           <span className="text-[10px] text-surface-400 block font-medium">Height Ceiling</span>
@@ -76,7 +81,9 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
         </div>
         <div className="bg-surface-800/60 rounded-lg p-2.5 border border-surface-700/40">
           <span className="text-[10px] text-surface-400 block font-medium">Site Coverage</span>
-          <span className="text-sm font-semibold text-surface-200">{(coverageRatio * 100).toFixed(0)}%</span>
+          <span className="text-sm font-semibold text-surface-200">
+            {(coverageRatio * 100).toFixed(0)}%
+          </span>
         </div>
       </div>
 

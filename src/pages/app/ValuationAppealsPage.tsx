@@ -60,15 +60,7 @@
 
 import React, { useState, useId, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
-import {
-  Scale,
-  Download,
-  Search,
-  Calendar,
-  MapPin,
-  DollarSign,
-  Info
-} from 'lucide-react';
+import { Scale, Download, Search, Calendar, MapPin, DollarSign, Info } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { ValuationAppealService } from '@/services/valuationAppealService';
@@ -76,7 +68,7 @@ import { CADASTRE_PARCELS_STORE, searchCCTParcels } from '@/source_connectors/cc
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
-  MpraObjectionPayload
+  MpraObjectionPayload,
 } from '@/types/valuationAppeal';
 
 const QUICK_PARCELS = [
@@ -114,9 +106,7 @@ export const ValuationAppealsPage: React.FC = () => {
 
   // User input overrides
   const [proposedValuation, setProposedValuation] = useState<number | null>(null);
-  const [selectedGrounds, setSelectedGrounds] = useState<string[]>([
-    'OVERSTATED_MARKET_VALUE',
-  ]);
+  const [selectedGrounds, setSelectedGrounds] = useState<string[]>(['OVERSTATED_MARKET_VALUE']);
   const [motivationText, setMotivationText] = useState(
     'Subject property valuation on GV2025 roll substantially exceeds verifiable market indicators and recent comparable sales in the immediate precinct.'
   );
@@ -154,7 +144,10 @@ export const ValuationAppealsPage: React.FC = () => {
     );
   }, [effectiveProposedValue, analysis.currentRoll]);
 
-  const monthlySavingsZar = Math.max(0, analysis.currentRoll.monthlyRatesZar - proposedRates.monthlyRatesZar);
+  const monthlySavingsZar = Math.max(
+    0,
+    analysis.currentRoll.monthlyRatesZar - proposedRates.monthlyRatesZar
+  );
   const annualSavingsZar = monthlySavingsZar * 12;
   const fiveYearCycleSavingsZar = annualSavingsZar * 5;
 
@@ -273,10 +266,7 @@ export const ValuationAppealsPage: React.FC = () => {
   };
 
   return (
-    <main
-      role="main"
-      className="min-h-screen bg-surface-50 text-surface-900 transition-colors"
-    >
+    <main role="main" className="min-h-screen bg-surface-50 text-surface-900 transition-colors">
       {/* Top Banner & Navigation Header */}
       <header className="border-b border-surface-200 bg-surface-100/80 px-4 py-4 backdrop-blur-md sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
@@ -296,9 +286,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     </Link>
                   </li>
                   <li aria-hidden="true">/</li>
-                  <li className="font-medium text-surface-700">
-                    Valuation Appeals
-                  </li>
+                  <li className="font-medium text-surface-700">Valuation Appeals</li>
                 </ol>
               </nav>
               <h1 className="text-xl font-bold tracking-tight text-surface-900 sm:text-2xl">
@@ -339,13 +327,19 @@ export const ValuationAppealsPage: React.FC = () => {
           aria-label="Statutory Advisory"
           className="mb-6 flex items-start gap-3 rounded-xl border border-primary-500/25 bg-primary-500/5 p-4 text-sm text-surface-700 dark:border-primary-500/20 dark:bg-primary-500/10"
         >
-          <Info className="mt-0.5 h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+          <Info
+            className="mt-0.5 h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400"
+            aria-hidden="true"
+          />
           <div>
             <p className="font-semibold text-primary-900 dark:text-primary-200">
               Statutory Local Government: Municipal Property Rates Act (MPRA Act 6 of 2004) Notice
             </p>
             <p className="mt-1 text-xs leading-relaxed text-surface-600 dark:text-surface-400">
-              City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49 must be lodged against certified roll entries. CapeWise provides automated statistical overvaluation detection, comparable sales evidence schedules, and standardized Form A (Residential) and Form B (Commercial) documentation synthesis.
+              City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49
+              must be lodged against certified roll entries. CapeWise provides automated statistical
+              overvaluation detection, comparable sales evidence schedules, and standardized Form A
+              (Residential) and Form B (Commercial) documentation synthesis.
             </p>
           </div>
         </div>
@@ -364,7 +358,10 @@ export const ValuationAppealsPage: React.FC = () => {
                 Search by Erf Number
               </label>
               <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400" aria-hidden="true" />
+                <Search
+                  className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400"
+                  aria-hidden="true"
+                />
                 <input
                   id={searchInputId}
                   type="text"
@@ -380,7 +377,11 @@ export const ValuationAppealsPage: React.FC = () => {
             </form>
 
             {/* Quick selectors */}
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick Select Representative Parcels">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Quick Select Representative Parcels"
+            >
               <span className="text-xs text-surface-600 mr-1">Quick Select:</span>
               {QUICK_PARCELS.map((p) => (
                 <button
@@ -401,7 +402,10 @@ export const ValuationAppealsPage: React.FC = () => {
         </section>
 
         {/* Top Metric Cards: Anomaly Score, GV2022 vs GV2025, Savings */}
-        <section aria-label="Key Valuation Metrics" className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section
+          aria-label="Key Valuation Metrics"
+          className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
           {/* Anomaly Severity Gauge */}
           <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-surface-600">
@@ -423,7 +427,8 @@ export const ValuationAppealsPage: React.FC = () => {
               <span className="text-xs text-surface-600">/ 100 Index</span>
             </div>
             <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              +{analysis.relativeAnomalyDelta}% above suburb median trend ({analysis.suburbMedianPercentageChange}% baseline).
+              +{analysis.relativeAnomalyDelta}% above suburb median trend (
+              {analysis.suburbMedianPercentageChange}% baseline).
             </p>
           </div>
 
@@ -445,7 +450,9 @@ export const ValuationAppealsPage: React.FC = () => {
           <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-surface-600">
               <span>GV2025 Current Roll</span>
-              <span className="font-semibold text-red-700 dark:text-red-300">+{analysis.percentageChange}% Spike</span>
+              <span className="font-semibold text-red-700 dark:text-red-300">
+                +{analysis.percentageChange}% Spike
+              </span>
             </div>
             <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
               R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}
@@ -459,13 +466,17 @@ export const ValuationAppealsPage: React.FC = () => {
           <div className="rounded-2xl border border-primary-500/30 bg-primary-500/5 p-4 shadow-sm dark:border-primary-500/20 dark:bg-primary-500/10">
             <div className="flex items-center justify-between text-xs text-primary-700 dark:text-primary-300">
               <span>Potential Cycle Savings</span>
-              <DollarSign className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <DollarSign
+                className="h-4 w-4 text-primary-600 dark:text-primary-400"
+                aria-hidden="true"
+              />
             </div>
             <div className="mt-2 text-2xl font-extrabold tracking-tight text-primary-700 dark:text-primary-300">
               R {fiveYearCycleSavingsZar.toLocaleString('en-ZA')}
             </div>
             <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              R {monthlySavingsZar.toLocaleString('en-ZA')} / mo (5-Year Cycle: {fiveYearCycleSavingsZar.toLocaleString('en-ZA')})
+              R {monthlySavingsZar.toLocaleString('en-ZA')} / mo (5-Year Cycle:{' '}
+              {fiveYearCycleSavingsZar.toLocaleString('en-ZA')})
             </p>
           </div>
         </section>
@@ -473,7 +484,10 @@ export const ValuationAppealsPage: React.FC = () => {
         {/* Two-Column Workspace Layout */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Property Facts & Statutory Grounds (7 cols) */}
-          <section aria-labelledby="objection-grounds-heading" className="flex flex-col gap-6 lg:col-span-7">
+          <section
+            aria-labelledby="objection-grounds-heading"
+            className="flex flex-col gap-6 lg:col-span-7"
+          >
             {/* Subject Property Profile */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
               <h2 className="text-base font-semibold text-surface-900">
@@ -506,13 +520,17 @@ export const ValuationAppealsPage: React.FC = () => {
             {/* MPRA Section 49 Statutory Grounds Checklist */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
               <div className="flex items-center justify-between">
-                <h2 id="objection-grounds-heading" className="text-base font-semibold text-surface-900">
+                <h2
+                  id="objection-grounds-heading"
+                  className="text-base font-semibold text-surface-900"
+                >
                   Statutory Grounds for Objection (MPRA Section 49)
                 </h2>
                 <span className="text-xs text-surface-600">Select applicable grounds</span>
               </div>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Pursuant to Section 49(1)(a) of the Municipal Property Rates Act, objections must be formulated on recognized legal grounds.
+                Pursuant to Section 49(1)(a) of the Municipal Property Rates Act, objections must be
+                formulated on recognized legal grounds.
               </p>
 
               <div className="mt-4 space-y-3">
@@ -544,7 +562,9 @@ export const ValuationAppealsPage: React.FC = () => {
                             {ground.statutoryReference}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">{ground.description}</p>
+                        <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
+                          {ground.description}
+                        </p>
                       </div>
                     </div>
                   );
@@ -558,18 +578,29 @@ export const ValuationAppealsPage: React.FC = () => {
                 Verified Comparable Market Sales Schedule
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Arm&apos;s length deeds registry transfers within 1.2km radius substantiating fair market value.
+                Arm&apos;s length deeds registry transfers within 1.2km radius substantiating fair
+                market value.
               </p>
 
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full text-left text-xs text-surface-700">
                   <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
                     <tr>
-                      <th scope="col" className="py-2.5 pl-3">Erf & Address</th>
-                      <th scope="col" className="py-2.5">Date</th>
-                      <th scope="col" className="py-2.5">Sale Price</th>
-                      <th scope="col" className="py-2.5">Rate / m²</th>
-                      <th scope="col" className="py-2.5 pr-3">Distance</th>
+                      <th scope="col" className="py-2.5 pl-3">
+                        Erf & Address
+                      </th>
+                      <th scope="col" className="py-2.5">
+                        Date
+                      </th>
+                      <th scope="col" className="py-2.5">
+                        Sale Price
+                      </th>
+                      <th scope="col" className="py-2.5">
+                        Rate / m²
+                      </th>
+                      <th scope="col" className="py-2.5 pr-3">
+                        Distance
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-200/60">
@@ -595,14 +626,18 @@ export const ValuationAppealsPage: React.FC = () => {
           </section>
 
           {/* Right Column: Interactive Proposed Value & Form Synthesis (5 cols) */}
-          <section aria-labelledby="rate-simulation-heading" className="flex flex-col gap-6 lg:col-span-5">
+          <section
+            aria-labelledby="rate-simulation-heading"
+            className="flex flex-col gap-6 lg:col-span-5"
+          >
             {/* Interactive Proposed Value & Savings Calculator */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
               <h2 id="rate-simulation-heading" className="text-base font-semibold text-surface-900">
                 Proposed Valuation & Rate Impact Simulation
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Adjust proposed market valuation to simulate City of Cape Town FY2025 statutory rates.
+                Adjust proposed market valuation to simulate City of Cape Town FY2025 statutory
+                rates.
               </p>
 
               <div className="mt-4 space-y-4">
@@ -626,9 +661,18 @@ export const ValuationAppealsPage: React.FC = () => {
                     className="mt-2 w-full accent-primary-500"
                   />
                   <div className="mt-1 flex justify-between text-[10px] text-surface-600 font-mono">
-                    <span>R {(Math.round(analysis.previousRoll.marketValueZar * 0.9)).toLocaleString('en-ZA')}</span>
-                    <span>Fair Est: R {analysis.fairMarketEstimateZar.toLocaleString('en-ZA')}</span>
-                    <span>Roll: R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}</span>
+                    <span>
+                      R{' '}
+                      {Math.round(analysis.previousRoll.marketValueZar * 0.9).toLocaleString(
+                        'en-ZA'
+                      )}
+                    </span>
+                    <span>
+                      Fair Est: R {analysis.fairMarketEstimateZar.toLocaleString('en-ZA')}
+                    </span>
+                    <span>
+                      Roll: R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}
+                    </span>
                   </div>
                 </div>
 
@@ -669,7 +713,8 @@ export const ValuationAppealsPage: React.FC = () => {
                 Objection Dossier Synthesis & Export
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Generates a City of Cape Town MPRA Section 49 objection packet with comparable sales and legal motivations.
+                Generates a City of Cape Town MPRA Section 49 objection packet with comparable sales
+                and legal motivations.
               </p>
 
               <div className="mt-4 space-y-3">
@@ -704,7 +749,10 @@ export const ValuationAppealsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5">
+                  <label
+                    htmlFor={motivationTextareaId}
+                    className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5"
+                  >
                     Objection Motivation Summary
                   </label>
                   <textarea

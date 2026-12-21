@@ -61,25 +61,40 @@ export const SuburbAcknowledgementBanner: React.FC<SuburbAcknowledgementBannerPr
   if (!showBanner) return null;
 
   const handleAcknowledge = () => {
-    localStorage.setItem('suburb-dashboard-acknowledged', JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() }));
+    localStorage.setItem(
+      'suburb-dashboard-acknowledged',
+      JSON.stringify({ acknowledged: true, acknowledgedAt: new Date().toISOString() })
+    );
     onAcknowledge();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/95 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="ack-title" aria-describedby="ack-desc">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/95 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ack-title"
+      aria-describedby="ack-desc"
+    >
       <div className="w-full max-w-2xl bg-surface-900 rounded-2xl border border-primary-500/20 p-6 md:p-8 shadow-2xl animate-in fade-in zoom-in-95">
         <div className="flex items-start gap-4">
           <div className="flex-shrink-0 mt-1">
             <AlertCircle className="h-8 w-8 text-state-warning" aria-hidden="true" />
           </div>
           <div className="flex-1 min-w-0">
-            <h2 id="ack-title" className="text-lg font-semibold text-surface-100 flex items-center gap-2">
+            <h2
+              id="ack-title"
+              className="text-lg font-semibold text-surface-100 flex items-center gap-2"
+            >
               <Info className="h-5 w-5 text-primary-500" aria-hidden="true" />
               Data Provenance Acknowledgement
             </h2>
             <p id="ack-desc" className="mt-3 text-surface-300 text-sm leading-relaxed">
-              The suburb comparison dashboard displays <strong>official municipal valuation data</strong> from the
-              <code className="bg-surface-800 px-1.5 py-0.5 rounded text-xs font-mono">Valuations_Suburbs_for_2022_and_2025</code>
+              The suburb comparison dashboard displays{' '}
+              <strong>official municipal valuation data</strong> from the
+              <code className="bg-surface-800 px-1.5 py-0.5 rounded text-xs font-mono">
+                Valuations_Suburbs_for_2022_and_2025
+              </code>
               FeatureServer on the City of Cape Town Open Data Portal.
             </p>
 
@@ -92,15 +107,21 @@ export const SuburbAcknowledgementBanner: React.FC<SuburbAcknowledgementBannerPr
             <div className="mt-6 pt-4 border-t border-surface-700/50 space-y-3 text-sm text-surface-400">
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-state-success" aria-hidden="true" />
-                <span>Median value & ZAR/m²: <strong>official GV2025 municipal valuation</strong></span>
+                <span>
+                  Median value & ZAR/m²: <strong>official GV2025 municipal valuation</strong>
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-state-success" aria-hidden="true" />
-                <span>Property count: <strong>factual</strong> (parcel count from GV2025 roll)</span>
+                <span>
+                  Property count: <strong>factual</strong> (parcel count from GV2025 roll)
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-state-success" aria-hidden="true" />
-                <span>Value change: <strong>computed</strong> from GV2022 to GV2025 rolls</span>
+                <span>
+                  Value change: <strong>computed</strong> from GV2022 to GV2025 rolls
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-state-success" aria-hidden="true" />
@@ -114,8 +135,8 @@ export const SuburbAcknowledgementBanner: React.FC<SuburbAcknowledgementBannerPr
                 className="min-h-[44px] min-w-[44px] bg-primary-600 hover:bg-primary-700 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="I understand — proceed to dashboard"
               >
-                <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />
-                I understand — proceed to dashboard
+                <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />I understand — proceed to
+                dashboard
               </Button>
             </div>
           </div>

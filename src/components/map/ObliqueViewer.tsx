@@ -129,9 +129,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
 
             <div className="relative z-10 space-y-2">
               <Compass className="w-10 h-10 text-primary-400 mx-auto" />
-              <div className="font-semibold text-white text-base">
-                {directionLabels[direction]}
-              </div>
+              <div className="font-semibold text-white text-base">{directionLabels[direction]}</div>
               <p className="text-surface-300 text-xs max-w-md">
                 CoCT High-Resolution Orthoimagery & Spatial Perspective ({direction} Vantage)
               </p>
@@ -148,7 +146,8 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
               Oblique Imagery Temporarily Unavailable
             </div>
             <p className="text-surface-400 text-xs max-w-sm">
-              High-resolution 45° oblique coverage is currently unavailable for this specific coordinate. Defaulting to 2D Orthophoto cadastre view.
+              High-resolution 45° oblique coverage is currently unavailable for this specific
+              coordinate. Defaulting to 2D Orthophoto cadastre view.
             </p>
             <button
               type="button"
@@ -171,7 +170,9 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
               aria-label={`View from ${dir}`}
               className={cn(
                 'w-8 h-8 flex items-center justify-center rounded font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                direction === dir ? 'bg-primary-600 text-white' : 'hover:bg-surface-800 text-surface-300'
+                direction === dir
+                  ? 'bg-primary-600 text-white'
+                  : 'hover:bg-surface-800 text-surface-300'
               )}
             >
               {dir}
@@ -188,7 +189,9 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
 
       {/* Target Address Info */}
       <div className="flex items-center justify-between text-xs text-surface-500 dark:text-surface-400">
-        <span>Target: ERF {erfNumber} · {address}</span>
+        <span>
+          Target: ERF {erfNumber} · {address}
+        </span>
         <span className="font-mono">CRS: WGS84 (EPSG:4326)</span>
       </div>
     </div>

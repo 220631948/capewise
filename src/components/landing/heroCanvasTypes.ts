@@ -51,14 +51,10 @@
  *   - EPSG + Null-Island guards live in TerrainHeroMap, not here.
  * ============================================================
  */
-import type {
-  FeatureCollection,
-  LineString,
-  Polygon,
-} from "geojson";
+import type { FeatureCollection, LineString, Polygon } from 'geojson';
 
 /** Identifiers of the hero layer groups a user can toggle. */
-export type LayerToggleId = "buildings" | "parcels" | "analysis" | "flows";
+export type LayerToggleId = 'buildings' | 'parcels' | 'analysis' | 'flows';
 
 /** Static attributes carried by each hero parcel feature. */
 export interface ParcelAttributes {
@@ -100,7 +96,7 @@ export interface InspectSelection {
 export type LayerVisibility = Record<LayerToggleId, boolean>;
 
 /** Spatial stage modes: macro planetary orbit vs high-density urban district massing. */
-export type SpatialStageMode = "orbit" | "district";
+export type SpatialStageMode = 'orbit' | 'district';
 
 /**
  * Imperative handle implemented by TerrainHeroMap. Overlays must drive

@@ -55,7 +55,7 @@ export function isDue(progress: CardProgress | undefined, now: Date): boolean {
 export function nextProgress(
   previous: CardProgress | undefined,
   correct: boolean,
-  now: Date,
+  now: Date
 ): CardProgress {
   const attempts = (previous?.attempts ?? 0) + 1;
   const correctCount = (previous?.correct ?? 0) + (correct ? 1 : 0);

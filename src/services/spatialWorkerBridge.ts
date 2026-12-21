@@ -52,10 +52,9 @@ function getWorker(): Worker | null {
   }
   if (!workerInstance) {
     try {
-      workerInstance = new Worker(
-        new URL('../workers/spatial.worker.ts', import.meta.url),
-        { type: 'module' }
-      );
+      workerInstance = new Worker(new URL('../workers/spatial.worker.ts', import.meta.url), {
+        type: 'module',
+      });
       workerInstance.onmessage = (e: MessageEvent) => {
         const { id, success, result, error } = e.data;
         const pending = pendingPromises.get(id);
@@ -89,7 +88,12 @@ function dispatchToWorker<T>(
     return new Promise((resolve, reject) => {
       try {
         if (type === 'BUFFER') {
-          resolve(buffer(payload.feature, payload.radiusMeters, { steps: payload.steps || 64, units: payload.units || 'meters' }) as unknown as T);
+          resolve(
+            buffer(payload.feature, payload.radiusMeters, {
+              steps: payload.steps || 64,
+              units: payload.units || 'meters',
+            }) as unknown as T
+          );
         } else if (type === 'INTERSECT') {
           resolve(intersect(payload.feature1, payload.feature2) as unknown as T);
         } else if (type === 'BBOX') {
@@ -127,7 +131,9 @@ function dispatchToWorker<T>(
 }
 
 export async function runSpatialBuffer(
-  feature: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon | GeoJSON.Point | GeoJSON.LineString>,
+  feature: GeoJSON.Feature<
+    GeoJSON.Polygon | GeoJSON.MultiPolygon | GeoJSON.Point | GeoJSON.LineString
+  >,
   radiusMeters: number,
   steps: number = 64,
   signal?: AbortSignal

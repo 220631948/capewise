@@ -207,11 +207,11 @@ const BASEMAP_OPTIONS: Array<{ id: UnifiedBaseStyle; label: string; desc: string
 const CAPE_TOWN_LOCATIONS = [
   { label: 'Cape Town CBD', lat: -33.9249, lng: 18.4241, zoom: 15 },
   { label: 'V&A Waterfront', lat: -33.9036, lng: 18.4206, zoom: 16 },
-  { label: 'Atlantic Seaboard', lat: -33.9167, lng: 18.3900, zoom: 15 },
-  { label: 'Claremont / Southern', lat: -33.9806, lng: 18.4650, zoom: 15 },
-  { label: 'Century City / Northern', lat: -33.8920, lng: 18.5080, zoom: 15 },
+  { label: 'Atlantic Seaboard', lat: -33.9167, lng: 18.39, zoom: 15 },
+  { label: 'Claremont / Southern', lat: -33.9806, lng: 18.465, zoom: 15 },
+  { label: 'Century City / Northern', lat: -33.892, lng: 18.508, zoom: 15 },
   { label: 'Bellville Hub', lat: -33.8943, lng: 18.6294, zoom: 15 },
-  { label: 'Somerset West', lat: -34.0833, lng: 18.8500, zoom: 14 },
+  { label: 'Somerset West', lat: -34.0833, lng: 18.85, zoom: 14 },
 ];
 
 export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
@@ -244,7 +244,8 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
+  const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } =
+    useQuotaMonitor();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -286,7 +287,14 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       ref={menuRef}
       style={{
         ...style,
-        ...(resolvedRightOffset ? { right: typeof resolvedRightOffset === 'number' ? `calc(1rem + ${resolvedRightOffset}px)` : resolvedRightOffset } : {})
+        ...(resolvedRightOffset
+          ? {
+              right:
+                typeof resolvedRightOffset === 'number'
+                  ? `calc(1rem + ${resolvedRightOffset}px)`
+                  : resolvedRightOffset,
+            }
+          : {}),
       }}
       data-overlay-id="map-controls"
       className={cn(
@@ -343,9 +351,13 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                     >
                       <div className="flex items-center justify-between w-full">
                         <span className="truncate flex-1">{styleOpt.label}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0 ml-1" />}
+                        {isSelected && (
+                          <Check className="w-3.5 h-3.5 text-primary-500 shrink-0 ml-1" />
+                        )}
                       </div>
-                      <span className="text-[11px] text-surface-400 font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
+                      <span className="text-[11px] text-surface-400 font-light mt-0.5 line-clamp-1">
+                        {styleOpt.desc}
+                      </span>
                     </button>
                   );
                 })}
@@ -363,7 +375,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                     type="button"
                     onClick={onToggleTraffic}
                     aria-pressed={isTrafficActive}
-                    aria-label={isTrafficActive ? 'Disable Google Traffic overlay' : 'Enable Google Traffic overlay'}
+                    aria-label={
+                      isTrafficActive
+                        ? 'Disable Google Traffic overlay'
+                        : 'Enable Google Traffic overlay'
+                    }
                     className={cn(
                       'flex w-full min-h-[44px] items-center justify-between px-3 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       isTrafficActive
@@ -381,25 +397,35 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
                 {onToggleHeatmap && (
                   <div className="pt-1">
-                    <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1">Heatmap Density Mode</span>
+                    <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1">
+                      Heatmap Density Mode
+                    </span>
                     <div className="grid grid-cols-2 gap-1">
-                      {(['none', 'valuation', 'price_sqm', 'zoning_density'] as HeatmapMode[]).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          onClick={() => onToggleHeatmap(mode)}
-                          aria-pressed={activeHeatmap === mode}
-                          aria-label={`Heatmap mode: ${mode === 'none' ? 'Off' : mode === 'valuation' ? 'Valuation' : mode === 'price_sqm' ? 'Price per square meter' : 'Zoning density'}`}
-                          className={cn(
-                            'min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-medium border text-center truncate cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                            activeHeatmap === mode
-                              ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold'
-                              : 'border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-600 dark:text-surface-400'
-                          )}
-                        >
-                          {mode === 'none' ? 'Off' : mode === 'valuation' ? 'Valuation' : mode === 'price_sqm' ? 'Price/m²' : 'Zoning'}
-                        </button>
-                      ))}
+                      {(['none', 'valuation', 'price_sqm', 'zoning_density'] as HeatmapMode[]).map(
+                        (mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => onToggleHeatmap(mode)}
+                            aria-pressed={activeHeatmap === mode}
+                            aria-label={`Heatmap mode: ${mode === 'none' ? 'Off' : mode === 'valuation' ? 'Valuation' : mode === 'price_sqm' ? 'Price per square meter' : 'Zoning density'}`}
+                            className={cn(
+                              'min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-medium border text-center truncate cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                              activeHeatmap === mode
+                                ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold'
+                                : 'border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-600 dark:text-surface-400'
+                            )}
+                          >
+                            {mode === 'none'
+                              ? 'Off'
+                              : mode === 'valuation'
+                                ? 'Valuation'
+                                : mode === 'price_sqm'
+                                  ? 'Price/m²'
+                                  : 'Zoning'}
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
                 )}
@@ -472,11 +498,15 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label={`${apiCallsCount}/${quotaLimit} API requests used. ${quotaExpanded ? 'Hide' : 'Show'} quota details`}
           title={`API Quota: ${apiCallsCount}/${quotaLimit}`}
         >
-          <span className={cn(
-            'w-1.5 h-1.5 rounded-full',
-            isExceeded ? 'bg-state-error' : isNearingLimit ? 'bg-amber-500' : 'bg-emerald-500'
-          )} />
-          <span>{apiCallsCount}/{quotaLimit}</span>
+          <span
+            className={cn(
+              'w-1.5 h-1.5 rounded-full',
+              isExceeded ? 'bg-state-error' : isNearingLimit ? 'bg-amber-500' : 'bg-emerald-500'
+            )}
+          />
+          <span>
+            {apiCallsCount}/{quotaLimit}
+          </span>
         </button>
 
         <AnimatePresence>
@@ -492,13 +522,19 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 <span className="flex items-center gap-1 font-semibold text-surface-700 dark:text-surface-300">
                   <Gauge className="w-3 h-3 text-primary-400" /> API requests
                 </span>
-                <span>{apiCallsCount} / {quotaLimit}</span>
+                <span>
+                  {apiCallsCount} / {quotaLimit}
+                </span>
               </div>
               <div className="w-full bg-surface-200/70 dark:bg-surface-700/60 rounded-full h-1.5 overflow-hidden">
                 <div
                   className={cn(
                     'h-full rounded-full transition-[width] duration-300',
-                    isExceeded ? 'bg-state-error' : isNearingLimit ? 'bg-amber-500' : 'bg-primary-500'
+                    isExceeded
+                      ? 'bg-state-error'
+                      : isNearingLimit
+                        ? 'bg-amber-500'
+                        : 'bg-primary-500'
                   )}
                   style={{ width: `${Math.min((apiCallsCount / quotaLimit) * 100, 100)}%` }}
                 />
@@ -531,13 +567,17 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           className={cn(
             'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100 cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-            layersMenuOpen && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+            layersMenuOpen &&
+              'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
           )}
         >
           <Layers className="w-4 h-4" />
         </button>
 
-        <div className="h-px w-6 bg-surface-200/70 dark:bg-surface-700/60 my-0.5" aria-hidden="true" />
+        <div
+          className="h-px w-6 bg-surface-200/70 dark:bg-surface-700/60 my-0.5"
+          aria-hidden="true"
+        />
 
         {/* 2D / 3D Toggle */}
         <button
@@ -549,7 +589,8 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           className={cn(
             'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100 cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-            is3D && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400 font-bold'
+            is3D &&
+              'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400 font-bold'
           )}
         >
           <span className="text-xs font-mono tabular-nums font-bold">{is3D ? '3D' : '2D'}</span>
@@ -559,8 +600,16 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         <button
           type="button"
           onClick={onResetNorth}
-          aria-label={bearing !== 0 ? `Reset orientation to north (currently ${Math.round(bearing)} degrees)` : 'Reset orientation to north'}
-          title={bearing !== 0 ? `Reset orientation to north (${Math.round(bearing)}°)` : 'Reset orientation to north'}
+          aria-label={
+            bearing !== 0
+              ? `Reset orientation to north (currently ${Math.round(bearing)} degrees)`
+              : 'Reset orientation to north'
+          }
+          title={
+            bearing !== 0
+              ? `Reset orientation to north (${Math.round(bearing)}°)`
+              : 'Reset orientation to north'
+          }
           className={cn(
             'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100 cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
@@ -572,7 +621,10 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           />
         </button>
 
-        <div className="h-px w-6 bg-surface-200/70 dark:bg-surface-700/60 my-0.5" aria-hidden="true" />
+        <div
+          className="h-px w-6 bg-surface-200/70 dark:bg-surface-700/60 my-0.5"
+          aria-hidden="true"
+        />
 
         {/* Locate me */}
         {onLocate && (
@@ -618,7 +670,10 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           <ZoomOut className="w-4 h-4" />
         </button>
 
-        <div className="h-px w-6 bg-surface-200/70 dark:bg-surface-700/60 my-0.5" aria-hidden="true" />
+        <div
+          className="h-px w-6 bg-surface-200/70 dark:bg-surface-700/60 my-0.5"
+          aria-hidden="true"
+        />
 
         {/* Optional Secondary Toggles */}
         {(onToggleCrosshair || onToggleFullscreen) && (
@@ -633,7 +688,8 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 className={cn(
                   'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100 cursor-pointer transition-colors',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  showCrosshair && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+                  showCrosshair &&
+                    'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
                 )}
               >
                 <Target className="w-4 h-4" />
@@ -652,7 +708,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
                 )}
               >
-                {isMapFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                {isMapFullscreen ? (
+                  <Minimize2 className="w-4 h-4" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
               </button>
             )}
           </>

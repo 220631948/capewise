@@ -126,8 +126,7 @@ export async function checkWatchlists(
   // Preserve existing ownerUid-scoped watchlists (do NOT query .where('tenantId', ...))
   const watchlistDocs = await adapter.getWatchlists();
 
-  const propertyTenantId =
-    typeof property.tenantId === 'string' ? property.tenantId.trim() : '';
+  const propertyTenantId = typeof property.tenantId === 'string' ? property.tenantId.trim() : '';
   const erfNumber = String(property.erfNumber || propertyId);
   const ownerTenantCache = new Map<string, string | null>();
 
@@ -166,7 +165,9 @@ export async function checkWatchlists(
 
     // Check Allotment Area (case insensitive)
     if (filters.allotmentArea && property.allotmentArea) {
-      if (String(property.allotmentArea).toLowerCase() !== String(filters.allotmentArea).toLowerCase()) {
+      if (
+        String(property.allotmentArea).toLowerCase() !== String(filters.allotmentArea).toLowerCase()
+      ) {
         isMatch = false;
       }
     } else if (filters.allotmentArea) {

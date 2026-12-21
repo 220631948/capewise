@@ -103,36 +103,31 @@
  * ==========================================================
  */
 
-import { setDoc } from "@/lib/safeFirestore";
-import {
-  collection,
-  doc,
-  serverTimestamp,
-  getDoc,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { setDoc } from '@/lib/safeFirestore';
+import { collection, doc, serverTimestamp, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
 
 // -------------------------------------------------------------------
 // JobType: enumerates the supported job categories
 // -------------------------------------------------------------------
 export enum JobType {
-  ComputeBuffer = "compute-buffer",
-  ComputeValuation = "compute-valuation",
-  DetermineZoning = "determine-zoning",
-  WriteEvidence = "write-evidence",
-  Custom = "custom",
-  SectionalTitleIngest = "sectional_title_ingest",
+  ComputeBuffer = 'compute-buffer',
+  ComputeValuation = 'compute-valuation',
+  DetermineZoning = 'determine-zoning',
+  WriteEvidence = 'write-evidence',
+  Custom = 'custom',
+  SectionalTitleIngest = 'sectional_title_ingest',
 }
 
 // -------------------------------------------------------------------
 // JobStatus: lifecycle state of a job document
 // -------------------------------------------------------------------
 export enum JobStatus {
-  Pending = "pending",
-  Running = "running",
-  Completed = "completed",
-  Failed = "failed",
-  Cancelled = "cancelled",
+  Pending = 'pending',
+  Running = 'running',
+  Completed = 'completed',
+  Failed = 'failed',
+  Cancelled = 'cancelled',
 }
 
 // -------------------------------------------------------------------
@@ -218,21 +213,25 @@ interface JobMetadata {
 // -------------------------------------------------------------------
 // Job document ID format: "j-{timestamp}-{randomHex}"
 // -------------------------------------------------------------------
-const JOB_ID_PREFIX = "j-";
+const JOB_ID_PREFIX = 'j-';
 
 // -------------------------------------------------------------------
 // enqueue: creates a Firestore job document and returns its id.
 // -------------------------------------------------------------------
-export const enqueue = async (job: JobPayload, opts?: { idempotencyKey?: string; ownerUid?: string }): Promise<string> => {
+export const enqueue = async (
+  job: JobPayload,
+  opts?: { idempotencyKey?: string; ownerUid?: string }
+): Promise<string> => {
   const tenantId = (job as any).tenantId;
   if (!tenantId) {
-    throw new Error("Job enqueue requires tenantId in payload");
+    throw new Error('Job enqueue requires tenantId in payload');
   }
   const idempotencyKey = opts?.idempotencyKey?.slice(0, 128);
   let jobId: string;
   if (idempotencyKey) {
     let h = 0;
-    for (let i = 0; i < idempotencyKey.length; i++) h = (h * 31 + idempotencyKey.charCodeAt(i)) >>> 0;
+    for (let i = 0; i < idempotencyKey.length; i++)
+      h = (h * 31 + idempotencyKey.charCodeAt(i)) >>> 0;
     jobId = `${JOB_ID_PREFIX}${tenantId.slice(0, 32)}-${h.toString(16)}`;
   } else {
     jobId = `${JOB_ID_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -253,10 +252,14 @@ export const enqueue = async (job: JobPayload, opts?: { idempotencyKey?: string;
     ...(opts?.ownerUid ? { ownerUid: opts.ownerUid.slice(0, 128) } : {}),
   };
 
-  await setDoc(doc(collection(db, "jobs"), jobId), {
-    ...metadata,
-    createdAt: serverTimestamp(),
-  }, { merge: true });
+  await setDoc(
+    doc(collection(db, 'jobs'), jobId),
+    {
+      ...metadata,
+      createdAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
 
   return jobId;
 };
@@ -265,7 +268,7 @@ export const enqueue = async (job: JobPayload, opts?: { idempotencyKey?: string;
 // getJob: fetch a job document by id (for polling/status)
 // -------------------------------------------------------------------
 export const getJob = async (jobId: string) => {
-  const docRef = doc(db, "jobs", jobId);
+  const docRef = doc(db, 'jobs', jobId);
   const snap = await getDoc(docRef);
   if (!snap.exists()) {
     return { exists: false as const };
@@ -299,7 +302,7 @@ export const getJob = async (jobId: string) => {
 export const pollJob = async (
   jobId: string,
   intervalMs = 3000,
-  timeoutMs = 300000,
+  timeoutMs = 300000
 ): Promise<{
   status: JobStatus;
   result?: Record<string, unknown>;
@@ -311,7 +314,11 @@ export const pollJob = async (
     if (!job.exists) {
       throw new Error(`Job ${jobId} not found in Firestore`);
     }
-    if (job.status === JobStatus.Completed || job.status === JobStatus.Failed || job.status === JobStatus.Cancelled) {
+    if (
+      job.status === JobStatus.Completed ||
+      job.status === JobStatus.Failed ||
+      job.status === JobStatus.Cancelled
+    ) {
       return {
         status: job.status,
         result: job.result,
@@ -333,20 +340,28 @@ export const resetJob = async (jobId: string, maxRetries = 3): Promise<boolean> 
   const currentRetries = (job as any).retries ?? 0;
   if (currentRetries >= maxRetries) {
     // Max retries exceeded — mark as permanently failed
-    await setDoc(doc(db, "jobs", jobId), {
-      status: JobStatus.Failed,
-      error: `Max retries (${maxRetries}) exceeded`,
-      completedAt: new Date().toISOString(),
-    }, { merge: true });
+    await setDoc(
+      doc(db, 'jobs', jobId),
+      {
+        status: JobStatus.Failed,
+        error: `Max retries (${maxRetries}) exceeded`,
+        completedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
     return false;
   }
-  await setDoc(doc(db, "jobs", jobId), {
-    status: JobStatus.Pending,
-    error: null,
-    startedAt: null,
-    completedAt: null,
-    retries: currentRetries + 1,
-  }, { merge: true });
+  await setDoc(
+    doc(db, 'jobs', jobId),
+    {
+      status: JobStatus.Pending,
+      error: null,
+      startedAt: null,
+      completedAt: null,
+      retries: currentRetries + 1,
+    },
+    { merge: true }
+  );
   return true;
 };
 
@@ -356,12 +371,20 @@ export const resetJob = async (jobId: string, maxRetries = 3): Promise<boolean> 
 export const cancelJob = async (jobId: string): Promise<boolean> => {
   const job = await getJob(jobId);
   if (!job.exists) return false;
-  if (job.status === JobStatus.Completed || job.status === JobStatus.Failed || job.status === JobStatus.Cancelled) {
+  if (
+    job.status === JobStatus.Completed ||
+    job.status === JobStatus.Failed ||
+    job.status === JobStatus.Cancelled
+  ) {
     return false;
   }
-  await setDoc(doc(db, "jobs", jobId), {
-    status: JobStatus.Cancelled,
-    completedAt: new Date().toISOString(),
-  }, { merge: true });
+  await setDoc(
+    doc(db, 'jobs', jobId),
+    {
+      status: JobStatus.Cancelled,
+      completedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
   return true;
 };

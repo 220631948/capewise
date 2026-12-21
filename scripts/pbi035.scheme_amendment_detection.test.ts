@@ -163,7 +163,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
         sg26: testSg26,
         sealId: mockHistoricalSeal.shortCode,
       },
-      store,
+      store
     );
 
     assert.equal(report.isCurrent, false);
@@ -176,7 +176,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
     const result = await DossierReassessmentService.handleReassessment(
       mockHistoricalSeal.shortCode,
       { uid: 'usr_architect_1', tenantId: 'tenant_test_1' },
-      { sealStore: store },
+      { sealStore: store }
     );
 
     assert.equal(result.status, 'ACCEPTED');
@@ -210,7 +210,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
     const result = await DossierReassessmentService.handleReassessment(
       mockHistoricalSeal.shortCode,
       { uid: 'usr_architect_1', tenantId: 'tenant_test_1' },
-      { sealStore: store },
+      { sealStore: store }
     );
 
     assert.equal(result.status, 'ALREADY_SUPERSEDED');
@@ -226,10 +226,16 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
       {
         status: (code) => {
           statusCode = code;
-          return { json: (b) => { body = b; } };
+          return {
+            json: (b) => {
+              body = b;
+            },
+          };
         },
-        json: (b) => { body = b; },
-      },
+        json: (b) => {
+          body = b;
+        },
+      }
     );
 
     assert.equal(statusCode, 200);
@@ -249,10 +255,16 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
       {
         status: (code) => {
           statusCode = code;
-          return { json: (b) => { body = b; } };
+          return {
+            json: (b) => {
+              body = b;
+            },
+          };
         },
-        json: (b) => { body = b; },
-      },
+        json: (b) => {
+          body = b;
+        },
+      }
     );
 
     assert.equal(statusCode, 200);
@@ -269,10 +281,16 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
       {
         status: (code) => {
           statusCode = code;
-          return { json: (b) => { body = b; } };
+          return {
+            json: (b) => {
+              body = b;
+            },
+          };
         },
-        json: (b) => { body = b; },
-      },
+        json: (b) => {
+          body = b;
+        },
+      }
     );
 
     assert.equal(statusCode, 401);
@@ -292,11 +310,17 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
       {
         status: (code) => {
           statusCode = code;
-          return { json: (b) => { body = b; } };
+          return {
+            json: (b) => {
+              body = b;
+            },
+          };
         },
-        json: (b) => { body = b; },
+        json: (b) => {
+          body = b;
+        },
       },
-      store,
+      store
     );
 
     assert.equal(statusCode, 404);
@@ -316,11 +340,17 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
       {
         status: (code) => {
           statusCode = code;
-          return { json: (b) => { body = b; } };
+          return {
+            json: (b) => {
+              body = b;
+            },
+          };
         },
-        json: (b) => { body = b; },
+        json: (b) => {
+          body = b;
+        },
       },
-      store,
+      store
     );
 
     assert.equal(statusCode, 202);

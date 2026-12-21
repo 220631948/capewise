@@ -67,7 +67,10 @@ export function createHeritageLookupTool(
       type: 'object',
       properties: {
         center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        yearBuilt: { type: 'number', description: 'Optional user-supplied construction year for NHRA Section 34 review' },
+        yearBuilt: {
+          type: 'number',
+          description: 'Optional user-supplied construction year for NHRA Section 34 review',
+        },
         structureAgeYears: { type: 'number', description: 'Optional structure age in years' },
       },
       required: ['center'],
@@ -76,10 +79,7 @@ export function createHeritageLookupTool(
     costEstimateCent: 0,
     requiresAuth: true,
     egress: ['esapqa.capetown.gov.za'],
-    handler: async (
-      input,
-      ctx: AgentToolContext
-    ): Promise<ToolResult> => {
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
       if (!Array.isArray(input.center) || input.center.length !== 2) {
         throw new Error('center [lng, lat] is required for heritage_lookup');
       }
@@ -101,7 +101,10 @@ export function createHeritageLookupTool(
         {
           yearBuilt: input.yearBuilt,
           structureAgeYears: input.structureAgeYears,
-          source: input.yearBuilt !== undefined || input.structureAgeYears !== undefined ? 'user-entered' : undefined,
+          source:
+            input.yearBuilt !== undefined || input.structureAgeYears !== undefined
+              ? 'user-entered'
+              : undefined,
         },
         {
           fetchImpl: deps.fetch,

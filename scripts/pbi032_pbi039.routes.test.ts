@@ -31,7 +31,10 @@ import {
   createReportSealRecord,
   type CanonicalSealPayload,
 } from '../src/services/reports/ReportSealEngine.ts';
-import { FeasibilityDossierService, type FeasibilityDossierOptions } from '../src/services/permitwise/FeasibilityDossierService.ts';
+import {
+  FeasibilityDossierService,
+  type FeasibilityDossierOptions,
+} from '../src/services/permitwise/FeasibilityDossierService.ts';
 import type { ErfRecord } from '../src/types/spatial';
 
 describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
@@ -70,7 +73,8 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
     db: {
       collection: (name: string) => {
         // Shared store across collection() calls so saveSeal/getSealById persist
-        const docs: Record<string, any> = mockDbState[`_seal_${name}`] || (mockDbState[`_seal_${name}`] = {});
+        const docs: Record<string, any> =
+          mockDbState[`_seal_${name}`] || (mockDbState[`_seal_${name}`] = {});
         return {
           doc: (id: string) => ({
             get: async () => ({
@@ -84,9 +88,7 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
           where: (field: string, op: string, val: any) => ({
             limit: () => ({
               get: async () => {
-                const matches = Object.values(docs).filter(
-                  (v: any) => v?.[field] === val
-                );
+                const matches = Object.values(docs).filter((v: any) => v?.[field] === val);
                 return {
                   empty: matches.length === 0,
                   docs: matches.map((v: any) => ({ data: () => v })),
@@ -269,7 +271,7 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
       valuationZar: 1450000,
       monthlyRatesZar: 850,
       zoningCode: 'SR1',
-      coordinates: [18.4720, -34.0580],
+      coordinates: [18.472, -34.058],
       generatedAt: '2026-10-28T00:00:00.000Z',
       tenantId: 'capewise-default',
     };
@@ -295,7 +297,7 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
       valuationZar: 4850000,
       monthlyRatesZar: 2500,
       zoningCode: 'GR4',
-      coordinates: [18.4110, -33.9080],
+      coordinates: [18.411, -33.908],
       generatedAt: '2026-10-28T00:00:00.000Z',
       tenantId: 'capewise-default',
     };
@@ -345,8 +347,16 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
       areaSqm: 495,
       lastValuation: 1450000,
       sg26Code: 'C01600000000102900000',
-      center: { lng: 18.4720, lat: -34.0580 },
-      coordinates: [[[18.47175, -34.05785], [18.47225, -34.05785], [18.47225, -34.05815], [18.47175, -34.05815], [18.47175, -34.05785]]],
+      center: { lng: 18.472, lat: -34.058 },
+      coordinates: [
+        [
+          [18.47175, -34.05785],
+          [18.47225, -34.05785],
+          [18.47225, -34.05815],
+          [18.47175, -34.05815],
+          [18.47175, -34.05785],
+        ],
+      ],
     } as ErfRecord;
 
     const options: FeasibilityDossierOptions = { profile: 'TIER_1_FACTUAL' };
@@ -378,8 +388,16 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
       areaSqm: 640,
       lastValuation: 4850000,
       sg26Code: 'C01600000000204500000',
-      center: { lng: 18.4110, lat: -33.9080 },
-      coordinates: [[[18.4107, -33.9078], [18.4113, -33.9078], [18.4113, -33.9082], [18.4107, -33.9082], [18.4107, -33.9078]]],
+      center: { lng: 18.411, lat: -33.908 },
+      coordinates: [
+        [
+          [18.4107, -33.9078],
+          [18.4113, -33.9078],
+          [18.4113, -33.9082],
+          [18.4107, -33.9082],
+          [18.4107, -33.9078],
+        ],
+      ],
     } as ErfRecord;
 
     const options: FeasibilityDossierOptions = {

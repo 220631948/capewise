@@ -22,10 +22,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SOURCE_PATH = path.resolve(
-  process.cwd(),
-  'src/components/dashboard/TriPanelDashboard.tsx'
-);
+const SOURCE_PATH = path.resolve(process.cwd(), 'src/components/dashboard/TriPanelDashboard.tsx');
 
 const source = fs.readFileSync(SOURCE_PATH, 'utf8');
 

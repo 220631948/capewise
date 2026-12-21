@@ -77,7 +77,9 @@ async function readOnlyQuery(url, params, attempt = 0) {
 
 function normaliseErf(value) {
   if (value === null || value === undefined) return null;
-  const match = String(value).trim().match(/^(\d+)/);
+  const match = String(value)
+    .trim()
+    .match(/^(\d+)/);
   if (!match) return null;
   const parsed = Number(match[1]);
   return Number.isFinite(parsed) && parsed > 0 ? String(parsed) : null;
@@ -136,7 +138,7 @@ async function resolveApprovals(erf, suburb) {
   const rows = page?.features ?? [];
   const target = normaliseSuburb(suburb);
   const exact = rows.filter(
-    (r) => (r.attributes?.Suburb ?? '').trim().toUpperCase() === (suburb ?? '').trim().toUpperCase(),
+    (r) => (r.attributes?.Suburb ?? '').trim().toUpperCase() === (suburb ?? '').trim().toUpperCase()
   );
   const normalised = rows.filter((r) => normaliseSuburb(r.attributes?.Suburb) === target);
   const matched = exact.length > 0 ? exact : normalised;

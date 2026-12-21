@@ -55,7 +55,12 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
 }) => {
   if (isLoading) {
     return (
-      <div className={cn("p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 animate-pulse space-y-3", className)}>
+      <div
+        className={cn(
+          'p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 animate-pulse space-y-3',
+          className
+        )}
+      >
         <div className="h-5 w-48 bg-surface-200 dark:bg-surface-700 rounded-md" />
         <div className="h-12 w-full bg-surface-100 dark:bg-surface-800 rounded-lg" />
       </div>
@@ -65,10 +70,29 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
   const score = ndviScore ?? 0.38;
 
   const getVegetationClass = (val: number) => {
-    if (val >= 0.6) return { label: 'Dense Canopy / Lush Garden', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20' };
-    if (val >= 0.3) return { label: 'Moderate Greenery / Lawn', color: 'text-lime-600 dark:text-lime-400', bg: 'bg-lime-500/10 border-lime-500/20' };
-    if (val >= 0.1) return { label: 'Sparse Fynbos / Shrubland', color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-500/10 border-amber-500/20' };
-    return { label: 'Built Surface / Bare Ground', color: 'text-stone-600 dark:text-stone-400', bg: 'bg-stone-500/10 border-stone-500/20' };
+    if (val >= 0.6)
+      return {
+        label: 'Dense Canopy / Lush Garden',
+        color: 'text-emerald-600 dark:text-emerald-400',
+        bg: 'bg-emerald-500/10 border-emerald-500/20',
+      };
+    if (val >= 0.3)
+      return {
+        label: 'Moderate Greenery / Lawn',
+        color: 'text-lime-600 dark:text-lime-400',
+        bg: 'bg-lime-500/10 border-lime-500/20',
+      };
+    if (val >= 0.1)
+      return {
+        label: 'Sparse Fynbos / Shrubland',
+        color: 'text-amber-600 dark:text-amber-400',
+        bg: 'bg-amber-500/10 border-amber-500/20',
+      };
+    return {
+      label: 'Built Surface / Bare Ground',
+      color: 'text-stone-600 dark:text-stone-400',
+      bg: 'bg-stone-500/10 border-stone-500/20',
+    };
   };
 
   const vegInfo = getVegetationClass(score);
@@ -77,7 +101,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     <div
       data-testid="ndvi-vegetation-card"
       className={cn(
-        "p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3.5 transition-colors",
+        'p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3.5 transition-colors',
         className
       )}
     >
@@ -103,7 +127,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       </div>
 
       {/* Primary Metric Banner */}
-      <div className={cn("p-3 rounded-xl border flex items-center justify-between", vegInfo.bg)}>
+      <div className={cn('p-3 rounded-xl border flex items-center justify-between', vegInfo.bg)}>
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 flex items-center justify-center shrink-0">
             <Satellite className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
@@ -112,9 +136,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
               Mean NDVI Index
             </span>
-            <p className="text-xl font-mono font-bold leading-none mt-0.5">
-              +{score.toFixed(2)}
-            </p>
+            <p className="text-xl font-mono font-bold leading-none mt-0.5">+{score.toFixed(2)}</p>
           </div>
         </div>
 
@@ -131,7 +153,9 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <Sun className="h-3.5 w-3.5 text-surface-500" />
             Acquisition Date
           </span>
-          <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{sceneDate}</span>
+          <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
+            {sceneDate}
+          </span>
         </div>
 
         <div className="p-2.5 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
@@ -139,14 +163,16 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <Cloud className="h-3.5 w-3.5 text-surface-500" />
             Cloud Cover
           </span>
-          <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{cloudCoverPct}%</span>
+          <span className="font-mono font-bold text-surface-900 dark:text-surface-100">
+            {cloudCoverPct}%
+          </span>
         </div>
       </div>
 
       {/* Layer Toggle Action */}
       {onToggleLayer && (
         <Button
-          variant={isLayerActive ? "secondary" : "outline"}
+          variant={isLayerActive ? 'secondary' : 'outline'}
           size="sm"
           className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
           onClick={onToggleLayer}
@@ -172,7 +198,9 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
           <span>TiTiler Dynamic Raster Proxy (PBI-054)</span>
         </div>
         <p className="leading-relaxed text-[10px] text-surface-500 dark:text-surface-400">
-          Band math is computed on-the-fly via Planetary Computer STAC COG assets. When remote TiTiler workers are offline, cached scene metadata and estimated canopy indices are rendered gracefully.
+          Band math is computed on-the-fly via Planetary Computer STAC COG assets. When remote
+          TiTiler workers are offline, cached scene metadata and estimated canopy indices are
+          rendered gracefully.
         </p>
       </div>
     </div>

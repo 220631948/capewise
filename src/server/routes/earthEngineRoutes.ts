@@ -76,9 +76,9 @@ export function createEarthEngineStatusHandler(): RequestHandler {
         'sentinel2-ndvi',
         'dynamic-world-landcover',
         'srtm-elevation',
-        'landsat-annual'
+        'landsat-annual',
       ],
-      setupGuide: 'https://developers.google.com/earth-engine/guides/service_account'
+      setupGuide: 'https://developers.google.com/earth-engine/guides/service_account',
     });
   };
 }
@@ -95,30 +95,40 @@ export function createEarthEngineCatalogHandler(): RequestHandler {
           revisitDays: 5,
           bands: ['B4_Red', 'B8_NIR'],
           formula: '(NIR - Red) / (NIR + Red)',
-          provider: 'European Space Agency (Copernicus) / Google Earth Engine'
+          provider: 'European Space Agency (Copernicus) / Google Earth Engine',
         },
         {
           id: 'dynamic-world-landcover',
           title: 'Dynamic World 10m Near Real-Time Land Use',
           resolutionMeters: 10,
-          classes: ['water', 'trees', 'grass', 'flooded_vegetation', 'crops', 'shrub_and_scrub', 'built', 'bare', 'snow_and_ice'],
-          provider: 'Google / World Resources Institute'
+          classes: [
+            'water',
+            'trees',
+            'grass',
+            'flooded_vegetation',
+            'crops',
+            'shrub_and_scrub',
+            'built',
+            'bare',
+            'snow_and_ice',
+          ],
+          provider: 'Google / World Resources Institute',
         },
         {
           id: 'srtm-elevation',
           title: 'NASA SRTM 30m Digital Elevation & Slope Model',
           resolutionMeters: 30,
           metrics: ['elevation_m', 'slope_deg', 'aspect_deg'],
-          provider: 'NASA / USGS'
+          provider: 'NASA / USGS',
         },
         {
           id: 'landsat-annual',
           title: 'USGS Landsat Annual Surface Reflectance (2020-2025)',
           resolutionMeters: 30,
           metrics: ['annual_composite_timeseries'],
-          provider: 'USGS / NASA'
-        }
-      ]
+          provider: 'USGS / NASA',
+        },
+      ],
     });
   };
 }
@@ -137,7 +147,8 @@ export function createEarthEngineTileHandler(): RequestHandler {
       return res.status(503).json({
         error: 'Google Earth Engine unconfigured on server',
         configured: false,
-        message: 'Server-side GEE credentials not configured. Please supply GOOGLE_EARTH_ENGINE_API in .env.'
+        message:
+          'Server-side GEE credentials not configured. Please supply GOOGLE_EARTH_ENGINE_API in .env.',
       });
     }
 
@@ -147,8 +158,8 @@ export function createEarthEngineTileHandler(): RequestHandler {
       const mapId = /^\d{4}$/.test(layerKey)
         ? `landsat-annual-${layerKey}`
         : layerKey === 'landsat-annual'
-        ? 'landsat-annual-2024'
-        : layerKey;
+          ? 'landsat-annual-2024'
+          : layerKey;
 
       const eeUrl = `https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/${mapId}/tiles/${z}/${x}/${y}?key=${apiKey}`;
       const imgRes = await fetch(eeUrl);

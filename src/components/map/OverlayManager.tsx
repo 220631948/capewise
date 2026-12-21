@@ -43,29 +43,29 @@
  * ============================================================
  */
 
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
 
 export type OverlayRole =
-  | "canvas"
-  | "status"
-  | "controls"
-  | "tool-strip"
-  | "dock"
-  | "drawer"
-  | "dialog"
-  | "modal"
-  | "toast";
+  | 'canvas'
+  | 'status'
+  | 'controls'
+  | 'tool-strip'
+  | 'dock'
+  | 'drawer'
+  | 'dialog'
+  | 'modal'
+  | 'toast';
 
 const ROLE_Z_INDEX: Record<OverlayRole, string> = {
-  canvas: "z-canvas",
-  status: "z-status",
-  controls: "z-controls",
-  "tool-strip": "z-tool-strip",
-  dock: "z-dock",
-  drawer: "z-drawer",
-  dialog: "z-dialog",
-  modal: "z-modal",
-  toast: "z-toast",
+  canvas: 'z-canvas',
+  status: 'z-status',
+  controls: 'z-controls',
+  'tool-strip': 'z-tool-strip',
+  dock: 'z-dock',
+  drawer: 'z-drawer',
+  dialog: 'z-dialog',
+  modal: 'z-modal',
+  toast: 'z-toast',
 };
 
 interface OverlayManagerContextValue {
@@ -77,14 +77,9 @@ interface OverlayManagerContextValue {
   zIndexFor: (role: OverlayRole) => string;
 }
 
-const OverlayManagerContext =
-  createContext<OverlayManagerContextValue | undefined>(undefined);
+const OverlayManagerContext = createContext<OverlayManagerContextValue | undefined>(undefined);
 
-export function OverlayManagerProvider({
-  children,
-}: {
-  children: ReactNode;
-}) {
+export function OverlayManagerProvider({ children }: { children: ReactNode }) {
   const [activeOverlay, setActiveOverlay] = useState<string | null>(null);
   const [registered, setRegistered] = useState<Set<string>>(new Set());
 
@@ -103,20 +98,12 @@ export function OverlayManagerProvider({
       next.delete(id);
       return next;
     });
-    setActiveOverlay((current) =>
-      current === id ? null : current
-    );
+    setActiveOverlay((current) => (current === id ? null : current));
   }, []);
 
-  const isPrimary = useCallback(
-    (id: string) => activeOverlay === id,
-    [activeOverlay]
-  );
+  const isPrimary = useCallback((id: string) => activeOverlay === id, [activeOverlay]);
 
-  const zIndexFor = useCallback(
-    (role: OverlayRole) => ROLE_Z_INDEX[role],
-    []
-  );
+  const zIndexFor = useCallback((role: OverlayRole) => ROLE_Z_INDEX[role], []);
 
   const value: OverlayManagerContextValue = {
     activeOverlay,
@@ -127,30 +114,18 @@ export function OverlayManagerProvider({
     zIndexFor,
   };
 
-  return (
-    <OverlayManagerContext.Provider value={value}>
-      {children}
-    </OverlayManagerContext.Provider>
-  );
+  return <OverlayManagerContext.Provider value={value}>{children}</OverlayManagerContext.Provider>;
 }
 
 export function useOverlayManager() {
   const ctx = useContext(OverlayManagerContext);
   if (!ctx) {
-    throw new Error(
-      "useOverlayManager must be used within an OverlayManagerProvider"
-    );
+    throw new Error('useOverlayManager must be used within an OverlayManagerProvider');
   }
   return ctx;
 }
 
-export function OverlaySlot({
-  role,
-  children,
-}: {
-  role: OverlayRole;
-  children: ReactNode;
-}) {
+export function OverlaySlot({ role, children }: { role: OverlayRole; children: ReactNode }) {
   const { zIndexFor } = useOverlayManager();
   const zIndexClass = zIndexFor(role);
   return <div className={`relative ${zIndexClass}`}>{children}</div>;

@@ -58,7 +58,18 @@ import React from 'react';
 import { MapRef } from 'react-map-gl/maplibre';
 import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from './MapPresetSelector';
-import { ZoomIn, ZoomOut, Maximize2, Minimize2, ShieldAlert, Gauge, AlertTriangle, Target, Car, Compass } from 'lucide-react';
+import {
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Minimize2,
+  ShieldAlert,
+  Gauge,
+  AlertTriangle,
+  Target,
+  Car,
+  Compass,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import type { UnifiedBaseStyle } from '@/types/spatial';
@@ -96,10 +107,11 @@ export const MapController: React.FC<MapControllerProps> = ({
   pitch = 0,
   onSetBearingPitch,
   className,
-  style
+  style,
 }) => {
   const [isMinimized, setIsMinimized] = React.useState(true);
-  const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
+  const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } =
+    useQuotaMonitor();
 
   React.useEffect(() => {
     const handleExclusive = (e: any) => {
@@ -149,10 +161,10 @@ export const MapController: React.FC<MapControllerProps> = ({
 
   if (isMinimized) {
     return (
-      <div 
+      <div
         style={style}
         className={cn(
-          "absolute bottom-6 right-20 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-colors duration-300",
+          'absolute bottom-6 right-20 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-colors duration-300',
           className
         )}
         aria-label="Map Controller Minimized"
@@ -161,7 +173,11 @@ export const MapController: React.FC<MapControllerProps> = ({
           <button
             onClick={() => {
               setIsMinimized(false);
-              window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-controller' } }));
+              window.dispatchEvent(
+                new CustomEvent('capewise:hud:exclusive-expand', {
+                  detail: { source: 'map-controller' },
+                })
+              );
             }}
             className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-surface-900 hover:bg-surface-800 text-xs font-bold text-surface-200 transition-colors cursor-pointer"
             title="Expand Map Controller Engine"
@@ -171,7 +187,9 @@ export const MapController: React.FC<MapControllerProps> = ({
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span className="font-mono text-[10px] uppercase text-primary-400">Controls</span>
           </button>
-          <span id="tooltip-ctrl-expand" role="tooltip" className="sr-only">Expand Map Controller</span>
+          <span id="tooltip-ctrl-expand" role="tooltip" className="sr-only">
+            Expand Map Controller
+          </span>
         </div>
         <div className="flex items-center gap-1">
           <div className="relative group flex items-center justify-center">
@@ -184,7 +202,9 @@ export const MapController: React.FC<MapControllerProps> = ({
             >
               <ZoomIn className="w-4 h-4" />
             </button>
-            <span id="tooltip-ctrl-zoom-in" role="tooltip" className="sr-only">Zoom In</span>
+            <span id="tooltip-ctrl-zoom-in" role="tooltip" className="sr-only">
+              Zoom In
+            </span>
           </div>
           <div className="relative group flex items-center justify-center">
             <button
@@ -196,7 +216,9 @@ export const MapController: React.FC<MapControllerProps> = ({
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            <span id="tooltip-ctrl-zoom-out" role="tooltip" className="sr-only">Zoom Out</span>
+            <span id="tooltip-ctrl-zoom-out" role="tooltip" className="sr-only">
+              Zoom Out
+            </span>
           </div>
         </div>
       </div>
@@ -204,10 +226,10 @@ export const MapController: React.FC<MapControllerProps> = ({
   }
 
   return (
-    <div 
+    <div
       style={style}
       className={cn(
-        "absolute bottom-16 right-4 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-colors duration-300",
+        'absolute bottom-16 right-4 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-colors duration-300',
         className
       )}
       aria-label="Map Controls Overlay"
@@ -220,10 +242,12 @@ export const MapController: React.FC<MapControllerProps> = ({
           </span>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1">
-              <span className={cn(
-                "relative inline-flex rounded-full h-2 w-2",
-                isExceeded ? "bg-rose-500" : isNearingLimit ? "bg-amber-500" : "bg-emerald-500"
-              )}></span>
+              <span
+                className={cn(
+                  'relative inline-flex rounded-full h-2 w-2',
+                  isExceeded ? 'bg-rose-500' : isNearingLimit ? 'bg-amber-500' : 'bg-emerald-500'
+                )}
+              ></span>
               <span className="text-[10px] text-surface-400 font-medium font-mono">
                 Live GIS Session
               </span>
@@ -245,18 +269,20 @@ export const MapController: React.FC<MapControllerProps> = ({
             <span className="flex items-center gap-1 font-semibold text-surface-300">
               <Gauge className="w-3.5 h-3.5 text-primary-400" /> API requests limit
             </span>
-            <span>{apiCallsCount} / {quotaLimit}</span>
+            <span>
+              {apiCallsCount} / {quotaLimit}
+            </span>
           </div>
           <div className="w-full bg-surface-50 dark:bg-surface-100 rounded-full h-2 overflow-hidden border border-surface-200 dark:border-surface-300">
-            <div 
+            <div
               className={cn(
-                "h-full rounded-full transition-[width] duration-300",
-                isExceeded ? "bg-rose-500" : isNearingLimit ? "bg-amber-500" : "bg-primary-500"
+                'h-full rounded-full transition-[width] duration-300',
+                isExceeded ? 'bg-rose-500' : isNearingLimit ? 'bg-amber-500' : 'bg-primary-500'
               )}
               style={{ width: `${Math.min((apiCallsCount / quotaLimit) * 100, 100)}%` }}
             />
           </div>
-          
+
           {/* warning notices */}
           {isExceeded ? (
             <div className="flex items-center gap-1.5 text-[11px] text-rose-400 font-medium mt-1">
@@ -269,7 +295,9 @@ export const MapController: React.FC<MapControllerProps> = ({
               <span>Warning: Approaching 80% limit thresholds.</span>
             </div>
           ) : (
-            <span className="text-[11px] text-surface-500 font-mono">Standard enterprise allocation active</span>
+            <span className="text-[11px] text-surface-500 font-mono">
+              Standard enterprise allocation active
+            </span>
           )}
         </div>
       </div>
@@ -285,7 +313,7 @@ export const MapController: React.FC<MapControllerProps> = ({
               mapRef.current.easeTo({
                 center: [vp.longitude, vp.latitude],
                 zoom: vp.zoom,
-                duration: 500
+                duration: 500,
               });
             }
           }}
@@ -313,10 +341,10 @@ export const MapController: React.FC<MapControllerProps> = ({
                 aria-pressed={isSel}
                 title={`Switch basemap projection to ${type.label}`}
                 className={cn(
-                  "py-1.5 px-0.5 rounded-lg text-[10px] font-bold text-center border transition-colors cursor-pointer font-mono",
+                  'py-1.5 px-0.5 rounded-lg text-[10px] font-bold text-center border transition-colors cursor-pointer font-mono',
                   isSel
-                    ? "bg-primary-500/20 border-primary-500/40 text-primary-300"
-                    : "bg-transparent border-transparent text-surface-400 hover:text-white"
+                    ? 'bg-primary-500/20 border-primary-500/40 text-primary-300'
+                    : 'bg-transparent border-transparent text-surface-400 hover:text-white'
                 )}
               >
                 {type.label}
@@ -335,21 +363,26 @@ export const MapController: React.FC<MapControllerProps> = ({
             size="sm"
             onClick={() => {
               if (activeLayers.includes('google-traffic')) {
-                setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
+                setActiveLayers(activeLayers.filter((l) => l !== 'google-traffic'));
               } else {
                 setActiveLayers([...activeLayers, 'google-traffic']);
               }
             }}
             aria-label="Toggle Traffic Layer"
             className={cn(
-              "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-colors min-h-[44px] sm:min-h-[36px]",
+              'flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-colors min-h-[44px] sm:min-h-[36px]',
               activeLayers.includes('google-traffic')
-                ? "bg-state-success/20 border-state-success/40 text-state-success hover:bg-state-success/30"
-                : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"
+                ? 'bg-state-success/20 border-state-success/40 text-state-success hover:bg-state-success/30'
+                : 'bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900'
             )}
             title="Toggle Google Maps Live Traffic Overlay"
           >
-            <Car className={cn("w-3.5 h-3.5", activeLayers.includes('google-traffic') ? "text-emerald-400" : "text-surface-400")} />
+            <Car
+              className={cn(
+                'w-3.5 h-3.5',
+                activeLayers.includes('google-traffic') ? 'text-emerald-400' : 'text-surface-400'
+              )}
+            />
             <span className="text-xs leading-none">Traffic</span>
           </Button>
 
@@ -358,7 +391,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             variant="outline"
             size="sm"
             onClick={() => setIsMapFullscreen(!isMapFullscreen)}
-            aria-label={isMapFullscreen ? "Compact Map View" : "Maximize Map View"}
+            aria-label={isMapFullscreen ? 'Compact Map View' : 'Maximize Map View'}
             className="flex items-center gap-1.5 bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900 shrink-0 font-medium cursor-pointer min-h-[44px] sm:min-h-[36px]"
           >
             {isMapFullscreen ? (
@@ -382,14 +415,16 @@ export const MapController: React.FC<MapControllerProps> = ({
               onClick={() => setShowCrosshair(!showCrosshair)}
               aria-label="Toggle Crosshair"
               className={cn(
-                "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer min-h-[44px] sm:min-h-[36px]",
+                'flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer min-h-[44px] sm:min-h-[36px]',
                 showCrosshair
-                  ? "bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20"
-                  : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20'
+                  : 'bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900'
               )}
               title="Toggle Crosshair Overlay"
             >
-              <Target className={cn("w-3.5 h-3.5", showCrosshair ? "text-rose-400" : "text-surface-400")} />
+              <Target
+                className={cn('w-3.5 h-3.5', showCrosshair ? 'text-rose-400' : 'text-surface-400')}
+              />
               <span className="text-xs leading-none">Crosshair</span>
             </Button>
           )}
@@ -402,10 +437,10 @@ export const MapController: React.FC<MapControllerProps> = ({
               onClick={() => onSetBearingPitch(0, 0)}
               aria-label="Reset Orientation to North"
               className={cn(
-                "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-colors cursor-pointer min-h-[44px] sm:min-h-[36px]",
-                (Math.abs(bearing) > 0.5 || pitch > 0.5)
-                  ? "bg-rose-500/10 border-rose-500/40 text-rose-400 hover:bg-rose-500/20"
-                  : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"
+                'flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-colors cursor-pointer min-h-[44px] sm:min-h-[36px]',
+                Math.abs(bearing) > 0.5 || pitch > 0.5
+                  ? 'bg-rose-500/10 border-rose-500/40 text-rose-400 hover:bg-rose-500/20'
+                  : 'bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900'
               )}
               title={`Reset Orientation to North (Current: ${Math.round(((bearing % 360) + 360) % 360)}°, Pitch: ${Math.round(pitch)}°)`}
             >
@@ -414,7 +449,9 @@ export const MapController: React.FC<MapControllerProps> = ({
                 style={{ transform: `rotate(${-bearing}deg)` }}
               />
               <span className="text-xs leading-none font-mono">
-                {Math.abs(bearing) > 0.5 || pitch > 0.5 ? `${Math.round(((bearing % 360) + 360) % 360)}° N` : "North"}
+                {Math.abs(bearing) > 0.5 || pitch > 0.5
+                  ? `${Math.round(((bearing % 360) + 360) % 360)}° N`
+                  : 'North'}
               </span>
             </Button>
           )}
@@ -432,7 +469,9 @@ export const MapController: React.FC<MapControllerProps> = ({
             >
               <ZoomIn className="w-4 h-4" />
             </button>
-            <span id="tooltip-ctrl-zin" role="tooltip" className="sr-only">Zoom In</span>
+            <span id="tooltip-ctrl-zin" role="tooltip" className="sr-only">
+              Zoom In
+            </span>
           </div>
           <div className="w-px h-4 bg-surface-800" />
           <div className="relative group flex items-center justify-center">
@@ -445,7 +484,9 @@ export const MapController: React.FC<MapControllerProps> = ({
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            <span id="tooltip-ctrl-zout" role="tooltip" className="sr-only">Zoom Out</span>
+            <span id="tooltip-ctrl-zout" role="tooltip" className="sr-only">
+              Zoom Out
+            </span>
           </div>
         </div>
       </div>

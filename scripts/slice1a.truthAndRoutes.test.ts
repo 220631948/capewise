@@ -49,14 +49,20 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
 
   it('TC-T2: removes synthetic valuations, * 0.006 rent, and unverified extent fallbacks across UI/Map', () => {
     const drawerSrc = readRepoFile('src/components/map/RightDetailDrawer.tsx');
-    assert.ok(!drawerSrc.includes('* 0.006'), 'RightDetailDrawer must not multiply valuation by 0.006');
+    assert.ok(
+      !drawerSrc.includes('* 0.006'),
+      'RightDetailDrawer must not multiply valuation by 0.006'
+    );
     assert.ok(
       !drawerSrc.includes('18.4241') && !drawerSrc.includes('-33.9249'),
       'RightDetailDrawer must not fall back to default City Hall coordinates'
     );
 
     const overviewCardSrc = readRepoFile('src/components/property/PropertyOverviewCard.tsx');
-    assert.ok(!overviewCardSrc.includes("'AI Estimated'"), 'PropertyOverviewCard must not emit "AI Estimated"');
+    assert.ok(
+      !overviewCardSrc.includes("'AI Estimated'"),
+      'PropertyOverviewCard must not emit "AI Estimated"'
+    );
     const stAreaBlock = overviewCardSrc.slice(
       Math.max(0, overviewCardSrc.indexOf('SHAPE.STArea') - 200),
       overviewCardSrc.indexOf('SHAPE.STArea') + 1000
@@ -67,13 +73,28 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
     );
 
     const ratesScorecardSrc = readRepoFile('src/components/property/RatesScorecard.tsx');
-    assert.ok(!ratesScorecardSrc.includes('3500000'), 'RatesScorecard must remove || 3500000 fallback');
-    assert.ok(ratesScorecardSrc.includes('onOpenRatesCalculator'), 'RatesScorecard must support onOpenRatesCalculator');
-    assert.ok(ratesScorecardSrc.includes('/rates'), 'RatesScorecard must provide /rates fallback link');
+    assert.ok(
+      !ratesScorecardSrc.includes('3500000'),
+      'RatesScorecard must remove || 3500000 fallback'
+    );
+    assert.ok(
+      ratesScorecardSrc.includes('onOpenRatesCalculator'),
+      'RatesScorecard must support onOpenRatesCalculator'
+    );
+    assert.ok(
+      ratesScorecardSrc.includes('/rates'),
+      'RatesScorecard must provide /rates fallback link'
+    );
 
     const ratesServicesSrc = readRepoFile('src/components/property/RatesServicesScorecard.tsx');
-    assert.ok(!ratesServicesSrc.includes('3500000'), 'RatesServicesScorecard must remove || 3500000 fallback');
-    assert.ok(ratesServicesSrc.includes('computeCoctRates'), 'RatesServicesScorecard must call computeCoctRates');
+    assert.ok(
+      !ratesServicesSrc.includes('3500000'),
+      'RatesServicesScorecard must remove || 3500000 fallback'
+    );
+    assert.ok(
+      ratesServicesSrc.includes('computeCoctRates'),
+      'RatesServicesScorecard must call computeCoctRates'
+    );
     assert.ok(
       ratesServicesSrc.includes('ANNEXURE6_FIXED_UTILITIES_VERIFIED'),
       'RatesServicesScorecard must gate utility charges behind ANNEXURE6_FIXED_UTILITIES_VERIFIED'
@@ -89,7 +110,10 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
       '|| 1250',
       '|| 750',
     ]) {
-      assert.ok(!mapPageSrc.includes(magicDefault), `MapPage must not contain hardcoded fallback ${magicDefault}`);
+      assert.ok(
+        !mapPageSrc.includes(magicDefault),
+        `MapPage must not contain hardcoded fallback ${magicDefault}`
+      );
     }
     assert.ok(
       mapPageSrc.includes('Simulated Fixture Geometry'),
@@ -101,8 +125,14 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
     const layerSrc = readRepoFile('src/components/map/ActiveVectorLayer.tsx');
     assert.ok(layerSrc.includes('useAuth'), 'ActiveVectorLayer must check useAuth()');
     assert.ok(layerSrc.includes('isAuthReady'), 'ActiveVectorLayer must check isAuthReady');
-    assert.ok(layerSrc.includes('effectiveUseVectorTiles'), 'ActiveVectorLayer must compute effectiveUseVectorTiles');
-    assert.ok(layerSrc.includes('setVectorTileFailed(true)'), 'ActiveVectorLayer must latch 401/403 errors cleanly');
+    assert.ok(
+      layerSrc.includes('effectiveUseVectorTiles'),
+      'ActiveVectorLayer must compute effectiveUseVectorTiles'
+    );
+    assert.ok(
+      layerSrc.includes('setVectorTileFailed(true)'),
+      'ActiveVectorLayer must latch 401/403 errors cleanly'
+    );
     assert.ok(
       layerSrc.includes('401') && layerSrc.includes('403'),
       'ActiveVectorLayer error handler must guard 401/403 tile status codes'
@@ -112,7 +142,9 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
   it('TC-T4: server.ts imports FieldPath, rate-limits cadastre/search, bounds Firestore scan, and stamps demo fallback', () => {
     const serverSrc = readRepoFile('server.ts');
     assert.ok(
-      /import\s*\{[^}]*\bFieldPath\b[^}]*\}\s*from\s*['"]firebase-admin\/firestore['"]/.test(serverSrc),
+      /import\s*\{[^}]*\bFieldPath\b[^}]*\}\s*from\s*['"]firebase-admin\/firestore['"]/.test(
+        serverSrc
+      ),
       'server.ts must import FieldPath from firebase-admin/firestore'
     );
     assert.ok(
@@ -124,7 +156,8 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
       'performLocalSearch must expose truncatedScanCap: 250 metadata'
     );
     assert.ok(
-      serverSrc.includes("warning: 'DEMO_FIXTURES_ACTIVE'") && serverSrc.includes('isDemoFallback: true'),
+      serverSrc.includes("warning: 'DEMO_FIXTURES_ACTIVE'") &&
+        serverSrc.includes('isDemoFallback: true'),
       'server.ts fallback returns must stamp DEMO_FIXTURES_ACTIVE and isDemoFallback: true'
     );
     assert.ok(
@@ -138,36 +171,63 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
 
     const appSrc = readRepoFile('src/App.tsx');
     for (const routePath of ['/rates', '/paia', '/terms']) {
-      assert.ok(appSrc.includes(`"${routePath}"`) || appSrc.includes(`'${routePath}'`), `App.tsx missing route ${routePath}`);
+      assert.ok(
+        appSrc.includes(`"${routePath}"`) || appSrc.includes(`'${routePath}'`),
+        `App.tsx missing route ${routePath}`
+      );
     }
 
     const publicLayoutSrc = readRepoFile('src/layouts/PublicLayout.tsx');
-    assert.ok(publicLayoutSrc.includes('flex-wrap'), 'PublicLayout mobile nav must include flex-wrap');
+    assert.ok(
+      publicLayoutSrc.includes('flex-wrap'),
+      'PublicLayout mobile nav must include flex-wrap'
+    );
     for (const linkPath of ['/rates', '/paia', '/terms']) {
       assert.ok(publicLayoutSrc.includes(linkPath), `PublicLayout missing link to ${linkPath}`);
     }
 
     const privacySrc = readRepoFile('src/pages/PrivacyPage.tsx');
-    assert.ok(privacySrc.includes('Section 72'), 'PrivacyPage must explicitly state Section 72 cross-border posture');
-    assert.ok(privacySrc.includes('Information Regulator'), 'PrivacyPage must disclose Information Regulator registration status');
-    assert.ok(privacySrc.includes('Azure East US'), 'PrivacyPage cross-border table must include Azure East US');
+    assert.ok(
+      privacySrc.includes('Section 72'),
+      'PrivacyPage must explicitly state Section 72 cross-border posture'
+    );
+    assert.ok(
+      privacySrc.includes('Information Regulator'),
+      'PrivacyPage must disclose Information Regulator registration status'
+    );
+    assert.ok(
+      privacySrc.includes('Azure East US'),
+      'PrivacyPage cross-border table must include Azure East US'
+    );
 
     const attrSrc = readRepoFile('src/components/gis/DataAttributionModal.tsx');
-    assert.ok(!attrSrc.includes('OGL-CCT'), 'DataAttributionModal must remove invented OGL-CCT tag');
-    assert.ok(!attrSrc.includes('2025/2026'), 'DataAttributionModal must replace stale 2025/2026 tariff label');
+    assert.ok(
+      !attrSrc.includes('OGL-CCT'),
+      'DataAttributionModal must remove invented OGL-CCT tag'
+    );
+    assert.ok(
+      !attrSrc.includes('2025/2026'),
+      'DataAttributionModal must replace stale 2025/2026 tariff label'
+    );
     assert.ok(attrSrc.includes('2026/2027'), 'DataAttributionModal must reflect FY2026/2027 label');
 
     const paiaSrc = readRepoFile('src/pages/PaiaPage.tsx');
     const termsSrc = readRepoFile('src/pages/TermsPage.tsx');
     assert.ok(paiaSrc.includes('Section 51'), 'PaiaPage must reference spelled-out Section 51');
-    assert.ok(termsSrc.includes('Section 43') || termsSrc.includes('Pre-Launch Draft'), 'TermsPage must carry draft notice and statutory disclosures');
+    assert.ok(
+      termsSrc.includes('Section 43') || termsSrc.includes('Pre-Launch Draft'),
+      'TermsPage must carry draft notice and statutory disclosures'
+    );
 
     for (const [label, content] of [
       ['PaiaPage.tsx', paiaSrc],
       ['TermsPage.tsx', termsSrc],
       ['PrivacyPage.tsx', privacySrc],
     ] as const) {
-      assert.ok(!/§\s*\d+/.test(content), `${label} must spell out Section numbers instead of using §N (T3 safety)`);
+      assert.ok(
+        !/§\s*\d+/.test(content),
+        `${label} must spell out Section numbers instead of using §N (T3 safety)`
+      );
     }
   });
 
@@ -187,11 +247,26 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
     );
 
     const pilotSrc = readRepoFile('src/pages/PilotInterestPage.tsx');
-    assert.ok(pilotSrc.includes('/api/leads/interest'), 'PilotInterestPage must post to /api/leads/interest');
-    assert.ok(!pilotSrc.includes('alert('), 'PilotInterestPage must not use blocking native alert()');
-    assert.ok(pilotSrc.includes('role="alert"'), 'PilotInterestPage must expose errors via role=alert, not silently');
-    assert.ok(pilotSrc.includes('role="status"'), 'PilotInterestPage must expose success via role=status');
-    assert.ok(/min-h-\[44px\]/.test(pilotSrc), 'PilotInterestPage controls must keep >=44px touch targets');
+    assert.ok(
+      pilotSrc.includes('/api/leads/interest'),
+      'PilotInterestPage must post to /api/leads/interest'
+    );
+    assert.ok(
+      !pilotSrc.includes('alert('),
+      'PilotInterestPage must not use blocking native alert()'
+    );
+    assert.ok(
+      pilotSrc.includes('role="alert"'),
+      'PilotInterestPage must expose errors via role=alert, not silently'
+    );
+    assert.ok(
+      pilotSrc.includes('role="status"'),
+      'PilotInterestPage must expose success via role=status'
+    );
+    assert.ok(
+      /min-h-\[44px\]/.test(pilotSrc),
+      'PilotInterestPage controls must keep >=44px touch targets'
+    );
     assert.ok(
       !/\btext-white\b|\btext-black\b|text-slate-|text-zinc-/.test(pilotSrc),
       'PilotInterestPage must use surface-* tokens, not white/black/slate-*/zinc-*'
@@ -199,7 +274,10 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
 
     // Pricing must keep pointing at /pilot and never reintroduce a checkout route.
     const pricingSrc = readRepoFile('src/components/landing/PricingSection.tsx');
-    assert.ok(/ctaLink:\s*"\/pilot"/.test(pricingSrc), 'PricingSection guest CTA must point at /pilot');
+    assert.ok(
+      /ctaLink:\s*"\/pilot"/.test(pricingSrc),
+      'PricingSection guest CTA must point at /pilot'
+    );
     assert.ok(
       !/ctaLink:\s*"\/(commercial|checkout|pricing)/.test(pricingSrc),
       'PricingSection must not point a CTA at a checkout route while the PSP is unconfigured'
@@ -207,11 +285,17 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
 
     // The endpoint itself must stay guest-reachable and rate-limited.
     const serverSrc = readRepoFile('server.ts');
-    assert.ok(serverSrc.includes('/api/leads/interest'), 'server.ts must expose POST /api/leads/interest');
-    const handler = serverSrc.split("app.post('/api/leads/interest'")[1] ?? '';
-    assert.ok(handler.includes('planningLimiter'), '/api/leads/interest must stay rate-limited against lead spam');
     assert.ok(
-      !handler.split("app.")[0].includes('requireAuth'),
+      serverSrc.includes('/api/leads/interest'),
+      'server.ts must expose POST /api/leads/interest'
+    );
+    const handler = serverSrc.split("app.post('/api/leads/interest'")[1] ?? '';
+    assert.ok(
+      handler.includes('planningLimiter'),
+      '/api/leads/interest must stay rate-limited against lead spam'
+    );
+    assert.ok(
+      !handler.split('app.')[0].includes('requireAuth'),
       '/api/leads/interest must remain guest-reachable: a logged-out visitor is the target'
     );
   });

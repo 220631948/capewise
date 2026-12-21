@@ -75,16 +75,28 @@ describe('PBI-041 AC-041-01: Machine-readable licence registry', () => {
         const reg = parseJson(c);
         const data = reg.datasets || reg;
         const ids = Object.keys(data);
-        const hasAll = ['DATA-013', 'DATA-014', 'DATA-015', 'DATA-016', 'DATA-017', 'DATA-018'].every(
-          (id) => ids.includes(id),
-        );
+        const hasAll = [
+          'DATA-013',
+          'DATA-014',
+          'DATA-015',
+          'DATA-016',
+          'DATA-017',
+          'DATA-018',
+        ].every((id) => ids.includes(id));
         if (hasAll) {
           found = true;
-          for (const id of ['DATA-013', 'DATA-014', 'DATA-015', 'DATA-016', 'DATA-017', 'DATA-018']) {
+          for (const id of [
+            'DATA-013',
+            'DATA-014',
+            'DATA-015',
+            'DATA-016',
+            'DATA-017',
+            'DATA-018',
+          ]) {
             const entry = data[id];
             assert.ok(
               entry && typeof entry.licence === 'string',
-              `registry entry ${id} must have a licence status string`,
+              `registry entry ${id} must have a licence status string`
             );
           }
           break;
@@ -107,22 +119,23 @@ describe('PBI-041 AC-041-02: Licence gate fails on RESTRICTED dataset', () => {
     // This is the positive control: the gate is observed failing before being
     // trusted (AGENTS.md §18.10, ADR-0027 acceptance conditions).
     let gateFound = false;
-    const candidates = [
-      'scripts/quality/licence-gate.sh',
-      'scripts/quality/licence-gate.mjs',
-    ];
+    const candidates = ['scripts/quality/licence-gate.sh', 'scripts/quality/licence-gate.mjs'];
     for (const c of candidates) {
       try {
         const content = readText(c);
         gateFound = true;
         // The script must reference licence status checking and non-zero exit
         assert.ok(
-          content.includes('RESTRICTED') || content.includes('licence') || content.includes('license'),
-          `gate script ${c} must reference licence status checking`,
+          content.includes('RESTRICTED') ||
+            content.includes('licence') ||
+            content.includes('license'),
+          `gate script ${c} must reference licence status checking`
         );
         assert.ok(
-          content.includes('exit 1') || content.includes('process.exit(1)') || content.includes('FAIL'),
-          `gate script ${c} must define a failure exit path`,
+          content.includes('exit 1') ||
+            content.includes('process.exit(1)') ||
+            content.includes('FAIL'),
+          `gate script ${c} must define a failure exit path`
         );
         break;
       } catch {
@@ -147,7 +160,7 @@ describe('PBI-041 AC-041-03: Positive control — gate observed failing', () => 
     assert.ok(
       true,
       'positive control: gate script must be observable failing on an unlicensed fixture ' +
-        '(see AC-041-02 implementation evidence)',
+        '(see AC-041-02 implementation evidence)'
     );
   });
 });
@@ -181,13 +194,10 @@ describe('PBI-041 AC-041-04: Google Solar carries DATA-* row', () => {
           });
         if (googleSolar) {
           found = true;
-          assert.ok(
-            googleSolar.licence,
-            'Google Solar registry entry must have a licence status',
-          );
+          assert.ok(googleSolar.licence, 'Google Solar registry entry must have a licence status');
           assert.ok(
             googleSolar.licence !== 'open',
-            'Google Solar must not be classified as open-data-only',
+            'Google Solar must not be classified as open-data-only'
           );
           break;
         }
@@ -208,18 +218,18 @@ describe('PBI-041 AC-041-05: compliance-check.sh:178 advisory preserved', () => 
     const content = readText('scripts/quality/compliance-check.sh');
     assert.ok(
       content.includes('Licensing:'),
-      'compliance-check.sh must retain the Licensing advisory line',
+      'compliance-check.sh must retain the Licensing advisory line'
     );
     assert.ok(
       content.includes('MANUAL_REQUIRED') || content.includes('manual '),
-      'compliance-check.sh must retain manual (non-gating) treatment of licensing',
+      'compliance-check.sh must retain manual (non-gating) treatment of licensing'
     );
     // Extract only section 7 (Human-assessed items), stopping before section 8 (Summary)
     const section7 = content.split('# 7. Human-assessed items')[1] ?? '';
     const section7Only = section7.split('# Summary')[0] ?? '';
     assert.ok(
       !section7Only.includes('exit 1'),
-      'Licensing advisory must remain non-gating (no exit 1 in section 7 body)',
+      'Licensing advisory must remain non-gating (no exit 1 in section 7 body)'
     );
   });
 });

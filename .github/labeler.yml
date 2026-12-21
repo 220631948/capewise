@@ -33,7 +33,18 @@
 # ============================================================
 area:frontend:
   - changed-files:
-      - any-glob-to-any-file: ['src/components/**', 'src/pages/**', 'src/layouts/**', 'src/contexts/**', 'src/index.css', 'src/main.tsx', 'src/App.tsx', 'index.html', 'public/**']
+      - any-glob-to-any-file:
+          [
+            'src/components/**',
+            'src/pages/**',
+            'src/layouts/**',
+            'src/contexts/**',
+            'src/index.css',
+            'src/main.tsx',
+            'src/App.tsx',
+            'index.html',
+            'public/**',
+          ]
 
 area:agent-core:
   - changed-files:
@@ -41,11 +52,13 @@ area:agent-core:
 
 area:api:
   - changed-files:
-      - any-glob-to-any-file: ['server.ts', 'functions/**', 'src/backend/**', 'src/db/**', 'src/services/**']
+      - any-glob-to-any-file:
+          ['server.ts', 'functions/**', 'src/backend/**', 'src/db/**', 'src/services/**']
 
 area:spatial:
   - changed-files:
-      - any-glob-to-any-file: ['src/services/Spatial*.ts', 'src/types/spatial.ts', 'src/types/neighborhood.ts']
+      - any-glob-to-any-file:
+          ['src/services/Spatial*.ts', 'src/types/spatial.ts', 'src/types/neighborhood.ts']
 
 area:ci:
   - changed-files:
@@ -61,7 +74,13 @@ area:docs:
 
 area:deps:
   - changed-files:
-      - any-glob-to-any-file: ['package.json', 'package-lock.json', 'functions/package.json', 'functions/package-lock.json']
+      - any-glob-to-any-file:
+          [
+            'package.json',
+            'package-lock.json',
+            'functions/package.json',
+            'functions/package-lock.json',
+          ]
 
 area:tests:
   - changed-files:

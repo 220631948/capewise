@@ -60,23 +60,11 @@
  *     answer stay linked (D14/D15).
  * ============================================================
  */
-import type {
-  AgentIntent,
-  AgentPlan,
-  AgentPlanStep,
-  RunRequest,
-} from '../types';
+import type { AgentIntent, AgentPlan, AgentPlanStep, RunRequest } from '../types';
 import type { UdzProjectType } from '../../types/tax';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
-  parcels_in_buffer: [
-    'parcels within',
-    'within ',
-    'near rail',
-    'rail stations',
-    '500m',
-    'buffer',
-  ],
+  parcels_in_buffer: ['parcels within', 'within ', 'near rail', 'rail stations', '500m', 'buffer'],
   zoning_at_point: ['zoning', 'zoned', 'land use', 'zone at'],
   valuation_lookup: ['valuation', 'value of', 'market value', 'rates'],
   tax_udz_inquiry: [
@@ -98,21 +86,8 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'approved plans',
     'plan approvals',
   ],
-  heritage_status: [
-    'heritage',
-    'hpoz',
-    'section 34',
-    'nhra',
-    'conservation area',
-    'historic',
-  ],
-  flood_risk_check: [
-    'flood',
-    'coastal setback',
-    'stormwater',
-    'sea level',
-    'floodplain',
-  ],
+  heritage_status: ['heritage', 'hpoz', 'section 34', 'nhra', 'conservation area', 'historic'],
+  flood_risk_check: ['flood', 'coastal setback', 'stormwater', 'sea level', 'floodplain'],
   comparable_sales: [
     'comparable',
     'comparable parcels',
@@ -163,14 +138,14 @@ export function classifyIntent(query: string): AgentIntent {
   if (scores.comparable_sales > 0) {
     return 'comparable_sales';
   }
-  const best = (Object.entries(scores) as [AgentIntent, number][]).sort(
-    (a, b) => b[1] - a[1]
-  )[0];
+  const best = (Object.entries(scores) as [AgentIntent, number][]).sort((a, b) => b[1] - a[1])[0];
   return best[1] > 0 ? best[0] : 'unknown';
 }
 
 export function extractYearBuilt(query: string): number | undefined {
-  const match = query.match(/\b(?:built|constructed|year\s*built|from)\s+(?:in\s+)?(18\d{2}|19\d{2}|20[0-2]\d)\b/i);
+  const match = query.match(
+    /\b(?:built|constructed|year\s*built|from)\s+(?:in\s+)?(18\d{2}|19\d{2}|20[0-2]\d)\b/i
+  );
   if (!match) return undefined;
   const yr = Number(match[1]);
   const currentYear = new Date().getFullYear();
@@ -215,8 +190,7 @@ export const MAX_TAX_CAPEX_ZAR = 10_000_000_000;
 // `R-5m` is seen and rejected, not silently re-read as `5m`), optional
 // k/m/b or thousand/million/billion multiplier, word boundary so
 // `13quad` never parses as an amount.
-const TAX_AMOUNT_PATTERN =
-  /(?:R\s?)?(-?\d[\d,]*\.?\d*)\s*(billion|million|thousand|[kmb])?\b/gi;
+const TAX_AMOUNT_PATTERN = /(?:R\s?)?(-?\d[\d,]*\.?\d*)\s*(billion|million|thousand|[kmb])?\b/gi;
 
 const TAX_AMOUNT_MULTIPLIERS: Record<string, number> = {
   k: 1_000,
@@ -227,22 +201,9 @@ const TAX_AMOUNT_MULTIPLIERS: Record<string, number> = {
   billion: 1_000_000_000,
 };
 
-const TAX_REFURB_KEYWORDS = [
-  'refurbish',
-  'renovat',
-  'convert',
-  'upgrade',
-  'fit-out',
-  'fit out',
-];
+const TAX_REFURB_KEYWORDS = ['refurbish', 'renovat', 'convert', 'upgrade', 'fit-out', 'fit out'];
 
-const TAX_NEW_BUILD_KEYWORDS = [
-  'new build',
-  'new erection',
-  'erect',
-  'construct',
-  'develop',
-];
+const TAX_NEW_BUILD_KEYWORDS = ['new build', 'new erection', 'erect', 'construct', 'develop'];
 
 const TAX_LOW_COST_KEYWORDS = [
   'low-cost',
@@ -297,8 +258,7 @@ export function extractTaxInputs(query: string): {
 export function plan(request: RunRequest): AgentPlan {
   const query = request.query.trim();
   const intent = classifyIntent(query);
-  const radiusMeters =
-    request.radiusMeters ?? extractRadiusMeters(query) ?? 500;
+  const radiusMeters = request.radiusMeters ?? extractRadiusMeters(query) ?? 500;
   const center = request.center;
 
   const steps: AgentPlanStep[] = [];
@@ -355,7 +315,8 @@ export function plan(request: RunRequest): AgentPlan {
         projectType,
         coord: center,
       },
-      rationale: 'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.',
+      rationale:
+        'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.',
     });
   } else if (intent === 'development_precedent') {
     const { erfNo, suburb } = extractErfAndSuburb(query, request);
@@ -364,7 +325,8 @@ export function plan(request: RunRequest): AgentPlan {
         stepId: '1',
         toolName: 'development_precedent',
         input: { erfNo, suburb },
-        rationale: 'Query official CoCT Building Plan Approvals 2014–2026 register for erf + suburb.',
+        rationale:
+          'Query official CoCT Building Plan Approvals 2014–2026 register for erf + suburb.',
       });
     } else if (center) {
       steps.push({
@@ -374,7 +336,11 @@ export function plan(request: RunRequest): AgentPlan {
         rationale: 'Resolve erf number and suburb at queried point before precedent lookup.',
       });
     } else {
-      return fallback(query, 'development_precedent', 'erfNo and suburb (or center coordinates) are required');
+      return fallback(
+        query,
+        'development_precedent',
+        'erfNo and suburb (or center coordinates) are required'
+      );
     }
   } else if (intent === 'heritage_status') {
     if (!center) {
@@ -385,7 +351,8 @@ export function plan(request: RunRequest): AgentPlan {
       stepId: '1',
       toolName: 'heritage_lookup',
       input: yearBuilt !== undefined ? { center, yearBuilt } : { center },
-      rationale: 'Evaluate live CoCT HPOZ overlay (ODP_SPLIT_3) and NHRA Section 34 structure age protection.',
+      rationale:
+        'Evaluate live CoCT HPOZ overlay (ODP_SPLIT_3) and NHRA Section 34 structure age protection.',
     });
   } else if (intent === 'flood_risk_check') {
     if (!center) {
@@ -459,11 +426,7 @@ export function plan(request: RunRequest): AgentPlan {
   return { intent, query, steps };
 }
 
-function fallback(
-  query: string,
-  intent: AgentIntent,
-  detail?: string
-): AgentPlan {
+function fallback(query: string, intent: AgentIntent, detail?: string): AgentPlan {
   return {
     intent,
     query,

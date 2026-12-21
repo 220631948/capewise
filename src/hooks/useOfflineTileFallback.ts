@@ -62,16 +62,20 @@ export function useOfflineTileFallback() {
         const originalFetch = window.fetch;
 
         const fallbackFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-          const urlString = typeof input === 'string' ? input : 
-                           (input instanceof URL ? input.toString() : 
-                           (input as Request).url);
+          const urlString =
+            typeof input === 'string'
+              ? input
+              : input instanceof URL
+                ? input.toString()
+                : (input as Request).url;
 
           // Detect if request is related to tiles or geospatial data
-          const isTile = urlString.includes('/tile') || 
-                         urlString.includes('.pbf') || 
-                         urlString.includes('.mvt') ||
-                         urlString.includes('MapServer') ||
-                         urlString.includes('bbox=');
+          const isTile =
+            urlString.includes('/tile') ||
+            urlString.includes('.pbf') ||
+            urlString.includes('.mvt') ||
+            urlString.includes('MapServer') ||
+            urlString.includes('bbox=');
 
           if (!isTile) {
             return originalFetch(input, init);
@@ -89,11 +93,14 @@ export function useOfflineTileFallback() {
 
             if (response.ok) {
               const cloned = response.clone();
-              cloned.arrayBuffer().then(buffer => {
-                if (buffer.byteLength > 0) {
-                  putTile(urlString, buffer).catch(() => {});
-                }
-              }).catch(() => {});
+              cloned
+                .arrayBuffer()
+                .then((buffer) => {
+                  if (buffer.byteLength > 0) {
+                    putTile(urlString, buffer).catch(() => {});
+                  }
+                })
+                .catch(() => {});
             }
 
             return response;
@@ -109,10 +116,13 @@ export function useOfflineTileFallback() {
         Object.defineProperty(window, 'fetch', {
           value: fallbackFetch,
           writable: true,
-          configurable: true
+          configurable: true,
         });
       } catch (err) {
-        console.warn("Could not patch window.fetch directly due to sandbox iframe security rules:", err);
+        console.warn(
+          'Could not patch window.fetch directly due to sandbox iframe security rules:',
+          err
+        );
       }
     }
 

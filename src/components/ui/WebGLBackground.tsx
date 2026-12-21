@@ -51,7 +51,7 @@ interface WebGLBackgroundProps {
 export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const prefersReducedMotion = useReducedMotion();
-  
+
   // Render-time initializers: this component returns a DIFFERENT subtree per tier
   // (blob stack on desktop, flat gradient on mobile/low-GPU/reduced-motion). Deriving the tier in a
   // `useEffect` meant every mobile viewport first painted the desktop subtree and then swapped at
@@ -67,34 +67,42 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
 
   if (isMobile || isLowGPU || prefersReducedMotion) {
     return (
-      <div 
+      <div
         aria-hidden="true"
-        className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-gradient-to-b from-surface-900 via-surface-800 to-surface-900 z-[-1]", className)}
+        className={cn(
+          'fixed inset-0 pointer-events-none overflow-hidden bg-gradient-to-b from-surface-900 via-surface-800 to-surface-900 z-[-1]',
+          className
+        )}
       >
-         <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20" />
+        <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20" />
       </div>
     );
   }
 
   return (
-    <div ref={containerRef} aria-hidden="true" className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-surface-900 z-[-1]", className)}>
-       <div
-         style={{ transform: 'translate3d(0, 0, 0)' }}
-         className="absolute top-[10%] left-[-10%] w-[70vw] h-[70vw] rounded-full bg-cyan-900/30 blur-[120px] mix-blend-screen pointer-events-none"
-       />
-       <div
-         style={{ transform: 'translate3d(0, 0, 0)' }}
-         className="absolute top-[40%] right-[-10%] w-[60vw] h-[60vw] rounded-full bg-primary-900/40 blur-[120px] mix-blend-screen opacity-40 pointer-events-none"
-       />
-       <div
-         style={{ transform: 'translate3d(0, 0, 0)' }}
-         className="absolute top-[80%] left-[20%] w-[50vw] h-[50vw] rounded-full bg-violet-900/20 blur-[100px] mix-blend-screen opacity-30 pointer-events-none"
-       />
+    <div
+      ref={containerRef}
+      aria-hidden="true"
+      className={cn(
+        'fixed inset-0 pointer-events-none overflow-hidden bg-surface-900 z-[-1]',
+        className
+      )}
+    >
+      <div
+        style={{ transform: 'translate3d(0, 0, 0)' }}
+        className="absolute top-[10%] left-[-10%] w-[70vw] h-[70vw] rounded-full bg-cyan-900/30 blur-[120px] mix-blend-screen pointer-events-none"
+      />
+      <div
+        style={{ transform: 'translate3d(0, 0, 0)' }}
+        className="absolute top-[40%] right-[-10%] w-[60vw] h-[60vw] rounded-full bg-primary-900/40 blur-[120px] mix-blend-screen opacity-40 pointer-events-none"
+      />
+      <div
+        style={{ transform: 'translate3d(0, 0, 0)' }}
+        className="absolute top-[80%] left-[20%] w-[50vw] h-[50vw] rounded-full bg-violet-900/20 blur-[100px] mix-blend-screen opacity-30 pointer-events-none"
+      />
 
-       {/* High frequency grid texture */}
-       <div
-         className="absolute inset-[-100%] bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20 pointer-events-none"
-       />
+      {/* High frequency grid texture */}
+      <div className="absolute inset-[-100%] bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20 pointer-events-none" />
     </div>
   );
 };

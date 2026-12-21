@@ -45,18 +45,28 @@ test.describe('CapeWise Live Page Load Test - All Pages', () => {
       const consoleErrors: string[] = [];
       const networkFails: string[] = [];
 
-      page.on('console', msg => {
+      page.on('console', (msg) => {
         if (msg.type() === 'error') {
           const text = msg.text();
-          if (!text.includes('favicon') && !text.includes('.map') && !text.includes('hot-update') && !text.includes('font')) {
+          if (
+            !text.includes('favicon') &&
+            !text.includes('.map') &&
+            !text.includes('hot-update') &&
+            !text.includes('font')
+          ) {
             consoleErrors.push(text);
           }
         }
       });
-      page.on('response', res => {
+      page.on('response', (res) => {
         if (res.status() >= 400) {
           const url = res.url();
-          if (!url.includes('favicon') && !url.includes('.map') && !url.includes('hot-update') && !url.includes('font')) {
+          if (
+            !url.includes('favicon') &&
+            !url.includes('.map') &&
+            !url.includes('hot-update') &&
+            !url.includes('font')
+          ) {
             networkFails.push(`${res.status()} ${url}`);
           }
         }
@@ -75,8 +85,12 @@ test.describe('CapeWise Live Page Load Test - All Pages', () => {
       expect(bodyText).toBeTruthy();
       expect(bodyText.trim().length).toBeGreaterThan(10);
 
-      const criticalErrors = consoleErrors.filter(e =>
-        e.includes('Failed to load') || e.includes('Failed to execute') || e.includes('TypeError') || e.includes('ReferenceError')
+      const criticalErrors = consoleErrors.filter(
+        (e) =>
+          e.includes('Failed to load') ||
+          e.includes('Failed to execute') ||
+          e.includes('TypeError') ||
+          e.includes('ReferenceError')
       );
       expect(criticalErrors.length).toBe(0);
       expect(networkFails.length).toBe(0);

@@ -76,15 +76,12 @@
  * ============================================================
  */
 
-import React from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { Link } from "react-router";
-import { Check, ArrowRight } from "lucide-react";
-import { DataSourceChip } from "@/components/landing/DataSourceChip";
-import {
-  SpatialSectionHeader,
-  GeoBadge,
-} from "@/components/landing/spatial/SpatialPrimitives";
+import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { Link } from 'react-router';
+import { Check, ArrowRight } from 'lucide-react';
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
+import { SpatialSectionHeader, GeoBadge } from '@/components/landing/spatial/SpatialPrimitives';
 
 interface AccessTier {
   id: string;
@@ -100,55 +97,53 @@ interface AccessTier {
 
 const ACCESS_TIERS: AccessTier[] = [
   {
-    id: "guest",
-    name: "Explore & Instant Reports",
-    tag: "Guest · Pay-per-dossier",
+    id: 'guest',
+    name: 'Explore & Instant Reports',
+    tag: 'Guest · Pay-per-dossier',
     description:
-      "Open the Cape Town map in your browser and request a statutory feasibility dossier for a single parcel.",
+      'Open the Cape Town map in your browser and request a statutory feasibility dossier for a single parcel.',
     features: [
-      "Cadastral and zoning layers for the City of Cape Town with FY2025 rates scorecard",
-      "Statutory feasibility dossier from R199 per parcel — issued on request while online payment is being onboarded",
-      "SHA-256 content fingerprint on report data",
-      "No account or subscription required to request single-parcel reports",
+      'Cadastral and zoning layers for the City of Cape Town with FY2025 rates scorecard',
+      'Statutory feasibility dossier from R199 per parcel — issued on request while online payment is being onboarded',
+      'SHA-256 content fingerprint on report data',
+      'No account or subscription required to request single-parcel reports',
     ],
-    ctaText: "Request a dossier",
-    ctaLink: "/pilot",
+    ctaText: 'Request a dossier',
+    ctaLink: '/pilot',
     ctaNote:
-      "Report generation is advisory; confirm figures with the City. Online checkout is not yet live — each dossier request is confirmed by email first.",
+      'Report generation is advisory; confirm figures with the City. Online checkout is not yet live — each dossier request is confirmed by email first.',
     featured: true,
   },
   {
-    id: "workspace",
-    name: "Create your workspace",
-    tag: "Free pilot onboarding",
-    description:
-      "Provision a private tenant for your firm and invite your team.",
+    id: 'workspace',
+    name: 'Create your workspace',
+    tag: 'Free pilot onboarding',
+    description: 'Provision a private tenant for your firm and invite your team.',
     features: [
-      "A private CapeWise tenant workspace you own",
-      "Invite colleagues with role-based member management (Admin / Analyst / Viewer)",
-      "Save custom spatial drawings, uploaded CAD/GeoJSON layers, and site annotations",
-      "Bulk parcel screening, 500m urban catchment analysis & site assemblage",
+      'A private CapeWise tenant workspace you own',
+      'Invite colleagues with role-based member management (Admin / Analyst / Viewer)',
+      'Save custom spatial drawings, uploaded CAD/GeoJSON layers, and site annotations',
+      'Bulk parcel screening, 500m urban catchment analysis & site assemblage',
     ],
-    ctaText: "Create a workspace",
-    ctaLink: "/register-tenant",
-    ctaNote: "Free self-service pilot onboarding for property firms.",
+    ctaText: 'Create a workspace',
+    ctaLink: '/register-tenant',
+    ctaNote: 'Free self-service pilot onboarding for property firms.',
     featured: false,
   },
   {
-    id: "organisation",
-    name: "Teams and municipalities",
-    tag: "Managed accounts",
-    description:
-      "High-volume programmatic API access and spatial vector tile syndication.",
+    id: 'organisation',
+    name: 'Teams and municipalities',
+    tag: 'Managed accounts',
+    description: 'High-volume programmatic API access and spatial vector tile syndication.',
     features: [
-      "Dedicated Firestore partition and custom municipal scheme rule configuration",
-      "SSO federation, tenant boundary enforcement, and SHA-256 report fingerprints",
-      "Conveyancer, valuer, and developer platform integration",
-      "Service-level guarantees and priority data refresh",
+      'Dedicated Firestore partition and custom municipal scheme rule configuration',
+      'SSO federation, tenant boundary enforcement, and SHA-256 report fingerprints',
+      'Conveyancer, valuer, and developer platform integration',
+      'Service-level guarantees and priority data refresh',
     ],
-    ctaText: "Existing members: sign in",
-    ctaLink: "/sign-in",
-    ctaNote: "No access yet? Ask your administrator.",
+    ctaText: 'Existing members: sign in',
+    ctaLink: '/sign-in',
+    ctaNote: 'No access yet? Ask your administrator.',
     featured: false,
   },
 ];
@@ -167,8 +162,7 @@ export const PricingSection: React.FC = () => {
           id="pricing-heading"
           title={
             <>
-              Deploy tools that{" "}
-              <span className="text-primary-400">fit your firm.</span>
+              Deploy tools that <span className="text-primary-400">fit your firm.</span>
             </>
           }
           subtitle="Explore Cape Town freely as a guest, request a single-parcel statutory feasibility dossier (from R199), or provision a dedicated tenant workspace with team collaboration and tamper-evident exports."
@@ -189,17 +183,15 @@ export const PricingSection: React.FC = () => {
               transition={reduceMotion ? { duration: 0 } : { delay: idx * 0.1, duration: 0.4 }}
               className={`relative flex flex-col justify-between rounded-3xl p-8 backdrop-blur-xl transition-all ${
                 tier.featured
-                  ? "border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10"
-                  : "border border-surface-800 bg-surface-900/50 hover:border-surface-700"
+                  ? 'border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10'
+                  : 'border border-surface-800 bg-surface-900/50 hover:border-surface-700'
               }`}
             >
               <div>
                 {/* Name + tag + description */}
                 <div className="mb-6">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
-                    <h3 className="font-display text-xl font-bold text-white">
-                      {tier.name}
-                    </h3>
+                    <h3 className="font-display text-xl font-bold text-white">{tier.name}</h3>
                     <span className="rounded border border-surface-700 bg-surface-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-400">
                       {tier.tag}
                     </span>
@@ -210,10 +202,7 @@ export const PricingSection: React.FC = () => {
                 {/* Feature checklist */}
                 <div className="mb-8 space-y-3">
                   {tier.features.map((feat, fIdx) => (
-                    <div
-                      key={fIdx}
-                      className="flex items-start gap-2.5 text-xs text-surface-200"
-                    >
+                    <div key={fIdx} className="flex items-start gap-2.5 text-xs text-surface-200">
                       <Check
                         className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"
                         aria-hidden="true"
@@ -230,8 +219,8 @@ export const PricingSection: React.FC = () => {
                   to={tier.ctaLink}
                   className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     tier.featured
-                      ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20 hover:bg-primary-500"
-                      : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-white"
+                      ? 'bg-primary-600 text-white shadow-lg shadow-primary-600/20 hover:bg-primary-500'
+                      : 'border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-white'
                   }`}
                 >
                   {tier.ctaText}

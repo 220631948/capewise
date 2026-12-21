@@ -54,7 +54,9 @@ export const VerifyReportPage: React.FC = () => {
   const navigate = useNavigate();
 
   useRouteMeta({
-    title: routeSealId ? `Verify report ${routeSealId} — CapeWise GIS` : 'Verify report — CapeWise GIS',
+    title: routeSealId
+      ? `Verify report ${routeSealId} — CapeWise GIS`
+      : 'Verify report — CapeWise GIS',
     description:
       'Publicly verify a CapeWise feasibility dossier or due diligence report by seal ID or file digest. Client-side SHA-256 PDF verification with POPIA-safe disclosure.',
   });
@@ -68,9 +70,13 @@ export const VerifyReportPage: React.FC = () => {
   const [fileComputing, setFileComputing] = useState(false);
   const [computedFileSha, setComputedFileSha] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
+  const [fileVerificationStatus, setFileVerificationStatus] = useState<
+    'idle' | 'match' | 'tampered'
+  >('idle');
 
-  const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(new Map());
+  const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(
+    new Map()
+  );
 
   const fetchVerification = useCallback(async (identifier: string, artifactSha?: string) => {
     if (!identifier || identifier.trim().length < 6) return;
@@ -105,7 +111,10 @@ export const VerifyReportPage: React.FC = () => {
 
         if (!res.ok) {
           if (res.status === 404) {
-            setError(data.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
+            setError(
+              data.attestationText ||
+                'Digest or shortcode not registered in CapeWise cryptographic registry.'
+            );
             setVerification(null);
             return null;
           } else {
@@ -188,11 +197,14 @@ export const VerifyReportPage: React.FC = () => {
       // Verify against current report seal or search query
       const targetId = verification?.shortCode || verification?.sealId || searchQuery.trim();
       if (targetId) {
-        const postRes = await fetch(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ artifactSha256: hashHex }),
-        });
+        const postRes = await fetch(
+          `/api/reports/verify/${encodeURIComponent(targetId)}/artifact`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ artifactSha256: hashHex }),
+          }
+        );
         const postData = await postRes.json();
         if (postRes.ok && postData.status === 'verified') {
           setFileVerificationStatus('match');
@@ -216,7 +228,6 @@ export const VerifyReportPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto space-y-8">
-        
         {/* Header */}
         <div className="text-center space-y-3">
           <div className="w-full flex justify-end mb-4">
@@ -230,8 +241,8 @@ export const VerifyReportPage: React.FC = () => {
             Cryptographic Dossier Verification
           </h1>
           <p className="max-w-2xl mx-auto text-sm sm:text-base text-surface-300">
-            Verify the mathematical integrity, statutory date currency, and municipal source provenance
-            of any CapeWise feasibility dossier or due diligence report.
+            Verify the mathematical integrity, statutory date currency, and municipal source
+            provenance of any CapeWise feasibility dossier or due diligence report.
           </p>
         </div>
 
@@ -271,7 +282,8 @@ export const VerifyReportPage: React.FC = () => {
               <h3 className="font-semibold text-rose-200">Seal Not Registered</h3>
               <p className="text-sm">{error}</p>
               <p className="text-xs text-rose-400 pt-1">
-                Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
+                Please double-check the 8-character code printed in your PDF footer or scan the QR
+                code again.
               </p>
             </div>
           </div>
@@ -280,7 +292,6 @@ export const VerifyReportPage: React.FC = () => {
         {/* Verification Result Card */}
         {verification && (
           <div className="bg-surface-900 border border-surface-800 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
-            
             {/* Top Status Banner */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-surface-800">
               <div className="flex items-center gap-3">
@@ -307,21 +318,32 @@ export const VerifyReportPage: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="text-xl font-bold text-surface-50">
-                      {verification.status === 'verified' && verification.artifactVerified === true && 'Cryptographically Verified'}
-                      {verification.status === 'verified' && verification.artifactVerified !== true && 'Registered — Artifact Bytes Not Checked'}
+                      {verification.status === 'verified' &&
+                        verification.artifactVerified === true &&
+                        'Cryptographically Verified'}
+                      {verification.status === 'verified' &&
+                        verification.artifactVerified !== true &&
+                        'Registered — Artifact Bytes Not Checked'}
                       {verification.status === 'tampered' && 'Integrity Mismatch Detected'}
                       {verification.status === 'unregistered' && 'Unregistered Digest'}
                     </h2>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider ${
-                      verification.status === 'verified' && verification.artifactVerified === true
-                        ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
-                        : verification.status === 'verified' && verification.artifactVerified !== true
-                        ? 'bg-amber-950 text-amber-300 border border-amber-800'
-                        : verification.status === 'tampered'
-                        ? 'bg-rose-950 text-rose-300 border border-rose-800'
-                        : 'bg-amber-950 text-amber-300 border border-amber-800'
-                    }`}>
-                      {verification.status === 'verified' && verification.artifactVerified === true ? 'byte-verified' : verification.status === 'verified' ? 'registered-not-checked' : verification.status}
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider ${
+                        verification.status === 'verified' && verification.artifactVerified === true
+                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                          : verification.status === 'verified' &&
+                              verification.artifactVerified !== true
+                            ? 'bg-amber-950 text-amber-300 border border-amber-800'
+                            : verification.status === 'tampered'
+                              ? 'bg-rose-950 text-rose-300 border border-rose-800'
+                              : 'bg-amber-950 text-amber-300 border border-amber-800'
+                      }`}
+                    >
+                      {verification.status === 'verified' && verification.artifactVerified === true
+                        ? 'byte-verified'
+                        : verification.status === 'verified'
+                          ? 'registered-not-checked'
+                          : verification.status}
                     </span>
                   </div>
                   <p className="text-xs text-surface-400 pt-0.5">
@@ -330,10 +352,10 @@ export const VerifyReportPage: React.FC = () => {
                         ? `PDF bytes matched the sealed record digest at ${verifiedTimestampLabel}`
                         : 'PDF bytes matched the sealed record digest'
                       : verification.status === 'verified'
-                      ? 'Metadata registered in CapeWise trust ledger; PDF bytes were not compared.'
-                      : verifiedTimestampLabel
-                      ? `Evaluation against CapeWise immutable trust ledger at ${verifiedTimestampLabel}`
-                      : 'Evaluation against CapeWise immutable trust ledger'}
+                        ? 'Metadata registered in CapeWise trust ledger; PDF bytes were not compared.'
+                        : verifiedTimestampLabel
+                          ? `Evaluation against CapeWise immutable trust ledger at ${verifiedTimestampLabel}`
+                          : 'Evaluation against CapeWise immutable trust ledger'}
                   </p>
                 </div>
               </div>
@@ -342,7 +364,9 @@ export const VerifyReportPage: React.FC = () => {
               <div className="self-stretch sm:self-auto flex sm:flex-col items-center sm:items-end justify-between gap-1 bg-surface-950/60 px-3 py-2 rounded-lg border border-surface-800">
                 <span className="text-xs text-surface-400">Dossier Classification</span>
                 <span className="text-xs font-bold text-emerald-400">
-                  {verification.profileType === 'TIER_1_FACTUAL' ? 'Tier 1 · Factual Snapshot' : 'Tier 2 · Feasibility Dossier'}
+                  {verification.profileType === 'TIER_1_FACTUAL'
+                    ? 'Tier 1 · Factual Snapshot'
+                    : 'Tier 2 · Feasibility Dossier'}
                 </span>
               </div>
             </div>
@@ -352,7 +376,9 @@ export const VerifyReportPage: React.FC = () => {
               <div className="bg-amber-950/40 border border-amber-800/80 rounded-xl p-4 flex items-start gap-3 text-amber-300">
                 <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                 <div className="text-xs space-y-1">
-                  <span className="font-semibold text-amber-200">Statutory Scheme Amendment Notice</span>
+                  <span className="font-semibold text-amber-200">
+                    Statutory Scheme Amendment Notice
+                  </span>
                   <p>{verification.statutoryCurrency.advisoryNotice}</p>
                 </div>
               </div>
@@ -382,7 +408,9 @@ export const VerifyReportPage: React.FC = () => {
               <div>
                 <span className="text-xs text-surface-400 block">Municipal Valuation</span>
                 <span className="text-sm font-semibold text-surface-100 block pt-0.5">
-                  {verification.valuationZar ? `R ${verification.valuationZar.toLocaleString()}` : 'R 0'}
+                  {verification.valuationZar
+                    ? `R ${verification.valuationZar.toLocaleString()}`
+                    : 'R 0'}
                 </span>
               </div>
             </div>
@@ -393,7 +421,7 @@ export const VerifyReportPage: React.FC = () => {
                 <Scale className="w-4 h-4 text-emerald-400" />
                 Decoupled Statutory & Authenticity Claims
               </h3>
-              
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-xl bg-surface-950 border border-surface-800 space-y-1">
                   <span className="text-xs font-medium text-emerald-400 flex items-center gap-1.5">
@@ -445,7 +473,8 @@ export const VerifyReportPage: React.FC = () => {
                     Verify Physical PDF Document
                   </h3>
                   <p className="text-xs text-surface-400">
-                    Drag and drop your PDF to compute its SHA-256 fingerprint client-side via WebCrypto.
+                    Drag and drop your PDF to compute its SHA-256 fingerprint client-side via
+                    WebCrypto.
                   </p>
                 </div>
                 {fileVerificationStatus === 'match' && (
@@ -461,7 +490,10 @@ export const VerifyReportPage: React.FC = () => {
               </div>
 
               <div
-                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onDrop={handleFileDrop}
                 className="border-2 border-dashed border-surface-700 hover:border-emerald-500 rounded-xl p-6 text-center transition-colors bg-surface-950/40 cursor-pointer"
                 onClick={() => document.getElementById('file-upload-input')?.click()}
@@ -476,7 +508,11 @@ export const VerifyReportPage: React.FC = () => {
                 />
                 <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" />
                 <span className="text-xs font-medium text-surface-200 block">
-                  {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
+                  {fileComputing
+                    ? 'Computing cryptographic SHA-256...'
+                    : fileName
+                      ? fileName
+                      : 'Click to select or drag PDF file here'}
                 </span>
                 <span className="text-xs text-surface-300 block pt-1">
                   Files are hashed privately in your browser and never transmitted unencrypted.
@@ -496,10 +532,8 @@ export const VerifyReportPage: React.FC = () => {
               <span>Shortcode: {verification.shortCode || 'N/A'}</span>
               <span className="truncate max-w-sm">Full Digest: {verification.sealId}</span>
             </div>
-
           </div>
         )}
-
       </div>
     </div>
   );

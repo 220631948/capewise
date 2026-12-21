@@ -76,7 +76,7 @@ export function EmptyState({
       role="status"
       aria-live="polite"
       className={cn(
-        "flex flex-col items-center justify-center p-8 sm:p-12 text-center border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl bg-surface-50/50 dark:bg-surface-900/50",
+        'flex flex-col items-center justify-center p-8 sm:p-12 text-center border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl bg-surface-50/50 dark:bg-surface-900/50',
         className
       )}
       {...props}

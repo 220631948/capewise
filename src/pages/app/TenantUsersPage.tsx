@@ -61,17 +61,17 @@ import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { getTenantUsers, getTenant, removeMemberFromTenant, type Tenant } from '@/lib/tenancy';
-import { 
-  Shield, 
-  CheckCircle2, 
-  Edit2, 
-  Trash2, 
-  Key, 
-  Search, 
-  Filter, 
-  UserCheck, 
+import {
+  Shield,
+  CheckCircle2,
+  Edit2,
+  Trash2,
+  Key,
+  Search,
+  Filter,
+  UserCheck,
   UserPlus,
-  Compass
+  Compass,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { RBACGuard } from '@/components/auth/RBACGuard';
@@ -103,12 +103,12 @@ export const TenantUsersPage: React.FC = () => {
     setImpersonatingUid(targetUid);
     try {
       await impersonateUser(targetUid);
-      navigate('/app/map'); 
+      navigate('/app/map');
     } catch (err: any) {
       toast({
-        title: "Impersonation Failed",
+        title: 'Impersonation Failed',
         description: err.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setImpersonatingUid(null);
@@ -127,15 +127,15 @@ export const TenantUsersPage: React.FC = () => {
       const u = await getTenantUsers(profile.tenantId);
       setUsers(u);
       toast({
-        title: "User Removed",
+        title: 'User Removed',
         description: `Successfully removed ${userToRemove.fullName || 'user'} from the organization.`,
-        variant: "success",
+        variant: 'success',
       });
     } catch (err: any) {
       toast({
-        title: "Removal Failed",
+        title: 'Removal Failed',
         description: err.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setUserToRemove(null);
@@ -145,13 +145,13 @@ export const TenantUsersPage: React.FC = () => {
   useEffect(() => {
     async function loadData() {
       if (profile?.role === 'super_admin' || profile?.role === 'superadmin') {
-         const u = await getTenantUsers(null);
-         setTenant({ name: "SuperAdmin Global View" } as Partial<Tenant>);
-         setUsers(u);
+        const u = await getTenantUsers(null);
+        setTenant({ name: 'SuperAdmin Global View' } as Partial<Tenant>);
+        setUsers(u);
       } else if (profile?.tenantId) {
         const [t, u] = await Promise.all([
           getTenant(profile.tenantId),
-          getTenantUsers(profile.tenantId)
+          getTenantUsers(profile.tenantId),
         ]);
         setTenant(t);
         setUsers(u);
@@ -162,24 +162,28 @@ export const TenantUsersPage: React.FC = () => {
   }, [profile]);
 
   // Handle Search and Filter transformations
-  const filteredUsers = users.filter(user => {
-    const matchesSearch = 
+  const filteredUsers = users.filter((user) => {
+    const matchesSearch =
       (user.fullName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (user.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (user.uid || '').toLowerCase().includes(searchQuery.toLowerCase());
-    
+
     const matchesRole =
-      selectedRoleFilter === 'all' ||
-      normalizeRole(user.role) === selectedRoleFilter;
+      selectedRoleFilter === 'all' || normalizeRole(user.role) === selectedRoleFilter;
 
     return matchesSearch && matchesRole;
   });
 
   if (loading) {
     return (
-      <div id="tenant-users-loading" className="p-8 max-w-5xl mx-auto flex flex-col items-center justify-center py-24 space-y-4">
+      <div
+        id="tenant-users-loading"
+        className="p-8 max-w-5xl mx-auto flex flex-col items-center justify-center py-24 space-y-4"
+      >
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600"></div>
-        <p className="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse">Loading Workspace Team Directory...</p>
+        <p className="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse">
+          Loading Workspace Team Directory...
+        </p>
       </div>
     );
   }
@@ -194,7 +198,8 @@ export const TenantUsersPage: React.FC = () => {
             Team Directory
           </h1>
           <p className="text-surface-500 text-sm">
-            Configure access credentials, roles, and administrative bypasses for <strong className="text-surface-700">{tenant?.name || 'your organization'}</strong>.
+            Configure access credentials, roles, and administrative bypasses for{' '}
+            <strong className="text-surface-700">{tenant?.name || 'your organization'}</strong>.
           </p>
           {/* ADM-011: tier + contact email render ONLY when the Firestore tenant
               document actually carries them. No fallback, no placeholder, no
@@ -225,13 +230,17 @@ export const TenantUsersPage: React.FC = () => {
             <span className="font-mono bg-surface-50 px-1.5 py-0.5 rounded border border-surface-300 font-bold uppercase text-[10px] text-primary-700">
               {profile?.role || 'user'}
             </span>
-            {isSuperAdmin && <span className="text-[10px] bg-state-error/10 text-state-error px-1 border border-state-error/20 rounded uppercase font-extrabold ml-1">Admin Override</span>}
+            {isSuperAdmin && (
+              <span className="text-[10px] bg-state-error/10 text-state-error px-1 border border-state-error/20 rounded uppercase font-extrabold ml-1">
+                Admin Override
+              </span>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
           {canManage && (
-            <Button 
-              size="lg" 
+            <Button
+              size="lg"
               onClick={() => {
                 const el = document.getElementById('tenant-invite-manager');
                 if (el) {
@@ -242,7 +251,7 @@ export const TenantUsersPage: React.FC = () => {
               }}
               className="bg-primary-600 hover:bg-primary-700 text-white shadow-md text-sm font-bold min-h-[44px] px-5 rounded-xl cursor-pointer flex items-center gap-2"
             >
-              <UserPlus className="w-4 h-4" /> 
+              <UserPlus className="w-4 h-4" />
               Invite Member
             </Button>
           )}
@@ -251,7 +260,6 @@ export const TenantUsersPage: React.FC = () => {
 
       {/* Grid containing Filters and Search Controls (Jakob's Law & Miller's Law) */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        
         {/* Left Side: Filter Rails */}
         <div className="md:col-span-1 space-y-4">
           <div className="bg-surface-50 p-5 rounded-2xl border border-surface-200 shadow-sm space-y-4">
@@ -262,47 +270,67 @@ export const TenantUsersPage: React.FC = () => {
             <div className="flex flex-col gap-1">
               {[
                 { id: 'all', label: 'All Teammates', count: users.length },
-                { id: 'super_admin', label: 'Super Admins', count: users.filter(u => normalizeRole(u.role) === 'super_admin').length },
-                { id: 'tenant_admin', label: 'Tenant Admins', count: users.filter(u => normalizeRole(u.role) === 'tenant_admin').length },
-                { id: 'standard_user', label: 'Standard Users', count: users.filter(u => normalizeRole(u.role) === 'standard_user').length },
-              ].map(item => (
+                {
+                  id: 'super_admin',
+                  label: 'Super Admins',
+                  count: users.filter((u) => normalizeRole(u.role) === 'super_admin').length,
+                },
+                {
+                  id: 'tenant_admin',
+                  label: 'Tenant Admins',
+                  count: users.filter((u) => normalizeRole(u.role) === 'tenant_admin').length,
+                },
+                {
+                  id: 'standard_user',
+                  label: 'Standard Users',
+                  count: users.filter((u) => normalizeRole(u.role) === 'standard_user').length,
+                },
+              ].map((item) => (
                 <button
                   key={item.id}
                   onClick={() => setSelectedRoleFilter(item.id)}
                   className={cn(
-                    "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer",
-                    selectedRoleFilter === item.id 
-                      ? "bg-primary-50 text-primary-700 font-bold" 
-                      : "text-surface-600 hover:bg-surface-50 hover:text-surface-900"
+                    'w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer',
+                    selectedRoleFilter === item.id
+                      ? 'bg-primary-50 text-primary-700 font-bold'
+                      : 'text-surface-600 hover:bg-surface-50 hover:text-surface-900'
                   )}
                 >
                   <span>{item.label}</span>
-                  <span className={cn(
-                    "px-2 py-0.5 rounded-full text-[10px] font-mono",
-                    selectedRoleFilter === item.id ? "bg-primary-200 text-primary-800" : "bg-surface-100 text-surface-500"
-                  )}>
+                  <span
+                    className={cn(
+                      'px-2 py-0.5 rounded-full text-[10px] font-mono',
+                      selectedRoleFilter === item.id
+                        ? 'bg-primary-200 text-primary-800'
+                        : 'bg-surface-100 text-surface-500'
+                    )}
+                  >
                     {item.count}
                   </span>
                 </button>
               ))}
             </div>
           </div>
-          
+
           <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
             <Compass className="w-6 h-6 text-primary-300" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-200">Regulatory Security</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-200">
+              Regulatory Security
+            </h3>
             <p className="text-[11px] text-primary-100 leading-relaxed">
-              Every member assigned to this spatial boundary must undergo validation check-ups. Use direct credentials impersonation only with active audit protocols.
+              Every member assigned to this spatial boundary must undergo validation check-ups. Use
+              direct credentials impersonation only with active audit protocols.
             </p>
           </div>
         </div>
 
         {/* Right Side: Search and List Database */}
         <div className="md:col-span-3 space-y-4">
-          
           {/* Action search control */}
           <div className="relative">
-            <label htmlFor="team-directory-search-input" className="sr-only">Search by full name, email alias, or user UID</label>
+            <label htmlFor="team-directory-search-input" className="sr-only">
+              Search by full name, email alias, or user UID
+            </label>
             <Search className="w-4 h-4 text-surface-400 absolute left-4 top-1/2 -translate-y-1/2" />
             <input
               id="team-directory-search-input"
@@ -310,7 +338,7 @@ export const TenantUsersPage: React.FC = () => {
               type="text"
               placeholder="Search by full name, email alias, or user UID..."
               value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
+              onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Search by full name, email alias, or user UID"
               className="w-full pl-10 pr-4 py-3 rounded-xl bg-surface-50 border border-surface-200 text-sm outline-0 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 placeholder-surface-400 transition-all shadow-xs"
             />
@@ -324,8 +352,8 @@ export const TenantUsersPage: React.FC = () => {
                   Interactive Records ({filteredUsers.length} listed)
                 </h2>
               </div>
-              {(canManageRoles(profile?.role)) && (
-                <button 
+              {canManageRoles(profile?.role) && (
+                <button
                   onClick={() => navigate('/app/roles')}
                   className="text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 outline-0"
                 >
@@ -333,17 +361,30 @@ export const TenantUsersPage: React.FC = () => {
                 </button>
               )}
             </div>
-            
+
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse tabular-nums">
-                <caption className="sr-only">Tenant system users with security role, access state, activity period and database actions.</caption>
+                <caption className="sr-only">
+                  Tenant system users with security role, access state, activity period and database
+                  actions.
+                </caption>
                 <thead>
                   <tr className="border-b border-surface-200 text-[11px] uppercase tracking-wider text-surface-400 bg-surface-50 font-mono font-bold">
-                    <th scope="col" className="px-6 py-3.5">System Identifiers & Profile</th>
-                    <th scope="col" className="px-6 py-3.5">Security Role</th>
-                    <th scope="col" className="px-6 py-3.5">Access State</th>
-                    <th scope="col" className="px-6 py-3.5 text-right">Activity Period</th>
-                    <th scope="col" className="px-6 py-3.5 text-right">Database Actions</th>
+                    <th scope="col" className="px-6 py-3.5">
+                      System Identifiers & Profile
+                    </th>
+                    <th scope="col" className="px-6 py-3.5">
+                      Security Role
+                    </th>
+                    <th scope="col" className="px-6 py-3.5">
+                      Access State
+                    </th>
+                    <th scope="col" className="px-6 py-3.5 text-right">
+                      Activity Period
+                    </th>
+                    <th scope="col" className="px-6 py-3.5 text-right">
+                      Database Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100">
@@ -354,28 +395,38 @@ export const TenantUsersPage: React.FC = () => {
                       </td>
                     </tr>
                   ) : (
-                    filteredUsers.map(u => (
+                    filteredUsers.map((u) => (
                       <tr key={u.uid} className="hover:bg-surface-50 transition-colors">
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
                             <div className="w-9 h-9 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-xs uppercase shrink-0">
-                              {u.fullName?.substring(0, 2) || u.email?.substring(0, 2) || u.uid.substring(0, 2)}
+                              {u.fullName?.substring(0, 2) ||
+                                u.email?.substring(0, 2) ||
+                                u.uid.substring(0, 2)}
                             </div>
                             <div className="min-w-0">
-                              <div className="text-sm font-semibold text-surface-900 truncate">{u.fullName || 'Unnamed Analyst'}</div>
-                              <div className="text-[10px] text-surface-400 font-mono truncate">{u.email || u.uid}</div>
+                              <div className="text-sm font-semibold text-surface-900 truncate">
+                                {u.fullName || 'Unnamed Analyst'}
+                              </div>
+                              <div className="text-[10px] text-surface-400 font-mono truncate">
+                                {u.email || u.uid}
+                              </div>
                             </div>
                           </div>
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-1.5">
                             <Shield className="w-3 h-3 text-surface-400 shrink-0" />
-                            <span className={cn(
-                              "text-[9px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded border-sm",
-                              roleBadgeTone(u.role) === 'danger' ? "bg-rose-50 text-rose-600 border-rose-100" :
-                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
-                              "bg-emerald-50 text-emerald-600 border-emerald-100"
-                            )}>
+                            <span
+                              className={cn(
+                                'text-[9px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded border-sm',
+                                roleBadgeTone(u.role) === 'danger'
+                                  ? 'bg-rose-50 text-rose-600 border-rose-100'
+                                  : roleBadgeTone(u.role) === 'primary'
+                                    ? 'bg-primary-50 text-primary-600 border-primary-100'
+                                    : 'bg-emerald-50 text-emerald-600 border-emerald-100'
+                              )}
+                            >
                               {u.role || 'standard_user'}
                             </span>
                           </div>
@@ -390,11 +441,16 @@ export const TenantUsersPage: React.FC = () => {
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center justify-end gap-1.5">
-                            <RBACGuard allowedRoles={['super_admin', 'tenant_admin']} fallback={
-                              <span className="text-surface-400 text-xs italic font-medium">Read Only</span>
-                            }>
+                            <RBACGuard
+                              allowedRoles={['super_admin', 'tenant_admin']}
+                              fallback={
+                                <span className="text-surface-400 text-xs italic font-medium">
+                                  Read Only
+                                </span>
+                              }
+                            >
                               {u.uid !== profile?.uid && (
-                                <button 
+                                <button
                                   onClick={() => handleImpersonateClick(u.uid)}
                                   disabled={impersonatingUid === u.uid}
                                   className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 hover:text-amber-800 border border-amber-500/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
@@ -405,7 +461,7 @@ export const TenantUsersPage: React.FC = () => {
                                 </button>
                               )}
                               {u.uid !== profile?.uid && (
-                                <button 
+                                <button
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
                                   className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                 >
@@ -414,7 +470,7 @@ export const TenantUsersPage: React.FC = () => {
                                 </button>
                               )}
                               {u.uid !== profile?.uid && (
-                                <button 
+                                <button
                                   onClick={() => handleRemoveUser(u)}
                                   className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                 >
@@ -432,7 +488,6 @@ export const TenantUsersPage: React.FC = () => {
               </table>
             </div>
           </div>
-
         </div>
       </div>
 

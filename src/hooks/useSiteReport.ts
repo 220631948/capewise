@@ -76,10 +76,10 @@ export function useSiteReport(): SiteReportContext {
     if (activeId) {
       setIsLoading(true);
       setError(null);
-      
+
       // Strip spatial source prefixes
       const cleanObjectId = activeId.replace('cct-', '').replace('wcgp-', '');
-      
+
       getLiveErfRecordById(cleanObjectId)
         .then((data) => {
           if (data) {
@@ -124,34 +124,34 @@ export function useSiteReport(): SiteReportContext {
 
 // Default high-quality preset property context representing a landmark parcel in Green Point, Cape Town
 const DEFAULT_ACTIVE_PARCEL = {
-  id: "wcgp-105234",
+  id: 'wcgp-105234',
   objectId: 105234,
-  erfNumber: "1554",
-  allotmentArea: "Green Point",
-  municipality: "City of Cape Town",
-  address: "98 Somerset Road, Green Point, Cape Town",
+  erfNumber: '1554',
+  allotmentArea: 'Green Point',
+  municipality: 'City of Cape Town',
+  address: '98 Somerset Road, Green Point, Cape Town',
   center: { lat: -33.9114, lng: 18.4116 },
-  status: "live",
-  zoning: "Mixed Use 2 (MU2)",
-  zoningCategory: "Mixed Use",
+  status: 'live',
+  zoning: 'Mixed Use 2 (MU2)',
+  zoningCategory: 'Mixed Use',
   geometry: {
-    type: "Polygon",
+    type: 'Polygon',
     coordinates: [
       [
-        [18.4110, -33.9118],
+        [18.411, -33.9118],
         [18.4122, -33.9118],
-        [18.4122, -33.9110],
-        [18.4110, -33.9110],
-        [18.4110, -33.9118]
-      ]
-    ]
+        [18.4122, -33.911],
+        [18.411, -33.911],
+        [18.411, -33.9118],
+      ],
+    ],
   },
   properties: {
     OBJECTID: 105234,
     SHAPE_Area: 840,
     OFFICIAL_VALUE: 4850000,
     OFC_VAL: 4850000,
-    Town_name: "Green Point",
-    ZONING: "Mixed Use 2"
-  }
+    Town_name: 'Green Point',
+    ZONING: 'Mixed Use 2',
+  },
 };

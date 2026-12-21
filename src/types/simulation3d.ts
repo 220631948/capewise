@@ -69,19 +69,27 @@ export interface ExtrusionBuildingProperties {
   address: string;
   zoningCode: string;
   zoningName: string;
-  category: 'Residential' | 'Commercial' | 'Mixed Use' | 'Industrial' | 'Community' | 'Open Space' | 'Transport' | 'Other';
-  height: number;               // Total building height in meters
-  baseHeight: number;           // Base elevation offset in meters
-  storeys: number;              // Estimated floor count
-  footprintAreaSqm: number;     // Ground footprint area in square meters
-  permissibleGlaSqm: number;    // Permissible gross leasable area
-  far: number;                  // Floor area ratio
-  maxCoveragePercent: number;   // Coverage percentage
-  valuationZar: number;         // Municipal valuation in ZAR
+  category:
+    | 'Residential'
+    | 'Commercial'
+    | 'Mixed Use'
+    | 'Industrial'
+    | 'Community'
+    | 'Open Space'
+    | 'Transport'
+    | 'Other';
+  height: number; // Total building height in meters
+  baseHeight: number; // Base elevation offset in meters
+  storeys: number; // Estimated floor count
+  footprintAreaSqm: number; // Ground footprint area in square meters
+  permissibleGlaSqm: number; // Permissible gross leasable area
+  far: number; // Floor area ratio
+  maxCoveragePercent: number; // Coverage percentage
+  valuationZar: number; // Municipal valuation in ZAR
   valuationDensityZarPerM2: number; // Valuation per square meter GLA
-  color: string;                // Active theme-computed fill color hex
+  color: string; // Active theme-computed fill color hex
   solarRating: SolarSuitabilityRating;
-  solarPotentialKwhM2: number;  // Annual rooftop irradiance potential in kWh/m²/year
+  solarPotentialKwhM2: number; // Annual rooftop irradiance potential in kWh/m²/year
   winterSolsticeSunHours: number; // Direct sunlight duration on June 21 (hours)
   isWinterSolsticeCompliant: boolean; // Minimum 2 hours direct light per statutory criteria
   setbacks: {
@@ -145,9 +153,9 @@ export interface TopographicTransect {
  * Astronomical solar position calculation result
  */
 export interface SunPositionData {
-  azimuthDeg: number;       // Compass heading degrees (0 = North, 90 = East, 180 = South, 270 = West)
-  altitudeDeg: number;      // Elevation above horizon in degrees (-90 to +90)
-  zenithDeg: number;        // Angle from directly overhead (90 - altitude)
+  azimuthDeg: number; // Compass heading degrees (0 = North, 90 = East, 180 = South, 270 = West)
+  altitudeDeg: number; // Elevation above horizon in degrees (-90 to +90)
+  zenithDeg: number; // Angle from directly overhead (90 - altitude)
   isDaylight: boolean;
   sunlightMultiplier: number; // 0.0 (night) to 1.0 (peak noon)
   shadowLengthRatio: number; // Shadow length multiplier (1 / tan(altitude))
@@ -169,16 +177,17 @@ export interface SunTimesData {
 /**
  * Seasonal preset types
  */
-export type SeasonalPreset = 'summer_solstice' | 'winter_solstice' | 'autumn_equinox' | 'spring_equinox' | 'custom';
+export type SeasonalPreset =
+  'summer_solstice' | 'winter_solstice' | 'autumn_equinox' | 'spring_equinox' | 'custom';
 
 /**
  * Lighting and shadow parameters computed from sun position
  */
 export interface AmbientLightingConfig {
-  lightColor: string;       // Ambient light hex or rgba
-  skyColor: string;         // MapLibre sky layer color
-  shadowColor: string;      // Shadow cast color
-  lightIntensity: number;   // 0.0 to 1.0
+  lightColor: string; // Ambient light hex or rgba
+  skyColor: string; // MapLibre sky layer color
+  shadowColor: string; // Shadow cast color
+  lightIntensity: number; // 0.0 to 1.0
   lightDirection: [number, number, number]; // [radial, azimuth, altitude] for MapLibre light
 }
 
@@ -186,13 +195,13 @@ export interface AmbientLightingConfig {
  * Comprehensive state of the solar and shadow simulation engine
  */
 export interface SolarSimulationState {
-  hour: number;             // Hour of day (0.0 to 23.99)
-  day: number;              // Day of month (1 to 31)
-  month: number;            // Month (0 = Jan, 5 = Jun, 11 = Dec)
+  hour: number; // Hour of day (0.0 to 23.99)
+  day: number; // Day of month (1 to 31)
+  month: number; // Month (0 = Jan, 5 = Jun, 11 = Dec)
   year: number;
   seasonPreset: SeasonalPreset;
   isPlaying: boolean;
-  playbackSpeed: number;    // 1x, 5x, 30x, 60x
+  playbackSpeed: number; // 1x, 5x, 30x, 60x
   sunPosition: SunPositionData;
   sunTimes: SunTimesData;
   lighting: AmbientLightingConfig;
@@ -214,11 +223,11 @@ export interface FlightWaypoint {
   description: string;
   center: { lat: number; lng: number };
   zoom: number;
-  pitch: number;            // Camera tilt in degrees (0 to 80)
-  bearing: number;          // Camera heading in degrees (0 to 360)
-  altitudeM: number;        // Camera altitude in meters
-  durationSec: number;      // Interpolation travel time to this waypoint in seconds
-  holdSec: number;          // Dwell / pause time at this waypoint
+  pitch: number; // Camera tilt in degrees (0 to 80)
+  bearing: number; // Camera heading in degrees (0 to 360)
+  altitudeM: number; // Camera altitude in meters
+  durationSec: number; // Interpolation travel time to this waypoint in seconds
+  holdSec: number; // Dwell / pause time at this waypoint
 }
 
 /**
@@ -241,10 +250,10 @@ export interface FlightTour {
 export interface FlightPlaybackState {
   activeTourId: string | null;
   currentWaypointIndex: number;
-  progressPercent: number;  // 0 to 100
+  progressPercent: number; // 0 to 100
   isPlaying: boolean;
   isPaused: boolean;
-  speedMultiplier: number;  // 0.5, 1.0, 2.0
+  speedMultiplier: number; // 0.5, 1.0, 2.0
   isLooping: boolean;
   elapsedSec: number;
 }

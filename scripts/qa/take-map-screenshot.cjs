@@ -25,14 +25,22 @@ const sampleErf = {
   center: [18.4735, -34.0583],
   geometry: {
     type: 'Polygon',
-    coordinates: [[[18.473, -34.058], [18.474, -34.058], [18.474, -34.059], [18.473, -34.059], [18.473, -34.058]]]
+    coordinates: [
+      [
+        [18.473, -34.058],
+        [18.474, -34.058],
+        [18.474, -34.059],
+        [18.473, -34.059],
+        [18.473, -34.058],
+      ],
+    ],
   },
   properties: {
     ERF_NO: '12345',
     SUBURB: 'Retreat',
     ZONING: 'Single Residential 1',
-    'SHAPE.STArea()': 540
-  }
+    'SHAPE.STArea()': 540,
+  },
 };
 
 async function run() {
@@ -42,7 +50,8 @@ async function run() {
   const height = parseInt(args[2] || '800', 10);
   const outName = args[3] || `baseline_${state}.png`;
 
-  const memoryDir = '/home/mr/Desktop/firebase-project/.ai-memory/antigravity__map-ui-remediation__2026-10-03_17-16-14';
+  const memoryDir =
+    '/home/mr/Desktop/firebase-project/.ai-memory/antigravity__map-ui-remediation__2026-10-03_17-16-14';
   if (!fs.existsSync(memoryDir)) {
     fs.mkdirSync(memoryDir, { recursive: true });
   }
@@ -51,11 +60,11 @@ async function run() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-features=CDPScreenshotNewSurface']
+    args: ['--no-sandbox', '--disable-features=CDPScreenshotNewSurface'],
   });
 
   const context = await browser.newContext({
-    viewport: { width, height }
+    viewport: { width, height },
   });
 
   const page = await context.newPage();
@@ -67,7 +76,10 @@ async function run() {
     localStorage.setItem('capewise_tour_dismissed', 'true');
   });
 
-  await page.goto('http://localhost:3000/app/map', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.goto('http://localhost:3000/app/map', {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
 
   await page.evaluate(() => {
     localStorage.setItem('capewise_tour_completed', 'true');
@@ -81,7 +93,11 @@ async function run() {
     for (const b of btns) {
       const label = b.getAttribute('aria-label') || '';
       const text = b.textContent || '';
-      if (label.includes('Close onboarding') || label.includes('Close tour') || text.includes('Skip Tour')) {
+      if (
+        label.includes('Close onboarding') ||
+        label.includes('Close tour') ||
+        text.includes('Skip Tour')
+      ) {
         b.click();
       }
     }
@@ -96,7 +112,9 @@ async function run() {
     });
   } else if (state === 'left_panel') {
     await page.evaluate(() => {
-      const expandBtn = document.querySelector('button[title="Expand Panel"], button[data-overlay-id="expand-discovery-rail"]');
+      const expandBtn = document.querySelector(
+        'button[title="Expand Panel"], button[data-overlay-id="expand-discovery-rail"]'
+      );
       if (expandBtn) expandBtn.click();
     });
   } else if (state === 'right_drawer') {
@@ -110,13 +128,13 @@ async function run() {
     await page.waitForTimeout(1000);
     await page.evaluate(() => {
       const btns = Array.from(document.querySelectorAll('button'));
-      const bufferBtn = btns.find(b => b.textContent && b.textContent.includes('Buffer'));
+      const bufferBtn = btns.find((b) => b.textContent && b.textContent.includes('Buffer'));
       if (bufferBtn) bufferBtn.click();
     });
   } else if (state === 'legend') {
     await page.evaluate(() => {
       const btns = Array.from(document.querySelectorAll('button'));
-      const legendBtn = btns.find(b => b.textContent && b.textContent.includes('MAP LEGEND'));
+      const legendBtn = btns.find((b) => b.textContent && b.textContent.includes('MAP LEGEND'));
       if (legendBtn) legendBtn.click();
     });
   } else if (state === '3d_drawer') {
@@ -126,7 +144,9 @@ async function run() {
     await page.waitForTimeout(1000);
     await page.evaluate(() => {
       const btns = Array.from(document.querySelectorAll('button'));
-      const btn3d = btns.find(b => b.textContent && (b.textContent.trim() === '2D' || b.textContent.trim() === '3D'));
+      const btn3d = btns.find(
+        (b) => b.textContent && (b.textContent.trim() === '2D' || b.textContent.trim() === '3D')
+      );
       if (btn3d) btn3d.click();
     });
   }
@@ -137,7 +157,7 @@ async function run() {
   await browser.close();
 }
 
-run().catch(err => {
+run().catch((err) => {
   console.error('[CAPTURE_ERROR]', err);
   process.exit(1);
 });

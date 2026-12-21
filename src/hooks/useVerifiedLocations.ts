@@ -28,12 +28,12 @@ let cachePromise: Promise<VerifiedLocation[]> | null = null;
 async function fetchVerifiedLocations(): Promise<VerifiedLocation[]> {
   if (cachedLocations) return cachedLocations;
   if (cachePromise) return cachePromise;
-  
+
   cachePromise = (async () => {
     try {
       const q = query(collection(db, 'verified_locations'));
       const snap = await getDocs(q);
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as VerifiedLocation));
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as VerifiedLocation);
       cachedLocations = data;
       return data;
     } catch (_err) {
@@ -43,12 +43,14 @@ async function fetchVerifiedLocations(): Promise<VerifiedLocation[]> {
       cachePromise = null;
     }
   })();
-  
+
   return cachePromise;
 }
 
 export function useVerifiedLocations() {
-  const [verifiedLocations, setVerifiedLocations] = useState<VerifiedLocation[]>(cachedLocations || []);
+  const [verifiedLocations, setVerifiedLocations] = useState<VerifiedLocation[]>(
+    cachedLocations || []
+  );
   const [loading, setLoading] = useState(cachedLocations ? false : true);
 
   useEffect(() => {
@@ -57,8 +59,8 @@ export function useVerifiedLocations() {
       setLoading(false);
       return;
     }
-    
-    fetchVerifiedLocations().then(data => {
+
+    fetchVerifiedLocations().then((data) => {
       setVerifiedLocations(data);
       setLoading(false);
     });

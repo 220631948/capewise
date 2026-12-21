@@ -126,10 +126,7 @@ export function createRequireAuth(
   };
 }
 
-export function createRequireRole(
-  roles: readonly string[],
-  deps: AuthGuardDeps
-): RequestHandler {
+export function createRequireRole(roles: readonly string[], deps: AuthGuardDeps): RequestHandler {
   const authenticate = createRequireAuth(deps);
   return (req: Request, res: Response, next: NextFunction) => {
     authenticate(req, res, (err?: unknown) => {
@@ -169,7 +166,11 @@ export async function enforceSearchAccess(
   const token = extractBearerToken(req);
   if (!token) {
     if (tenantId) {
-      return { allowed: false, status: 401, error: 'authentication required for tenant-scoped search' };
+      return {
+        allowed: false,
+        status: 401,
+        error: 'authentication required for tenant-scoped search',
+      };
     }
     return { allowed: true, identity: null };
   }
@@ -181,7 +182,11 @@ export async function enforceSearchAccess(
   }
   const identity = await deps.resolveIdentity(decoded);
   if (tenantId && !identity.isSuperAdmin && identity.tenantId !== tenantId) {
-    return { allowed: false, status: 403, error: 'requester identity does not match requested tenant' };
+    return {
+      allowed: false,
+      status: 403,
+      error: 'requester identity does not match requested tenant',
+    };
   }
   return { allowed: true, identity, decodedToken: decoded };
 }

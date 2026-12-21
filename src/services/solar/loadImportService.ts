@@ -110,19 +110,20 @@ export class LoadImportService {
 
     // Determine delimiter (comma, semicolon, or tab)
     const headerLine = lines[0];
-    const delimiter = headerLine.includes(';')
-      ? ';'
-      : headerLine.includes('\t')
-      ? '\t'
-      : ',';
+    const delimiter = headerLine.includes(';') ? ';' : headerLine.includes('\t') ? '\t' : ',';
 
-    const headerCols = headerLine
-      .split(delimiter)
-      .map((c) => c.replace(/^["']|["']$/g, '').trim().toLowerCase());
+    const headerCols = headerLine.split(delimiter).map((c) =>
+      c
+        .replace(/^["']|["']$/g, '')
+        .trim()
+        .toLowerCase()
+    );
 
     const timestampColIndex = headerCols.findIndex(
       (col) =>
-        ['timestamp', 'date', 'datetime', 'time', 'date/time', 'date_time', 'period'].includes(col) ||
+        ['timestamp', 'date', 'datetime', 'time', 'date/time', 'date_time', 'period'].includes(
+          col
+        ) ||
         col.includes('timestamp') ||
         col.includes('datetime') ||
         col.includes('date_time') ||
@@ -175,9 +176,7 @@ export class LoadImportService {
 
     for (let i = 1; i < lines.length; i++) {
       const line = lines[i];
-      const cols = line
-        .split(delimiter)
-        .map((c) => c.replace(/^["']|["']$/g, '').trim());
+      const cols = line.split(delimiter).map((c) => c.replace(/^["']|["']$/g, '').trim());
 
       const rowNumber = i + 1; // 1-based indexing including header
 

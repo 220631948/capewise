@@ -69,17 +69,21 @@ interface SpatialQueryBuilderProps {
 }
 
 const ZONING_OPTIONS = [
-  "Residential",
-  "Commercial",
-  "Industrial",
-  "Agricultural",
-  "Open Space",
-  "Transport",
-  "Local Business",
-  "Community Use"
+  'Residential',
+  'Commercial',
+  'Industrial',
+  'Agricultural',
+  'Open Space',
+  'Transport',
+  'Local Business',
+  'Community Use',
 ];
 
-export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onApply, onClose, className }) => {
+export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({
+  onApply,
+  onClose,
+  className,
+}) => {
   const [filters, setFilters] = useState<SpatialFilters>({
     zoning: [],
     priceRange: [0, 50000000],
@@ -87,11 +91,11 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
   });
 
   const toggleZoning = (zone: string) => {
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
-      zoning: prev.zoning?.includes(zone) 
-        ? prev.zoning.filter(z => z !== zone)
-        : [...(prev.zoning || []), zone]
+      zoning: prev.zoning?.includes(zone)
+        ? prev.zoning.filter((z) => z !== zone)
+        : [...(prev.zoning || []), zone],
     }));
   };
 
@@ -108,16 +112,31 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
   };
 
   return (
-    <div className={cn("bg-surface-50 rounded-xl border border-surface-200 shadow-xl overflow-hidden flex flex-col focus:outline-none", className)}>
+    <div
+      className={cn(
+        'bg-surface-50 rounded-xl border border-surface-200 shadow-xl overflow-hidden flex flex-col focus:outline-none',
+        className
+      )}
+    >
       <div className="p-4 border-b border-surface-100 bg-surface-50 flex items-center justify-between">
         <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
           <Filter className="w-4 h-4 text-primary-500" />
           Spatial Query Builder
         </h3>
-        <Button variant="ghost" size="sm" onClick={onClose} className="h-7 text-[10px] font-bold uppercase tracking-wider text-surface-400 hover:text-surface-900">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onClose}
+          className="h-7 text-[10px] font-bold uppercase tracking-wider text-surface-400 hover:text-surface-900"
+        >
           Close
         </Button>
-        <Button variant="ghost" size="sm" onClick={resetFilters} className="h-7 text-[10px] font-bold uppercase tracking-wider text-surface-400 hover:text-surface-900">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={resetFilters}
+          className="h-7 text-[10px] font-bold uppercase tracking-wider text-surface-400 hover:text-surface-900"
+        >
           Reset
         </Button>
       </div>
@@ -129,11 +148,11 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
             <MapPin className="w-3 h-3" /> Location / Suburb
           </label>
           <div className="relative">
-            <Input 
-              placeholder="e.g. Constantia, Cape Town" 
+            <Input
+              placeholder="e.g. Constantia, Cape Town"
               className="pl-8 text-xs"
               value={filters.location || ''}
-              onChange={(e) => setFilters(prev => ({ ...prev, location: e.target.value }))}
+              onChange={(e) => setFilters((prev) => ({ ...prev, location: e.target.value }))}
             />
             <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-surface-400" />
           </div>
@@ -145,15 +164,18 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
             <Building2 className="w-3 h-3" /> Zoning Categories
           </label>
           <div className="flex flex-wrap gap-1.5">
-            {ZONING_OPTIONS.map(zone => (
+            {ZONING_OPTIONS.map((zone) => (
               <button
                 key={zone}
-                onMouseDown={(e) => { e.preventDefault(); toggleZoning(zone); }}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  toggleZoning(zone);
+                }}
                 className={cn(
-                  "px-2.5 py-1 rounded-full text-[10px] font-bold transition-[color,background-color,border-color,opacity,transform] border",
+                  'px-2.5 py-1 rounded-full text-[10px] font-bold transition-[color,background-color,border-color,opacity,transform] border',
                   filters.zoning?.includes(zone)
-                    ? "bg-primary-500 text-white border-primary-600 shadow-sm"
-                    : "bg-surface-50 text-surface-600 border-surface-200 hover:border-surface-300"
+                    ? 'bg-primary-500 text-white border-primary-600 shadow-sm'
+                    : 'bg-surface-50 text-surface-600 border-surface-200 hover:border-surface-300'
                 )}
               >
                 {zone}
@@ -172,15 +194,17 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
               R {(filters.priceRange?.[1] || 0) / 1000000}M
             </span>
           </div>
-          <input 
+          <input
             type="range"
             aria-label="Max Price Range"
-            min={0} 
-            max={50000000} 
+            min={0}
+            max={50000000}
             step={1000000}
             className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
             value={filters.priceRange?.[1] || 50000000}
-            onChange={(e) => setFilters(prev => ({ ...prev, priceRange: [0, parseInt(e.target.value)] }))}
+            onChange={(e) =>
+              setFilters((prev) => ({ ...prev, priceRange: [0, parseInt(e.target.value)] }))
+            }
           />
         </div>
 
@@ -191,18 +215,20 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
               <ChevronRight className="w-3 h-3" /> Max Site Area (m²)
             </label>
             <span className="text-[10px] font-mono text-surface-600">
-              {(filters.areaRange?.[1] || 100000)} m²
+              {filters.areaRange?.[1] || 100000} m²
             </span>
           </div>
-          <input 
+          <input
             type="range"
             aria-label="Max Site Area"
-            min={0} 
-            max={100000} 
+            min={0}
+            max={100000}
             step={500}
             className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
             value={filters.areaRange?.[1] || 100000}
-            onChange={(e) => setFilters(prev => ({ ...prev, areaRange: [0, parseInt(e.target.value)] }))}
+            onChange={(e) =>
+              setFilters((prev) => ({ ...prev, areaRange: [0, parseInt(e.target.value)] }))
+            }
           />
         </div>
       </div>

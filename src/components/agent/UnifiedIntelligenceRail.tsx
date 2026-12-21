@@ -247,9 +247,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           },
           body: JSON.stringify({
             query: trimmed,
-            center: viewportCenter
-              ? { lng: viewportCenter[0], lat: viewportCenter[1] }
-              : undefined,
+            center: viewportCenter ? { lng: viewportCenter[0], lat: viewportCenter[1] } : undefined,
             // Same runId + lastEventId on resubmission => the server replays
             // the buffered events instead of re-running the plan (no second
             // Gemini call). Sent in the body, not the Last-Event-ID header,
@@ -311,9 +309,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 );
               } else if (event.type === 'step_start') {
                 setSteps((prev) =>
-                  prev.map((s) =>
-                    s.stepId === event.stepId ? { ...s, status: 'running' } : s
-                  )
+                  prev.map((s) => (s.stepId === event.stepId ? { ...s, status: 'running' } : s))
                 );
               } else if (event.type === 'step_complete') {
                 setSteps((prev) =>
@@ -510,7 +506,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 <span>Plan Execution Steps ({steps.length})</span>
                 {isRunning && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary-500" />}
               </div>
-              {expandedSections.steps ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              {expandedSections.steps ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
             </button>
 
             {expandedSections.steps && (
@@ -518,10 +518,18 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 {steps.map((step) => (
                   <div key={step.stepId} className="p-3 flex items-start gap-2.5">
                     <div className="mt-0.5 shrink-0">
-                      {step.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-state-success" />}
-                      {step.status === 'running' && <Loader2 className="w-4 h-4 animate-spin text-primary-500" />}
-                      {step.status === 'error' && <AlertTriangle className="w-4 h-4 text-state-warning" />}
-                      {step.status === 'pending' && <div className="w-4 h-4 rounded-full border border-surface-400" />}
+                      {step.status === 'completed' && (
+                        <CheckCircle2 className="w-4 h-4 text-state-success" />
+                      )}
+                      {step.status === 'running' && (
+                        <Loader2 className="w-4 h-4 animate-spin text-primary-500" />
+                      )}
+                      {step.status === 'error' && (
+                        <AlertTriangle className="w-4 h-4 text-state-warning" />
+                      )}
+                      {step.status === 'pending' && (
+                        <div className="w-4 h-4 rounded-full border border-surface-400" />
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -561,7 +569,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 <ShieldCheck className="w-4 h-4 text-cyan-500" />
                 <span>Captured Evidence ({evidenceList.length})</span>
               </div>
-              {expandedSections.evidence ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              {expandedSections.evidence ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
             </button>
 
             {expandedSections.evidence && (
@@ -588,7 +600,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             className={cn(
                               'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
                               item.tier === 0 && 'border-surface-400 text-surface-600',
-                              item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
+                              item.tier === 1 &&
+                                'border-primary-500 text-primary-600 dark:text-primary-400',
                               item.tier === 2 && 'border-state-success text-state-success'
                             )}
                           >
@@ -645,7 +658,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 <FileCheck className="w-4 h-4 text-state-success" />
                 <span>Synthesized Spatial Insight</span>
               </div>
-              {expandedSections.answer ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              {expandedSections.answer ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
             </button>
 
             {expandedSections.answer && (
@@ -663,11 +680,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-surface-900">
-                Ready for Spatial Inquiry
-              </h3>
+              <h3 className="text-sm font-semibold text-surface-900">Ready for Spatial Inquiry</h3>
               <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs mx-auto mt-1">
-                Enter an urban planning question, buffer inquiry, or vegetation index query to stream autonomous analysis.
+                Enter an urban planning question, buffer inquiry, or vegetation index query to
+                stream autonomous analysis.
               </p>
             </div>
           </div>
@@ -685,7 +701,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600"
             title={isScratchpadVisible ? 'Hide map overlay' : 'Show map overlay'}
           >
-            {isScratchpadVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            {isScratchpadVisible ? (
+              <Eye className="w-3.5 h-3.5" />
+            ) : (
+              <EyeOff className="w-3.5 h-3.5" />
+            )}
             <span>Overlay ({scratchpadFeatures.features.length})</span>
           </Button>
 

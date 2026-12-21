@@ -40,7 +40,10 @@ function installDomGlobals(url = 'http://localhost/verify') {
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
   (globalThis as Record<string, unknown>).FormData = dom.window.FormData;
-  Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: dom.window.navigator,
+    configurable: true,
+  });
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   return {
@@ -107,8 +110,14 @@ test('4. Submitting invalid seal renders error alert without Invalid Date or PBI
           React.createElement(
             Routes,
             null,
-            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
-            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+            React.createElement(Route, {
+              path: '/verify',
+              element: React.createElement(VerifyReportPage),
+            }),
+            React.createElement(Route, {
+              path: '/verify/:sealId',
+              element: React.createElement(VerifyReportPage),
+            })
           )
         )
       );
@@ -119,7 +128,10 @@ test('4. Submitting invalid seal renders error alert without Invalid Date or PBI
     assert.ok(input && form);
 
     await act(async () => {
-      const nativeSetter = Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype, 'value')?.set;
+      const nativeSetter = Object.getOwnPropertyDescriptor(
+        env.dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
       nativeSetter?.call(input, 'SEAL-INVALID-999999');
       input.dispatchEvent(new env.dom.window.Event('input', { bubbles: true }));
     });
@@ -134,9 +146,15 @@ test('4. Submitting invalid seal renders error alert without Invalid Date or PBI
 
     const text = container.textContent || '';
     assert.ok(text.includes('Seal Not Registered'), 'Expected Seal Not Registered error banner');
-    assert.ok(!text.includes('Unregistered Digest'), '400 error should not populate verification card');
+    assert.ok(
+      !text.includes('Unregistered Digest'),
+      '400 error should not populate verification card'
+    );
     assert.ok(!text.includes('Invalid Date'), 'Must never render Invalid Date');
-    assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), `Must not expose governance markers in UI text: ${text}`);
+    assert.ok(
+      !/\b(?:PBI|ADR|SPEC)-\d+/i.test(text),
+      `Must not expose governance markers in UI text: ${text}`
+    );
   } finally {
     await act(async () => {
       root.unmount();
@@ -175,7 +193,8 @@ test('5. Verification card with missing/invalid verifiedAt and scheme warning re
         statutoryCurrency: {
           schemeCurrent: false,
           statutoryEffectiveDate: '2026-03-01T00:00:00.000Z',
-          advisoryNotice: 'City of Cape Town Municipal Planning By-Law amended since report generation.',
+          advisoryNotice:
+            'City of Cape Town Municipal Planning By-Law amended since report generation.',
         },
       }),
     }) as unknown as Response) as typeof fetch;
@@ -193,7 +212,10 @@ test('5. Verification card with missing/invalid verifiedAt and scheme warning re
           React.createElement(
             Routes,
             null,
-            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+            React.createElement(Route, {
+              path: '/verify/:sealId',
+              element: React.createElement(VerifyReportPage),
+            })
           )
         )
       );
@@ -204,9 +226,18 @@ test('5. Verification card with missing/invalid verifiedAt and scheme warning re
     });
 
     const text = container.textContent || '';
-    assert.ok(text.includes('Evaluation against CapeWise immutable trust ledger'), 'Expected fallback trust ledger copy');
-    assert.ok(text.includes('Statutory Scheme Amendment Notice'), 'Expected clean scheme amendment notice heading');
-    assert.ok(text.includes('Decoupled Statutory & Authenticity Claims'), 'Expected clean decoupled claims heading');
+    assert.ok(
+      text.includes('Evaluation against CapeWise immutable trust ledger'),
+      'Expected fallback trust ledger copy'
+    );
+    assert.ok(
+      text.includes('Statutory Scheme Amendment Notice'),
+      'Expected clean scheme amendment notice heading'
+    );
+    assert.ok(
+      text.includes('Decoupled Statutory & Authenticity Claims'),
+      'Expected clean decoupled claims heading'
+    );
     assert.ok(!text.includes('Invalid Date'), 'Must never render Invalid Date');
     assert.ok(!text.includes('ADR-0022'), 'Must not expose ADR-0022');
     assert.ok(!text.includes('PBI-042'), 'Must not expose PBI-042');

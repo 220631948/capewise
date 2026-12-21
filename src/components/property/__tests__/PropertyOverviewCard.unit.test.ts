@@ -114,7 +114,13 @@ describe('PropertyOverviewCard Unit Tests', () => {
     );
     // Display order must be [latitude, longitude] for human reading;
     // GeoJSON/flyTo interchange stays [lng, lat] elsewhere in the codebase.
-    assert.ok(html.includes('[-33.92490, 18.42410]'), `expected [lat, lng] label, got: ${html.match(/\[-?\d+\.\d+, -?\d+\.\d+\]/)?.[0] ?? 'none'}`);
-    assert.ok(!html.includes('[18.42410, -33.92490]'), 'must not render [lng, lat] on the human-readable card');
+    assert.ok(
+      html.includes('[-33.92490, 18.42410]'),
+      `expected [lat, lng] label, got: ${html.match(/\[-?\d+\.\d+, -?\d+\.\d+\]/)?.[0] ?? 'none'}`
+    );
+    assert.ok(
+      !html.includes('[18.42410, -33.92490]'),
+      'must not render [lng, lat] on the human-readable card'
+    );
   });
 });

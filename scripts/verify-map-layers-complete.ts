@@ -33,7 +33,7 @@ const report: TestReport = {
   url: 'http://localhost:3000/app/map',
   results: {},
   details: {},
-  screenshots: []
+  screenshots: [],
 };
 
 async function injectAuth(page: Page) {
@@ -46,8 +46,29 @@ async function injectAuth(page: Page) {
       tenantId: 'tenant_companya',
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'tenant_admin', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
+    localStorage.setItem(
+      'capewise_mock_user',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        photoURL: null,
+        emailVerified: true,
+      })
+    );
+    localStorage.setItem(
+      'capewise_mock_profile',
+      JSON.stringify({
+        uid: devUser.uid,
+        email: devUser.email,
+        displayName: devUser.displayName,
+        role: 'tenant_admin',
+        tenantId: 'tenant_companya',
+        organizationName: 'Company A',
+        activeTenantId: 'tenant_companya',
+        permissions: ['*'],
+      })
+    );
     localStorage.setItem('capewise_active_role', 'tenant_admin');
     localStorage.setItem('capewise_force_bypass_errors', 'true');
     localStorage.setItem('capewise_browse_mode', 'admin');
@@ -58,14 +79,17 @@ async function injectAuth(page: Page) {
     // Clear old storage key if present
     localStorage.removeItem('capewise_map_session');
     // Set canonical session centered on Cape Town City Bowl at zoom 14.5
-    localStorage.setItem('capewise_map_session_state', JSON.stringify({
-      center: { lat: -33.9249, lng: 18.4241 },
-      zoom: 14.5,
-      pitch: 0,
-      bearing: 0,
-      activeLayers: ['erf_boundaries', 'zoning_dms'],
-      baseMap: 'hybrid'
-    }));
+    localStorage.setItem(
+      'capewise_map_session_state',
+      JSON.stringify({
+        center: { lat: -33.9249, lng: 18.4241 },
+        zoom: 14.5,
+        pitch: 0,
+        bearing: 0,
+        activeLayers: ['erf_boundaries', 'zoning_dms'],
+        baseMap: 'hybrid',
+      })
+    );
   });
 }
 
@@ -74,19 +98,24 @@ async function run() {
   const browser = await chromium.launch({
     executablePath: '/opt/google/chrome/chrome',
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 }
+    viewport: { width: 1440, height: 900 },
   });
 
   const page = await context.newPage();
 
   const consoleErrors: string[] = [];
-  page.on('console', msg => {
+  page.on('console', (msg) => {
     const text = msg.text();
-    if (msg.type() === 'error' && !text.includes('Firestore') && !text.includes('favicon') && !text.includes('status of 404')) {
+    if (
+      msg.type() === 'error' &&
+      !text.includes('Firestore') &&
+      !text.includes('favicon') &&
+      !text.includes('status of 404')
+    ) {
       consoleErrors.push(text);
       console.error(`[CONSOLE ERROR] ${text}`);
     } else if (text.includes('vector-layer') || text.includes('vectorActiveLayersData')) {
@@ -124,28 +153,35 @@ async function run() {
         featureCount: erfCollection?.features?.length ?? 0,
         sampleProps: erfCollection?.features?.[0]?.properties ?? null,
         geomType: erfCollection?.features?.[0]?.geometry?.type ?? null,
-        hasDemoBadge: erfCollection?.features?.some((f: any) => f.properties?.DEMO === true) ?? false
+        hasDemoBadge:
+          erfCollection?.features?.some((f: any) => f.properties?.DEMO === true) ?? false,
       },
       zoning: {
         featureCount: zoningCollection?.features?.length ?? 0,
         sampleProps: zoningCollection?.features?.[0]?.properties ?? null,
-        geomType: zoningCollection?.features?.[0]?.geometry?.type ?? null
-      }
+        geomType: zoningCollection?.features?.[0]?.geometry?.type ?? null,
+      },
     };
   });
 
   report.details['layerData'] = layerData;
   console.log('📊 Layer Data Inspection:', JSON.stringify(layerData, null, 2));
 
-  const hasRealParcels = layerData.erf.featureCount > 0 && layerData.erf.geomType?.includes('Polygon');
+  const hasRealParcels =
+    layerData.erf.featureCount > 0 && layerData.erf.geomType?.includes('Polygon');
   const hasNoMockParcels = !layerData.erf.hasDemoBadge;
   report.results['real_erf_parcels_rendered'] = hasRealParcels;
   report.results['anti_mock_gate_passed'] = hasNoMockParcels;
 
   if (hasRealParcels && hasNoMockParcels) {
-    console.log(`✅ Anti-Mock Gate Certified: ${layerData.erf.featureCount} authentic CoCT cadastral parcels rendered! Sample ERF:`, layerData.erf.sampleProps?.PRTY_NMBR || layerData.erf.sampleProps?.OBJECTID);
+    console.log(
+      `✅ Anti-Mock Gate Certified: ${layerData.erf.featureCount} authentic CoCT cadastral parcels rendered! Sample ERF:`,
+      layerData.erf.sampleProps?.PRTY_NMBR || layerData.erf.sampleProps?.OBJECTID
+    );
   } else {
-    console.warn(`⚠️ Real parcel check: hasRealParcels=${hasRealParcels}, hasNoMock=${hasNoMockParcels}`);
+    console.warn(
+      `⚠️ Real parcel check: hasRealParcels=${hasRealParcels}, hasNoMock=${hasNoMockParcels}`
+    );
   }
 
   // 3. Pan Interaction
@@ -170,7 +206,9 @@ async function run() {
   // 4. Zoom Out & Scale-Gating Indicator Verification
   console.log('🔍 Phase 4: Testing zoom out and scale-gating indicator...');
   // Zoom out 3 times to drop below zoom 13
-  const zoomOutBtn = await page.waitForSelector('button[aria-label="Zoom Out"], button:has-text("−"), button[title*="Zoom Out"]');
+  const zoomOutBtn = await page.waitForSelector(
+    'button[aria-label="Zoom Out"], button:has-text("−"), button[title*="Zoom Out"]'
+  );
   for (let i = 0; i < 3; i++) {
     await zoomOutBtn.click();
     await page.waitForTimeout(400);
@@ -189,7 +227,9 @@ async function run() {
 
   // 5. Zoom Back In & Re-Render
   console.log('🔍 Phase 5: Testing zoom back in to high resolution...');
-  const zoomInBtn = await page.waitForSelector('button[aria-label="Zoom In"], button:has-text("+"), button[title*="Zoom In"]');
+  const zoomInBtn = await page.waitForSelector(
+    'button[aria-label="Zoom In"], button:has-text("+"), button[title*="Zoom In"]'
+  );
   for (let i = 0; i < 4; i++) {
     await zoomInBtn.click();
     await page.waitForTimeout(400);
@@ -200,7 +240,7 @@ async function run() {
     const w = window as any;
     return {
       erfCount: w.vectorActiveLayersData?.['erf_boundaries']?.features?.length ?? 0,
-      zoningCount: w.vectorActiveLayersData?.['zoning_dms']?.features?.length ?? 0
+      zoningCount: w.vectorActiveLayersData?.['zoning_dms']?.features?.length ?? 0,
     };
   });
   report.results['zoom_re_render_success'] = reZoomData.erfCount > 0;
@@ -212,7 +252,7 @@ async function run() {
 
   // 6. Responsive Viewport Audits (Tablet & Mobile)
   console.log('📱 Phase 6: Auditing responsive layouts (Tablet & Mobile)...');
-  
+
   // Tablet: 768x1024
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.waitForTimeout(1500);
@@ -241,7 +281,7 @@ async function run() {
   console.log('🎉 Verification run complete!');
 }
 
-run().catch(err => {
+run().catch((err) => {
   console.error('❌ Verification suite failed:', err);
   process.exit(1);
 });

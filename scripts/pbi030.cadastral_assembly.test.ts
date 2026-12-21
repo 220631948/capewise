@@ -37,14 +37,22 @@ import type { CadastralParcelInput } from '../src/types/siteAssembly.ts';
 const SIDE = 0.0001; // ~11.1 m at this latitude
 
 const square = (x: number, y: number): Feature<Polygon> =>
-  polygon([[[x, y], [x + SIDE, y], [x + SIDE, y + SIDE], [x, y + SIDE], [x, y]]]);
+  polygon([
+    [
+      [x, y],
+      [x + SIDE, y],
+      [x + SIDE, y + SIDE],
+      [x, y + SIDE],
+      [x, y],
+    ],
+  ]);
 
 let counter = 0;
 const parcel = (
   x: number,
   y: number,
   zoningCode = 'SR1',
-  sg26 = `C0160007000010${String(2900000 + counter++).padStart(6, '0')}`,
+  sg26 = `C0160007000010${String(2900000 + counter++).padStart(6, '0')}`
 ): CadastralParcelInput => ({
   sg26,
   erfNumber: sg26.slice(-4),
@@ -61,7 +69,12 @@ const resMock = () => {
     res: {
       status(code: number) {
         captured.status = code;
-        return { json: (body: unknown) => { captured.body = body; return body; } };
+        return {
+          json: (body: unknown) => {
+            captured.body = body;
+            return body;
+          },
+        };
       },
       json(body: unknown) {
         captured.status = 200;
@@ -79,12 +92,23 @@ test('1. shared edge is Rook-contiguous and corner touch is not', () => {
 
   const edge = checkRookContiguity(a, b);
   assert.equal(edge.adjacent, true, 'a shared edge must be contiguous');
-  assert.ok(edge.sharedLengthMeters > 10, `expected ~11 m of shared boundary, got ${edge.sharedLengthMeters}`);
-  assert.equal(edge.sliverHealed, false, 'a true shared edge must not be reported as a healed sliver');
+  assert.ok(
+    edge.sharedLengthMeters > 10,
+    `expected ~11 m of shared boundary, got ${edge.sharedLengthMeters}`
+  );
+  assert.equal(
+    edge.sliverHealed,
+    false,
+    'a true shared edge must not be reported as a healed sliver'
+  );
 
   const corner = checkRookContiguity(a, c);
   assert.equal(corner.adjacent, false, 'a single-vertex contact must not be contiguous');
-  assert.equal(corner.cornerTouch, true, 'the corner touch must be identified, not silently ignored');
+  assert.equal(
+    corner.cornerTouch,
+    true,
+    'the corner touch must be identified, not silently ignored'
+  );
   assert.equal(corner.sharedLengthMeters, 0);
 });
 
@@ -130,7 +154,7 @@ test('4. partial contiguity partitions into clusters and measures the corridor',
   assert.deepEqual(result.disconnectedParcels, [c.sg26]);
   assert.ok(
     (result.minimumClusterDistanceMeters ?? 0) > 1000,
-    `expected a kilometre-scale corridor, got ${result.minimumClusterDistanceMeters}`,
+    `expected a kilometre-scale corridor, got ${result.minimumClusterDistanceMeters}`
   );
   assert.ok(result.advisories.some((a) => a.code === 'NON_CONTIGUOUS_ASSEMBLY'));
 });
@@ -161,11 +185,12 @@ test('6. split zoning unions geometry but keeps the zoning breakdown', () => {
   assert.equal(cluster.zoningBreakdown.length, 2);
   const total = cluster.zoningBreakdown.reduce((sum, slice) => sum + slice.percentage, 0);
   assert.ok(Math.abs(total - 100) < 0.05, `zoning percentages must total 100, got ${total}`);
-  assert.deepEqual(
-    cluster.zoningBreakdown.map((slice) => slice.zoningCode).sort(),
-    ['GB1', 'SR1'],
+  assert.deepEqual(cluster.zoningBreakdown.map((slice) => slice.zoningCode).sort(), ['GB1', 'SR1']);
+  assert.ok(
+    result.advisories.some(
+      (a) => a.code === 'SPLIT_ZONING_APPLICATION_REQUIRED' && a.severity === 'WARNING'
+    )
   );
-  assert.ok(result.advisories.some((a) => a.code === 'SPLIT_ZONING_APPLICATION_REQUIRED' && a.severity === 'WARNING'));
 });
 
 test('7. split zoning escalates to BLOCKER when the caller forbids it', () => {
@@ -204,7 +229,7 @@ test('9. payload validation rejects bad SG26, bad geometry and oversized assembl
   assert.equal(badGeometry.ok === false && badGeometry.code, 'INVALID_PARCEL_PAYLOAD');
 
   const oversized = Array.from({ length: MAX_ASSEMBLY_PARCELS + 1 }, (_, i) =>
-    parcel(18.4 + i * 0.001, -33.9),
+    parcel(18.4 + i * 0.001, -33.9)
   );
   const capResult = validateParcelInputs(oversized);
   assert.equal(capResult.ok, false);
@@ -222,11 +247,11 @@ test('10. route rejects unauthenticated callers before touching geometry', async
 test('11. route returns 400 with a structured code for an oversized assembly', async () => {
   const { captured, res } = resMock();
   const oversized = Array.from({ length: MAX_ASSEMBLY_PARCELS + 1 }, (_, i) =>
-    parcel(18.4 + i * 0.001, -33.9),
+    parcel(18.4 + i * 0.001, -33.9)
   );
   await handleAssemblyEvaluationRequest(
     { body: { parcels: oversized }, auth: { decodedToken: { uid: 'test-uid' } } },
-    res,
+    res
   );
 
   assert.equal(captured.status, 400);
@@ -240,7 +265,7 @@ test('12. route returns 200 with the evaluation envelope for a valid assembly', 
       body: { parcels: [parcel(18.4, -33.9), parcel(18.4 + SIDE, -33.9)] },
       auth: { decodedToken: { uid: 'test-uid' } },
     },
-    res,
+    res
   );
 
   assert.equal(captured.status, 200);

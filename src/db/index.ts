@@ -78,7 +78,9 @@ const buildPoolConfig = (): pg.PoolConfig => {
   };
 
   // Connect via Cloud SQL Unix Socket if in GCP container environment, specifically targeting project studio-77615614-4629c in asia-southeast1 region
-  const cloudSqlInstance = process.env.CLOUD_SQL_CONNECTION_NAME || 'studio-77615614-4629c:asia-southeast1:urban-property-db';
+  const cloudSqlInstance =
+    process.env.CLOUD_SQL_CONNECTION_NAME ||
+    'studio-77615614-4629c:asia-southeast1:urban-property-db';
   if (host && host.startsWith('/cloudsql')) {
     poolConfig.host = host;
   } else if (process.env.NODE_ENV === 'production' || host === 'production-cloud-sql') {
@@ -93,7 +95,7 @@ const buildPoolConfig = (): pg.PoolConfig => {
     database: poolConfig.database || 'undefined',
     max: poolConfig.max,
     idleTimeoutMillis: poolConfig.idleTimeoutMillis,
-    hasPassword: !!poolConfig.password
+    hasPassword: !!poolConfig.password,
   });
 
   return poolConfig;
@@ -133,7 +135,7 @@ export const createPool = async (): Promise<pg.Pool> => {
 const pool = new Pool(buildPoolConfig());
 void runEagerConnectionTest(pool);
 
-// Prevent pool client errors from crashing the application 
+// Prevent pool client errors from crashing the application
 pool.on('error', (err) => {
   console.error('[SQL] Unexpected error on idle SQL pool client:', err);
 });

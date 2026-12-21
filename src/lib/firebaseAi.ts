@@ -45,12 +45,7 @@ import { app } from '@/lib/firebase';
 import { db } from '@/lib/firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
-import {
-  getAI,
-  getGenerativeModel,
-  GoogleAIBackend,
-  InferenceMode,
-} from 'firebase/ai';
+import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from 'firebase/ai';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -105,32 +100,41 @@ async function generateViaFirebaseAiSdk(
     systemInstruction?: string;
     model?: string;
     preferOnDevice?: boolean;
-  },
+  }
 ): Promise<string> {
   const ai = getFirebaseAiInstance();
   const modelName = options?.model ?? 'gemini-2.5-flash';
-  const inferenceMode = options?.preferOnDevice !== false
-    ? InferenceMode.PREFER_ON_DEVICE
-    : InferenceMode.ONLY_IN_CLOUD;
+  const inferenceMode =
+    options?.preferOnDevice !== false
+      ? InferenceMode.PREFER_ON_DEVICE
+      : InferenceMode.ONLY_IN_CLOUD;
 
-  const modelConfig: any = inferenceMode === InferenceMode.PREFER_ON_DEVICE
-    ? {
-        mode: inferenceMode,
-        inCloudParams: {
+  const modelConfig: any =
+    inferenceMode === InferenceMode.PREFER_ON_DEVICE
+      ? {
+          mode: inferenceMode,
+          inCloudParams: {
+            model: modelName,
+            ...(options?.systemInstruction
+              ? {
+                  systemInstruction: {
+                    role: 'system',
+                    parts: [{ text: options.systemInstruction }],
+                  },
+                }
+              : {}),
+          },
+          onDeviceParams: {},
+        }
+      : {
           model: modelName,
+          mode: inferenceMode,
           ...(options?.systemInstruction
-            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+            ? {
+                systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] },
+              }
             : {}),
-        },
-        onDeviceParams: {}
-      }
-    : {
-        model: modelName,
-        mode: inferenceMode,
-        ...(options?.systemInstruction
-          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
-          : {}),
-      };
+        };
 
   const model = getGenerativeModel(ai, modelConfig);
 
@@ -149,32 +153,41 @@ async function* streamViaFirebaseAiSdk(
     systemInstruction?: string;
     model?: string;
     preferOnDevice?: boolean;
-  },
+  }
 ): AsyncGenerator<string> {
   const ai = getFirebaseAiInstance();
   const modelName = options?.model ?? 'gemini-2.5-flash';
-  const inferenceMode = options?.preferOnDevice !== false
-    ? InferenceMode.PREFER_ON_DEVICE
-    : InferenceMode.ONLY_IN_CLOUD;
+  const inferenceMode =
+    options?.preferOnDevice !== false
+      ? InferenceMode.PREFER_ON_DEVICE
+      : InferenceMode.ONLY_IN_CLOUD;
 
-  const modelConfig: any = inferenceMode === InferenceMode.PREFER_ON_DEVICE
-    ? {
-        mode: inferenceMode,
-        inCloudParams: {
+  const modelConfig: any =
+    inferenceMode === InferenceMode.PREFER_ON_DEVICE
+      ? {
+          mode: inferenceMode,
+          inCloudParams: {
+            model: modelName,
+            ...(options?.systemInstruction
+              ? {
+                  systemInstruction: {
+                    role: 'system',
+                    parts: [{ text: options.systemInstruction }],
+                  },
+                }
+              : {}),
+          },
+          onDeviceParams: {},
+        }
+      : {
           model: modelName,
+          mode: inferenceMode,
           ...(options?.systemInstruction
-            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+            ? {
+                systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] },
+              }
             : {}),
-        },
-        onDeviceParams: {}
-      }
-    : {
-        model: modelName,
-        mode: inferenceMode,
-        ...(options?.systemInstruction
-          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
-          : {}),
-      };
+        };
 
   const model = getGenerativeModel(ai, modelConfig);
 
@@ -197,9 +210,11 @@ async function* streamViaFirebaseAiSdk(
 async function generateCloudText(
   prompt: string,
   systemInstruction?: string,
-  model: string = 'gemini-2.5-flash',
+  model: string = 'gemini-2.5-flash'
 ): Promise<string> {
-  console.log(`[FirebaseAI/Proxy] Deploying query to cloud-tier '${model}' via /api/gemini proxy...`);
+  console.log(
+    `[FirebaseAI/Proxy] Deploying query to cloud-tier '${model}' via /api/gemini proxy...`
+  );
   const response = await fetch('/api/gemini', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -228,7 +243,7 @@ async function generateCloudText(
 async function* streamViaProxy(
   prompt: string,
   systemInstruction?: string,
-  model: string = 'gemini-2.5-flash',
+  model: string = 'gemini-2.5-flash'
 ): AsyncGenerator<string> {
   console.log(`[FirebaseAI/Proxy] Streaming from /api/gemini (${model})...`);
   const response = await fetch('/api/gemini', {
@@ -280,10 +295,7 @@ async function* streamViaProxy(
  * Checks for client-side Chrome built-in Gemini Nano model availability
  * and runs inference. This is the original window.ai path, preserved.
  */
-async function generateOnDeviceText(
-  prompt: string,
-  systemInstruction?: string,
-): Promise<string> {
+async function generateOnDeviceText(prompt: string, systemInstruction?: string): Promise<string> {
   const isBrowser = typeof window !== 'undefined';
   if (!isBrowser) {
     throw new Error('Execution occurs in a non-browser environment; cannot fetch on-device AI.');
@@ -291,7 +303,9 @@ async function generateOnDeviceText(
 
   const ai = (window as any).ai;
   if (!ai || !ai.languageModel) {
-    throw new Error('Built-in on-device Gemini Nano AI is not supported or enabled in this browser.');
+    throw new Error(
+      'Built-in on-device Gemini Nano AI is not supported or enabled in this browser.'
+    );
   }
 
   const capabilities = await ai.languageModel.capabilities();
@@ -339,11 +353,16 @@ export class FirebaseAiLogic {
           sdkPath: 'firebase/ai',
           lastSyncedAt: new Date().toISOString(),
         },
-        { merge: true },
+        { merge: true }
       );
-      console.log('[FirebaseAI] Active configuration synced to Firestore /ai_configurations/default');
+      console.log(
+        '[FirebaseAI] Active configuration synced to Firestore /ai_configurations/default'
+      );
     } catch (err) {
-      console.warn('[FirebaseAI] Could not synchronise configuration metadata to Firestore (likely signed-out):', err);
+      console.warn(
+        '[FirebaseAI] Could not synchronise configuration metadata to Firestore (likely signed-out):',
+        err
+      );
     }
   }
 
@@ -359,9 +378,8 @@ export class FirebaseAiLogic {
    */
   async generateContent(prompt: string, options?: string | GenerateOptions): Promise<string> {
     // Backwards-compatible: if `options` is a string it's the systemInstruction
-    const opts: GenerateOptions = typeof options === 'string'
-      ? { systemInstruction: options }
-      : (options ?? {});
+    const opts: GenerateOptions =
+      typeof options === 'string' ? { systemInstruction: options } : (options ?? {});
 
     const provider = opts.provider ?? 'proxy';
 
@@ -373,14 +391,20 @@ export class FirebaseAiLogic {
           preferOnDevice: this.options.mode === 'prefer_on_device',
         });
       } catch (sdkErr: any) {
-        console.warn(`[FirebaseAI] firebase/ai SDK failed (${sdkErr?.message}). Falling back to proxy...`);
+        console.warn(
+          `[FirebaseAI] firebase/ai SDK failed (${sdkErr?.message}). Falling back to proxy...`
+        );
         // Fallback to proxy on SDK failure
         return await generateCloudText(prompt, opts.systemInstruction, this.options.defaultModel);
       }
     }
 
     // proxy path
-    return await generateCloudText(prompt, opts.systemInstruction, opts.model ?? this.options.defaultModel);
+    return await generateCloudText(
+      prompt,
+      opts.systemInstruction,
+      opts.model ?? this.options.defaultModel
+    );
   }
 
   /**
@@ -399,11 +423,17 @@ export class FirebaseAiLogic {
         });
         return;
       } catch (sdkErr: any) {
-        console.warn(`[FirebaseAI] SDK stream failed (${sdkErr?.message}). Falling back to proxy stream...`);
+        console.warn(
+          `[FirebaseAI] SDK stream failed (${sdkErr?.message}). Falling back to proxy stream...`
+        );
       }
     }
 
-    yield* streamViaProxy(prompt, options?.systemInstruction, options?.model ?? this.options.defaultModel);
+    yield* streamViaProxy(
+      prompt,
+      options?.systemInstruction,
+      options?.model ?? this.options.defaultModel
+    );
   }
 
   /** Returns active metadata for auditing / diagnostics. */
@@ -424,15 +454,15 @@ export class FirebaseAiLogic {
 // Singleton instance
 // ─────────────────────────────────────────────────────────────────────────────
 
-const defaultProvider = (
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AI_PROVIDER) || 'Gemini Developer API'
-) as 'Gemini Developer API';
-const defaultMode = (
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AI_INITIALIZATION_MODE) || 'prefer_on_device'
-) as 'prefer_on_device' | 'cloud_only';
-const defaultModel = (
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AI_DEFAULT_MODEL) || 'gemini-2.5-flash'
-) as 'gemini-2.5-flash' | 'gemini-2.5-flash-lite';
+const defaultProvider = ((typeof import.meta !== 'undefined' &&
+  import.meta.env?.VITE_FIREBASE_AI_PROVIDER) ||
+  'Gemini Developer API') as 'Gemini Developer API';
+const defaultMode = ((typeof import.meta !== 'undefined' &&
+  import.meta.env?.VITE_FIREBASE_AI_INITIALIZATION_MODE) ||
+  'prefer_on_device') as 'prefer_on_device' | 'cloud_only';
+const defaultModel = ((typeof import.meta !== 'undefined' &&
+  import.meta.env?.VITE_FIREBASE_AI_DEFAULT_MODEL) ||
+  'gemini-2.5-flash') as 'gemini-2.5-flash' | 'gemini-2.5-flash-lite';
 
 export const firebaseAi = new FirebaseAiLogic({
   provider: defaultProvider,
@@ -452,7 +482,7 @@ export const firebaseAi = new FirebaseAiLogic({
 export async function callViaFirebaseAi(
   prompt: string,
   systemInstruction?: string,
-  model?: string,
+  model?: string
 ): Promise<string> {
   return firebaseAi.generateContent(prompt, { provider: 'firebase-ai', systemInstruction, model });
 }
@@ -464,7 +494,7 @@ export async function callViaFirebaseAi(
 export async function callViaProxy(
   prompt: string,
   systemInstruction?: string,
-  model?: string,
+  model?: string
 ): Promise<string> {
   return firebaseAi.generateContent(prompt, { provider: 'proxy', systemInstruction, model });
 }
@@ -475,7 +505,7 @@ export async function callViaProxy(
  */
 export async function callGemini25Flash(
   prompt: string,
-  systemInstruction?: string,
+  systemInstruction?: string
 ): Promise<string> {
   return callViaFirebaseAi(prompt, systemInstruction, 'gemini-2.5-flash');
 }

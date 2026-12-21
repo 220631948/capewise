@@ -106,11 +106,11 @@ const SAMPLE_LIVE_HPOZ_GEOJSON = {
         coordinates: [
           [
             [
-              [18.445, -34.130],
-              [18.450, -34.130],
-              [18.450, -34.126],
+              [18.445, -34.13],
+              [18.45, -34.13],
+              [18.45, -34.126],
               [18.445, -34.126],
-              [18.445, -34.130],
+              [18.445, -34.13],
             ],
           ],
         ],
@@ -141,7 +141,11 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
       return new Response(JSON.stringify(SAMPLE_LIVE_HPOZ_GEOJSON), { status: 200 });
     }) as unknown as typeof fetch;
 
-    const first = await evaluateHeritageLive([18.408, -33.910], { yearBuilt: 1940 }, { fetchImpl: mockFetch });
+    const first = await evaluateHeritageLive(
+      [18.408, -33.91],
+      { yearBuilt: 1940 },
+      { fetchImpl: mockFetch }
+    );
     assert.equal(first.verdict, 'INSIDE_MAPPED_HPOZ');
     assert.equal(first.zoneName, 'Green Point HPOZ');
     assert.equal(first.dataSource, 'cct-odp-split3-live');
@@ -149,16 +153,19 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
     assert.equal(first.planNumber, 'TPZ11293');
     assert.equal(first.section34.section34Triggered, true);
 
-    const second = await evaluateHeritageLive([18.447, -34.128], undefined, { fetchImpl: mockFetch });
+    const second = await evaluateHeritageLive([18.447, -34.128], undefined, {
+      fetchImpl: mockFetch,
+    });
     assert.equal(second.verdict, 'INSIDE_MAPPED_HPOZ');
     assert.equal(second.zoneName, 'Kalk Bay Multi HPOZ');
     assert.equal(calls, 1, 'TTL cache must avoid redundant ODP_SPLIT_3 fetch');
   });
 
   it('falls back honestly to static boundaries when ODP_SPLIT_3 fails', async () => {
-    const failingFetch = (async () => new Response('Upstream Error', { status: 503 })) as unknown as typeof fetch;
+    const failingFetch = (async () =>
+      new Response('Upstream Error', { status: 503 })) as unknown as typeof fetch;
 
-    const res = await HeritageService.checkHeritageStatusLive([18.4135, -33.9210], undefined, {
+    const res = await HeritageService.checkHeritageStatusLive([18.4135, -33.921], undefined, {
       fetchImpl: failingFetch,
     });
     assert.equal(res.verdict, 'INSIDE_MAPPED_HPOZ');
@@ -180,7 +187,10 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
         return res;
       },
     };
-    const mockFetch = (async () => new Response(JSON.stringify(SAMPLE_LIVE_HPOZ_GEOJSON), { status: 200 })) as unknown as typeof fetch;
+    const mockFetch = (async () =>
+      new Response(JSON.stringify(SAMPLE_LIVE_HPOZ_GEOJSON), {
+        status: 200,
+      })) as unknown as typeof fetch;
 
     await handleHeritageRequest(
       {
@@ -216,7 +226,9 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
   });
 
   it('extracts erf, suburb, and construction year cleanly from natural language', () => {
-    const parsed = extractErfAndSuburb('Check building plan precedent for erf 20488-RE in Hunters Creek');
+    const parsed = extractErfAndSuburb(
+      'Check building plan precedent for erf 20488-RE in Hunters Creek'
+    );
     assert.equal(parsed.erfNo, '20488-RE');
     assert.equal(parsed.suburb, 'HUNTERS CREEK');
     assert.equal(extractYearBuilt('Due diligence for property built in 1952 in Bo-Kaap'), 1952);
@@ -272,8 +284,12 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
             features: [
               {
                 type: 'Feature',
-                properties: { CODE: 'SR1', ZONE_DESC: 'Single Residential 1', SUBURB: 'HUNTERS CREEK' },
-                geometry: { type: 'Point', coordinates: [18.408, -33.910] },
+                properties: {
+                  CODE: 'SR1',
+                  ZONE_DESC: 'Single Residential 1',
+                  SUBURB: 'HUNTERS CREEK',
+                },
+                geometry: { type: 'Point', coordinates: [18.408, -33.91] },
               },
             ],
           }),
@@ -287,8 +303,12 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
             features: [
               {
                 type: 'Feature',
-                properties: { PRTY_NMBR: '20488-RE', OFC_SBRB_NAME: 'HUNTERS CREEK', WARD_NAME: 'Ward 57' },
-                geometry: { type: 'Point', coordinates: [18.408, -33.910] },
+                properties: {
+                  PRTY_NMBR: '20488-RE',
+                  OFC_SBRB_NAME: 'HUNTERS CREEK',
+                  WARD_NAME: 'Ward 57',
+                },
+                geometry: { type: 'Point', coordinates: [18.408, -33.91] },
               },
             ],
           }),
@@ -335,7 +355,7 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     const run = await engine.run(
       {
         query: 'Run full planning due diligence for erf 20488-RE in Hunters Creek built in 1945',
-        center: [18.408, -33.910],
+        center: [18.408, -33.91],
       },
       {
         userId: 'u1',

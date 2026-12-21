@@ -42,9 +42,7 @@ describe('build-suburb-headroom', () => {
 
   test('classifyParcel: GB5 does not allow additional dwelling', () => {
     const gb5 = getDmsZoningParams('GB5');
-    assert.ok(
-      gb5.category !== 'Single Residential' && gb5.category !== 'General Residential'
-    );
+    assert.ok(gb5.category !== 'Single Residential' && gb5.category !== 'General Residential');
   });
 
   test('median: odd count returns middle value', () => {
@@ -88,9 +86,12 @@ describe('build-suburb-headroom', () => {
     const sr1 = getDmsZoningParams('SR1');
     const gr2 = getDmsZoningParams('GR2');
     const gb1 = getDmsZoningParams('GB1');
-    const sr1Allowed = sr1.category === 'Single Residential' || sr1.category === 'General Residential';
-    const gr2Allowed = gr2.category === 'Single Residential' || gr2.category === 'General Residential';
-    const gb1Allowed = gb1.category === 'Single Residential' || gb1.category === 'General Residential';
+    const sr1Allowed =
+      sr1.category === 'Single Residential' || sr1.category === 'General Residential';
+    const gr2Allowed =
+      gr2.category === 'Single Residential' || gr2.category === 'General Residential';
+    const gb1Allowed =
+      gb1.category === 'Single Residential' || gb1.category === 'General Residential';
     assert.strictEqual(sr1Allowed, true);
     assert.strictEqual(gr2Allowed, true);
     assert.strictEqual(gb1Allowed, false);

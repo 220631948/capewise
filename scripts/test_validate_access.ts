@@ -28,14 +28,20 @@ async function runTest() {
           return { uid: 'super-1', customClaims: { role: 'super_admin' } };
         }
         if (uid === 'tenant-1') {
-          return { uid: 'tenant-1', customClaims: { role: 'tenant_admin', tenantId: 'tenant_companya' } };
+          return {
+            uid: 'tenant-1',
+            customClaims: { role: 'tenant_admin', tenantId: 'tenant_companya' },
+          };
         }
         if (uid === 'user-1') {
-          return { uid: 'user-1', customClaims: { role: 'standard_user', tenantId: 'tenant_companya' } };
+          return {
+            uid: 'user-1',
+            customClaims: { role: 'standard_user', tenantId: 'tenant_companya' },
+          };
         }
         throw new Error('User not found');
-      }
-    })
+      },
+    }),
   };
 
   const adminApp: any = mockAdminApp;
@@ -45,10 +51,16 @@ async function runTest() {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing authorization header', canAccess: false });
+    if (!idToken)
+      return res
+        .status(401)
+        .json({ error: 'Unauthorized: Missing authorization header', canAccess: false });
 
     const targetTenantId = req.body.targetUser?.tenantId || req.body.targetTenantId;
-    if (!targetTenantId) return res.status(400).json({ error: 'Bad Request: Missing target tenant context', canAccess: false });
+    if (!targetTenantId)
+      return res
+        .status(400)
+        .json({ error: 'Bad Request: Missing target tenant context', canAccess: false });
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
@@ -57,7 +69,10 @@ async function runTest() {
 
       const callerRole = callerClaims.role || decodedToken.role;
       const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      const isSuper =
+        callerRole === 'super_admin' ||
+        callerRole === 'superadmin' ||
+        Boolean(callerClaims.isSuperAdmin);
 
       let canAccess = false;
       if (isSuper) {
@@ -82,7 +97,10 @@ async function runTest() {
     const res1 = await fetch(`${baseUrl}/api/validateAccess`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminClaims: { role: 'super_admin' }, targetUser: { tenantId: 'tenant_companya' } })
+      body: JSON.stringify({
+        adminClaims: { role: 'super_admin' },
+        targetUser: { tenantId: 'tenant_companya' },
+      }),
     });
     console.log(`Test 1 (Unauthenticated): status=${res1.status}, data=`, await res1.json());
     if (res1.status !== 401) throw new Error('Test 1 failed: expected 401');
@@ -92,9 +110,9 @@ async function runTest() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer invalid-token'
+        Authorization: 'Bearer invalid-token',
       },
-      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companya' } })
+      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companya' } }),
     });
     console.log(`Test 2 (Invalid Token): status=${res2.status}, data=`, await res2.json());
     if (res2.status !== 401) throw new Error('Test 2 failed: expected 401');
@@ -104,9 +122,9 @@ async function runTest() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer valid-super-token'
+        Authorization: 'Bearer valid-super-token',
       },
-      body: JSON.stringify({})
+      body: JSON.stringify({}),
     });
     console.log(`Test 3 (Missing Target Context): status=${res3.status}, data=`, await res3.json());
     if (res3.status !== 400) throw new Error('Test 3 failed: expected 400');
@@ -116,52 +134,56 @@ async function runTest() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer valid-super-token'
+        Authorization: 'Bearer valid-super-token',
       },
-      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companyb' } })
+      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companyb' } }),
     });
     const data4 = await res4.json();
     console.log(`Test 4 (Super Admin): status=${res4.status}, data=`, data4);
-    if (res4.status !== 200 || !data4.canAccess) throw new Error('Test 4 failed: expected canAccess=true');
+    if (res4.status !== 200 || !data4.canAccess)
+      throw new Error('Test 4 failed: expected canAccess=true');
 
     // Test 5: Valid Tenant Admin, matching tenant - should return canAccess: true
     const res5 = await fetch(`${baseUrl}/api/validateAccess`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer valid-tenant-token'
+        Authorization: 'Bearer valid-tenant-token',
       },
-      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companya' } })
+      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companya' } }),
     });
     const data5 = await res5.json();
     console.log(`Test 5 (Tenant Admin Same Tenant): status=${res5.status}, data=`, data5);
-    if (res5.status !== 200 || !data5.canAccess) throw new Error('Test 5 failed: expected canAccess=true');
+    if (res5.status !== 200 || !data5.canAccess)
+      throw new Error('Test 5 failed: expected canAccess=true');
 
     // Test 6: Valid Tenant Admin, different tenant - should return canAccess: false
     const res6 = await fetch(`${baseUrl}/api/validateAccess`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer valid-tenant-token'
+        Authorization: 'Bearer valid-tenant-token',
       },
-      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companyb' } })
+      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companyb' } }),
     });
     const data6 = await res6.json();
     console.log(`Test 6 (Tenant Admin Different Tenant): status=${res6.status}, data=`, data6);
-    if (res6.status !== 200 || data6.canAccess !== false) throw new Error('Test 6 failed: expected canAccess=false');
+    if (res6.status !== 200 || data6.canAccess !== false)
+      throw new Error('Test 6 failed: expected canAccess=false');
 
     // Test 7: Standard User - should return canAccess: false
     const res7 = await fetch(`${baseUrl}/api/validateAccess`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer valid-user-token'
+        Authorization: 'Bearer valid-user-token',
       },
-      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companya' } })
+      body: JSON.stringify({ targetUser: { tenantId: 'tenant_companya' } }),
     });
     const data7 = await res7.json();
     console.log(`Test 7 (Standard User): status=${res7.status}, data=`, data7);
-    if (res7.status !== 200 || data7.canAccess !== false) throw new Error('Test 7 failed: expected canAccess=false');
+    if (res7.status !== 200 || data7.canAccess !== false)
+      throw new Error('Test 7 failed: expected canAccess=false');
 
     console.log('[TEST] ALL TESTS PASSED SUCCESSFULLY!');
   } finally {

@@ -49,7 +49,9 @@ import { createGeocodeRouter } from './geocodeRoutes.ts';
 
 const stubDeps = {
   getDb: () => null,
-  adminApp: { auth: () => ({ verifyIdToken: async () => ({ tenantId: undefined, uid: undefined }) }) },
+  adminApp: {
+    auth: () => ({ verifyIdToken: async () => ({ tenantId: undefined, uid: undefined }) }),
+  },
 };
 
 function mountApp() {
@@ -74,7 +76,11 @@ async function startServer(): Promise<string> {
   return baseUrl;
 }
 
-async function req(method: string, url: string, body?: unknown): Promise<{ status: number; json: unknown }> {
+async function req(
+  method: string,
+  url: string,
+  body?: unknown
+): Promise<{ status: number; json: unknown }> {
   const res = await fetch(`${baseUrl}${url}`, {
     method,
     headers: { 'content-type': 'application/json' },
@@ -83,7 +89,11 @@ async function req(method: string, url: string, body?: unknown): Promise<{ statu
   const text = await res.text();
   let json: unknown = null;
   if (text) {
-    try { json = JSON.parse(text); } catch { /* non-json body */ }
+    try {
+      json = JSON.parse(text);
+    } catch {
+      /* non-json body */
+    }
   }
   return { status: res.status, json };
 }
@@ -164,9 +174,14 @@ test('POST /api/geocode/forward returns OpenCage results with [lng, lat]', async
     ],
   }));
   try {
-    const { status, json } = await req('post', '/api/geocode/forward', { q: '5 Retreat Road, Cape Town' });
+    const { status, json } = await req('post', '/api/geocode/forward', {
+      q: '5 Retreat Road, Cape Town',
+    });
     assert.strictEqual(status, 200);
-    const body = json as { results: Array<{ lat: number; lng: number; source: string }>; source: string };
+    const body = json as {
+      results: Array<{ lat: number; lng: number; source: string }>;
+      source: string;
+    };
     assert.strictEqual(body.source, 'opencage');
     assert.strictEqual(body.results.length, 1);
     assert.strictEqual(body.results[0].lat, -34.058);
@@ -193,7 +208,10 @@ test('POST /api/geocode/forward falls back to Nominatim when OpenCage key absent
   try {
     const { status, json } = await req('post', '/api/geocode/forward', { q: 'Cape Town' });
     assert.strictEqual(status, 200);
-    const body = json as { results: Array<{ lat: number; lng: number; source: string }>; source: string };
+    const body = json as {
+      results: Array<{ lat: number; lng: number; source: string }>;
+      source: string;
+    };
     assert.strictEqual(body.source, 'nominatim');
     assert.strictEqual(body.results.length, 1);
     assert.strictEqual(body.results[0].lat, -33.9249);
@@ -210,11 +228,18 @@ test('POST /api/geocode/reverse returns OpenCage result', async () => {
   process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
   (globalThis as any).fetch = makeFetch(async () => ({
     results: [
-      { formatted: '5 Retreat Road, Cafda Village, Cape Town', geometry: { lat: -34.058, lng: 18.472 }, confidence: 9 },
+      {
+        formatted: '5 Retreat Road, Cafda Village, Cape Town',
+        geometry: { lat: -34.058, lng: 18.472 },
+        confidence: 9,
+      },
     ],
   }));
   try {
-    const { status, json } = await req('post', '/api/geocode/reverse', { lat: -34.058, lng: 18.472 });
+    const { status, json } = await req('post', '/api/geocode/reverse', {
+      lat: -34.058,
+      lng: 18.472,
+    });
     assert.strictEqual(status, 200);
     const body = json as { result: { lat: number; lng: number; source: string } | null };
     assert.ok(body.result);
@@ -233,7 +258,9 @@ test('POST /api/geocode/forward returns 502 when all providers fail', async () =
     throw new Error('network down');
   });
   try {
-    const { status, json } = await req('post', '/api/geocode/forward', { q: 'Unobtainium City, Nowhere' });
+    const { status, json } = await req('post', '/api/geocode/forward', {
+      q: 'Unobtainium City, Nowhere',
+    });
     assert.strictEqual(status, 502);
     const body = json as { error: { code: string } };
     assert.strictEqual(body.error.code, 'UPSTREAM_UNAVAILABLE');

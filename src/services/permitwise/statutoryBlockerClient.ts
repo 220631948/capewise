@@ -150,7 +150,11 @@ export function buildBlockerSpatialContext(
     ctx.slopePercentage = slopeRaw;
   }
 
-  if (typeof constructionYear === 'number' && Number.isFinite(constructionYear) && constructionYear > 0) {
+  if (
+    typeof constructionYear === 'number' &&
+    Number.isFinite(constructionYear) &&
+    constructionYear > 0
+  ) {
     const ageYears = Math.max(0, new Date().getFullYear() - Math.round(constructionYear));
     ctx.structureAgeYears = ageYears;
     ctx.isStructureAge60Plus = ageYears >= 60;
@@ -250,14 +254,17 @@ export async function fetchStatutoryBlockers(
   if (response.status === 401) {
     return {
       kind: 'unauthorized',
-      message: body?.error || 'Sign in to run authenticated statutory blocker screening for this parcel.',
+      message:
+        body?.error || 'Sign in to run authenticated statutory blocker screening for this parcel.',
     };
   }
 
   if (response.status === 403) {
     return {
       kind: 'forbidden',
-      message: body?.error || 'Your account does not have permission to screen statutory blockers for this parcel.',
+      message:
+        body?.error ||
+        'Your account does not have permission to screen statutory blockers for this parcel.',
     };
   }
 

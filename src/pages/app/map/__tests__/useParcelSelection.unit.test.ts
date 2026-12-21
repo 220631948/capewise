@@ -62,7 +62,10 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useParcelSele
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement) => Promise<void>;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',
@@ -110,7 +113,13 @@ describe('useParcelSelection (Slice 1, Stage 1 commit 2)', () => {
 
   it('exposes all 24 members: 12 state slots + 12 setter functions', () => {
     let captured: ReturnType<typeof useParcelSelection> | null = null;
-    renderToStaticMarkup(React.createElement(Probe, { onRender: (h) => { captured = h; } }));
+    renderToStaticMarkup(
+      React.createElement(Probe, {
+        onRender: (h) => {
+          captured = h;
+        },
+      })
+    );
     assert.ok(captured, 'probe must render');
     for (const key of Object.keys(EXPECTED_INITIAL)) {
       assert.ok(key in captured, `missing state slot: ${key}`);
@@ -130,11 +139,7 @@ describe('useParcelSelection (Slice 1, Stage 1 commit 2)', () => {
       const Harness = () => {
         const hook = useParcelSelection();
         renders.push(hook);
-        return React.createElement(
-          'button',
-          { onClick: () => hook.setDrawerOpen(true) },
-          'open'
-        );
+        return React.createElement('button', { onClick: () => hook.setDrawerOpen(true) }, 'open');
       };
 
       await mount(React.createElement(Harness));
@@ -150,7 +155,11 @@ describe('useParcelSelection (Slice 1, Stage 1 commit 2)', () => {
         renders[renders.length - 1].setDrawerOpen,
         'setter identity must stay stable across renders'
       );
-      assert.deepStrictEqual(last.assembledParcels, [], 'assembly stays empty — untouched slots keep defaults');
+      assert.deepStrictEqual(
+        last.assembledParcels,
+        [],
+        'assembly stays empty — untouched slots keep defaults'
+      );
       assert.strictEqual(last.rightDrawerTab, 'overview', 'untouched slots keep defaults');
     });
   });

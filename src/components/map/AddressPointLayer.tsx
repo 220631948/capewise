@@ -47,7 +47,10 @@ import { useMap } from 'react-map-gl/maplibre';
 import type { MapMouseEvent } from 'react-map-gl/maplibre';
 import { Source, Layer, type LayerProps } from 'react-map-gl/maplibre';
 import type { FeatureCollection } from 'geojson';
-import { queryCctStreetAddressNumbers, type CctAddressRecord } from '@/source_connectors/cctOpenDataClient';
+import {
+  queryCctStreetAddressNumbers,
+  type CctAddressRecord,
+} from '@/source_connectors/cctOpenDataClient';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
 
 export const ADDRESS_POINT_LAYER_IDS = {
@@ -77,7 +80,9 @@ const EMPTY_COLLECTION: FeatureCollection = {
   features: [],
 };
 
-function addressRecordToFeature(record: CctAddressRecord): GeoJSON.Feature<GeoJSON.Point, Partial<CctAddressRecord>> {
+function addressRecordToFeature(
+  record: CctAddressRecord
+): GeoJSON.Feature<GeoJSON.Point, Partial<CctAddressRecord>> {
   return {
     type: 'Feature',
     id: String(record.objectId),
@@ -111,10 +116,7 @@ export default function AddressPointLayer({
   const [features, setFeatures] = useState<GeoJSON.Feature[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const {
-    activeSuburbs,
-    isInScope,
-  } = useGeographicScope();
+  const { activeSuburbs, isInScope } = useGeographicScope();
 
   // Fetch address points around the center when visible/center/radius changes.
   // Depend on the two primitives, not the `center` array: MapPage passes a new
@@ -140,9 +142,10 @@ export default function AddressPointLayer({
           if (cancelled) return;
           // Scope filter: only include addresses in the active geographic scope
           // (if scope is empty = citywide, include all)
-          const scoped = activeSuburbs.size === 0
-            ? records
-            : records.filter((r) => r.ofcSbrbName && isInScope(r.ofcSbrbName));
+          const scoped =
+            activeSuburbs.size === 0
+              ? records
+              : records.filter((r) => r.ofcSbrbName && isInScope(r.ofcSbrbName));
           const fs = scoped.map(addressRecordToFeature);
           setFeatures(fs);
           setIsLoading(false);
@@ -204,16 +207,12 @@ export default function AddressPointLayer({
         'step',
         ['get', 'point_count'],
         '#0e98d9', // primary-500 for small clusters
-        100, '#0369a1', // primary-700 for medium
-        750, '#014a66', // primary-900 for large
+        100,
+        '#0369a1', // primary-700 for medium
+        750,
+        '#014a66', // primary-900 for large
       ],
-      'circle-radius': [
-        'step',
-        ['get', 'point_count'],
-        20,
-        100, 28,
-        750, 36,
-      ],
+      'circle-radius': ['step', ['get', 'point_count'], 20, 100, 28, 750, 36],
       'circle-stroke-width': 2,
       'circle-stroke-color': '#ffffff',
       'circle-opacity': 0.85,

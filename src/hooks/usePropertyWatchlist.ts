@@ -77,7 +77,9 @@ export function usePropertyWatchlist() {
   }, []);
 
   const removeFromWatchlist = useCallback((erfNumberOrId: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== erfNumberOrId && item.erfNumber !== erfNumberOrId));
+    setItems((prev) =>
+      prev.filter((item) => item.id !== erfNumberOrId && item.erfNumber !== erfNumberOrId)
+    );
   }, []);
 
   const toggleWatchlist = useCallback(

@@ -35,8 +35,8 @@ import { create } from 'zustand';
 
 export class ApiError extends Error {
   readonly status: number;
-  readonly isAuthError: boolean;   // 401 -> Unauthorized
-  readonly isAuthzError: boolean;  // 403 -> Forbidden
+  readonly isAuthError: boolean; // 401 -> Unauthorized
+  readonly isAuthzError: boolean; // 403 -> Forbidden
 
   constructor(message: string, status: number) {
     super(message);

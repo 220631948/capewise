@@ -125,7 +125,7 @@ function ScopeRadio({
           ? 'cursor-not-allowed opacity-50 border-surface-200 bg-surface-100'
           : checked
             ? 'border-primary-500/60 bg-primary-500/10 shadow-sm'
-            : 'border-surface-300 bg-surface-50 hover:border-surface-500 hover:bg-surface-100',
+            : 'border-surface-300 bg-surface-50 hover:border-surface-500 hover:bg-surface-100'
       )}
     >
       <input
@@ -141,8 +141,10 @@ function ScopeRadio({
       <span
         className={cn(
           'mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
-          checked ? 'border-primary-600 bg-primary-600 text-white' : 'border-surface-500 bg-surface-50',
-          option.disabled && 'border-surface-300 bg-surface-100',
+          checked
+            ? 'border-primary-600 bg-primary-600 text-white'
+            : 'border-surface-500 bg-surface-50',
+          option.disabled && 'border-surface-300 bg-surface-100'
         )}
         aria-hidden
       >
@@ -154,7 +156,9 @@ function ScopeRadio({
           <span
             className={cn(
               'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold',
-              checked ? 'border-primary-500/40 bg-primary-500/10 text-primary-800 dark:text-primary-300' : 'border-surface-300 bg-surface-100 text-surface-700',
+              checked
+                ? 'border-primary-500/40 bg-primary-500/10 text-primary-800 dark:text-primary-300'
+                : 'border-surface-300 bg-surface-100 text-surface-700'
             )}
           >
             {option.count.toLocaleString('en-ZA')} records
@@ -200,7 +204,8 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
   }, [isOpen, initialMode]);
 
   const canConfirmSelected = selectedCount > 0;
-  const activeCount = mode === 'full' ? fullCount : mode === 'filtered' ? filteredCount : selectedCount;
+  const activeCount =
+    mode === 'full' ? fullCount : mode === 'filtered' ? filteredCount : selectedCount;
   const hasRows = activeCount > 0 && (mode !== 'selected' || canConfirmSelected);
 
   const csvPreview = columnsPreview ?? [...CADASTRE_COLUMN_PREVIEW];
@@ -232,7 +237,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
         disabled: selectedCount === 0,
       },
     ],
-    [fullCount, filteredCount, selectedCount],
+    [fullCount, filteredCount, selectedCount]
   );
 
   const exampleFilename = (fmt: ExportFormat): string => {
@@ -250,11 +255,16 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <DialogContent
         className={cn(
           'flex max-h-[calc(100dvh-2rem)] max-w-[640px] flex-col overflow-y-auto border-surface-200 bg-surface-50 p-0 text-surface-900 shadow-2xl sm:p-0',
-          'gap-0 sm:max-w-[680px]',
+          'gap-0 sm:max-w-[680px]'
         )}
         aria-describedby="export-choice-desc"
       >
@@ -267,16 +277,24 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <DialogTitle className="text-left text-base font-bold text-surface-900 font-display">
                 Export — {datasetLabel}
               </DialogTitle>
-              <DialogDescription id="export-choice-desc" className="mt-1 text-left text-xs leading-snug text-surface-600">
-                Choose the <span className="font-semibold text-surface-800">scope</span> first, then an explicit export format. Names are predictable
-                (<span className="font-mono text-surface-700 break-all">capewise_export_{'{YYYY-MM-DD}'}</span>) and coordinates are{' '}
+              <DialogDescription
+                id="export-choice-desc"
+                className="mt-1 text-left text-xs leading-snug text-surface-600"
+              >
+                Choose the <span className="font-semibold text-surface-800">scope</span> first, then
+                an explicit export format. Names are predictable (
+                <span className="font-mono text-surface-700 break-all">
+                  capewise_export_{'{YYYY-MM-DD}'}
+                </span>
+                ) and coordinates are{' '}
                 <span className="font-mono font-bold text-surface-800">EPSG:4326 [lng, lat]</span>.
               </DialogDescription>
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-200 bg-surface-50 px-2.5 py-1 font-mono text-surface-700">
-              <span className="h-2 w-2 rounded-full bg-primary-500" aria-hidden /> Full {fullCount.toLocaleString('en-ZA')}
+              <span className="h-2 w-2 rounded-full bg-primary-500" aria-hidden /> Full{' '}
+              {fullCount.toLocaleString('en-ZA')}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-200 bg-surface-50 px-2.5 py-1 font-mono text-surface-700">
               Filtered {filteredCount.toLocaleString('en-ZA')}
@@ -284,7 +302,9 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             <span
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono',
-                selectedCount > 0 ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300' : 'border-surface-200 bg-surface-50 text-surface-600',
+                selectedCount > 0
+                  ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300'
+                  : 'border-surface-200 bg-surface-50 text-surface-600'
               )}
             >
               Selected {selectedCount.toLocaleString('en-ZA')}
@@ -304,8 +324,14 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
         <div className="shrink-0 space-y-4 px-5 py-4 sm:px-6">
           {/* Scope picker */}
           <section aria-labelledby="export-scope-label">
-            <h3 id="export-scope-label" className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-700">
-              1 — Choose scope <span className="font-normal normal-case tracking-normal text-surface-600">(required, explicit confirm after)</span>
+            <h3
+              id="export-scope-label"
+              className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-700"
+            >
+              1 — Choose scope{' '}
+              <span className="font-normal normal-case tracking-normal text-surface-600">
+                (required, explicit confirm after)
+              </span>
             </h3>
             <div className="grid gap-2.5" role="radiogroup" aria-label="Export scope">
               {scopeOptions.map((opt) => (
@@ -322,20 +348,28 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             {!hasRows && (
               <p className="mt-2 flex items-center gap-1.5 rounded-lg border border-state-warning/40 bg-surface-100 px-3 py-2 text-xs font-medium text-surface-900">
                 <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
-                The chosen scope has no rows — pick a different scope or clear filters before exporting.
+                The chosen scope has no rows — pick a different scope or clear filters before
+                exporting.
               </p>
             )}
           </section>
 
           {/* Column preview */}
-          <section aria-labelledby="export-preview-label" className="rounded-2xl border border-surface-200 bg-surface-100 p-3.5">
-            <h4 id="export-preview-label" className="flex items-center gap-1.5 text-xs font-bold text-surface-800">
+          <section
+            aria-labelledby="export-preview-label"
+            className="rounded-2xl border border-surface-200 bg-surface-100 p-3.5"
+          >
+            <h4
+              id="export-preview-label"
+              className="flex items-center gap-1.5 text-xs font-bold text-surface-800"
+            >
               <Info className="h-3.5 w-3.5 text-primary-700 dark:text-primary-300" aria-hidden />
               Column preview — predictable, CoCT-intelligent
             </h4>
             <p className="mt-1 text-[11px] leading-snug text-surface-600">
-              CSV headers (ZAR, m²/ha, EPSG:4326) are the column names your spreadsheet will receive — no surprises. GeoJSON properties mirror these
-              plus <span className="font-mono font-semibold text-surface-700">isSelected</span>.
+              CSV headers (ZAR, m²/ha, EPSG:4326) are the column names your spreadsheet will receive
+              — no surprises. GeoJSON properties mirror these plus{' '}
+              <span className="font-mono font-semibold text-surface-700">isSelected</span>.
             </p>
             <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="CSV column preview">
               {previewChips.map((col) => (
@@ -355,29 +389,41 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             <details className="mt-2.5 rounded-xl border border-surface-200 bg-surface-50 p-2.5">
               <summary className="cursor-pointer list-none text-xs font-semibold text-surface-800 flex items-center justify-between">
                 <span>GeoJSON properties preview</span>
-                <span className="text-[11px] font-mono text-surface-600">{geoPreview.length} fields</span>
+                <span className="text-[11px] font-mono text-surface-600">
+                  {geoPreview.length} fields
+                </span>
               </summary>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {geoPreview.map((k) => (
-                  <span key={k} className="max-w-full break-all rounded-full bg-surface-100 border border-surface-200 px-2 py-1 font-mono text-[11px] text-surface-600">
+                  <span
+                    key={k}
+                    className="max-w-full break-all rounded-full bg-surface-100 border border-surface-200 px-2 py-1 font-mono text-[11px] text-surface-600"
+                  >
                     {k}
                   </span>
                 ))}
               </div>
               <p className="mt-2 text-[11px] text-surface-600">
-                EPSG:4326 [lng, lat] per feature. <span className="font-semibold">Datum: WGS84</span> · CRS: EPSG:4326 (QGIS/ArcGIS default). CoCT GV2025 rate math included in the
-                PDF.
+                EPSG:4326 [lng, lat] per feature.{' '}
+                <span className="font-semibold">Datum: WGS84</span> · CRS: EPSG:4326 (QGIS/ArcGIS
+                default). CoCT GV2025 rate math included in the PDF.
               </p>
             </details>
             <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 list-disc pl-4">
               <li>
-                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
+                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180
+                quoted strings, ZAR as integers, lng/lat EPSG:4326; FY2025 band rates include the
+                applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential}{' '}
+                residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
               </li>
               <li>
-                <span className="font-semibold text-surface-700">GeoJSON</span>: FeatureCollection, WGS84, properties include erf/address/zoning/extent/valuation + isSelected.
+                <span className="font-semibold text-surface-700">GeoJSON</span>: FeatureCollection,
+                WGS84, properties include erf/address/zoning/extent/valuation + isSelected.
               </li>
               <li>
-                <span className="font-semibold text-surface-700">PDF</span>: A4 landscape planner dossier — map placeholder, parcel table (cap 180), valuation rollup, legend, DEMO disclaimer.
+                <span className="font-semibold text-surface-700">PDF</span>: A4 landscape planner
+                dossier — map placeholder, parcel table (cap 180), valuation rollup, legend, DEMO
+                disclaimer.
               </li>
             </ul>
           </section>
@@ -386,9 +432,13 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
           <div className="flex gap-2 rounded-xl border border-surface-200 bg-surface-100 px-3 py-2.5 text-[11px] leading-snug text-surface-600">
             <ShieldCheck className="h-4 w-4 shrink-0 text-state-success" aria-hidden />
             <span>
-              Exports are <span className="font-semibold text-surface-800">tenant-scoped</span> — only rows already visible in this workspace are emitted; no cross-tenant leakage.
-              Source: City of Cape Town General Valuation (GV2025) & WCG Surveyor-General. This dialog reuses <span className="font-mono text-surface-700">cadastreExportService</span> so filenames,
-              escaping and CoCT math stay consistent across map, table and deals pipeline.
+              Exports are <span className="font-semibold text-surface-800">tenant-scoped</span> —
+              only rows already visible in this workspace are emitted; no cross-tenant leakage.
+              Source: City of Cape Town General Valuation (GV2025) & WCG Surveyor-General. This
+              dialog reuses{' '}
+              <span className="font-mono text-surface-700">cadastreExportService</span> so
+              filenames, escaping and CoCT math stay consistent across map, table and deals
+              pipeline.
             </span>
           </div>
         </div>
@@ -396,7 +446,10 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
         {/* Action footer — explicit confirm per format */}
         <div className="shrink-0 border-t border-surface-200 bg-surface-100 px-5 py-4 sm:px-6">
           <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-700">
-            2 — Pick format to export <span className="font-normal normal-case tracking-normal text-surface-600">(active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})</span>
+            2 — Pick format to export{' '}
+            <span className="font-normal normal-case tracking-normal text-surface-600">
+              (active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})
+            </span>
           </h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Button
@@ -406,13 +459,15 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               aria-label={`Export ${activeCount} records as CSV to ${exampleFilename('csv')}`}
               className={cn(
                 'min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5',
-                !hasRows && 'opacity-50 cursor-not-allowed',
+                !hasRows && 'opacity-50 cursor-not-allowed'
               )}
             >
               <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden />
               <span className="flex flex-col items-center leading-none sm:items-start">
                 <span className="text-xs font-bold">CSV</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-80 sm:inline">{exampleFilename('csv')}</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-80 sm:inline">
+                  {exampleFilename('csv')}
+                </span>
               </span>
             </Button>
             <Button
@@ -426,7 +481,9 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <MapPin className="h-4 w-4 shrink-0" aria-hidden />
               <span className="flex flex-col items-center leading-none sm:items-start">
                 <span className="text-xs font-bold">GeoJSON</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">{exampleFilename('geojson')}</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">
+                  {exampleFilename('geojson')}
+                </span>
               </span>
             </Button>
             <Button
@@ -440,7 +497,9 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <FileText className="h-4 w-4 shrink-0" aria-hidden />
               <span className="flex flex-col items-center leading-none sm:items-start">
                 <span className="text-xs font-bold">PDF</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">{exampleFilename('pdf')}</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">
+                  {exampleFilename('pdf')}
+                </span>
               </span>
             </Button>
             <Button
@@ -454,13 +513,20 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <FileJson className="h-4 w-4 shrink-0" aria-hidden />
               <span className="flex flex-col items-center leading-none sm:items-start">
                 <span className="text-xs font-bold">JSON</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">{exampleFilename('json')}</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">
+                  {exampleFilename('json')}
+                </span>
               </span>
             </Button>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-surface-600">
-              Files download as <span className="font-mono font-semibold text-surface-700 break-all">capewise_export_{'{YYYY-MM-DD}'}{mode !== 'full' ? `_${mode}` : ''}.{`{csv|geojson|pdf|json}`}</span> — predictable across sessions.
+              Files download as{' '}
+              <span className="font-mono font-semibold text-surface-700 break-all">
+                capewise_export_{'{YYYY-MM-DD}'}
+                {mode !== 'full' ? `_${mode}` : ''}.{`{csv|geojson|pdf|json}`}
+              </span>{' '}
+              — predictable across sessions.
             </p>
             <button
               type="button"
@@ -471,7 +537,11 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             </button>
           </div>
           {isBusy && (
-            <p className="mt-2 text-xs font-medium text-primary-700 dark:text-primary-300" role="status" aria-live="polite">
+            <p
+              className="mt-2 text-xs font-medium text-primary-700 dark:text-primary-300"
+              role="status"
+              aria-live="polite"
+            >
               Preparing export…
             </p>
           )}

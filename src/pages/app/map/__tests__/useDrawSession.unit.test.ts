@@ -46,7 +46,10 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useDrawSessio
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withDom(
-  fn: (ctx: { container: HTMLElement; mount: (element: React.ReactElement) => Promise<void> }) => Promise<void> | void
+  fn: (ctx: {
+    container: HTMLElement;
+    mount: (element: React.ReactElement) => Promise<void>;
+  }) => Promise<void> | void
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/map',
@@ -86,16 +89,32 @@ async function withDom(
 describe('useDrawSession (Slice 1, Stage 1 commit 6)', () => {
   it('returns the same shape and initial values MapPage declared inline', () => {
     let captured: ReturnType<typeof useDrawSession> | null = null;
-    renderToStaticMarkup(React.createElement(Probe, { onRender: (h) => { captured = h; } }));
+    renderToStaticMarkup(
+      React.createElement(Probe, {
+        onRender: (h) => {
+          captured = h;
+        },
+      })
+    );
     assert.ok(captured, 'probe must render');
     for (const [key, value] of Object.entries(EXPECTED_INITIAL)) {
-      assert.deepStrictEqual((captured as unknown as Record<string, unknown>)[key], value, `initial value mismatch: ${key}`);
+      assert.deepStrictEqual(
+        (captured as unknown as Record<string, unknown>)[key],
+        value,
+        `initial value mismatch: ${key}`
+      );
     }
   });
 
   it('exposes all 28 members: 14 state slots + 14 setter functions', () => {
     let captured: ReturnType<typeof useDrawSession> | null = null;
-    renderToStaticMarkup(React.createElement(Probe, { onRender: (h) => { captured = h; } }));
+    renderToStaticMarkup(
+      React.createElement(Probe, {
+        onRender: (h) => {
+          captured = h;
+        },
+      })
+    );
     assert.ok(captured, 'probe must render');
     for (const key of Object.keys(EXPECTED_INITIAL)) {
       assert.ok(key in captured, `missing state slot: ${key}`);
@@ -129,7 +148,11 @@ describe('useDrawSession (Slice 1, Stage 1 commit 6)', () => {
 
       const last = renders[renders.length - 1];
       assert.ok(renders.length >= 2, 'state change must trigger a re-render');
-      assert.strictEqual(last.drawToolsActivated, true, 'setDrawToolsActivated(true) must reach state');
+      assert.strictEqual(
+        last.drawToolsActivated,
+        true,
+        'setDrawToolsActivated(true) must reach state'
+      );
       assert.strictEqual(
         renders[0].setDrawToolsActivated,
         renders[renders.length - 1].setDrawToolsActivated,

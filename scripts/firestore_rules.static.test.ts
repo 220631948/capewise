@@ -27,12 +27,15 @@ const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
 const rulesContent = fs.readFileSync(rulesPath, 'utf8');
 
 test('Firestore Rules: Platform audit logs must be immutable and client-write denied', () => {
-  const platformMatch = rulesContent.match(/match\s+\/__platform__\/superadmin\/auditLogs\/\{logId\}\s*\{([\s\S]*?)\}/);
+  const platformMatch = rulesContent.match(
+    /match\s+\/__platform__\/superadmin\/auditLogs\/\{logId\}\s*\{([\s\S]*?)\}/
+  );
   assert.ok(platformMatch, 'Platform auditLogs rule match block must exist in firestore.rules');
   const body = platformMatch[1];
 
   assert.ok(
-    body.includes('allow get, list: if isSuperAdmin();') || body.includes('allow read: if isSuperAdmin();'),
+    body.includes('allow get, list: if isSuperAdmin();') ||
+      body.includes('allow read: if isSuperAdmin();'),
     'Platform audit logs must allow read/list to super_admin'
   );
   assert.ok(
@@ -40,11 +43,13 @@ test('Firestore Rules: Platform audit logs must be immutable and client-write de
     'Platform audit logs must NOT allow unrestricted write to super_admin'
   );
   assert.ok(
-    body.includes('allow update, delete: if false;') || body.includes('allow create, update, delete: if false;'),
+    body.includes('allow update, delete: if false;') ||
+      body.includes('allow create, update, delete: if false;'),
     'Platform audit logs must deny update and delete completely (immutable)'
   );
   assert.ok(
-    body.includes('allow create: if false;') || body.includes('allow create, update, delete: if false;'),
+    body.includes('allow create: if false;') ||
+      body.includes('allow create, update, delete: if false;'),
     'Platform audit logs must deny direct client create (Admin SDK only)'
   );
 });
@@ -82,8 +87,13 @@ test('Firestore Rules: Tenant invites must be locked to client direct read/write
     'Tenant invites must deny direct client read and write (Admin SDK transactional redemption only)'
   );
 
-  const legacyInviteMatch = rulesContent.match(/match\s+\/invites\/\{inviteCode\}\s*\{([\s\S]*?)\}/);
-  assert.ok(legacyInviteMatch, 'match /invites/{inviteCode} rule block must exist in firestore.rules');
+  const legacyInviteMatch = rulesContent.match(
+    /match\s+\/invites\/\{inviteCode\}\s*\{([\s\S]*?)\}/
+  );
+  assert.ok(
+    legacyInviteMatch,
+    'match /invites/{inviteCode} rule block must exist in firestore.rules'
+  );
   assert.ok(
     legacyInviteMatch[1].includes('allow read, write: if false;'),
     'Legacy invites must deny direct client read and write'
@@ -92,7 +102,10 @@ test('Firestore Rules: Tenant invites must be locked to client direct read/write
 
 test('Firestore Rules: Legacy audit logs and internal tenant audit logs must be immutable', () => {
   const legacyLogsMatch = rulesContent.match(/match\s+\/audit_logs\/\{logId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(legacyLogsMatch, 'Legacy /audit_logs/{logId} match block must exist in firestore.rules');
+  assert.ok(
+    legacyLogsMatch,
+    'Legacy /audit_logs/{logId} match block must exist in firestore.rules'
+  );
   assert.ok(
     legacyLogsMatch[1].includes('allow get, list: if isSuperAdmin();'),
     'Legacy audit logs must allow read only to super_admin'
@@ -102,8 +115,13 @@ test('Firestore Rules: Legacy audit logs and internal tenant audit logs must be 
     'Legacy audit logs must deny direct client create, update, and delete'
   );
 
-  const internalTenantLogsMatch = rulesContent.match(/match\s+\/system_internal\/auditLogs\/\{logId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(internalTenantLogsMatch, 'Internal tenant /system_internal/auditLogs/{logId} match block must exist in firestore.rules');
+  const internalTenantLogsMatch = rulesContent.match(
+    /match\s+\/system_internal\/auditLogs\/\{logId\}\s*\{([\s\S]*?)\}/
+  );
+  assert.ok(
+    internalTenantLogsMatch,
+    'Internal tenant /system_internal/auditLogs/{logId} match block must exist in firestore.rules'
+  );
   assert.ok(
     internalTenantLogsMatch[1].includes('allow create: if false;'),
     'Internal tenant audit logs must deny client create'
@@ -115,8 +133,13 @@ test('Firestore Rules: Legacy audit logs and internal tenant audit logs must be 
 });
 
 test('Firestore Rules: Platform impersonation logs must be readable only by super_admin and strictly immutable', () => {
-  const impersonationMatch = rulesContent.match(/match\s+\/impersonation_logs\/\{logId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(impersonationMatch, 'match /impersonation_logs/{logId} rule block must exist in firestore.rules');
+  const impersonationMatch = rulesContent.match(
+    /match\s+\/impersonation_logs\/\{logId\}\s*\{([\s\S]*?)\}/
+  );
+  assert.ok(
+    impersonationMatch,
+    'match /impersonation_logs/{logId} rule block must exist in firestore.rules'
+  );
   const body = impersonationMatch[1];
 
   assert.ok(
@@ -138,7 +161,9 @@ test('Firestore Rules: Platform impersonation logs must be readable only by supe
 });
 
 test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match block scoped by tenant and solo-owner', () => {
-  const gisMatches = [...rulesContent.matchAll(/match\s+\/gis_reports\/\{reportId\}\s*\{([\s\S]*?)\n\s*\}/g)];
+  const gisMatches = [
+    ...rulesContent.matchAll(/match\s+\/gis_reports\/\{reportId\}\s*\{([\s\S]*?)\n\s*\}/g),
+  ];
   assert.equal(
     gisMatches.length,
     1,
@@ -146,12 +171,28 @@ test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match b
   );
 
   const body = gisMatches[0][1];
-  assert.ok(body.includes('isDocTenantMember()'), 'gis_reports read/update must allow isDocTenantMember()');
-  assert.ok(body.includes('isDocOwner()'), 'gis_reports read/update must support solo-owner isDocOwner()');
-  assert.ok(body.includes('isRequestTenantMatch()'), 'gis_reports create must enforce isRequestTenantMatch()');
-  assert.ok(body.includes('isRequestOwnerMatch()'), 'gis_reports create must support solo-owner isRequestOwnerMatch()');
+  assert.ok(
+    body.includes('isDocTenantMember()'),
+    'gis_reports read/update must allow isDocTenantMember()'
+  );
+  assert.ok(
+    body.includes('isDocOwner()'),
+    'gis_reports read/update must support solo-owner isDocOwner()'
+  );
+  assert.ok(
+    body.includes('isRequestTenantMatch()'),
+    'gis_reports create must enforce isRequestTenantMatch()'
+  );
+  assert.ok(
+    body.includes('isRequestOwnerMatch()'),
+    'gis_reports create must support solo-owner isRequestOwnerMatch()'
+  );
   assert.ok(body.includes('isSuperAdmin()'), 'gis_reports must preserve isSuperAdmin() access');
-  assert.match(body, /allow delete:\s*if\s+isSuperAdmin\(\);/, 'gis_reports delete must require isSuperAdmin()');
+  assert.match(
+    body,
+    /allow delete:\s*if\s+isSuperAdmin\(\);/,
+    'gis_reports delete must require isSuperAdmin()'
+  );
 });
 
 test('Firestore Rules: /report_seals/{sealId} restricts client reads to isSuperAdmin() and denies client writes', () => {
@@ -174,4 +215,3 @@ test('Firestore Rules: /report_seals/{sealId} restricts client reads to isSuperA
     '/report_seals/{sealId} must deny client writes'
   );
 });
-

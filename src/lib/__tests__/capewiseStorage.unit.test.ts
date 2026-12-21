@@ -27,7 +27,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { purgeCapewiseStorage } from '../capewiseStorage';
 
-function makeStorage(initial: Record<string, string>): Pick<Storage, 'length' | 'key' | 'removeItem'> & { dump: () => Record<string, string> } {
+function makeStorage(
+  initial: Record<string, string>
+): Pick<Storage, 'length' | 'key' | 'removeItem'> & { dump: () => Record<string, string> } {
   const map = new Map(Object.entries(initial));
   return {
     get length() {

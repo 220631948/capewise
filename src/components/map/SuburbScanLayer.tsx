@@ -90,13 +90,15 @@ export const SUBURB_ANOMALY_CLUSTERS: SuburbAnomalyCluster[] = [
     zoning: 'SR1',
     extentM2: 1150,
     coordinates: [18.3785, -33.9515],
-    polygonCoords: [[
-      [18.3720, -33.9460],
-      [18.3840, -33.9460],
-      [18.3850, -33.9570],
-      [18.3730, -33.9570],
-      [18.3720, -33.9460]
-    ]]
+    polygonCoords: [
+      [
+        [18.372, -33.946],
+        [18.384, -33.946],
+        [18.385, -33.957],
+        [18.373, -33.957],
+        [18.372, -33.946],
+      ],
+    ],
   },
   {
     id: 'cluster-woodstock',
@@ -113,14 +115,16 @@ export const SUBURB_ANOMALY_CLUSTERS: SuburbAnomalyCluster[] = [
     address: '124 Albert Road, Woodstock',
     zoning: 'MU2',
     extentM2: 680,
-    coordinates: [18.4485, -33.9290],
-    polygonCoords: [[
-      [18.4420, -33.9240],
-      [18.4550, -33.9240],
-      [18.4560, -33.9340],
-      [18.4430, -33.9340],
-      [18.4420, -33.9240]
-    ]]
+    coordinates: [18.4485, -33.929],
+    polygonCoords: [
+      [
+        [18.442, -33.924],
+        [18.455, -33.924],
+        [18.456, -33.934],
+        [18.443, -33.934],
+        [18.442, -33.924],
+      ],
+    ],
   },
   {
     id: 'cluster-century-city',
@@ -137,14 +141,16 @@ export const SUBURB_ANOMALY_CLUSTERS: SuburbAnomalyCluster[] = [
     address: '15 Century Boulevard, Century City',
     zoning: 'GB1',
     extentM2: 3400,
-    coordinates: [18.5120, -33.8920],
-    polygonCoords: [[
-      [18.5050, -33.8860],
-      [18.5190, -33.8860],
-      [18.5200, -33.8980],
-      [18.5060, -33.8980],
-      [18.5050, -33.8860]
-    ]]
+    coordinates: [18.512, -33.892],
+    polygonCoords: [
+      [
+        [18.505, -33.886],
+        [18.519, -33.886],
+        [18.52, -33.898],
+        [18.506, -33.898],
+        [18.505, -33.886],
+      ],
+    ],
   },
   {
     id: 'cluster-rondebosch',
@@ -161,14 +167,16 @@ export const SUBURB_ANOMALY_CLUSTERS: SuburbAnomalyCluster[] = [
     address: '88 Main Road, Rondebosch',
     zoning: 'GR2',
     extentM2: 890,
-    coordinates: [18.4725, -33.9620],
-    polygonCoords: [[
-      [18.4650, -33.9560],
-      [18.4800, -33.9560],
-      [18.4810, -33.9680],
-      [18.4660, -33.9680],
-      [18.4650, -33.9560]
-    ]]
+    coordinates: [18.4725, -33.962],
+    polygonCoords: [
+      [
+        [18.465, -33.956],
+        [18.48, -33.956],
+        [18.481, -33.968],
+        [18.466, -33.968],
+        [18.465, -33.956],
+      ],
+    ],
   },
   {
     id: 'cluster-durbanville',
@@ -185,15 +193,17 @@ export const SUBURB_ANOMALY_CLUSTERS: SuburbAnomalyCluster[] = [
     address: '14 Vissershok Road, Durbanville Hills',
     zoning: 'SR1',
     extentM2: 1650,
-    coordinates: [18.6320, -33.8240],
-    polygonCoords: [[
-      [18.6220, -33.8160],
-      [18.6420, -33.8160],
-      [18.6430, -33.8320],
-      [18.6230, -33.8320],
-      [18.6220, -33.8160]
-    ]]
-  }
+    coordinates: [18.632, -33.824],
+    polygonCoords: [
+      [
+        [18.622, -33.816],
+        [18.642, -33.816],
+        [18.643, -33.832],
+        [18.623, -33.832],
+        [18.622, -33.816],
+      ],
+    ],
+  },
 ];
 
 interface SuburbScanLayerProps {
@@ -203,17 +213,17 @@ interface SuburbScanLayerProps {
 
 export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
   visible = true,
-  onSelectCluster
+  onSelectCluster,
 }) => {
   const geojsonData = useMemo<GeoJSON.FeatureCollection>(() => {
     return {
       type: 'FeatureCollection',
-      features: SUBURB_ANOMALY_CLUSTERS.map(cluster => ({
+      features: SUBURB_ANOMALY_CLUSTERS.map((cluster) => ({
         type: 'Feature',
         id: cluster.id,
         geometry: {
           type: 'Polygon',
-          coordinates: cluster.polygonCoords
+          coordinates: cluster.polygonCoords,
         },
         properties: {
           id: cluster.id,
@@ -235,9 +245,9 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
           // consumer (popups, the appeal drawer, exports) can tell.
           provenance: 'synthetic-demo',
           lng: cluster.coordinates[0],
-          lat: cluster.coordinates[1]
-        }
-      }))
+          lat: cluster.coordinates[1],
+        },
+      })),
     };
   }, []);
 
@@ -253,11 +263,13 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
           'fill-color': [
             'match',
             ['get', 'severity'],
-            'critical', '#e11d48', // rose-600 (Crimson >50% jump)
-            'high', '#f97316',     // orange-500 (High 40-50% jump)
-            '#f59e0b'              // amber-500 (Moderate 30-40% jump)
+            'critical',
+            '#e11d48', // rose-600 (Crimson >50% jump)
+            'high',
+            '#f97316', // orange-500 (High 40-50% jump)
+            '#f59e0b', // amber-500 (Moderate 30-40% jump)
           ],
-          'fill-opacity': 0.28
+          'fill-opacity': 0.28,
         }}
       />
 
@@ -269,12 +281,14 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
           'line-color': [
             'match',
             ['get', 'severity'],
-            'critical', '#be123c', // rose-700
-            'high', '#ea580c',     // orange-600
-            '#d97706'              // amber-600
+            'critical',
+            '#be123c', // rose-700
+            'high',
+            '#ea580c', // orange-600
+            '#d97706', // amber-600
           ],
           'line-width': 2,
-          'line-dasharray': [3, 1]
+          'line-dasharray': [3, 1],
         }}
       />
 
@@ -286,17 +300,24 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
           // DEMO prefix: SUBURB_ANOMALY_CLUSTERS holds illustrative valuations,
           // and this layer is on by default, so every label self-identifies as
           // synthetic rather than reading as a CoCT GV2025 finding.
-          'text-field': ['concat', '[DEMO] ', ['get', 'name'], '\n▲ +', ['to-string', ['get', 'percentageChange']], '% (illustrative)'],
+          'text-field': [
+            'concat',
+            '[DEMO] ',
+            ['get', 'name'],
+            '\n▲ +',
+            ['to-string', ['get', 'percentageChange']],
+            '% (illustrative)',
+          ],
           'text-size': 11,
           'text-font': ['Noto Sans Bold'],
           'text-anchor': 'center',
           'text-justify': 'center',
-          'text-allow-overlap': false
+          'text-allow-overlap': false,
         }}
         paint={{
           'text-color': '#ffffff',
           'text-halo-color': '#0f172a',
-          'text-halo-width': 2
+          'text-halo-width': 2,
         }}
       />
     </Source>

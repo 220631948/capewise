@@ -66,7 +66,13 @@ export const ValuationTrendMiniChart: React.FC<ValuationTrendMiniChartProps> = (
   formatCurrency,
 }) => {
   return (
-    <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={50} initialDimension={{ width: 280, height: 80 }}>
+    <ResponsiveContainer
+      width="100%"
+      height="100%"
+      minWidth={100}
+      minHeight={50}
+      initialDimension={{ width: 280, height: 80 }}
+    >
       <AreaChart data={trendData} margin={{ top: 2, right: 3, left: 3, bottom: 2 }}>
         <XAxis
           dataKey="year"

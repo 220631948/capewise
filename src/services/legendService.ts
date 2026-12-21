@@ -111,7 +111,7 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
 }
 
 function rgbToHex(r: number, g: number, b: number): string {
-  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
 function interpolateColourFromStops(stops: [number, string][], stop: number): string {
@@ -134,7 +134,7 @@ function interpolateColourFromStops(stops: [number, string][], stop: number): st
   }
 
   function rgbToHex(r: number, g: number, b: number): string {
-    return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+    return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
   }
 }
 
@@ -171,7 +171,14 @@ export class LegendService {
       classificationMethod?: string;
     } = {}
   ): LegendDescriptor {
-    const { unitLabel = '', fieldLabel = '', showCounts = true, counts = [], missingCount = 0, classificationMethod } = options;
+    const {
+      unitLabel = '',
+      fieldLabel = '',
+      showCounts = true,
+      counts = [],
+      missingCount = 0,
+      classificationMethod,
+    } = options;
     const decimals = this.options.decimals ?? 2;
 
     const items: LegendItem[] = [];
@@ -202,7 +209,8 @@ export class LegendService {
       totalCount: options.counts?.reduce((a, b) => a + b, 0),
       missingCount,
       showNoData: true,
-      footer: 'All values are statutory estimates per DMS 2015. Formal rights require Section 13 zoning certificate.',
+      footer:
+        'All values are statutory estimates per DMS 2015. Formal rights require Section 13 zoning certificate.',
     };
   }
 
@@ -321,15 +329,30 @@ export class LegendService {
     };
   }
 
-  buildFromRendererResult(rendererResult: {
-    classification: { breaks: number[]; method: string; classCount: number; min: number; max: number };
-    legendItems: Array<{ label: string; colour: string; index: number; min?: number; max?: number }>;
-  }, options: {
-    unitLabel?: string;
-    fieldLabel?: string;
-    classificationMethod?: string;
-    counts?: number[];
-  } = {}): LegendDescriptor {
+  buildFromRendererResult(
+    rendererResult: {
+      classification: {
+        breaks: number[];
+        method: string;
+        classCount: number;
+        min: number;
+        max: number;
+      };
+      legendItems: Array<{
+        label: string;
+        colour: string;
+        index: number;
+        min?: number;
+        max?: number;
+      }>;
+    },
+    options: {
+      unitLabel?: string;
+      fieldLabel?: string;
+      classificationMethod?: string;
+      counts?: number[];
+    } = {}
+  ): LegendDescriptor {
     const { unitLabel = '', fieldLabel = '', classificationMethod, counts = [] } = options;
 
     const items: LegendItem[] = rendererResult.legendItems.map((item, i) => ({
@@ -339,7 +362,7 @@ export class LegendService {
       min: item.min,
       max: item.max,
       count: options.counts?.[i],
-    }))
+    }));
 
     return {
       id: `renderer-${Date.now()}`,

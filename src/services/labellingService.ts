@@ -318,7 +318,11 @@ export class LabellingService {
   /**
    * Build complete symbol layer config for MapLibre
    */
-  static buildLabelLayer(options: LabelLayerOptions): { layout: Record<string, unknown>; paint: Record<string, unknown>; filter?: unknown[] } {
+  static buildLabelLayer(options: LabelLayerOptions): {
+    layout: Record<string, unknown>;
+    paint: Record<string, unknown>;
+    filter?: unknown[];
+  } {
     const mergedConfig: LabelConfig = {
       ...DEFAULT_LABEL_CONFIGS[options.placement],
       ...options.config,
@@ -386,7 +390,7 @@ export class LabellingService {
     baseConfig: LabelConfig,
     zoomBreaks: Array<{ minZoom: number; maxZoom?: number; config: Partial<LabelConfig> }>
   ): LabelLayerOptions[] {
-    return zoomBreaks.map(zb => ({
+    return zoomBreaks.map((zb) => ({
       id: `${zb.minZoom}-label`,
       sourceId: '', // to be filled by caller
       field,
@@ -420,9 +424,7 @@ export function applyDecluttering(
 
   switch (strategy) {
     case DeclutterStrategy.PRIORITY_BASED:
-      return features
-        .sort((a, b) => (b.priority || 0) - (a.priority || 0))
-        .slice(0, maxLabels);
+      return features.sort((a, b) => (b.priority || 0) - (a.priority || 0)).slice(0, maxLabels);
 
     case DeclutterStrategy.REMOVE_OVERLAPPING:
       // Simplified: just limit count

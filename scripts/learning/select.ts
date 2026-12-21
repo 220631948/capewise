@@ -82,11 +82,7 @@ export function normalizePaths(input: string[], repoRoot = process.cwd()): Norma
       candidate = relativeToRoot;
     } else {
       candidate = toPosixPath(normalize(slashed));
-      if (
-        candidate === '.' ||
-        candidate === '..' ||
-        candidate.startsWith('../')
-      ) {
+      if (candidate === '.' || candidate === '..' || candidate.startsWith('../')) {
         warnings.push(`ignored path outside repository: ${trimmed}`);
         continue;
       }
@@ -106,9 +102,7 @@ export function normalizePaths(input: string[], repoRoot = process.cwd()): Norma
 export function isRelevant(card: LearningCard, changedPaths: string[]): boolean {
   return card.paths.some((trigger) => {
     const prefix = trigger.replace(/\\/g, '/').replace(/\/+$/, '');
-    return changedPaths.some(
-      (changed) => changed === prefix || changed.startsWith(`${prefix}/`),
-    );
+    return changedPaths.some((changed) => changed === prefix || changed.startsWith(`${prefix}/`));
   });
 }
 

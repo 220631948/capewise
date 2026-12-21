@@ -72,7 +72,9 @@ export const ImportPage = () => {
   const [parseError, setParseError] = useState<string | null>(null);
 
   const [jobId, setJobId] = useState<string | null>(null);
-  const [status, setStatus] = useState<'idle' | 'submitting' | 'polling' | 'done' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'submitting' | 'polling' | 'done' | 'error'>(
+    'idle'
+  );
   const [jobResult, setJobResult] = useState<{
     rowCount: number;
     processedRows: number;
@@ -279,7 +281,9 @@ export const ImportPage = () => {
                 onChange={handleFileChange}
               />
               {parseError && (
-                <p className="mt-2 text-sm text-rose-600"><AlertCircle className="mr-1 inline h-4 w-4" /> {parseError}</p>
+                <p className="mt-2 text-sm text-rose-600">
+                  <AlertCircle className="mr-1 inline h-4 w-4" /> {parseError}
+                </p>
               )}
             </div>
 
@@ -294,7 +298,10 @@ export const ImportPage = () => {
                     <thead>
                       <tr className="border-b border-surface-300">
                         {headers.map((h) => (
-                          <th key={h} className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">
+                          <th
+                            key={h}
+                            className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider"
+                          >
                             {h}
                           </th>
                         ))}
@@ -312,7 +319,10 @@ export const ImportPage = () => {
                       ))}
                       {rows.length > 10 && (
                         <tr>
-                          <td colSpan={headers.length} className="px-2 py-1 text-surface-400 italic">
+                          <td
+                            colSpan={headers.length}
+                            className="px-2 py-1 text-surface-400 italic"
+                          >
                             ... and {rows.length - 10} more rows
                           </td>
                         </tr>
@@ -329,18 +339,36 @@ export const ImportPage = () => {
             <div className="flex gap-3">
               <Button
                 onClick={handleSubmit}
-                disabled={!file || rows.length === 0 || status === 'submitting' || status === 'polling'}
+                disabled={
+                  !file || rows.length === 0 || status === 'submitting' || status === 'polling'
+                }
                 className="bg-primary-500 hover:bg-primary-600"
               >
                 {status === 'submitting' ? (
-                  <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Importing...</span>
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Importing...
+                  </span>
                 ) : status === 'polling' ? (
-                  <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Processing...</span>
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Processing...
+                  </span>
                 ) : (
                   <span>Import CSV</span>
                 )}
               </Button>
-              <Button variant="outline" onClick={() => { setFile(null); setRows([]); setHeaders([]); setParseError(null); setSubmitError(null); setStatus('idle'); setJobId(null); setJobResult(null); }}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setFile(null);
+                  setRows([]);
+                  setHeaders([]);
+                  setParseError(null);
+                  setSubmitError(null);
+                  setStatus('idle');
+                  setJobId(null);
+                  setJobResult(null);
+                }}
+              >
                 Clear
               </Button>
             </div>
@@ -359,7 +387,13 @@ export const ImportPage = () => {
                 Import Job
               </h2>
               <Badge variant={status === 'done' ? 'default' : 'outline'}>
-                {status === 'idle' ? 'Idle' : status === 'submitting' ? 'Submitting' : status === 'polling' ? 'Polling' : 'Done'}
+                {status === 'idle'
+                  ? 'Idle'
+                  : status === 'submitting'
+                    ? 'Submitting'
+                    : status === 'polling'
+                      ? 'Polling'
+                      : 'Done'}
               </Badge>
             </div>
             {jobResult && (
@@ -370,11 +404,15 @@ export const ImportPage = () => {
                 </div>
                 <div className="bg-surface-50 p-4 rounded border border-surface-200">
                   <div className="text-surface-500 text-xs uppercase font-semibold">Processed</div>
-                  <div className="text-2xl font-semibold text-emerald-600">{jobResult.processedRows}</div>
+                  <div className="text-2xl font-semibold text-emerald-600">
+                    {jobResult.processedRows}
+                  </div>
                 </div>
                 <div className="bg-surface-50 p-4 rounded border border-surface-200">
                   <div className="text-surface-500 text-xs uppercase font-semibold">Errors</div>
-                  <div className="text-2xl font-semibold text-rose-600">{jobResult.errorRows.length}</div>
+                  <div className="text-2xl font-semibold text-rose-600">
+                    {jobResult.errorRows.length}
+                  </div>
                 </div>
               </div>
             )}
@@ -383,9 +421,15 @@ export const ImportPage = () => {
                 <table className="w-full text-left text-xs border border-surface-200 rounded bg-surface-50">
                   <thead>
                     <tr className="border-b border-surface-300 bg-surface-100">
-                      <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">Row</th>
-                      <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">Field</th>
-                      <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">Reason</th>
+                      <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">
+                        Row
+                      </th>
+                      <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">
+                        Field
+                      </th>
+                      <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">
+                        Reason
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -403,7 +447,10 @@ export const ImportPage = () => {
             {jobResult?.resultLayerId && (
               <div className="mt-4 flex items-center gap-2 text-sm text-surface-600">
                 <CheckCircle className="h-4 w-4 text-emerald-500" />
-                <span>Persisted as imported layer: <span className="font-mono">{jobResult.resultLayerId}</span></span>
+                <span>
+                  Persisted as imported layer:{' '}
+                  <span className="font-mono">{jobResult.resultLayerId}</span>
+                </span>
               </div>
             )}
           </Card>

@@ -71,10 +71,7 @@ export function scrubText(input: string): string {
  * while preserving regional spatial context.
  */
 export function truncateCoordinates(coords: [number, number]): [number, number] {
-  return [
-    Math.round(coords[0] * 100) / 100,
-    Math.round(coords[1] * 100) / 100,
-  ];
+  return [Math.round(coords[0] * 100) / 100, Math.round(coords[1] * 100) / 100];
 }
 
 /**
@@ -132,8 +129,7 @@ export function beforeSendScrubber(
  */
 export function initSentry(): void {
   const dsn =
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SENTRY_DSN) ||
-    CAPEWISE_SENTRY_DSN;
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SENTRY_DSN) || CAPEWISE_SENTRY_DSN;
 
   if (!dsn) {
     console.warn('[Sentry] No DSN provided, telemetry disabled');
@@ -146,8 +142,7 @@ export function initSentry(): void {
       window.location.hostname === '127.0.0.1' ||
       Boolean(window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)));
   const isExplicitlyDisabled =
-    typeof import.meta !== 'undefined' &&
-    import.meta.env?.VITE_DISABLE_SENTRY === 'true';
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_DISABLE_SENTRY === 'true';
 
   if (isLocal || isExplicitlyDisabled) {
     // Sentry active telemetry is gated to remote production hosts (web.app / azure)
@@ -155,8 +150,7 @@ export function initSentry(): void {
     return;
   }
 
-  const isProd =
-    typeof import.meta !== 'undefined' && import.meta.env?.PROD === true;
+  const isProd = typeof import.meta !== 'undefined' && import.meta.env?.PROD === true;
   const environment =
     (typeof import.meta !== 'undefined' && import.meta.env?.MODE) ||
     (isProd ? 'production' : 'development');

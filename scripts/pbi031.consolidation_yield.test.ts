@@ -25,11 +25,11 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
       type: 'Polygon' as const,
       coordinates: [
         [
-          [18.4230, -33.9240],
-          [18.4240, -33.9240],
-          [18.4240, -33.9250],
-          [18.4230, -33.9250],
-          [18.4230, -33.9240],
+          [18.423, -33.924],
+          [18.424, -33.924],
+          [18.424, -33.925],
+          [18.423, -33.925],
+          [18.423, -33.924],
         ],
       ],
     },
@@ -42,11 +42,11 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
       type: 'Polygon' as const,
       coordinates: [
         [
-          [18.4240, -33.9240],
-          [18.4250, -33.9240],
-          [18.4250, -33.9250],
-          [18.4240, -33.9250],
-          [18.4240, -33.9240],
+          [18.424, -33.924],
+          [18.425, -33.924],
+          [18.425, -33.925],
+          [18.424, -33.925],
+          [18.424, -33.924],
         ],
       ],
     },
@@ -253,7 +253,9 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     assert.equal(result.developmentCharges.applicable, true);
     assert.equal(result.developmentCharges.noticeCode, 'DEVELOPMENT_CHARGES_APPLICABLE');
     assert.equal(result.developmentCharges.assessmentBasis.netAdditionalGfaSqm, 300);
-    assert.ok(result.developmentCharges.assessmentBasis.engineeringSectors.includes('BULK_POTABLE_WATER'));
+    assert.ok(
+      result.developmentCharges.assessmentBasis.engineeringSectors.includes('BULK_POTABLE_WATER')
+    );
     assert.ok(result.developmentCharges.disclaimer.includes('MPBL Item 139'));
   });
 
@@ -272,10 +274,16 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
       {
         status: (code) => {
           statusCode = code;
-          return { json: (b) => { responseBody = b; } };
+          return {
+            json: (b) => {
+              responseBody = b;
+            },
+          };
         },
-        json: (b) => { responseBody = b; },
-      },
+        json: (b) => {
+          responseBody = b;
+        },
+      }
     );
 
     assert.equal(statusCode, 401);
@@ -294,10 +302,16 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
       {
         status: (code) => {
           statusCode = code;
-          return { json: (b) => { responseBody = b; } };
+          return {
+            json: (b) => {
+              responseBody = b;
+            },
+          };
         },
-        json: (b) => { responseBody = b; },
-      },
+        json: (b) => {
+          responseBody = b;
+        },
+      }
     );
 
     assert.equal(statusCode, 400);
@@ -333,10 +347,16 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
       {
         status: (code) => {
           statusCode = code;
-          return { json: (b) => { responseBody = b; } };
+          return {
+            json: (b) => {
+              responseBody = b;
+            },
+          };
         },
-        json: (b) => { responseBody = b; },
-      },
+        json: (b) => {
+          responseBody = b;
+        },
+      }
     );
 
     assert.equal(statusCode, 200);
@@ -344,4 +364,3 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     assert.equal(responseBody?.data?.lift?.gfaLiftSqm, 300);
   });
 });
-

@@ -57,10 +57,7 @@ import type { FeatureCollection } from 'geojson';
  * - derived_layer: Computed spatially via Turf.js buffers, intersections, or AI zoning models
  */
 export type ProvenanceType =
-  | 'live_external_layer'
-  | 'cached_layer'
-  | 'persisted_import'
-  | 'derived_layer';
+  'live_external_layer' | 'cached_layer' | 'persisted_import' | 'derived_layer';
 
 /**
  * Authoritative provider source classification.
@@ -82,18 +79,10 @@ export type GeospatialLayerSource =
  * Spatial representation formats supported by the MapLibre viewport.
  */
 export type GeospatialRenderType =
-  | 'vector_geojson'
-  | 'raster_tiles'
-  | 'vector_tiles'
-  | 'raster_wms';
+  'vector_geojson' | 'raster_tiles' | 'vector_tiles' | 'raster_wms';
 
 export type GeospatialGeometryKind =
-  | 'point'
-  | 'line'
-  | 'polygon'
-  | 'raster'
-  | 'composite'
-  | 'table';
+  'point' | 'line' | 'polygon' | 'raster' | 'composite' | 'table';
 
 /**
  * Statutory metadata, license parameters, and spatial reference constraints.

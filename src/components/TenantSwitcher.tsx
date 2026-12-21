@@ -107,7 +107,16 @@ import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { auth, db } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
 import { collection, getDocs } from 'firebase/firestore';
-import { AlertTriangle, Building2, ChevronDown, Check, Loader2, RefreshCw, Shield, UserCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  ChevronDown,
+  Check,
+  Loader2,
+  RefreshCw,
+  Shield,
+  UserCheck,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
@@ -116,10 +125,18 @@ import { useToast } from '@/components/ui/useToast';
 
 // Static/default municipal tenants in Cape Town
 const SYSTEM_TENANTS = [
-  { id: 'tenant_coct_statutory', name: 'CoCT Statutory Valuation', desc: 'Central Municipal Records' },
+  {
+    id: 'tenant_coct_statutory',
+    name: 'CoCT Statutory Valuation',
+    desc: 'Central Municipal Records',
+  },
   { id: 'tenant_primary', name: 'CT Southern Suburbs Hub', desc: 'Suburbs Property Portfolio' },
   { id: 'tenant_tygervalley', name: 'TygerValley Planning Hub', desc: 'Northern Districts Scheme' },
-  { id: 'tenant_coct_milnerton', name: 'Milnerton Logistics District', desc: 'Saldanha Rail Corridor' },
+  {
+    id: 'tenant_coct_milnerton',
+    name: 'Milnerton Logistics District',
+    desc: 'Saldanha Rail Corridor',
+  },
 ];
 
 interface TenantSwitcherProps {
@@ -148,10 +165,12 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   const { user } = useAuth();
   const { profile, updateProfile, isSuperAdmin } = useProfile();
   const workspace = useWorkspace(); // Consuming WorkspaceContext as requested
-  
+
   const [isOpen, setIsOpen] = useState(false);
   const [isSwitching, setIsSwitching] = useState<string | null>(null);
-  const [fetchedTenants, setFetchedTenants] = useState<Array<{ id: string; name: string; desc?: string }>>([]);
+  const [fetchedTenants, setFetchedTenants] = useState<
+    Array<{ id: string; name: string; desc?: string }>
+  >([]);
   const [switchError, setSwitchError] = useState<TenantSwitchFailure | null>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
@@ -165,13 +184,18 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
-    const options = Array.from(listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    const options = Array.from(
+      listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []
+    );
     if (options.length === 0) return;
     const step = event.key === 'ArrowDown' ? 1 : -1;
     const current = options.indexOf(document.activeElement as HTMLElement);
-    const next = current === -1
-      ? (step === 1 ? 0 : options.length - 1)
-      : (current + step + options.length) % options.length;
+    const next =
+      current === -1
+        ? step === 1
+          ? 0
+          : options.length - 1
+        : (current + step + options.length) % options.length;
     options[next].focus();
   };
 
@@ -182,25 +206,34 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       try {
         const snap = await getDocs(collection(db, 'tenants'));
         if (!snap.empty && isMounted) {
-          const list = snap.docs.map(doc => ({
+          const list = snap.docs.map((doc) => ({
             id: doc.id,
             name: doc.data().name || doc.id,
-            desc: doc.data().description || 'Municipal partition dataset'
+            desc: doc.data().description || 'Municipal partition dataset',
           }));
           setFetchedTenants(list);
         }
       } catch (err: any) {
-        if (err?.code === 'permission-denied' || String(err?.message || err).includes('permission-denied') || String(err?.message || err).includes('Missing or insufficient permissions')) {
+        if (
+          err?.code === 'permission-denied' ||
+          String(err?.message || err).includes('permission-denied') ||
+          String(err?.message || err).includes('Missing or insufficient permissions')
+        ) {
           // Expected in development or restricted environments; clean fallback to SYSTEM_TENANTS
           return;
         }
-        console.warn('[TenantSwitcher] Failed to load list of workspace tenants from database.', err);
+        console.warn(
+          '[TenantSwitcher] Failed to load list of workspace tenants from database.',
+          err
+        );
       }
     }
     if (user && isSuperAdmin) {
       fetchAllTenants();
     }
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [user, isSuperAdmin]);
 
   const activeTenantId = profile?.tenantId || (user as any)?.tenantId || SYSTEM_TENANTS[0].id;
@@ -208,15 +241,19 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   // Compile Tenants List
   // My Tenants (Assigned/Default static ones)
   const myTenants = SYSTEM_TENANTS;
-  
-  // Platform Tenants (Full registry available mainly to SuperAdmins)
-  const platformTenants = fetchedTenants.length > 0 
-    ? fetchedTenants 
-    : SYSTEM_TENANTS.map(t => ({ ...t, desc: 'Global Platform Tenant' }));
 
-  const activeTenant = platformTenants.find(t => t.id === activeTenantId) || 
-                       myTenants.find(t => t.id === activeTenantId) || 
-                       { id: activeTenantId, name: profile?.tenantName || 'Municipal Hub', desc: 'Current Active Partition' };
+  // Platform Tenants (Full registry available mainly to SuperAdmins)
+  const platformTenants =
+    fetchedTenants.length > 0
+      ? fetchedTenants
+      : SYSTEM_TENANTS.map((t) => ({ ...t, desc: 'Global Platform Tenant' }));
+
+  const activeTenant = platformTenants.find((t) => t.id === activeTenantId) ||
+    myTenants.find((t) => t.id === activeTenantId) || {
+      id: activeTenantId,
+      name: profile?.tenantName || 'Municipal Hub',
+      desc: 'Current Active Partition',
+    };
 
   const handleSwitchTenant = async (tenantId: string, tenantName: string) => {
     if (!user || tenantId === activeTenantId || isSwitching) return;
@@ -242,8 +279,8 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         metadata: {
           previousTenantId: activeTenantId,
           tenantName,
-          workspaceId: workspace?.activeProject?.id || 'none'
-        }
+          workspaceId: workspace?.activeProject?.id || 'none',
+        },
       });
 
       // 2. Refresh tokens and custom claims
@@ -252,13 +289,13 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
+          Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
           tenantId,
           tenantName,
-          role: profile?.role || 'user'
-        })
+          role: profile?.role || 'user',
+        }),
       });
 
       const data = await response.json();
@@ -271,9 +308,8 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       // caller's string and the minted claim can legitimately differ, and a
       // comparison against the raw input would either false-fail or silently
       // accept a partition the server never bound.
-      serverSettledTenantId = typeof data.tenantId === 'string' && data.tenantId
-        ? data.tenantId
-        : tenantId;
+      serverSettledTenantId =
+        typeof data.tenantId === 'string' && data.tenantId ? data.tenantId : tenantId;
 
       // 3. Clear transient local caches or stores
       if (typeof window !== 'undefined') {
@@ -301,20 +337,21 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       // a failed propagation leaves claims.tenantId at the OLD partition while the
       // sidebar renders the NEW one: server authorization and UI disagree, silently.
       const settledToken = await auth.currentUser?.getIdTokenResult(true);
-      const settledClaimTenant = typeof settledToken?.claims?.tenantId === 'string'
-        ? settledToken.claims.tenantId
-        : null;
+      const settledClaimTenant =
+        typeof settledToken?.claims?.tenantId === 'string' ? settledToken.claims.tenantId : null;
       if (settledClaimTenant !== serverSettledTenantId) {
         throw new Error(
           'Workspace did not take effect: the active tenant claim is still unchanged. ' +
-          'The switch was reversed to keep the interface and server permissions in agreement.'
+            'The switch was reversed to keep the interface and server permissions in agreement.'
         );
       }
 
       // Update global Zustand store with active tenants
       useAppStore.setState({ isMapFullscreen: false });
 
-      console.log(`[TenantSwitcher] Context re-route successfully completed for tenant: ${tenantName}`);
+      console.log(
+        `[TenantSwitcher] Context re-route successfully completed for tenant: ${tenantName}`
+      );
       toast({
         title: 'Tenant switched',
         description: `Active workspace is now ${tenantName}.`,
@@ -340,7 +377,10 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             `[TenantSwitcher] Rolled tenant profile back to ${previousTenantId} after a failed switch to ${serverSettledTenantId}.`
           );
         } catch (rollbackErr) {
-          console.error('[TenantSwitcher] Tenant profile rollback failed; state may diverge.', rollbackErr);
+          console.error(
+            '[TenantSwitcher] Tenant profile rollback failed; state may diverge.',
+            rollbackErr
+          );
         }
       }
 
@@ -368,7 +408,11 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
           className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-teal-400 flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
           title={activeTenant.name}
         >
-          {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-emerald-400" /> : <Building2 className="w-5 h-5 text-teal-400" />}
+          {isSwitching ? (
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+          ) : (
+            <Building2 className="w-5 h-5 text-teal-400" />
+          )}
         </button>
         {/* ADM-003: collapsed rail has room for no prose, so the failure is a
             labelled chip that doubles as the retry. Expanding the rail shows the
@@ -402,7 +446,10 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
           className="mb-2 flex flex-col gap-1.5 rounded-xl border border-state-error/40 bg-state-error/10 px-3 py-2.5"
         >
           <div className="flex items-start gap-2 min-w-0">
-            <AlertTriangle className="w-3.5 h-3.5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
+            <AlertTriangle
+              className="w-3.5 h-3.5 text-state-error shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
             <p className="text-[11px] leading-snug min-w-0 text-surface-700 dark:text-surface-300">
               <span className="block font-bold uppercase tracking-wider text-[10px] text-state-error">
                 Workspace switch did not take effect
@@ -419,9 +466,11 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             disabled={isSwitching !== null}
             className="self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-100 dark:bg-surface-200 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {isSwitching === switchError.tenantId
-              ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-              : <RefreshCw className="w-3 h-3" aria-hidden="true" />}
+            {isSwitching === switchError.tenantId ? (
+              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="w-3 h-3" aria-hidden="true" />
+            )}
             Retry switch
           </button>
         </div>
@@ -441,8 +490,8 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         className={cn(
-          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
-          isSwitching ? "opacity-70 cursor-not-allowed" : ""
+          'w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm',
+          isSwitching ? 'opacity-70 cursor-not-allowed' : ''
         )}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -464,7 +513,12 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             </span>
           </div>
         </div>
-        <ChevronDown className={cn("w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0", isOpen ? "rotate-180" : "")} />
+        <ChevronDown
+          className={cn(
+            'w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0',
+            isOpen ? 'rotate-180' : ''
+          )}
+        />
       </button>
 
       <AnimatePresence>
@@ -502,15 +556,19 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                           key={ten.id}
                           onClick={() => handleSwitchTenant(ten.id, ten.name)}
                           className={cn(
-                            "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            isCur 
-                              ? "bg-rose-500/10 border-rose-500/20 font-medium" 
-                              : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
+                            'w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                            isCur
+                              ? 'bg-rose-500/10 border-rose-500/20 font-medium'
+                              : 'hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600'
                           )}
                         >
                           <div className="flex flex-col min-w-0">
-                            <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                            <span className="text-[9px] text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                            <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">
+                              {ten.name}
+                            </span>
+                            <span className="text-[9px] text-surface-500 font-normal truncate mt-1">
+                              {ten.desc}
+                            </span>
                           </div>
                           {isCur && <Check className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
                         </button>
@@ -535,15 +593,19 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                       key={ten.id}
                       onClick={() => handleSwitchTenant(ten.id, ten.name)}
                       className={cn(
-                        "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                        isCur 
-                          ? "bg-teal-500/10 border-teal-500/15 font-medium" 
-                          : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
+                        'w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                        isCur
+                          ? 'bg-teal-500/10 border-teal-500/15 font-medium'
+                          : 'hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600'
                       )}
                     >
                       <div className="flex flex-col min-w-0">
-                        <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                        <span className="text-[9px] text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                        <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">
+                          {ten.name}
+                        </span>
+                        <span className="text-[9px] text-surface-500 font-normal truncate mt-1">
+                          {ten.desc}
+                        </span>
                       </div>
                       {isCur && <Check className="w-3.5 h-3.5 text-teal-400 shrink-0" />}
                     </button>

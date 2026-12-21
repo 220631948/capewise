@@ -42,30 +42,40 @@ test.describe('CapeWise Live Accessibility Audit', () => {
         const issues: string[] = [];
 
         const imgs = document.querySelectorAll('img');
-        imgs.forEach(img => {
-          if (!img.getAttribute('alt') && !img.getAttribute('aria-label') && !img.getAttribute('aria-labelledby')) {
+        imgs.forEach((img) => {
+          if (
+            !img.getAttribute('alt') &&
+            !img.getAttribute('aria-label') &&
+            !img.getAttribute('aria-labelledby')
+          ) {
             issues.push(`Image missing alt text: ${img.src || ''}`);
           }
         });
 
         const buttons = document.querySelectorAll('button');
-        buttons.forEach(btn => {
-          const text = btn.textContent?.trim() || btn.getAttribute('aria-label') || btn.getAttribute('aria-labelledby');
+        buttons.forEach((btn) => {
+          const text =
+            btn.textContent?.trim() ||
+            btn.getAttribute('aria-label') ||
+            btn.getAttribute('aria-labelledby');
           if (!text) {
             issues.push(`Button without accessible name`);
           }
         });
 
         const links = document.querySelectorAll('a');
-        links.forEach(link => {
-          const text = link.textContent?.trim() || link.getAttribute('aria-label') || link.getAttribute('aria-labelledby');
+        links.forEach((link) => {
+          const text =
+            link.textContent?.trim() ||
+            link.getAttribute('aria-label') ||
+            link.getAttribute('aria-labelledby');
           if (!text) {
             issues.push(`Link without accessible name: ${link.href}`);
           }
         });
 
         const inputs = document.querySelectorAll('input');
-        inputs.forEach(input => {
+        inputs.forEach((input) => {
           const id = input.getAttribute('id');
           const label = id ? document.querySelector(`label[for="${id}"]`) : null;
           const ariaLabel = input.getAttribute('aria-label');
@@ -84,10 +94,11 @@ test.describe('CapeWise Live Accessibility Audit', () => {
         return issues;
       });
 
-      const criticalIssues = axeResults.filter(e =>
-        e.includes('missing alt text') ||
-        e.includes('without accessible name') ||
-        e.includes('Multiple h1')
+      const criticalIssues = axeResults.filter(
+        (e) =>
+          e.includes('missing alt text') ||
+          e.includes('without accessible name') ||
+          e.includes('Multiple h1')
       );
 
       expect(criticalIssues.length).toBe(0);

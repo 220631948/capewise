@@ -49,7 +49,11 @@ export function createCadastreTilesHealthHandler(deps: CadastreTilesHealthDeps):
     try {
       const service = deps.createService();
       const header = await service.getHeader();
-      res.json({ healthy: true, tileType: header.tileType, rootDirectoryLength: header.rootDirectoryLength });
+      res.json({
+        healthy: true,
+        tileType: header.tileType,
+        rootDirectoryLength: header.rootDirectoryLength,
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       res.status(503).json({ healthy: false, error: message });

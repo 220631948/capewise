@@ -149,7 +149,11 @@ test('ADM-002: first attempt sends the cached ID token as a Bearer header', asyn
   assert.equal(fetchCalls.length, 1, 'no retry on success');
   assert.equal(fetchCalls[0].authorization, `Bearer ${cachedToken}`);
   assert.equal(fetchCalls[0].input, ENDPOINT);
-  assert.deepEqual(tokenCalls, [{ forceRefresh: false }], 'one cached-token read, no force-refresh');
+  assert.deepEqual(
+    tokenCalls,
+    [{ forceRefresh: false }],
+    'one cached-token read, no force-refresh'
+  );
   assert.equal(forcedRefreshCount(), 0);
 });
 
@@ -166,7 +170,7 @@ test('ADM-002: a 403 triggers exactly one force-refresh and exactly one retry', 
   assert.equal(
     fetchCalls[1].authorization,
     `Bearer ${forcedToken}`,
-    'retry must carry the FORCE-refreshed token',
+    'retry must carry the FORCE-refreshed token'
   );
   assert.equal(cachedReadCount(), 1);
   assert.equal(forcedRefreshCount(), 1, 'exactly one force-refresh');
@@ -226,7 +230,7 @@ test('ADM-002: the forceRefresh option suppresses the header on the first attemp
   assert.equal(
     fetchCalls[0].hasHeader,
     false,
-    'firstToken is null when forceRefresh is set, so no stale Bearer is sent',
+    'firstToken is null when forceRefresh is set, so no stale Bearer is sent'
   );
   assert.equal(fetchCalls[0].authorization, null);
   assert.equal(cachedReadCount(), 0, 'the option is the caller forcing, not the helper retrying');

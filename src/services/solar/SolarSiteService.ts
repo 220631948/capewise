@@ -144,11 +144,17 @@ export class SolarSiteService {
   public validateRoofCapture(input: CreateRoofCaptureInput): RoofCapture {
     const coords = input.coordinates;
     if (!Array.isArray(coords) || coords.length === 0) {
-      throw new SolarValidationError('Roof capture must contain at least one linear ring', 'EMPTY_COORDINATES');
+      throw new SolarValidationError(
+        'Roof capture must contain at least one linear ring',
+        'EMPTY_COORDINATES'
+      );
     }
 
     const exteriorRing = coords[0];
-    if (!Array.isArray(exteriorRing) || exteriorRing.length < SOLAR_GEOMETRY_CONSTRAINTS.minVertices) {
+    if (
+      !Array.isArray(exteriorRing) ||
+      exteriorRing.length < SOLAR_GEOMETRY_CONSTRAINTS.minVertices
+    ) {
       throw new SolarValidationError(
         `Exterior ring must contain at least ${SOLAR_GEOMETRY_CONSTRAINTS.minVertices} coordinates (3 distinct vertices + closure)`,
         'INSUFFICIENT_VERTICES'
@@ -158,7 +164,12 @@ export class SolarSiteService {
     // Check closure
     const first = exteriorRing[0];
     const last = exteriorRing[exteriorRing.length - 1];
-    if (!first || !last || Math.abs(first[0] - last[0]) > 1e-7 || Math.abs(first[1] - last[1]) > 1e-7) {
+    if (
+      !first ||
+      !last ||
+      Math.abs(first[0] - last[0]) > 1e-7 ||
+      Math.abs(first[1] - last[1]) > 1e-7
+    ) {
       throw new SolarValidationError(
         'Roof polygon exterior ring is not closed (first and last coordinate must be identical)',
         'UNCLOSED_POLYGON'
@@ -241,7 +252,10 @@ export class SolarSiteService {
    */
   public async createSite(tenantId: string, input: CreateSolarSiteInput): Promise<SolarSite> {
     if (!tenantId || typeof tenantId !== 'string') {
-      throw new SolarValidationError('Valid tenantId is required for site creation', 'TENANT_REQUIRED');
+      throw new SolarValidationError(
+        'Valid tenantId is required for site creation',
+        'TENANT_REQUIRED'
+      );
     }
     if (!input.name || typeof input.name !== 'string' || input.name.trim() === '') {
       throw new SolarValidationError('Site name is required', 'INVALID_SITE_NAME');
@@ -260,9 +274,8 @@ export class SolarSiteService {
       }
     }
 
-    const totalRoofAreaM2 = Math.round(
-      validatedCaptures.reduce((sum, r) => sum + r.estimatedAreaM2, 0) * 100
-    ) / 100;
+    const totalRoofAreaM2 =
+      Math.round(validatedCaptures.reduce((sum, r) => sum + r.estimatedAreaM2, 0) * 100) / 100;
 
     const siteId = `solar_site_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
@@ -330,13 +343,17 @@ export async function handleCreateSolarSiteRequest(
     return;
   }
 
-  const { name, description, erfNumber, address, primaryCrs, centerCoordinate, roofCaptures } = req.body || {};
+  const { name, description, erfNumber, address, primaryCrs, centerCoordinate, roofCaptures } =
+    req.body || {};
   if (!name || typeof name !== 'string' || name.trim() === '') {
     res.status(400).json({ error: 'Site name is required', code: 'INVALID_SITE_NAME' });
     return;
   }
   if (!centerCoordinate || !Array.isArray(centerCoordinate) || centerCoordinate.length !== 2) {
-    res.status(400).json({ error: 'Valid centerCoordinate [lng, lat] is required', code: 'INVALID_COORDINATES' });
+    res.status(400).json({
+      error: 'Valid centerCoordinate [lng, lat] is required',
+      code: 'INVALID_COORDINATES',
+    });
     return;
   }
 
@@ -353,10 +370,17 @@ export async function handleCreateSolarSiteRequest(
     res.status(201).json({ site });
   } catch (err: any) {
     if (err instanceof SolarValidationError) {
-      res.status(400).json({ error: safeErrorMessage(err, { status: 400 }), code: err.code, details: err.details });
+      res.status(400).json({
+        error: safeErrorMessage(err, { status: 400 }),
+        code: err.code,
+        details: err.details,
+      });
       return;
     }
-    res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_SITE_CREATE_ERROR' });
+    res.status(500).json({
+      error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }),
+      code: 'SOLAR_SITE_CREATE_ERROR',
+    });
   }
 }
 
@@ -389,6 +413,9 @@ export async function handleGetSolarSiteRequest(
     }
     res.status(200).json({ site });
   } catch (err: any) {
-    res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_SITE_GET_ERROR' });
+    res.status(500).json({
+      error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }),
+      code: 'SOLAR_SITE_GET_ERROR',
+    });
   }
 }

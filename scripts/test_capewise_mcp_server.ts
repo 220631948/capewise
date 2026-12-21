@@ -95,11 +95,17 @@ async function runAllTests() {
   const toolList = await client.listTools();
   const toolNames = toolList.tools.map((t) => t.name);
 
-  assert(toolList.tools.length === 6, `Registered exactly 6 tools (found ${toolList.tools.length})`);
+  assert(
+    toolList.tools.length === 6,
+    `Registered exactly 6 tools (found ${toolList.tools.length})`
+  );
   assert(toolNames.includes('search_parcels'), "Includes tool 'search_parcels'");
   assert(toolNames.includes('get_property_dossier'), "Includes tool 'get_property_dossier'");
   assert(toolNames.includes('compute_zoning_envelope'), "Includes tool 'compute_zoning_envelope'");
-  assert(toolNames.includes('calculate_municipal_rates'), "Includes tool 'calculate_municipal_rates'");
+  assert(
+    toolNames.includes('calculate_municipal_rates'),
+    "Includes tool 'calculate_municipal_rates'"
+  );
   assert(toolNames.includes('query_overpass_transit'), "Includes tool 'query_overpass_transit'");
   assert(toolNames.includes('get_satellite_ndvi'), "Includes tool 'get_satellite_ndvi'");
 
@@ -113,29 +119,57 @@ async function runAllTests() {
   });
 
   assert(!search1029Res.isError, 'search_parcels executed with isError: false');
-  assert(Array.isArray(search1029Res.content) && search1029Res.content.length > 0, 'Returns content array');
-  const search1029Data = JSON.parse((search1029Res.content[0] as { type: string; text: string }).text);
+  assert(
+    Array.isArray(search1029Res.content) && search1029Res.content.length > 0,
+    'Returns content array'
+  );
+  const search1029Data = JSON.parse(
+    (search1029Res.content[0] as { type: string; text: string }).text
+  );
   assert(search1029Data.success === true, 'Response payload marked success: true');
-  assert(search1029Data.lookupDurationMs < 20, `Lookup duration was <20ms (actual: ${search1029Data.lookupDurationMs}ms)`);
+  assert(
+    search1029Data.lookupDurationMs < 20,
+    `Lookup duration was <20ms (actual: ${search1029Data.lookupDurationMs}ms)`
+  );
   assert(search1029Data.matchCount >= 1, `Found ${search1029Data.matchCount} parcel matches`);
 
   const erf1029Hit = search1029Data.parcels.find((p: any) => p.erfNumber === '1029');
   assert(!!erf1029Hit, 'Erf 1029 found in search results');
-  assert(erf1029Hit.address.includes('Retreat'), `Address contains 'Retreat' (${erf1029Hit.address})`);
-  assert(erf1029Hit.suburb.includes('Cafda') || erf1029Hit.suburb.includes('Retreat'), `Suburb matches Cafda/Retreat (${erf1029Hit.suburb})`);
+  assert(
+    erf1029Hit.address.includes('Retreat'),
+    `Address contains 'Retreat' (${erf1029Hit.address})`
+  );
+  assert(
+    erf1029Hit.suburb.includes('Cafda') || erf1029Hit.suburb.includes('Retreat'),
+    `Suburb matches Cafda/Retreat (${erf1029Hit.suburb})`
+  );
   assert(erf1029Hit.zoningCode === 'SR1', `Zoning is SR1 (${erf1029Hit.zoningCode})`);
-  assert(erf1029Hit.provenance === 'cct-cadastre-demonstrator', `Provenance is tagged as cct-cadastre-demonstrator (${erf1029Hit.provenance})`);
+  assert(
+    erf1029Hit.provenance === 'cct-cadastre-demonstrator',
+    `Provenance is tagged as cct-cadastre-demonstrator (${erf1029Hit.provenance})`
+  );
   assert(Array.isArray(erf1029Hit.coordinates), 'Coordinates is an array');
-  assert(Math.abs(erf1029Hit.coordinates[0] - 18.472) < 0.05, `Longitude is approx 18.47 (${erf1029Hit.coordinates[0]})`);
-  assert(Math.abs(erf1029Hit.coordinates[1] - -34.058) < 0.05, `Latitude is approx -34.05 (${erf1029Hit.coordinates[1]})`);
+  assert(
+    Math.abs(erf1029Hit.coordinates[0] - 18.472) < 0.05,
+    `Longitude is approx 18.47 (${erf1029Hit.coordinates[0]})`
+  );
+  assert(
+    Math.abs(erf1029Hit.coordinates[1] - -34.058) < 0.05,
+    `Latitude is approx -34.05 (${erf1029Hit.coordinates[1]})`
+  );
 
   // Suburb search
   const searchSuburbRes = await client.callTool({
     name: 'search_parcels',
     arguments: { query: 'Cafda Village' },
   });
-  const suburbData = JSON.parse((searchSuburbRes.content[0] as { type: string; text: string }).text);
-  assert(suburbData.matchCount >= 1, `Search by suburb 'Cafda Village' matched ${suburbData.matchCount} records`);
+  const suburbData = JSON.parse(
+    (searchSuburbRes.content[0] as { type: string; text: string }).text
+  );
+  assert(
+    suburbData.matchCount >= 1,
+    `Search by suburb 'Cafda Village' matched ${suburbData.matchCount} records`
+  );
 
   // --------------------------------------------------------------------------
   // SUITE 3: Tool 2 — get_property_dossier (Erf 1029 Multi-Provider Dossier)
@@ -160,11 +194,23 @@ async function runAllTests() {
 
   assert(dossier.propertyIdentity.erfNumber === '1029', 'Property identity erfNumber is 1029');
   assert(dossier.statutoryPlanning.zoningCode === 'SR1', 'Statutory planning zoningCode is SR1');
-  assert(dossier.statutoryPlanning.municipalValuationZar === 1450000, 'Municipal valuation is R1,450,000');
-  assert(dossier.statutoryPlanning.estimatedMonthlyRatesZar > 0, `Monthly rates estimated (${dossier.statutoryPlanning.estimatedMonthlyRatesZar} ZAR)`);
+  assert(
+    dossier.statutoryPlanning.municipalValuationZar === 1450000,
+    'Municipal valuation is R1,450,000'
+  );
+  assert(
+    dossier.statutoryPlanning.estimatedMonthlyRatesZar > 0,
+    `Monthly rates estimated (${dossier.statutoryPlanning.estimatedMonthlyRatesZar} ZAR)`
+  );
   assert(dossier.environmentalContext !== undefined, 'Environmental context present');
-  assert(dossier.environmentalContext.earthObservation !== undefined, 'Earth observation present in dossier');
-  assert(dossier.provenanceTrail?.length > 0, `Provenance trail contains ${dossier.provenanceTrail?.length} items`);
+  assert(
+    dossier.environmentalContext.earthObservation !== undefined,
+    'Earth observation present in dossier'
+  );
+  assert(
+    dossier.provenanceTrail?.length > 0,
+    `Provenance trail contains ${dossier.provenanceTrail?.length} items`
+  );
 
   // --------------------------------------------------------------------------
   // SUITE 4: Tool 3 — compute_zoning_envelope (DMS 2015 Rights & Erf 1029)
@@ -195,7 +241,10 @@ async function runAllTests() {
   assert(env.setbacks.streetMeters === 3.5, 'Street building line setback is 3.5m');
   assert(env.setbacks.commonBoundaryMeters === 1.5, 'Common boundary setback is 1.5m');
   assert(env.fillExtrusion.color === '#0e98d9', 'Fill extrusion color is brand cyan (#0e98d9)');
-  assert(env.statutoryDisclaimer.includes('City of Cape Town'), 'Statutory advisory disclaimer is attached');
+  assert(
+    env.statutoryDisclaimer.includes('City of Cape Town'),
+    'Statutory advisory disclaimer is attached'
+  );
 
   // Test SR1 GFA statutory cap (1500m²) on large 2000m² plot
   const largePlotRes = await client.callTool({
@@ -205,9 +254,17 @@ async function runAllTests() {
       parcelAreaM2: 2000,
     },
   });
-  const largePlotData = JSON.parse((largePlotRes.content[0] as { type: string; text: string }).text);
-  assert(largePlotData.zoningEnvelope.isFloorSpaceCapped === true, 'Large plot SR1 triggers statutory cap');
-  assert(largePlotData.zoningEnvelope.gfaM2 === 1500, 'Large plot GFA clamped to 1500m² statutory cap');
+  const largePlotData = JSON.parse(
+    (largePlotRes.content[0] as { type: string; text: string }).text
+  );
+  assert(
+    largePlotData.zoningEnvelope.isFloorSpaceCapped === true,
+    'Large plot SR1 triggers statutory cap'
+  );
+  assert(
+    largePlotData.zoningEnvelope.gfaM2 === 1500,
+    'Large plot GFA clamped to 1500m² statutory cap'
+  );
 
   // --------------------------------------------------------------------------
   // SUITE 5: Tool 4 — calculate_municipal_rates (CoCT Statutory MPRA Formulas)
@@ -230,11 +287,26 @@ async function runAllTests() {
   assert(ratesData.exemptValueZar === 300000, 'Residential statutory exemption is R300,000');
   assert(ratesData.taxableValueZar === 1150000, 'Taxable value is R1,150,000');
   assert(ratesData.rateFactorApplied === 0.0063, 'FY2025 residential rate factor is 0.0063');
-  assert(Math.round(ratesData.monthlyPropertyRatesZar) === 513, `Monthly property rates is R513 after 15% Band B rebate (actual: R${ratesData.monthlyPropertyRatesZar})`);
-  assert(ratesData.monthlyWaterBaseZar === 120, `Monthly water base tariff is R120 (actual: R${ratesData.monthlyWaterBaseZar})`);
-  assert(ratesData.monthlyElectricityBaseZar === 190, `Monthly electricity base tariff is R190 (actual: R${ratesData.monthlyElectricityBaseZar})`);
-  assert(ratesData.monthlyRefuseBaseZar === 155, `Monthly refuse charge is R155 (actual: R${ratesData.monthlyRefuseBaseZar})`);
-  assert(Math.round(ratesData.totalMonthlyUtilityEstimateZar) === 978, `Total monthly utility estimate is R978 (actual: R${ratesData.totalMonthlyUtilityEstimateZar})`);
+  assert(
+    Math.round(ratesData.monthlyPropertyRatesZar) === 513,
+    `Monthly property rates is R513 after 15% Band B rebate (actual: R${ratesData.monthlyPropertyRatesZar})`
+  );
+  assert(
+    ratesData.monthlyWaterBaseZar === 120,
+    `Monthly water base tariff is R120 (actual: R${ratesData.monthlyWaterBaseZar})`
+  );
+  assert(
+    ratesData.monthlyElectricityBaseZar === 190,
+    `Monthly electricity base tariff is R190 (actual: R${ratesData.monthlyElectricityBaseZar})`
+  );
+  assert(
+    ratesData.monthlyRefuseBaseZar === 155,
+    `Monthly refuse charge is R155 (actual: R${ratesData.monthlyRefuseBaseZar})`
+  );
+  assert(
+    Math.round(ratesData.totalMonthlyUtilityEstimateZar) === 978,
+    `Total monthly utility estimate is R978 (actual: R${ratesData.totalMonthlyUtilityEstimateZar})`
+  );
 
   // Test Pensioner Rebate
   const pensionerRes = await client.callTool({
@@ -246,9 +318,14 @@ async function runAllTests() {
       fiscalYear: '2025',
     },
   });
-  const pensionerData = JSON.parse((pensionerRes.content[0] as { type: string; text: string }).text).rates;
+  const pensionerData = JSON.parse(
+    (pensionerRes.content[0] as { type: string; text: string }).text
+  ).rates;
   assert(pensionerData.pensionerRebateApplied === true, 'Pensioner rebate applied');
-  assert(pensionerData.monthlyPropertyRatesZar < ratesData.monthlyPropertyRatesZar, 'Pensioner monthly rate is discounted');
+  assert(
+    pensionerData.monthlyPropertyRatesZar < ratesData.monthlyPropertyRatesZar,
+    'Pensioner monthly rate is discounted'
+  );
 
   // --------------------------------------------------------------------------
   // SUITE 6: Tool 5 — query_overpass_transit (Transit Search & Timeout Guard)
@@ -267,8 +344,16 @@ async function runAllTests() {
   const transitData = JSON.parse((transitRes.content[0] as { type: string; text: string }).text);
   assert(transitData.success === true, 'Transit query success: true');
   assert(transitData.transitSummary !== undefined, 'Transit summary object returned');
-  assert(typeof transitData.transitSummary.transitScore === 'number', 'Transit score is a numeric value');
-  assert((transitData.attribution || transitData.transitSummary?.attribution || '').includes('OpenStreetMap'), 'Contains ODbL OpenStreetMap attribution');
+  assert(
+    typeof transitData.transitSummary.transitScore === 'number',
+    'Transit score is a numeric value'
+  );
+  assert(
+    (transitData.attribution || transitData.transitSummary?.attribution || '').includes(
+      'OpenStreetMap'
+    ),
+    'Contains ODbL OpenStreetMap attribution'
+  );
 
   // --------------------------------------------------------------------------
   // SUITE 7: Tool 6 — get_satellite_ndvi (Sentinel-2 STAC NDVI & 90-Day Fallback)
@@ -287,10 +372,22 @@ async function runAllTests() {
   assert(!ndviRes.isError, 'get_satellite_ndvi executed without error');
   const ndviData = JSON.parse((ndviRes.content[0] as { type: string; text: string }).text);
   assert(ndviData.success === true, 'Sentinel-2 query success: true');
-  assert(typeof ndviData.earthObservation.ndvi === 'number', `NDVI computed as number (${ndviData.earthObservation.ndvi})`);
-  assert(ndviData.earthObservation.ndvi >= -1.0 && ndviData.earthObservation.ndvi <= 1.0, 'NDVI clamped in [-1.0, 1.0]');
-  assert(typeof ndviData.earthObservation.canopyHealthRating === 'string', `Canopy health rating classified (${ndviData.earthObservation.canopyHealthRating})`);
-  assert(ndviData.attribution.includes('Copernicus'), 'Contains statutory Copernicus/ESA attribution');
+  assert(
+    typeof ndviData.earthObservation.ndvi === 'number',
+    `NDVI computed as number (${ndviData.earthObservation.ndvi})`
+  );
+  assert(
+    ndviData.earthObservation.ndvi >= -1.0 && ndviData.earthObservation.ndvi <= 1.0,
+    'NDVI clamped in [-1.0, 1.0]'
+  );
+  assert(
+    typeof ndviData.earthObservation.canopyHealthRating === 'string',
+    `Canopy health rating classified (${ndviData.earthObservation.canopyHealthRating})`
+  );
+  assert(
+    ndviData.attribution.includes('Copernicus'),
+    'Contains statutory Copernicus/ESA attribution'
+  );
 
   // --------------------------------------------------------------------------
   // SUITE 8: Spatial Safety Invariants (Null-Island, NaN, Out-of-Bounds Rejection)
@@ -302,21 +399,30 @@ async function runAllTests() {
     assertValidCoordinates(0, 0);
     assert(false, 'assertValidCoordinates did not throw on Null-Island [0,0]');
   } catch (err: any) {
-    assert(err.message.includes('SpatialThresholdFailure') || err.message.includes('Null-Island'), 'assertValidCoordinates rejects [0,0] with SpatialThresholdFailure');
+    assert(
+      err.message.includes('SpatialThresholdFailure') || err.message.includes('Null-Island'),
+      'assertValidCoordinates rejects [0,0] with SpatialThresholdFailure'
+    );
   }
 
   try {
     assertValidCoordinates(NaN, -34.0);
     assert(false, 'assertValidCoordinates did not throw on NaN longitude');
   } catch (err: any) {
-    assert(err.message.includes('SpatialBoundaryFailure') || err.message.includes('finite'), 'assertValidCoordinates rejects NaN with SpatialBoundaryFailure');
+    assert(
+      err.message.includes('SpatialBoundaryFailure') || err.message.includes('finite'),
+      'assertValidCoordinates rejects NaN with SpatialBoundaryFailure'
+    );
   }
 
   try {
     assertValidCoordinates(200, -34.0);
     assert(false, 'assertValidCoordinates did not throw on longitude > 180');
   } catch (err: any) {
-    assert(err.message.includes('SpatialBoundaryFailure') || err.message.includes('bounds'), 'assertValidCoordinates rejects out-of-bounds coords');
+    assert(
+      err.message.includes('SpatialBoundaryFailure') || err.message.includes('bounds'),
+      'assertValidCoordinates rejects out-of-bounds coords'
+    );
   }
 
   // 2. Tool-level Null-Island rejection on query_overpass_transit
@@ -324,23 +430,35 @@ async function runAllTests() {
     name: 'query_overpass_transit',
     arguments: { longitude: 0, latitude: 0 },
   });
-  assert(transitNullRes.isError === true, 'query_overpass_transit rejects Null-Island [0,0] with isError: true');
+  assert(
+    transitNullRes.isError === true,
+    'query_overpass_transit rejects Null-Island [0,0] with isError: true'
+  );
   const transitNullErr = (transitNullRes.content[0] as { type: string; text: string }).text;
-  assert(transitNullErr.includes('Null-Island') || transitNullErr.includes('SpatialThresholdFailure'), `Rejection message indicates Null-Island failure (${transitNullErr})`);
+  assert(
+    transitNullErr.includes('Null-Island') || transitNullErr.includes('SpatialThresholdFailure'),
+    `Rejection message indicates Null-Island failure (${transitNullErr})`
+  );
 
   // 3. Tool-level Null-Island rejection on get_satellite_ndvi
   const ndviNullRes = await client.callTool({
     name: 'get_satellite_ndvi',
     arguments: { longitude: 0, latitude: 0 },
   });
-  assert(ndviNullRes.isError === true, 'get_satellite_ndvi rejects Null-Island [0,0] with isError: true');
+  assert(
+    ndviNullRes.isError === true,
+    'get_satellite_ndvi rejects Null-Island [0,0] with isError: true'
+  );
 
   // 4. Tool-level Null-Island rejection on get_property_dossier
   const dossierNullRes = await client.callTool({
     name: 'get_property_dossier',
     arguments: { coordinates: [0, 0] },
   });
-  assert(dossierNullRes.isError === true, 'get_property_dossier rejects Null-Island [0,0] with isError: true');
+  assert(
+    dossierNullRes.isError === true,
+    'get_property_dossier rejects Null-Island [0,0] with isError: true'
+  );
 
   // 5. Tool-level Null-Island rejection on compute_zoning_envelope
   const zoningNullRes = await client.callTool({
@@ -351,7 +469,10 @@ async function runAllTests() {
       coordinates: [0, 0],
     },
   });
-  assert(zoningNullRes.isError === true, 'compute_zoning_envelope rejects Null-Island [0,0] with isError: true');
+  assert(
+    zoningNullRes.isError === true,
+    'compute_zoning_envelope rejects Null-Island [0,0] with isError: true'
+  );
 
   // Close in-memory test client
   await client.close();
@@ -365,12 +486,18 @@ async function runAllTests() {
     args: ['tsx', 'bin/capewise-mcp.ts'],
   });
 
-  const stdioClient = new Client({ name: 'test-stdio-client', version: '1.0.0' }, { capabilities: {} });
+  const stdioClient = new Client(
+    { name: 'test-stdio-client', version: '1.0.0' },
+    { capabilities: {} }
+  );
   await stdioClient.connect(stdioTransport);
   assert(true, 'Connected to bin/capewise-mcp.ts via StdioClientTransport');
 
   const stdioTools = await stdioClient.listTools();
-  assert(stdioTools.tools.length === 6, `Stdio client discovered all 6 tools (found ${stdioTools.tools.length})`);
+  assert(
+    stdioTools.tools.length === 6,
+    `Stdio client discovered all 6 tools (found ${stdioTools.tools.length})`
+  );
 
   const stdioCallRes = await stdioClient.callTool({
     name: 'search_parcels',
@@ -386,7 +513,9 @@ async function runAllTests() {
   // --------------------------------------------------------------------------
   // SUITE 10: Express SSEServerTransport Lifecycle Verification
   // --------------------------------------------------------------------------
-  console.log('\n[Suite 10] SSEServerTransport Lifecycle Verification (/api/mcp/sse & /api/mcp/messages)');
+  console.log(
+    '\n[Suite 10] SSEServerTransport Lifecycle Verification (/api/mcp/sse & /api/mcp/messages)'
+  );
   const app = express();
   app.use(express.json());
 
@@ -432,13 +561,19 @@ async function runAllTests() {
   try {
     const sseUrl = new URL(`http://127.0.0.1:${port}/api/mcp/sse`);
     const sseClientTransport = new SSEClientTransport(sseUrl);
-    const sseClient = new Client({ name: 'test-sse-client', version: '1.0.0' }, { capabilities: {} });
+    const sseClient = new Client(
+      { name: 'test-sse-client', version: '1.0.0' },
+      { capabilities: {} }
+    );
 
     await sseClient.connect(sseClientTransport);
     assert(true, 'Connected to Express /api/mcp/sse via SSEClientTransport');
 
     const sseTools = await sseClient.listTools();
-    assert(sseTools.tools.length === 6, `SSE client discovered all 6 tools (found ${sseTools.tools.length})`);
+    assert(
+      sseTools.tools.length === 6,
+      `SSE client discovered all 6 tools (found ${sseTools.tools.length})`
+    );
 
     const sseCallRes = await sseClient.callTool({
       name: 'calculate_municipal_rates',
@@ -448,9 +583,17 @@ async function runAllTests() {
       },
     });
 
-    assert(!sseCallRes.isError, 'Executed calculate_municipal_rates over SSE transport without error');
-    const sseRatesData = JSON.parse((sseCallRes.content[0] as { type: string; text: string }).text).rates;
-    assert(Math.round(sseRatesData.monthlyPropertyRatesZar) === 513, `Municipal rates matched R513 over SSE (actual: R${sseRatesData.monthlyPropertyRatesZar})`);
+    assert(
+      !sseCallRes.isError,
+      'Executed calculate_municipal_rates over SSE transport without error'
+    );
+    const sseRatesData = JSON.parse(
+      (sseCallRes.content[0] as { type: string; text: string }).text
+    ).rates;
+    assert(
+      Math.round(sseRatesData.monthlyPropertyRatesZar) === 513,
+      `Municipal rates matched R513 over SSE (actual: R${sseRatesData.monthlyPropertyRatesZar})`
+    );
 
     await sseClient.close();
     assert(true, 'SSE client closed connection cleanly');
@@ -463,7 +606,9 @@ async function runAllTests() {
   // SUMMARY REPORT
   // --------------------------------------------------------------------------
   console.log('\n============================================================');
-  console.log(`TEST SUMMARY: Total: ${totalAssertions} | Passed: ${passedAssertions} | Failed: ${failedAssertions}`);
+  console.log(
+    `TEST SUMMARY: Total: ${totalAssertions} | Passed: ${passedAssertions} | Failed: ${failedAssertions}`
+  );
   console.log('============================================================');
 
   if (failedAssertions > 0) {

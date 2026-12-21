@@ -22,7 +22,7 @@ import {
   NdviStacService,
   validateNdviAssetUrl,
   validateNdviQuery,
-  validateNdviTileQuery
+  validateNdviTileQuery,
 } from '@/services/earthObservation/ndviService';
 import type { TileUnavailableResponse } from '@/types/earthObservation';
 
@@ -44,7 +44,7 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
         code: 'TITILER_UNAVAILABLE',
         message: 'NDVI tile rendering is unavailable because TiTiler is not configured.',
         available: false,
-        provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
+        provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' },
       };
       res.setHeader('Cache-Control', 'no-store');
       res.status(503).json(unavailable);
@@ -56,7 +56,7 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       res.setHeader('Cache-Control', 'no-store');
       res.status(400).json({
         code: 'INVALID_NDVI_QUERY',
-        message: 'assetUrl is required and must resolve to an allowlisted STAC asset host.'
+        message: 'assetUrl is required and must resolve to an allowlisted STAC asset host.',
       });
       return;
     }
@@ -68,12 +68,15 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       res.setHeader('Cache-Control', 'no-store');
       res.status(400).json({
         code: 'INVALID_NDVI_QUERY',
-        message: error instanceof Error ? error.message : 'assetUrl is not an allowlisted STAC asset URL.'
+        message:
+          error instanceof Error ? error.message : 'assetUrl is not an allowlisted STAC asset URL.',
       });
       return;
     }
 
-    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/cog/tiles/${request.z}/${request.x}/${request.y}.png`);
+    const target = new URL(
+      `${titilerUrl.replace(/\/$/, '')}/cog/tiles/${request.z}/${request.x}/${request.y}.png`
+    );
     target.searchParams.set('expression', request.query.expression ?? '(B08-B04)/(B08+B04)');
     target.searchParams.set('url', assetUrl);
 
@@ -84,17 +87,23 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
         code: 'TITILER_ERROR',
         message: `TiTiler returned status ${upstream.status}.`,
         available: false,
-        provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
+        provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' },
       } satisfies TileUnavailableResponse);
       return;
     }
 
     res.setHeader('Cache-Control', 'public, max-age=604800');
-    res.status(200).type('png').send(Buffer.from(await upstream.arrayBuffer()));
+    res
+      .status(200)
+      .type('png')
+      .send(Buffer.from(await upstream.arrayBuffer()));
   };
 }
 
-export function createNdviRouter(service = new NdviStacService(), tileProxy = createTileProxyHandler()): Router {
+export function createNdviRouter(
+  service = new NdviStacService(),
+  tileProxy = createTileProxyHandler()
+): Router {
   const router = Router();
 
   router.get('/api/raster/stac/ndvi', async (req: Request, res: Response) => {
@@ -106,19 +115,24 @@ export function createNdviRouter(service = new NdviStacService(), tileProxy = cr
       if (error instanceof NdviQueryValidationError) {
         return res.status(400).json({ code: error.code, message: error.message });
       }
-      return res.status(504).json({ code: 'STAC_UNAVAILABLE', message: 'STAC search is temporarily unavailable.' });
+      return res
+        .status(504)
+        .json({ code: 'STAC_UNAVAILABLE', message: 'STAC search is temporarily unavailable.' });
     }
   });
 
   router.get('/api/raster/stac/tiles/:z/:x/:y.png', async (req: Request, res: Response) => {
     try {
       validateNdviTileQuery(req.query as Record<string, unknown>);
-      await tileProxy({
-        z: String(req.params.z),
-        x: String(req.params.x),
-        y: String(req.params.y),
-        query: req.query as Record<string, string | undefined>
-      }, res);
+      await tileProxy(
+        {
+          z: String(req.params.z),
+          x: String(req.params.x),
+          y: String(req.params.y),
+          query: req.query as Record<string, string | undefined>,
+        },
+        res
+      );
     } catch {
       res.status(400).json({ code: 'INVALID_NDVI_QUERY', message: 'Invalid NDVI tile query.' });
     }

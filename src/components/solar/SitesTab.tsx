@@ -19,8 +19,26 @@
  */
 
 import React, { useState } from 'react';
-import { Sun, Layers, MapPinIcon, CheckCircle2, Compass, Maximize2, FileBadge, Sparkles, Camera } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button } from '@/components/ui';
+import {
+  Sun,
+  Layers,
+  MapPinIcon,
+  CheckCircle2,
+  Compass,
+  Maximize2,
+  FileBadge,
+  Sparkles,
+  Camera,
+} from 'lucide-react';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Badge,
+  Button,
+} from '@/components/ui';
 import type { SolarSite, RoofCapture } from '@/types/solar';
 
 // Demo fixture used until live site creation (POST /api/solar/sites) is wired.
@@ -41,7 +59,13 @@ const DEMO_SOLAR_SITE: SolarSite = {
       id: 'roof-north-plane-1',
       name: 'North Facing Main Pitch',
       coordinates: [
-        [[18.4181, -33.9233], [18.4184, -33.9233], [18.4184, -33.9235], [18.4181, -33.9235], [18.4181, -33.9233]],
+        [
+          [18.4181, -33.9233],
+          [18.4184, -33.9233],
+          [18.4184, -33.9235],
+          [18.4181, -33.9235],
+          [18.4181, -33.9233],
+        ],
       ],
       estimatedAreaM2: 485.2,
       pitchDegrees: 22,
@@ -54,7 +78,13 @@ const DEMO_SOLAR_SITE: SolarSite = {
       id: 'roof-west-plane-2',
       name: 'West Annex Flat Deck',
       coordinates: [
-        [[18.4179, -33.9234], [18.4181, -33.9234], [18.4181, -33.9236], [18.4179, -33.9236], [18.4179, -33.9234]],
+        [
+          [18.4179, -33.9234],
+          [18.4181, -33.9234],
+          [18.4181, -33.9236],
+          [18.4179, -33.9236],
+          [18.4179, -33.9234],
+        ],
       ],
       estimatedAreaM2: 257.3,
       pitchDegrees: 5,
@@ -84,13 +114,15 @@ export const MobileCaptureDialog: React.FC<MobileCaptureDialogProps> = ({ open, 
         </div>
         <div className="space-y-3">
           <p className="text-sm text-surface-600">
-            Take a photo of the rooftop, place 4–8 vertices on the roof outline,
-            and confirm. GPS coordinates are captured automatically. Result writes
+            Take a photo of the rooftop, place 4–8 vertices on the roof outline, and confirm. GPS
+            coordinates are captured automatically. Result writes
             <span className="font-semibold text-surface-900">USER_AUTHORED</span> provenance.
           </p>
           <div className="flex items-center gap-2">
             <Camera className="h-5 w-5 text-amber-500" />
-            <span className="text-sm font-medium text-surface-800">Tap camera to capture roof photo</span>
+            <span className="text-sm font-medium text-surface-800">
+              Tap camera to capture roof photo
+            </span>
           </div>
           <div className="h-32 bg-surface-200 rounded-lg border border-surface-300 flex items-center justify-center text-surface-500 text-xs">
             Photo preview (vertex overlay not yet available)
@@ -99,9 +131,7 @@ export const MobileCaptureDialog: React.FC<MobileCaptureDialogProps> = ({ open, 
             <Button variant="outline" size="sm" onClick={onClose}>
               Cancel
             </Button>
-            <Button size="sm">
-              Save Polygon →
-            </Button>
+            <Button size="sm">Save Polygon →</Button>
           </div>
         </div>
       </div>
@@ -114,9 +144,8 @@ export const SitesTab: React.FC = () => {
   const [activeRoofId, setActiveRoofId] = useState<string>(selectedSite.roofCaptures[0]?.id || '');
   const [mobileCaptureOpen, setMobileCaptureOpen] = useState(false);
 
-  const activeRoof: RoofCapture | undefined = selectedSite.roofCaptures.find(
-    (r) => r.id === activeRoofId
-  ) || selectedSite.roofCaptures[0];
+  const activeRoof: RoofCapture | undefined =
+    selectedSite.roofCaptures.find((r) => r.id === activeRoofId) || selectedSite.roofCaptures[0];
 
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
 
@@ -132,12 +161,16 @@ export const SitesTab: React.FC = () => {
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
               Solar Sites & Rooftop Digitizer
             </h1>
-            <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-700 border-amber-300">
+            <Badge
+              variant="outline"
+              className="text-xs bg-amber-500/10 text-amber-700 border-amber-300"
+            >
               PBI-046 · Authenticated
             </Badge>
           </div>
           <p className="text-sm text-surface-600">
-            Authenticated site creation, rooftop polygon capture, and metric area projection in UTM Zone 34S.
+            Authenticated site creation, rooftop polygon capture, and metric area projection in UTM
+            Zone 34S.
           </p>
         </div>
 
@@ -200,7 +233,12 @@ export const SitesTab: React.FC = () => {
             <h2 className="text-sm font-semibold text-surface-800 uppercase tracking-wider">
               Roof Planes ({selectedSite.roofCaptures.length})
             </h2>
-            <Button size="sm" variant="outline" className="h-7 text-xs gap-1 border-surface-300" onClick={() => setMobileCaptureOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs gap-1 border-surface-300"
+              onClick={() => setMobileCaptureOpen(true)}
+            >
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               Add Plane
             </Button>
@@ -222,7 +260,10 @@ export const SitesTab: React.FC = () => {
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-surface-900">{capture.name}</span>
-                    <Badge variant="outline" className="text-[10px] bg-surface-200 text-surface-700">
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] bg-surface-200 text-surface-700"
+                    >
                       {capture.crs}
                     </Badge>
                   </div>
@@ -237,7 +278,10 @@ export const SitesTab: React.FC = () => {
         </aside>
 
         {/* Capture Details */}
-        <section className="lg:col-span-2 space-y-4 min-h-0 flex flex-col" aria-labelledby="capture-details-heading">
+        <section
+          className="lg:col-span-2 space-y-4 min-h-0 flex flex-col"
+          aria-labelledby="capture-details-heading"
+        >
           {activeRoof ? (
             <Card className="bg-surface-100 border-surface-200 shadow-sm flex-1 min-h-0">
               <CardHeader>
@@ -284,7 +328,8 @@ export const SitesTab: React.FC = () => {
                       Azimuth
                     </div>
                     <div className="text-base font-bold text-surface-900 mt-1">
-                      {activeRoof.azimuthDegrees}° ({activeRoof.azimuthDegrees === 0 ? 'North' : 'Angled'})
+                      {activeRoof.azimuthDegrees}° (
+                      {activeRoof.azimuthDegrees === 0 ? 'North' : 'Angled'})
                     </div>
                   </div>
 
@@ -309,7 +354,9 @@ export const SitesTab: React.FC = () => {
                     {activeRoof.coordinates[0]?.map((pt, idx) => (
                       <div key={idx} className="flex justify-between text-surface-300">
                         <span>Point {idx + 1}:</span>
-                        <span>[{pt[0].toFixed(6)}, {pt[1].toFixed(6)}]</span>
+                        <span>
+                          [{pt[0].toFixed(6)}, {pt[1].toFixed(6)}]
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -324,7 +371,9 @@ export const SitesTab: React.FC = () => {
         </section>
       </div>
 
-      {mobileCaptureOpen && <MobileCaptureDialog open={mobileCaptureOpen} onClose={() => setMobileCaptureOpen(false)} />}
+      {mobileCaptureOpen && (
+        <MobileCaptureDialog open={mobileCaptureOpen} onClose={() => setMobileCaptureOpen(false)} />
+      )}
     </div>
   );
 };

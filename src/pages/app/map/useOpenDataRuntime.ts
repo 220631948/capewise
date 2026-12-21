@@ -59,10 +59,15 @@ export function useOpenDataRuntime() {
   const [customSources, setCustomSources] = useState<any[]>([]);
 
   return {
-    isOpenDataModalOpen, setIsOpenDataModalOpen,
-    basemapMounted, setBasemapMounted,
-    oamHealth, setOamHealth,
-    oamErrorMsg, setOamErrorMsg,
-    customSources, setCustomSources,
+    isOpenDataModalOpen,
+    setIsOpenDataModalOpen,
+    basemapMounted,
+    setBasemapMounted,
+    oamHealth,
+    setOamHealth,
+    oamErrorMsg,
+    setOamErrorMsg,
+    customSources,
+    setCustomSources,
   };
 }

@@ -66,7 +66,7 @@ import {
   X,
   RefreshCw,
   Sliders,
-  ChevronRight
+  ChevronRight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -76,7 +76,7 @@ import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
   MpraObjectionPacketResponse,
-  ComparableAppealEvidence
+  ComparableAppealEvidence,
 } from '@/types/valuationAppeal';
 
 interface ValuationAppealStudioDrawerProps {
@@ -102,7 +102,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   onClose,
   selectedParcel,
   coordinates,
-  tenantId = 'capewise-demo-tenant'
+  tenantId = 'capewise-demo-tenant',
 }) => {
   const { toast } = useToast();
 
@@ -118,7 +118,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   // Objector Contact State
   const [objectorName, setObjectorName] = useState('Registered Property Owner');
   const [objectorId, setObjectorId] = useState('8501015024088');
-  const [objectorRole, setObjectorRole] = useState<'OWNER' | 'AUTHORIZED_REPRESENTATIVE' | 'TENANT'>('OWNER');
+  const [objectorRole, setObjectorRole] = useState<
+    'OWNER' | 'AUTHORIZED_REPRESENTATIVE' | 'TENANT'
+  >('OWNER');
   const [objectorPhone, setObjectorPhone] = useState('+27 (0)21 400 1111');
   const [objectorEmail, setObjectorEmail] = useState('rates-appeal@capewise.co.za');
   const [objectorAddress, setObjectorAddress] = useState('');
@@ -135,7 +137,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       areaSqm: selectedParcel.extentM2,
       valuation: selectedParcel.valuationZar || selectedParcel.lastValuation,
       historicValuations: selectedParcel.historicValuations,
-      coordinates: coordinates || undefined
+      coordinates: coordinates || undefined,
     };
     return ValuationAppealService.analyzeParcelValuationAnomaly(
       parcelRecord,
@@ -151,9 +153,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         setProposedValueInput(analysis.fairMarketEstimateZar);
       }
       setComparables(analysis.comparableEvidence);
-      setSelectedGrounds(
-        analysis.statutoryGrounds.filter(g => g.selected).map(g => g.code)
-      );
+      setSelectedGrounds(analysis.statutoryGrounds.filter((g) => g.selected).map((g) => g.code));
       setMotivationText(
         `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${analysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${analysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}.`
       );
@@ -170,40 +170,43 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   }, [selectedParcel]);
 
   const toggleGround = (code: string) => {
-    setSelectedGrounds(prev =>
-      prev.includes(code) ? prev.filter(c => c !== code) : [...prev, code]
+    setSelectedGrounds((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
     );
   };
 
   const toggleComparable = (id: string) => {
-    setComparables(prev =>
-      prev.map(c => c.id === id ? { ...c, selected: !c.selected } : c)
-    );
+    setComparables((prev) => prev.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c)));
   };
 
   const handleGeneratePacket = async () => {
     if (!analysis || !selectedParcel) return;
     setIsGenerating(true);
     try {
-      const activeCoords: [number, number] = coordinates && coordinates[0] !== 0 && coordinates[1] !== 0
-        ? coordinates
-        : [18.4241, -33.9249];
+      const activeCoords: [number, number] =
+        coordinates && coordinates[0] !== 0 && coordinates[1] !== 0
+          ? coordinates
+          : [18.4241, -33.9249];
 
-      const activeComps = comparables.filter(c => c.selected);
+      const activeComps = comparables.filter((c) => c.selected);
 
       const payload = {
         formType,
         erfNumber: analysis.erfNumber,
         suburb: analysis.suburb,
         allotmentArea: selectedParcel.allotmentArea || analysis.suburb,
-        streetAddress: selectedParcel.address || `${analysis.erfNumber} Main Road, ${analysis.suburb}`,
+        streetAddress:
+          selectedParcel.address || `${analysis.erfNumber} Main Road, ${analysis.suburb}`,
         objector: {
           fullName: objectorName,
           idOrRegistrationNumber: objectorId,
           role: objectorRole,
           contactPhone: objectorPhone,
           emailAddress: objectorEmail,
-          postalAddress: objectorAddress || selectedParcel.address || `${analysis.erfNumber} Main Road, ${analysis.suburb}`
+          postalAddress:
+            objectorAddress ||
+            selectedParcel.address ||
+            `${analysis.erfNumber} Main Road, ${analysis.suburb}`,
         },
         rollValuationZar: analysis.currentRoll.marketValueZar,
         proposedValuationZar: proposedValueInput || analysis.fairMarketEstimateZar,
@@ -216,7 +219,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         motivationNarrative: motivationText,
         selectedComparables: activeComps,
         coordinates: activeCoords,
-        tenantId
+        tenantId,
       };
 
       const result = await ValuationAppealService.generateMpraObjectionPacket(payload);
@@ -225,13 +228,13 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       toast({
         title: 'MPRA Objection Packet Assembled',
         description: `Ref: ${result.objectionNumber} · Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`,
-        variant: 'default'
+        variant: 'default',
       });
     } catch (err: any) {
       toast({
         title: 'Objection Packet Generation Failed',
         description: err.message || 'Could not synthesize MPRA PDF packet',
-        variant: 'destructive'
+        variant: 'destructive',
       });
     } finally {
       setIsGenerating(false);
@@ -247,7 +250,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
     toast({
       title: 'PDF Downloaded',
       description: generatedPacket.filename,
-      variant: 'default'
+      variant: 'default',
     });
   };
 
@@ -335,7 +338,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
               <Scale className="w-10 h-10 text-surface-400 mb-2 opacity-50" />
               <p className="text-sm font-medium">No Parcel Selected</p>
               <p className="text-xs text-surface-400 mt-1 max-w-xs">
-                Click any cadastral parcel on the map or select from property search to evaluate valuation discrepancies.
+                Click any cadastral parcel on the map or select from property search to evaluate
+                valuation discrepancies.
               </p>
             </div>
           ) : (
@@ -377,16 +381,20 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/40">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-                        <AlertTriangle className={`w-4 h-4 ${analysis.anomalySeverity === 'CRITICAL' ? 'text-red-500' : 'text-amber-500'}`} />
+                        <AlertTriangle
+                          className={`w-4 h-4 ${analysis.anomalySeverity === 'CRITICAL' ? 'text-red-500' : 'text-amber-500'}`}
+                        />
                         Overvaluation Severity Index
                       </span>
-                      <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                        analysis.anomalySeverity === 'CRITICAL'
-                          ? 'bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300'
-                          : analysis.anomalySeverity === 'HIGH'
-                          ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
-                          : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
-                      }`}>
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                          analysis.anomalySeverity === 'CRITICAL'
+                            ? 'bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300'
+                            : analysis.anomalySeverity === 'HIGH'
+                              ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
+                              : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
                         {analysis.anomalySeverity} ({analysis.anomalyScore}/100)
                       </span>
                     </div>
@@ -394,7 +402,11 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     <div className="w-full h-2.5 rounded-full bg-surface-200 dark:bg-surface-700 overflow-hidden mb-2">
                       <div
                         className={`h-full transition-all duration-500 rounded-full ${
-                          analysis.anomalyScore > 75 ? 'bg-red-500' : analysis.anomalyScore > 50 ? 'bg-amber-500' : 'bg-emerald-500'
+                          analysis.anomalyScore > 75
+                            ? 'bg-red-500'
+                            : analysis.anomalyScore > 50
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
                         }`}
                         style={{ width: `${analysis.anomalyScore}%` }}
                       />
@@ -426,13 +438,17 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                     <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-emerald-200/60 dark:border-emerald-900/60 text-xs">
                       <div>
-                        <span className="text-surface-500 text-[10px] block">Monthly Rates Relief</span>
+                        <span className="text-surface-500 text-[10px] block">
+                          Monthly Rates Relief
+                        </span>
                         <span className="font-semibold text-surface-800 dark:text-surface-100">
                           R {analysis.potentialMonthlySavingsZar.toLocaleString()} / mo
                         </span>
                       </div>
                       <div>
-                        <span className="text-surface-500 text-[10px] block">Annual Rates Relief</span>
+                        <span className="text-surface-500 text-[10px] block">
+                          Annual Rates Relief
+                        </span>
                         <span className="font-semibold text-surface-800 dark:text-surface-100">
                           R {analysis.potentialAnnualSavingsZar.toLocaleString()} / yr
                         </span>
@@ -444,7 +460,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30 text-xs space-y-1.5">
                     <div className="flex justify-between">
                       <span className="text-surface-500">Zoning Code</span>
-                      <span className="font-mono font-medium">{analysis.currentRoll.zoningCode}</span>
+                      <span className="font-mono font-medium">
+                        {analysis.currentRoll.zoningCode}
+                      </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-surface-500">Extent</span>
@@ -452,7 +470,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
                     <div className="flex justify-between">
                       <span className="text-surface-500">CoCT Rate Factor</span>
-                      <span className="font-mono">{analysis.currentRoll.rateFactor} ({analysis.currentRoll.ratingCategory})</span>
+                      <span className="font-mono">
+                        {analysis.currentRoll.rateFactor} ({analysis.currentRoll.ratingCategory})
+                      </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-surface-500">Statutory Rebate</span>
@@ -499,7 +519,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     />
 
                     <div className="flex justify-between text-[10px] text-surface-400 mt-1">
-                      <span>Baseline: R {analysis.previousRoll.marketValueZar.toLocaleString()}</span>
+                      <span>
+                        Baseline: R {analysis.previousRoll.marketValueZar.toLocaleString()}
+                      </span>
                       <span>Roll: R {analysis.currentRoll.marketValueZar.toLocaleString()}</span>
                     </div>
                   </div>
@@ -655,7 +677,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </span>
 
                     <div>
-                      <label className="text-[10px] text-surface-500 block mb-0.5">Full Legal Name</label>
+                      <label className="text-[10px] text-surface-500 block mb-0.5">
+                        Full Legal Name
+                      </label>
                       <input
                         type="text"
                         value={objectorName}
@@ -666,7 +690,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">ID / Registration #</label>
+                        <label className="text-[10px] text-surface-500 block mb-0.5">
+                          ID / Registration #
+                        </label>
                         <input
                           type="text"
                           value={objectorId}
@@ -675,7 +701,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Legal Capacity</label>
+                        <label className="text-[10px] text-surface-500 block mb-0.5">
+                          Legal Capacity
+                        </label>
                         <select
                           value={objectorRole}
                           onChange={(e) => setObjectorRole(e.target.value as any)}
@@ -690,7 +718,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Contact Phone</label>
+                        <label className="text-[10px] text-surface-500 block mb-0.5">
+                          Contact Phone
+                        </label>
                         <input
                           type="text"
                           value={objectorPhone}
@@ -699,7 +729,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Email Address</label>
+                        <label className="text-[10px] text-surface-500 block mb-0.5">
+                          Email Address
+                        </label>
                         <input
                           type="email"
                           value={objectorEmail}
@@ -710,7 +742,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
 
                     <div>
-                      <label className="text-[10px] text-surface-500 block mb-0.5">Postal Address</label>
+                      <label className="text-[10px] text-surface-500 block mb-0.5">
+                        Postal Address
+                      </label>
                       <input
                         type="text"
                         value={objectorAddress}
@@ -724,19 +758,28 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30 text-xs space-y-1.5">
                     <div className="flex justify-between font-semibold">
                       <span>Certified Roll Valuation:</span>
-                      <span className="text-red-500">R {analysis.currentRoll.marketValueZar.toLocaleString()}</span>
+                      <span className="text-red-500">
+                        R {analysis.currentRoll.marketValueZar.toLocaleString()}
+                      </span>
                     </div>
                     <div className="flex justify-between font-semibold">
                       <span>Proposed Fair Value:</span>
-                      <span className="text-emerald-500">R {(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}</span>
+                      <span className="text-emerald-500">
+                        R {(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}
+                      </span>
                     </div>
                     <div className="flex justify-between font-semibold">
                       <span>Projected 5-Yr Tax Relief:</span>
-                      <span className="text-emerald-500">R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()}</span>
+                      <span className="text-emerald-500">
+                        R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()}
+                      </span>
                     </div>
                     <div className="flex justify-between text-surface-500 text-[11px]">
                       <span>Evidence Attached:</span>
-                      <span>{comparables.filter(c => c.selected).length} Comparable Sales · {selectedGrounds.length} Grounds</span>
+                      <span>
+                        {comparables.filter((c) => c.selected).length} Comparable Sales ·{' '}
+                        {selectedGrounds.length} Grounds
+                      </span>
                     </div>
                   </div>
 
@@ -777,7 +820,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       </div>
 
                       <p className="text-[11px] text-emerald-700/90 dark:text-emerald-400">
-                        2-page certified MPRA Section 49 Objection notice generated with comparative sales schedule, statutory ground citations, and signature schedule.
+                        2-page certified MPRA Section 49 Objection notice generated with comparative
+                        sales schedule, statutory ground citations, and signature schedule.
                       </p>
 
                       <Button

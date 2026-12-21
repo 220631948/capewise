@@ -50,7 +50,9 @@ import { registerPlacesRoutes } from './placesRoutes.ts';
 
 const stubDeps = {
   getDb: () => null,
-  adminApp: { auth: () => ({ verifyIdToken: async () => ({ tenantId: undefined, uid: undefined }) }) },
+  adminApp: {
+    auth: () => ({ verifyIdToken: async () => ({ tenantId: undefined, uid: undefined }) }),
+  },
 };
 
 let limiterCalls = 0;
@@ -81,7 +83,12 @@ async function startServer(): Promise<string> {
   return baseUrl;
 }
 
-async function req(method: string, url: string, headers: Record<string, string> = {}, body?: unknown) {
+async function req(
+  method: string,
+  url: string,
+  headers: Record<string, string> = {},
+  body?: unknown
+) {
   const res = await fetch(`${baseUrl}${url}`, {
     method,
     headers: { 'content-type': 'application/json', ...headers },
@@ -90,7 +97,11 @@ async function req(method: string, url: string, headers: Record<string, string> 
   const text = await res.text();
   let json: unknown = null;
   if (text) {
-    try { json = JSON.parse(text); } catch { /* non-json body */ }
+    try {
+      json = JSON.parse(text);
+    } catch {
+      /* non-json body */
+    }
   }
   return { status: res.status, headers: res.headers, body: text, json };
 }
@@ -111,14 +122,20 @@ test('t1. GET /api/places/nearby missing lat/lng -> 400', async () => {
   process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key';
   const res = await req('GET', '/api/places/nearby');
   assert.equal(res.status, 400);
-  assert.equal((res.json as any)?.error, 'Valid coordinate lat and lng query parameters are required');
+  assert.equal(
+    (res.json as any)?.error,
+    'Valid coordinate lat and lng query parameters are required'
+  );
 });
 
 test('t2. GET /api/places/nearby Null Island [0,0] -> 400', async () => {
   process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key';
   const res = await req('GET', '/api/places/nearby?lat=0&lng=0');
   assert.equal(res.status, 400);
-  assert.equal((res.json as any)?.error, 'EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected');
+  assert.equal(
+    (res.json as any)?.error,
+    'EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected'
+  );
 });
 
 test('t3. GET /api/places/nearby out-of-range lat -> 400', async () => {
@@ -135,7 +152,12 @@ test('t4. POST /api/places/nearbySearch invalid center -> 400 spatial_boundary_f
 });
 
 test('t5. POST /api/places/nearbySearch radius not in allowlist -> 400 invalid_radius', async () => {
-  const res = await req('POST', '/api/places/nearbySearch', {}, { center: [18.4241, -33.9249], radiusMeters: 999 });
+  const res = await req(
+    'POST',
+    '/api/places/nearbySearch',
+    {},
+    { center: [18.4241, -33.9249], radiusMeters: 999 }
+  );
   assert.equal(res.status, 400);
   assert.equal((res.json as any)?.code, 'invalid_radius');
 });
@@ -164,7 +186,12 @@ test('t8. GET /api/places/details/osm-<id> returns OSM JSON without a key or net
 
 test('t9. POST /api/places/nearbySearch fixture mode returns provider-tier places without a key', async () => {
   process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
-  const res = await req('POST', '/api/places/nearbySearch', { 'x-places-fixture': 'true' }, { center: [18.4241, -33.9249], radiusMeters: 1500 });
+  const res = await req(
+    'POST',
+    '/api/places/nearbySearch',
+    { 'x-places-fixture': 'true' },
+    { center: [18.4241, -33.9249], radiusMeters: 1500 }
+  );
   assert.equal(res.status, 200);
   const body = res.json as any;
   assert.equal(body.provider, 'fixture');

@@ -112,7 +112,10 @@ describe('PBI-045 AC-045-05: both solar call sites share one resolver', () => {
 
 describe('PBI-045 AC-045-06: both solar call sites request the same quality', () => {
   it('no LOW-quality solar request survives', () => {
-    assert.ok(!SERVER.includes('requiredQuality=LOW'), 'server.ts still requests requiredQuality=LOW');
+    assert.ok(
+      !SERVER.includes('requiredQuality=LOW'),
+      'server.ts still requests requiredQuality=LOW'
+    );
   });
 
   it('both call sites build the URL through the shared builder', () => {
@@ -186,7 +189,11 @@ describe('PBI-045 AC-045-10: envSolar does not claim tier-1 evidence', () => {
   it('returns no evidence item at tier >= 1', async () => {
     const r: any = await envSolarTool.handler({ center: [18.4241, -33.9249] } as any, {} as any);
     const tiered = (r.evidence ?? []).filter((e: any) => typeof e.tier === 'number' && e.tier >= 1);
-    assert.deepEqual(tiered, [], 'envSolar still emits tier-1 evidence for a lookup it never performs');
+    assert.deepEqual(
+      tiered,
+      [],
+      'envSolar still emits tier-1 evidence for a lookup it never performs'
+    );
   });
 
   it('reports not-executed and names the proxy endpoint', async () => {
@@ -237,7 +244,10 @@ describe('PBI-045 AC-045-13: all three states share one source label', () => {
   it('every badge names the Solar API', () => {
     for (const state of ['available', 'unavailable', 'no-coverage'] as const) {
       const label = solarBadgeLabel(state);
-      assert.ok(label.includes('Solar API'), `${state} badge does not name the Solar API: ${label}`);
+      assert.ok(
+        label.includes('Solar API'),
+        `${state} badge does not name the Solar API: ${label}`
+      );
     }
   });
 
@@ -253,7 +263,7 @@ describe('PBI-045 AC-045-13: all three states share one source label', () => {
 describe('PBI-045 AC-045-14: /api/maps/session names the resolved key', () => {
   it('no longer reports only the unused variable name', () => {
     assert.ok(
-      !SERVER.includes("Google Maps API key not configured on server (GOOGLE_MAPS_API_KEY)."),
+      !SERVER.includes('Google Maps API key not configured on server (GOOGLE_MAPS_API_KEY).'),
       'session route still names only GOOGLE_MAPS_API_KEY'
     );
   });

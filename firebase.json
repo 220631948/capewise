@@ -9,9 +9,7 @@
   "functions": {
     "source": "functions",
     "runtime": "nodejs24",
-    "predeploy": [
-      "npm --prefix functions install"
-    ]
+    "predeploy": ["npm --prefix functions install"]
   },
   "hosting": {
     "public": "dist",

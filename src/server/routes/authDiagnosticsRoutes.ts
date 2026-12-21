@@ -69,7 +69,7 @@ export interface AuthDiagnosticsRouteDependencies {
 
 /** GET /api/admin/auth-diagnostics — super_admin only; guard stays at registration. */
 export function createAuthDiagnosticsHandler(
-  deps: AuthDiagnosticsRouteDependencies,
+  deps: AuthDiagnosticsRouteDependencies
 ): RequestHandler {
   return async (req, res) => {
     const adminApp = deps.getAdminApp();
@@ -85,14 +85,21 @@ export function createAuthDiagnosticsHandler(
         'DIAGNOSTIC_EXPECTED_USERS'
       );
 
-      const diagnostics = await Promise.all(expectedUsers.map(async (u) => {
-        try {
-          const authUser = await adminApp.auth().getUser(u.uid);
-          return { email: u.email, uid: u.uid, authExists: true, match: authUser.email === u.email };
-        } catch (e) {
-          return { email: u.email, uid: u.uid, authExists: false, error: e };
-        }
-      }));
+      const diagnostics = await Promise.all(
+        expectedUsers.map(async (u) => {
+          try {
+            const authUser = await adminApp.auth().getUser(u.uid);
+            return {
+              email: u.email,
+              uid: u.uid,
+              authExists: true,
+              match: authUser.email === u.email,
+            };
+          } catch (e) {
+            return { email: u.email, uid: u.uid, authExists: false, error: e };
+          }
+        })
+      );
 
       res.json({ diagnostics });
     } catch (err: any) {
@@ -102,20 +109,18 @@ export function createAuthDiagnosticsHandler(
 }
 
 /** GET /api/auth/status — public boolean probe, no token required. */
-export function createAuthStatusHandler(
-  deps: AuthDiagnosticsRouteDependencies,
-): RequestHandler {
+export function createAuthStatusHandler(deps: AuthDiagnosticsRouteDependencies): RequestHandler {
   return async (req, res) => {
-      const db = deps.getDb();
-      if (!db) return res.status(500).json({ error: 'Firestore down' });
-      // Cache-Control: public, max-age=60 — unauthenticated health probe; 1 read per 60s per client
-      res.setHeader('Cache-Control', 'public, max-age=60');
-      try {
-        const usersSnap = await db.collection('users').limit(1).get();
-        // VQ-004: never expose a boolean user-existence oracle; return generic status only.
-        return res.json({ status: 'ok' });
-      } catch (err: any) {
-        return sendSafeError(res, err);
-      }
+    const db = deps.getDb();
+    if (!db) return res.status(500).json({ error: 'Firestore down' });
+    // Cache-Control: public, max-age=60 — unauthenticated health probe; 1 read per 60s per client
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    try {
+      const usersSnap = await db.collection('users').limit(1).get();
+      // VQ-004: never expose a boolean user-existence oracle; return generic status only.
+      return res.json({ status: 'ok' });
+    } catch (err: any) {
+      return sendSafeError(res, err);
+    }
   };
 }
