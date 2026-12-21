@@ -81,7 +81,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
             type="button"
             onClick={onClose}
             aria-label="Close collaboration panel"
-            className="p-1 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
+            className="p-1 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-state-success focus-visible:ring-offset-2 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -89,9 +89,9 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
       </div>
 
       <div className="p-4 flex-1 overflow-y-auto space-y-6">
-        <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 text-center">
-          <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-3">
-            <Video className="w-6 h-6 text-blue-600" />
+        <div className="bg-primary-50 border border-primary-100 rounded-xl p-4 text-center">
+          <div className="w-12 h-12 bg-primary-100 rounded-full flex items-center justify-center mx-auto mb-3">
+            <Video className="w-6 h-6 text-primary-600" />
           </div>
           <h3 className="font-bold text-surface-900 mb-1">Google Meet Integration</h3>
           <p className="text-xs text-surface-500 mb-4 px-2">
@@ -102,7 +102,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
             <Button 
               onClick={generateMeetLink}
               disabled={isGenerating}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white font-semibold"
             >
               {isGenerating ? (
                 <>
@@ -124,10 +124,10 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
                   type="button"
                   onClick={copyLink}
                   aria-label={copied ? "Meeting link copied to clipboard" : "Copy meeting link to clipboard"}
-                  className="p-1.5 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
+                  className="p-1.5 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-state-success focus-visible:ring-offset-2 transition-colors"
                   title="Copy link"
                 >
-                  {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                  {copied ? <Check className="w-4 h-4 text-state-success" /> : <Copy className="w-4 h-4" />}
                 </button>
               </div>
               
@@ -136,7 +136,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
                   href={meetingUrl} 
                   target="_blank" 
                   rel="noopener noreferrer"
-                  className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm"
+                  className="flex-1 flex items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm"
                 >
                   <ExternalLink className="w-4 h-4" />
                   Join Now

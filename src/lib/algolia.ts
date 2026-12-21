@@ -52,10 +52,11 @@
  */
 import { liteClient as algoliasearch } from 'algoliasearch/lite';
 
-const appId = import.meta.env.VITE_ALGOLIA_APP_ID || '';
-const apiKey = import.meta.env.VITE_ALGOLIA_SEARCH_KEY || '';
+const env = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
+const appId = env?.VITE_ALGOLIA_APP_ID || '';
+const apiKey = env?.VITE_ALGOLIA_SEARCH_KEY || '';
 
-export const PROPERTIES_INDEX = import.meta.env.VITE_ALGOLIA_INDEX_NAME || 'properties_index';
+export const PROPERTIES_INDEX = env?.VITE_ALGOLIA_INDEX_NAME || 'properties_index';
 
 /** Build Algolia filters string with mandatory tenantId isolation when available. */
 export function buildAlgoliaFilters(tenantId?: string | null, extra?: string): string {

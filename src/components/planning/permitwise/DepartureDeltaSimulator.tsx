@@ -158,10 +158,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
   // Color mappings for risk score
   const getScoreBadgeColor = (score: number, fatal: boolean) => {
-    if (fatal) return 'bg-red-500/10 text-red-500 border-red-500/30';
-    if (score >= 75) return 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30';
-    if (score >= 45) return 'bg-amber-500/10 text-amber-500 border-amber-500/30';
-    return 'bg-red-500/10 text-red-500 border-red-500/30';
+    if (fatal) return 'bg-state-error/10 text-state-error border-state-error/30';
+    if (score >= 75) return 'bg-state-success/10 text-state-success border-state-success/30';
+    if (score >= 45) return 'bg-state-warning/10 text-state-warning border-state-warning/30';
+    return 'bg-state-error/10 text-state-error border-state-error/30';
   };
 
   return (
@@ -200,9 +200,9 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
       {/* 2. Fatal Blocker Alert Banner (if triggered) */}
       {evaluation.fatalBlockerDetected && (
-        <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-red-600 dark:text-red-400">
+        <div className="rounded-xl border border-state-error/40 bg-state-error/10 p-4 text-state-error">
           <div className="flex items-start gap-3">
-            <ShieldAlert className="w-6 h-6 flex-shrink-0 text-red-500 mt-0.5" />
+            <ShieldAlert className="w-6 h-6 flex-shrink-0 text-state-error mt-0.5" />
             <div className="space-y-2">
               <div>
                 <h5 className="text-sm font-bold tracking-tight">
@@ -221,9 +221,9 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                   .map((blocker) => (
                     <div
                       key={blocker.key}
-                      className="text-xs p-2.5 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 border border-red-500/20 text-surface-800 dark:text-surface-200"
+                      className="text-xs p-2.5 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 border border-state-error/20 text-surface-800 dark:text-surface-200"
                     >
-                      <div className="font-semibold text-red-600 dark:text-red-400">
+                      <div className="font-semibold text-state-error">
                         {blocker.name}
                       </div>
                       <div className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
@@ -260,10 +260,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             <span
               className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                 evaluation.riskCategory === 'LOW'
-                  ? 'bg-emerald-500/10 text-emerald-500'
+                  ? 'bg-state-success/10 text-state-success'
                   : evaluation.riskCategory === 'MODERATE'
-                  ? 'bg-amber-500/10 text-amber-500'
-                  : 'bg-red-500/10 text-red-500'
+                  ? 'bg-state-warning/10 text-state-warning'
+                  : 'bg-state-error/10 text-state-error'
               }`}
             >
               {evaluation.riskCategory.replace('_', ' ')}
@@ -336,8 +336,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedHeightM > zoningRules.maxHeightM
-                      ? 'bg-red-500/10 text-red-500'
-                      : 'bg-emerald-500/10 text-emerald-500'
+                      ? 'bg-state-error/10 text-state-error'
+                      : 'bg-state-success/10 text-state-success'
                   }`}
                 >
                   {proposedHeightM.toFixed(1)}m
@@ -369,8 +369,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedFloorFactor > zoningRules.maxFloorFactor
-                      ? 'bg-red-500/10 text-red-500'
-                      : 'bg-emerald-500/10 text-emerald-500'
+                      ? 'bg-state-error/10 text-state-error'
+                      : 'bg-state-success/10 text-state-success'
                   }`}
                 >
                   {proposedFloorFactor.toFixed(2)}
@@ -402,8 +402,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedCoveragePct > zoningRules.maxCoveragePct
-                      ? 'bg-red-500/10 text-red-500'
-                      : 'bg-emerald-500/10 text-emerald-500'
+                      ? 'bg-state-error/10 text-state-error'
+                      : 'bg-state-success/10 text-state-success'
                   }`}
                 >
                   {proposedCoveragePct}%
@@ -435,8 +435,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedStreetSetbackM < (zoningRules.streetSetbackM ?? 3.5)
-                      ? 'bg-red-500/10 text-red-500'
-                      : 'bg-emerald-500/10 text-emerald-500'
+                      ? 'bg-state-error/10 text-state-error'
+                      : 'bg-state-success/10 text-state-success'
                   }`}
                 >
                   {proposedStreetSetbackM.toFixed(1)}m
@@ -468,8 +468,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedCommonSetbackM < (zoningRules.commonSetbackM ?? 3.0)
-                      ? 'bg-red-500/10 text-red-500'
-                      : 'bg-emerald-500/10 text-emerald-500'
+                      ? 'bg-state-error/10 text-state-error'
+                      : 'bg-state-success/10 text-state-success'
                   }`}
                 >
                   {proposedCommonSetbackM.toFixed(1)}m
@@ -498,8 +498,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
                     proposedParkingBays < expectedUnits * (zoningRules.parkingRules?.standardRatio ?? 1.0)
-                      ? 'bg-red-500/10 text-red-500'
-                      : 'bg-emerald-500/10 text-emerald-500'
+                      ? 'bg-state-error/10 text-state-error'
+                      : 'bg-state-success/10 text-state-success'
                   }`}
                 >
                   {proposedParkingBays} bays
@@ -580,7 +580,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               key={item.dimension}
               className={`p-3.5 rounded-xl border transition-all ${
                 item.departureRequired
-                  ? 'border-red-500/30 bg-red-500/5 dark:bg-red-500/10'
+                  ? 'border-state-error/30 bg-state-error/5 dark:bg-state-error/10'
                   : 'border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800'
               }`}
             >
@@ -595,12 +595,12 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 </div>
 
                 {item.departureRequired ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-state-error/10 text-state-error border border-state-error/20">
                     <AlertTriangle className="w-3 h-3" />
                     +{item.deltaPct}% variance
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20">
                     <CheckCircle2 className="w-3 h-3" />
                     Compliant
                   </span>

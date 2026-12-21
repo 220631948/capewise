@@ -51,6 +51,7 @@ import {
   Tooltip as ChartTooltip,
   ResponsiveContainer,
 } from 'recharts';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 interface ValuationTrendMiniChartProps {
   trendData: Array<{ year: string; value: number }>;
@@ -65,41 +66,57 @@ export const ValuationTrendMiniChart: React.FC<ValuationTrendMiniChartProps> = (
   domainMax,
   formatCurrency,
 }) => {
+  const firstPoint = trendData[0];
+  const lastPoint = trendData[trendData.length - 1];
+  const chartSummary = firstPoint && lastPoint
+    ? `AVM valuation progression from ${firstPoint.year} (${formatCurrency(firstPoint.value)}) to ${lastPoint.year} (${formatCurrency(lastPoint.value)}).`
+    : undefined;
+
   return (
-    <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={50} initialDimension={{ width: 280, height: 80 }}>
-      <AreaChart data={trendData} margin={{ top: 2, right: 3, left: 3, bottom: 2 }}>
-        <XAxis
-          dataKey="year"
-          axisLine={false}
-          tickLine={false}
-          tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }}
-        />
-        <YAxis hide={true} domain={[domainMin, domainMax]} />
-        <ChartTooltip
-          content={({ active, payload }) => {
-            if (active && payload && payload.length) {
-              const p = payload[0].payload;
-              return (
-                <div className="bg-surface-900 border border-surface-700 p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-surface-50">
-                  <p className="font-bold text-surface-300 mb-0.5">{p.year}</p>
-                  <p className="text-state-success font-bold">{formatCurrency(p.value)}</p>
-                </div>
-              );
-            }
-            return null;
-          }}
-        />
-        <Area
-          type="monotone"
-          dataKey="value"
-          stroke="var(--color-state-success)"
-          strokeWidth={1.5}
-          fillOpacity={0.12}
-          fill="var(--color-state-success)"
-          isAnimationActive={false}
-        />
-      </AreaChart>
-    </ResponsiveContainer>
+    <AccessibleChartContainer
+      label="10-year AVM valuation trend chart"
+      summary={chartSummary}
+      tableData={{
+        caption: 'AVM valuation progression by year',
+        headers: ['Year', 'Valuation'],
+        rows: trendData.map((point) => [point.year, formatCurrency(point.value)]),
+      }}
+    >
+      <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={50} initialDimension={{ width: 280, height: 80 }}>
+        <AreaChart data={trendData} margin={{ top: 2, right: 3, left: 3, bottom: 2 }}>
+          <XAxis
+            dataKey="year"
+            axisLine={false}
+            tickLine={false}
+            tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }}
+          />
+          <YAxis hide={true} domain={[domainMin, domainMax]} />
+          <ChartTooltip
+            content={({ active, payload }) => {
+              if (active && payload && payload.length) {
+                const p = payload[0].payload;
+                return (
+                  <div className="bg-surface-900 border border-surface-700 p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-surface-50">
+                    <p className="font-bold text-surface-300 mb-0.5">{p.year}</p>
+                    <p className="text-state-success font-bold">{formatCurrency(p.value)}</p>
+                  </div>
+                );
+              }
+              return null;
+            }}
+          />
+          <Area
+            type="monotone"
+            dataKey="value"
+            stroke="var(--color-state-success)"
+            strokeWidth={1.5}
+            fillOpacity={0.12}
+            fill="var(--color-state-success)"
+            isAnimationActive={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </AccessibleChartContainer>
   );
 };
 

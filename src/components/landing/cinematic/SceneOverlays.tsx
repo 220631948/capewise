@@ -158,7 +158,13 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   }, []);
 
   return (
-    <div className={`relative z-10 flex min-h-screen w-full flex-col justify-center px-6 sm:px-10 md:px-14 lg:px-20 ${activePoint ? 'pt-6 pb-28 sm:py-8' : 'pt-12 pb-28 sm:py-16'}`}>
+    <div
+      className={`relative z-10 flex min-h-[calc(100svh-var(--hud-top-inset))] w-full flex-col justify-start sm:justify-center px-5 sm:px-10 md:px-14 lg:px-20 ${
+        activePoint
+          ? 'pt-2 pb-[calc(var(--hud-bottom-inset)+5.5rem)] sm:py-8'
+          : 'pt-2 pb-[calc(var(--hud-bottom-inset)+5.5rem)] sm:py-16'
+      }`}
+    >
       <AnimatePresence mode="wait">
         {/* ── ACT I: DISCOVER CAPE TOWN (0.00 – 0.20) ────────────────── */}
         {isAct1 && (
@@ -171,12 +177,12 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             className="max-w-2xl xl:max-w-[46rem]"
           >
             {/* Provenance badges */}
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/35 bg-primary-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-primary-200 backdrop-blur-sm">
+            <div className="mb-2 sm:mb-3 pr-14 sm:pr-0 flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/35 bg-primary-500/10 px-2.5 py-1 sm:px-3 sm:py-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-primary-200 backdrop-blur-sm">
                 <ShieldCheck className="h-3.5 w-3.5 text-state-success" aria-hidden="true" />
                 Cape Town open spatial data
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/30 bg-accent-cyan-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-accent-cyan-200 backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/30 bg-accent-cyan-500/10 px-2.5 py-1 sm:px-3 sm:py-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-accent-cyan-200 backdrop-blur-sm">
                 Advisory analysis · not a statutory determination
               </span>
             </div>
@@ -186,7 +192,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
 
             {/* Waypoint flight chips */}
             <div
-              className="mt-8 flex flex-wrap gap-2"
+              className="mt-3 sm:mt-8 flex flex-wrap gap-1.5 sm:gap-2"
               role="group"
               aria-label="Urban intelligence inspect points"
             >
@@ -207,7 +213,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                       });
                     }}
                     aria-pressed={isSelected}
-                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider backdrop-blur-md transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                    className={`inline-flex min-h-[44px] items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 py-1 sm:px-3.5 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide sm:tracking-wider backdrop-blur-md transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       isSelected
                         ? 'border-primary-500/60 bg-primary-500/20 text-primary-100'
                         : 'border-surface-50/15 bg-surface-950/60 text-surface-200 hover:border-primary-500/50 hover:bg-primary-500/20 hover:text-white'
@@ -349,16 +355,16 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             </p>
 
             <div className="mt-4 flex flex-wrap gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent-amber-500/30 bg-accent-amber-500/15 px-2.5 py-1 text-xs font-semibold text-accent-amber-200">
                 MU Mixed Use
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent-emerald-500/30 bg-accent-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-accent-emerald-200">
                 GB1 General Business
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-lime-500/30 bg-lime-500/15 px-2.5 py-1 text-xs font-semibold text-lime-200">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent-cyan-500/30 bg-accent-cyan-500/15 px-2.5 py-1 text-xs font-semibold text-accent-cyan-200">
                 GR1 General Residential
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/15 px-2.5 py-1 text-xs font-semibold text-blue-200">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary-500/30 bg-primary-500/15 px-2.5 py-1 text-xs font-semibold text-primary-200">
                 SR2 Single Residential
               </span>
             </div>
@@ -366,7 +372,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             <div className="mt-5">
               <a
                 href="/app/map?dataset=cct-zoning-dms"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-accent-emerald-600 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-accent-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Inspect Zoning on Live Map
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

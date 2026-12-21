@@ -51,6 +51,7 @@
 
 import React, { useState } from 'react';
 import { Globe, Info, ChevronUp, ChevronDown } from 'lucide-react';
+import { IconButton } from '@/components/ui/IconButton';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 
@@ -116,7 +117,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
                 <span className="text-surface-700 dark:text-surface-300">Parametric Turf Buffer (64-step)</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3.5 h-3.5 rounded border border-amber-500 bg-amber-500/20" />
+                <div className="w-3.5 h-3.5 rounded border border-state-warning bg-state-warning/20" />
                 <span className="text-surface-700 dark:text-surface-300">Hover Parcel Inspection</span>
               </div>
             </div>
@@ -159,14 +160,16 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
         {onOpenAttribution && (
           <>
             <span className="text-surface-300 dark:text-surface-700">|</span>
-            <button
+            <IconButton
               type="button"
-              onClick={onOpenAttribution}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-surface-500 hover:text-primary-600 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg"
+              size="sm"
+              variant="ghost"
+              icon={Info}
+              label="Data Attribution & Sources"
               title="Data Attribution & Sources"
-            >
-              <Info className="w-3.5 h-3.5" />
-            </button>
+              onClick={onOpenAttribution}
+              className="text-surface-500 hover:text-primary-600"
+            />
           </>
         )}
       </div>

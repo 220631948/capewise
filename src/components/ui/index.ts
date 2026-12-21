@@ -73,8 +73,20 @@ export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tool
 export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuGroup, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuRadioGroup } from './DropdownMenu';
 export { Spinner } from './Spinner';
 export { IconButton } from './IconButton';
+export { AccessibleChartContainer } from './AccessibleChartContainer';
+export type { AccessibleChartContainerProps, AccessibleChartTableData } from './AccessibleChartContainer';
 export { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator, BreadcrumbEllipsis } from './Breadcrumb';
 export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption } from './Table';
 export { Toast, ToastProvider, ToastViewport, ToastTitle, ToastDescription, ToastClose, ToastAction, toastIconMap } from './Toast';
 export { Toaster } from './Toaster';
 export { useToast, toast } from './useToast';
+export {
+  ViewportHudShell,
+  ViewportHudSlot,
+  ViewportHudBottomSheet,
+  type HudCornerZone,
+  type HudSlotZone,
+  type ViewportHudShellProps,
+  type ViewportHudSlotProps,
+  type ViewportHudBottomSheetProps,
+} from './ViewportHudShell';

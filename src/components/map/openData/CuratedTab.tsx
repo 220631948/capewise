@@ -143,7 +143,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
               className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-surface-700"
               title="Open in Cadastre Spreadsheet Workbench"
             >
-              <TableIcon className="w-3.5 h-3.5 text-emerald-400" />
+              <TableIcon className="w-3.5 h-3.5 text-state-success" />
               <span>Table</span>
             </button>
           </div>
