@@ -256,6 +256,9 @@
  *     activation (drawToolsActivated latch) or while user_drawings is visible;
  *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
  *     tools/lasso/box/radius activate identically on the deferred chunk.
+ *   - 2026-12-21 perf: replaced unfiltered map.queryRenderedFeatures() calls across all five
+ *     buffer/radius analysis handlers with queryScopedRenderedFeatures scoped to projected
+ *     query bounds and active analysis layers.
  *   - 2026-09-14 a11y (LR touch-target audit): collapse button min-h/min-w
  *     44px + header py-1; collapsed rail buttons p-3 (44px targets);
  *     floating GIS controls gap-6 (24px target spacing); top-7 offset
@@ -454,10 +457,11 @@ const turf = {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
-import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
+import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
 import { getViewportBBox } from "@/utils/getViewportBBox";
-import { isFeatureInBBox } from "@/utils/spatialFilter";
+import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
+import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
@@ -2409,8 +2413,9 @@ export const MapPage = () => {
       
       setTimeout(() => {
         const map = mapRef.current?.getMap();
-        if (map) {
-          const features = map.queryRenderedFeatures();
+        if (map && bufGeojson) {
+          const queryBBox = computeAABB(bufGeojson) ?? computeRadiusBBox([lng, lat], targetRadius);
+          const features = queryScopedRenderedFeatures(map, { bbox: queryBBox });
           const results = queryFeaturesInPolygon(bufGeojson, features);
           setBufferResults(results);
         }
@@ -2514,9 +2519,9 @@ export const MapPage = () => {
         setTimeout(() => {
           const map = mapRef.current?.getMap();
           if (map && buffered) {
-            const features = map.queryRenderedFeatures();
             const targetPolygon = (buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
             if (targetPolygon) {
+              const features = queryScopedRenderedFeatures(map, { bbox: computeAABB(targetPolygon) });
               const { grouped } = queryIntersectingFeatures(targetPolygon, features);
               setBufferResults(grouped);
             }
@@ -3020,7 +3025,9 @@ export const MapPage = () => {
       setTimeout(() => {
         const map = mapRef.current?.getMap();
         if (map) {
-          const features = map.queryRenderedFeatures();
+          const features = queryScopedRenderedFeatures(map, {
+            bbox: computeRadiusBBox([lng, lat], analysisRadius),
+          });
           const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
           setRadiusResults(results);
         }
@@ -3458,7 +3465,9 @@ export const MapPage = () => {
     setTimeout(() => {
       const map = mapRef.current?.getMap();
       if (map) {
-        const features = map.queryRenderedFeatures();
+        const features = queryScopedRenderedFeatures(map, {
+          bbox: computeRadiusBBox([lng, lat], analysisRadius),
+        });
         const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
         setRadiusResults(results);
       }
@@ -6402,7 +6411,9 @@ export const MapPage = () => {
                   // (center, radius, features) — mirror the canonical call
                   // sites; previously passed (map, center, radius), which
                   // could never typecheck or run correctly.
-                  const features = map.queryRenderedFeatures();
+                  const features = queryScopedRenderedFeatures(map, {
+                    bbox: computeRadiusBBox(analysisCenter, newRadius),
+                  });
                   const nearby = queryNearbyFeatures(analysisCenter, newRadius, features);
                   setRadiusResults(nearby);
                 }
