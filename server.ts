@@ -255,6 +255,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import {
+  buildPropertiesTileCacheKey,
+  buildLayerTileCacheKey,
+  setTileCacheEntry,
+  invalidateLayerTileCache,
+} from './src/server/http/tileCache.ts';
+import {
   checkTenantQuota,
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
@@ -4709,7 +4715,7 @@ Your answers MUST adhere to the following rules:
     };
 
     try {
-      const cacheKey = `property_data_tiles_${callerTenant || 'public'}`;
+      const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);
       let tileIndex = tileCache[cacheKey];
       
       if (!tileIndex) {
@@ -4818,12 +4824,8 @@ Your answers MUST adhere to the following rules:
          
          // Generate index up to zoom 20 for full cadastral resolution
          tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 });
-         tileCache[cacheKey] = tileIndex;
-         
          // Setup cache expiration (15 mins)
-         setTimeout(() => {
-            delete tileCache[cacheKey];
-         }, 15 * 60 * 1000);
+         setTileCacheEntry(tileCache, cacheKey, tileIndex);
       }
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
@@ -4882,9 +4884,11 @@ Your answers MUST adhere to the following rules:
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
           cachedProvincialCadastreGeoJson = data;
-          delete tileCache['wcg-provincial-cadastre'];
-          delete tileCache['provincial_cadastre'];
-          delete tileCache['wcg_cadastre'];
+          invalidateLayerTileCache(tileCache, [
+            'wcg-provincial-cadastre',
+            'provincial_cadastre',
+            'wcg_cadastre',
+          ]);
         }
       }
     } catch (err) {
@@ -4908,8 +4912,9 @@ Your answers MUST adhere to the following rules:
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
     
-    // Tenant-scoped cache key so one tenant never renders another tenant's layer tiles.
-    const cacheKey = `layer_${layerId}_${callerTenant || 'public'}`;
+    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
+    // non-admin buckets and one tenant never renders another tenant's layer tiles.
+    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
     
     try {
       let tileIndex = tileCache[cacheKey];
@@ -4952,7 +4957,7 @@ Your answers MUST adhere to the following rules:
         }
         
         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
-        tileCache[cacheKey] = tileIndex;
+        setTileCacheEntry(tileCache, cacheKey, tileIndex);
       }
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
