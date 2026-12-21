@@ -64,6 +64,11 @@
  *   - 2026-11-30 (PBI-015): seeds sectionalTitleStore.seedDemoForTenant(claims.tenantId)
  *     once per tenant when claims first resolve, so the Scheme Units tab and
  *     SectionalUnitsLayer have a tenant-owned demo fixture to resolve.
+ *   - 2026-12-21: guarded the QA-004 30-second claims timer with document.hidden
+ *     visibility gating, a visibilitychange catch-up listener (>=30s elapsed),
+ *     an in-flight ref guard, and claim equality checks (role, tenantId,
+ *     superadmin, isSuperAdmin) to eliminate background token requests and
+ *     unchanged-claim consumer re-renders.
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -175,11 +180,115 @@ const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
  */
 const seededSectionalDemoTenants = new Set<string>();
 
+export const CLAIMS_POLL_INTERVAL_MS = 30 * 1000;
+
+/**
+ * Shallow equality check for the security-relevant custom claims fields
+ * tracked by AuthProvider. Returns true only when role, tenantId, superadmin,
+ * or isSuperAdmin actually differs between previous and incoming claims.
+ */
+export function haveAuthClaimsChanged(
+  prev: Record<string, any> | null | undefined,
+  next: Record<string, any> | null | undefined
+): boolean {
+  return (
+    (prev?.role ?? null) !== (next?.role ?? null) ||
+    (prev?.tenantId ?? null) !== (next?.tenantId ?? null) ||
+    Boolean(prev?.superadmin) !== Boolean(next?.superadmin) ||
+    Boolean(prev?.isSuperAdmin) !== Boolean(next?.isSuperAdmin)
+  );
+}
+
+export interface ClaimsPollingOptions {
+  intervalMs?: number;
+  isInFlightRef: { current: boolean };
+  lastCheckAtRef: { current: number };
+  isMountedRef?: { current: boolean };
+  getCurrentClaims: () => Record<string, any> | null;
+  fetchClaims: () => Promise<Record<string, any> | null | undefined>;
+  onClaimsChanged: (nextClaims: Record<string, any>) => void;
+  onError?: (err: unknown) => void;
+}
+
+/**
+ * Starts the visibility- and concurrency-guarded periodic claims poller used
+ * by AuthProvider (QA-004). Skips ticks while `document.hidden` is true or
+ * while a previous refresh is still in flight, triggers a single catch-up
+ * refresh on `visibilitychange` when at least `intervalMs` has elapsed since
+ * the last check, and only invokes `onClaimsChanged` when role/tenantId/
+ * superadmin/isSuperAdmin changed.
+ */
+export function startClaimsPolling({
+  intervalMs = CLAIMS_POLL_INTERVAL_MS,
+  isInFlightRef,
+  lastCheckAtRef,
+  isMountedRef,
+  getCurrentClaims,
+  fetchClaims,
+  onClaimsChanged,
+  onError,
+}: ClaimsPollingOptions): () => void {
+  let cancelled = false;
+  lastCheckAtRef.current = Date.now();
+
+  const pollClaims = async () => {
+    if (cancelled) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (isInFlightRef.current) return;
+
+    isInFlightRef.current = true;
+    lastCheckAtRef.current = Date.now();
+    try {
+      const customClaims = await fetchClaims();
+      if (cancelled || (isMountedRef && !isMountedRef.current)) return;
+      if (
+        customClaims &&
+        (customClaims.role || customClaims.tenantId) &&
+        haveAuthClaimsChanged(getCurrentClaims(), customClaims)
+      ) {
+        onClaimsChanged(customClaims);
+      }
+    } catch (err) {
+      onError?.(err);
+    } finally {
+      isInFlightRef.current = false;
+    }
+  };
+
+  const intervalId = setInterval(() => {
+    void pollClaims();
+  }, intervalMs);
+
+  const handleVisibilityChange = () => {
+    if (typeof document !== 'undefined' && !document.hidden) {
+      if (Date.now() - lastCheckAtRef.current >= intervalMs) {
+        void pollClaims();
+      }
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+
+  return () => {
+    cancelled = true;
+    clearInterval(intervalId);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
+  };
+}
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const userRef = React.useRef<User | null>(null);
   userRef.current = user;
   const [claims, setClaims] = useState<Record<string, any> | null>(null);
+  const claimsRef = React.useRef<Record<string, any> | null>(null);
+  claimsRef.current = claims;
+  const isPollingClaimsRef = React.useRef(false);
+  const lastClaimsCheckAtRef = React.useRef<number>(0);
   const [loading, setLoading] = useState(true);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
@@ -433,28 +542,36 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
 
   // QA-004: Periodic re-polling of user profile/claims every 30 seconds during an active
   // session so role/tenant access changes are detected without requiring a manual refresh.
+  // Guarded by document.hidden visibility gating, a visibilitychange catch-up listener,
+  // an in-flight ref lock, and claim equality checks to avoid background requests and
+  // redundant consumer re-renders when claims are unchanged.
   useEffect(() => {
     if (!user || !isAuthReady) return;
 
-    const intervalId = setInterval(async () => {
-      try {
+    return startClaimsPolling({
+      intervalMs: CLAIMS_POLL_INTERVAL_MS,
+      isInFlightRef: isPollingClaimsRef,
+      lastCheckAtRef: lastClaimsCheckAtRef,
+      isMountedRef,
+      getCurrentClaims: () => claimsRef.current,
+      fetchClaims: async () => {
         const tokenResult = await user.getIdTokenResult(true); // force refresh
-        const customClaims = tokenResult.claims;
-        if (customClaims && (customClaims.role || customClaims.tenantId)) {
-          setClaims(customClaims);
-          (user as any).tenantId = customClaims.tenantId || null;
-          (user as any).role = customClaims.role || null;
-          (user as any).superadmin = customClaims.superadmin || false;
-          localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-          localStorage.setItem('capewise_cached_claims', JSON.stringify(customClaims));
-          useAppStore.getState().setAuth(user, googleAccessToken);
-        }
-      } catch (err) {
+        return tokenResult.claims;
+      },
+      onClaimsChanged: (customClaims) => {
+        claimsRef.current = customClaims;
+        setClaims(customClaims);
+        (user as any).tenantId = customClaims.tenantId || null;
+        (user as any).role = customClaims.role || null;
+        (user as any).superadmin = customClaims.superadmin || false;
+        localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
+        localStorage.setItem('capewise_cached_claims', JSON.stringify(customClaims));
+        useAppStore.getState().setAuth(user, googleAccessToken);
+      },
+      onError: (err) => {
         console.warn('[AuthContext] Periodic claims re-poll failed:', err);
-      }
-    }, 30 * 1000); // 30 seconds
-
-    return () => clearInterval(intervalId);
+      },
+    });
   }, [user, isAuthReady, googleAccessToken, useAppStore]);
 
   const signInWithGoogle = useCallback(async () => {
