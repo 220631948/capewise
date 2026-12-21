@@ -10,6 +10,7 @@ functions/lib/
 package-lock.json
 functions/package-lock.json
 skills-lock.json
+*.sarif
 
 # Markdown documentation & static assets
 *.md
