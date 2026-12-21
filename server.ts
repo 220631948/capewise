@@ -64,6 +64,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 (spatial-bucket tiles): Replaced full-collection property_data
+ *     scan and sequential erfs read in GET /api/tiles/properties/:z/:x/:y.pbf
+ *     with spatial-bucketed parallel queries (z13 buckets), in-flight request
+ *     coalescing, and bounded LRU + timestamped TTL caching via
+ *     src/server/tiles/propertyTileService.ts.
  *   - 2026-12-13 (proxy hardening): the GET cache lookup now runs before
  *     proxyLimiter so a cache hit costs no token; the upstream timeout is per
  *     attempt (10s each) and a client disconnect aborts the in-flight fetch
@@ -337,6 +342,7 @@ import {
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
+import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -4716,6 +4722,9 @@ Your answers MUST adhere to the following rules:
     res.send(TRANSPARENT_PNG);
   });
   const tileCache: Record<string, any> = {};
+  const propertyTileService = createPropertyTileService({
+    cadastreParcelsStore: CADASTRE_PARCELS_STORE,
+  });
 
   app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
     const db = getDb();
@@ -4736,129 +4745,18 @@ Your answers MUST adhere to the following rules:
     };
 
     try {
-      const cacheKey = `property_data_tiles_${callerTenant || 'public'}`;
-      let tileIndex = tileCache[cacheKey];
-      
-      if (!tileIndex) {
-         const features: GeoJSON.Feature[] = [];
-         
-         // 1. Query property_data if populated (tenant-filtered)
-         try {
-           const snapshot = await db.collection('property_data').get();
-           snapshot.forEach(doc => {
-              const data = doc.data();
-              if (!allowedTenant(data.tenantId)) return;
-              if (data.coordinates && Array.isArray(data.coordinates)) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Polygon',
-                      coordinates: data.coordinates
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuation?.estimatedValue || 0,
-                      riskScore: data.risk?.totalScore || 0,
-                      propertyType: data.propertyType || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              } else if (data.location?.lat && data.location?.lng) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Point',
-                      coordinates: [data.location.lng, data.location.lat]
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuation?.estimatedValue || 0,
-                      riskScore: data.risk?.totalScore || 0,
-                      propertyType: data.propertyType || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              }
-           });
-         } catch (e: any) {
-           console.warn('[TILES] Failed to query property_data:', e?.message || e);
-         }
-
-         // 2. Query erfs collection for polygon parcels (tenant-filtered)
-         try {
-           const erfsSnap = await db.collection('erfs').limit(500).get();
-           erfsSnap.forEach(doc => {
-              const data = doc.data();
-              if (!allowedTenant(data.tenantId)) return;
-              if (data.coordinates && Array.isArray(data.coordinates) && data.coordinates.length > 0) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Polygon',
-                      coordinates: data.coordinates
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuationZar || 0,
-                      propertyType: data.propertyType || '',
-                      suburb: data.allotmentArea || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              }
-           });
-         } catch (e: any) {
-           console.warn('[TILES] Failed to query erfs collection:', e?.message || e);
-         }
-
-         // 3. Fallback to authoritative CADASTRE_PARCELS_STORE polygon fixtures (public reference data)
-         const hasPolygons = features.some(f => f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon');
-         if (!hasPolygons && Array.isArray(CADASTRE_PARCELS_STORE)) {
-           for (const p of CADASTRE_PARCELS_STORE) {
-             features.push({
-               type: 'Feature',
-               geometry: {
-                 type: 'Polygon',
-                 coordinates: p.coordinates as unknown as number[][][]
-               },
-               properties: {
-                 id: p.id,
-                 objectId: p.objectId,
-                 erfNumber: p.erfNumber,
-                 suburb: p.suburb,
-                 zoning: p.zoningDescription,
-                 valuation: p.valuationZar,
-                 address: p.address,
-                 tenantId: ''
-               }
-             });
-           }
-         }
-         
-         const geojson: GeoJSON.FeatureCollection = {
-            type: 'FeatureCollection',
-            features
-         };
-         
-         // Generate index up to zoom 20 for full cadastral resolution
-         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 });
-         tileCache[cacheKey] = tileIndex;
-         
-         // Setup cache expiration (15 mins)
-         setTimeout(() => {
-            delete tileCache[cacheKey];
-         }, 15 * 60 * 1000);
+      const pbfBuffer = await propertyTileService.getTilePbf({
+        db: db as any,
+        z: Number(z),
+        x: Number(x),
+        y: Number(y),
+        callerTenant,
+        isSuper,
+        allowedTenant,
+      });
+      if (!pbfBuffer) {
+        return res.status(204).end();
       }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
-      }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ 'properties': tile }));
       res.send(pbfBuffer);
     } catch (err: any) {
       console.error('Properties Vector Tile Error:', err);
