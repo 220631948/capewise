@@ -147,7 +147,6 @@ export const HeadroomTab: React.FC<HeadroomTabProps> = ({ className, suburbHeadr
       label: 'Median value per buildable unit',
       value: '—',
       subLabel: 'not available (CAP-025)',
-      copyable: undefined,
     },
   ];
 

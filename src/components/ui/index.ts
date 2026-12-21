@@ -78,3 +78,13 @@ export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableC
 export { Toast, ToastProvider, ToastViewport, ToastTitle, ToastDescription, ToastClose, ToastAction, toastIconMap } from './Toast';
 export { Toaster } from './Toaster';
 export { useToast, toast } from './useToast';
+export {
+  ViewportHudShell,
+  ViewportHudSlot,
+  ViewportHudBottomSheet,
+  type HudCornerZone,
+  type HudSlotZone,
+  type ViewportHudShellProps,
+  type ViewportHudSlotProps,
+  type ViewportHudBottomSheetProps,
+} from './ViewportHudShell';

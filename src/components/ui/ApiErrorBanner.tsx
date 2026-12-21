@@ -47,13 +47,12 @@ import { useApiErrorStore } from '@/lib/apiError';
 export const ApiErrorBanner: React.FC = () => {
   const error = useApiErrorStore((s) => s.error);
   const clearApiError = useApiErrorStore((s) => s.clearApiError);
+  const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
 
   if (!error) return null;
 
   const isAuthError = error.isAuthError;   // 401 -> Unauthorized
   const isAuthzError = error.isAuthzError; // 403 -> Forbidden
-
-  const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
 
   if (isAuthError) {
     return (

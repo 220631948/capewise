@@ -77,7 +77,7 @@ export const PrivacyPage: React.FC = () => {
 
       <div className="max-w-3xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-success/60 border border-state-success/80 text-state-success text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
             Public Privacy Policy
           </div>
@@ -98,7 +98,7 @@ export const PrivacyPage: React.FC = () => {
           <div className="space-y-4">
             <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-emerald-400">
+                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-state-success">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
                 <div>
@@ -116,7 +116,7 @@ export const PrivacyPage: React.FC = () => {
 
             <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-emerald-400">
+                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-state-success">
                   <Clock className="w-4 h-4" />
                 </div>
                 <div>
@@ -134,7 +134,7 @@ export const PrivacyPage: React.FC = () => {
 
             <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-emerald-400">
+                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-state-success">
                   <LinkIcon className="w-4 h-4" />
                 </div>
                 <div>
@@ -152,7 +152,7 @@ export const PrivacyPage: React.FC = () => {
 
             <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-emerald-400">
+                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-state-success">
                   <ExternalLink className="w-4 h-4" />
                 </div>
                 <div>
@@ -173,7 +173,7 @@ export const PrivacyPage: React.FC = () => {
         {/* Deletion */}
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6">
           <div className="flex items-start gap-3">
-            <div className="w-8 h-8 rounded bg-rose-950/20 flex items-center justify-center shrink-0 text-rose-400">
+            <div className="w-8 h-8 rounded bg-state-error/20 flex items-center justify-center shrink-0 text-state-error">
               <Trash2 className="w-4 h-4" />
             </div>
             <div>
