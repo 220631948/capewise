@@ -81,7 +81,7 @@ interface ContextualSpatialActionBarProps {
     extentM2?: number;
   };
   coordinates: [number, number]; // [lng, lat] in EPSG:4326
-  projectId?: string;
+  projectId: string | null;
   onClose?: () => void;
   onEvidenceCreated?: (item: VerifiedEvidenceItem) => void;
   onOpenSuitability?: () => void;
@@ -90,11 +90,12 @@ interface ContextualSpatialActionBarProps {
 export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProps> = ({
   selectedParcel,
   coordinates,
-  projectId = 'proj-active',
+  projectId: rawProjectId,
   onClose,
   onEvidenceCreated,
   onOpenSuitability
 }) => {
+  const projectId = rawProjectId ?? 'proj-active';
   const [activeCalculation, setActiveCalculation] = useState<string | null>(null);
   const { user } = useAuth();
   const { toast } = useToast();

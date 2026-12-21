@@ -92,7 +92,7 @@ export const WorkspaceOnboardingModal: React.FC = () => {
 
   const personalWorkspaceName = useMemo(
     () => derivePersonalWorkspaceName(user),
-    [user?.displayName, user?.email]
+    [user]
   );
 
   const [mode, setMode] = useState<WorkspaceOnboardingMode>('personal');
