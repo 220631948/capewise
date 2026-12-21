@@ -187,9 +187,12 @@ export const SuperAdminUsersPage: React.FC = () => {
     }
   };
 
+  const fetchUsersAndDiagnosticsRef = React.useRef(fetchUsersAndDiagnostics);
+  fetchUsersAndDiagnosticsRef.current = fetchUsersAndDiagnostics;
+
   useEffect(() => {
     if (isAuthReady) {
-      fetchUsersAndDiagnostics();
+      fetchUsersAndDiagnosticsRef.current();
     }
   }, [isAuthReady]);
 

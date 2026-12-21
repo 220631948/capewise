@@ -131,15 +131,17 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   };
 
   const [isMinimized, setIsMinimized] = useState(false);
-  const [wasMinimizedBefore, setWasMinimizedBefore] = useState(false);
+  const isMinimizedRef = useRef(isMinimized);
+  isMinimizedRef.current = isMinimized;
+  const wasMinimizedBeforeRef = useRef(false);
 
   React.useEffect(() => {
     if (forceMinimize) {
-      if (!isMinimized) setWasMinimizedBefore(true);
+      if (!isMinimizedRef.current) wasMinimizedBeforeRef.current = true;
       setIsMinimized(true);
-    } else if (wasMinimizedBefore) {
+    } else if (wasMinimizedBeforeRef.current) {
       setIsMinimized(false);
-      setWasMinimizedBefore(false);
+      wasMinimizedBeforeRef.current = false;
     }
   }, [forceMinimize]);
 

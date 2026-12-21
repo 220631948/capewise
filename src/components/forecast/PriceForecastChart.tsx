@@ -59,13 +59,14 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
   }), [forecast?.historicalData, forecast?.forecastData]);
 
   const uniqueData = useMemo(() => {
-    if (!forecast || !forecast.historicalData) return [];
+    const parsed: { h: { year: number; value: number }[]; f: { year: number; value: number }[] } = JSON.parse(serializedData);
+    if (!parsed.h.length) return [];
     
-    const chartData = forecast.historicalData.map(d => ({ year: d.year, Historical: d.value, Forecast: null }))
+    const chartData = parsed.h.map(d => ({ year: d.year, Historical: d.value, Forecast: null as number | null }))
       .concat([
-        { year: currentYear, Historical: forecast.historicalData.find(h => h.year === currentYear)?.value || null, Forecast: forecast.historicalData.find(h => h.year === currentYear)?.value || null }
+        { year: currentYear, Historical: parsed.h.find(h => h.year === currentYear)?.value || null, Forecast: parsed.h.find(h => h.year === currentYear)?.value || null }
       ])
-      .concat(forecast.forecastData.map(d => ({ year: d.year, Historical: null, Forecast: d.value })))
+      .concat(parsed.f.map(d => ({ year: d.year, Historical: null as number | null, Forecast: d.value })))
       .filter(d => d.Historical !== null || d.Forecast !== null)
       .sort((a, b) => a.year - b.year);
 

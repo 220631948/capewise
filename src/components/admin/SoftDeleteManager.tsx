@@ -79,7 +79,7 @@ export const SoftDeleteManager = () => {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const { toast } = useToast();
 
-  const fetchDeletedRecords = async () => {
+  const fetchDeletedRecords = React.useCallback(async () => {
     if (!isSuperAdmin) return;
     setLoading(true);
     try {
@@ -111,11 +111,11 @@ export const SoftDeleteManager = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [isSuperAdmin]);
 
   useEffect(() => {
     fetchDeletedRecords();
-  }, [isSuperAdmin]);
+  }, [fetchDeletedRecords]);
 
   const handleRestore = async (entity: DeletedEntity) => {
     if (!isSuperAdmin || !auth.currentUser) return;

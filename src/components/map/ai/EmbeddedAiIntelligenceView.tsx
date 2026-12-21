@@ -110,10 +110,12 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
     scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
 
+  const handleSendMessageRef = useRef<(textToSend?: string) => Promise<void>>(async () => {});
+
   // Handle initial query injection
   useEffect(() => {
     if (initialQuery && initialQuery.trim()) {
-      handleSendMessage(initialQuery);
+      handleSendMessageRef.current(initialQuery);
     }
   }, [initialQuery]);
 
@@ -169,6 +171,7 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
       setIsLoading(false);
     }
   };
+  handleSendMessageRef.current = handleSendMessage;
 
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard.writeText(text);

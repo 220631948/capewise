@@ -90,7 +90,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       data: processed,
       anomalies: processed.filter(d => d.anomaly)
     };
-  }, [serializedTx]);
+  }, [transactions]);
 
   if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 dark:bg-surface-800 rounded-md"></div>;
 
