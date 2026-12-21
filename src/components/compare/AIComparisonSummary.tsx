@@ -105,7 +105,7 @@ export const AIComparisonSummary = ({ items }: { items: CompareItem[] }) => {
        )}
 
        {error && (
-         <p className="text-red-600 text-sm py-2">Error: {error}</p>
+         <p className="text-state-error text-sm py-2">Error: {error}</p>
        )}
 
        {insight && !loading && (

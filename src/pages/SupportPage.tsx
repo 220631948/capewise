@@ -135,7 +135,7 @@ export const SupportPage: React.FC = () => {
 
       <div className="max-w-3xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-success-bg border border-state-success-border text-state-success text-xs font-semibold tracking-wide uppercase">
             <HelpCircle className="w-4 h-4" />
             Support &amp; FAQ
           </div>

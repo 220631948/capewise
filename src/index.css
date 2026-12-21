@@ -111,6 +111,11 @@
 @custom-variant dark (.dark &);
 
 @theme {
+  /* Lock out default Tailwind v4 color palettes so off-contract raw utilities cannot compile */
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Space Grotesk", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
@@ -258,9 +263,21 @@
 
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
+  --color-state-success-bg: var(--state-success-bg);
+  --color-state-success-border: var(--state-success-border);
+  --color-state-success-solid: var(--state-success-solid);
   --color-state-warning: var(--state-warning);
+  --color-state-warning-bg: var(--state-warning-bg);
+  --color-state-warning-border: var(--state-warning-border);
+  --color-state-warning-solid: var(--state-warning-solid);
   --color-state-error: var(--state-error);
+  --color-state-error-bg: var(--state-error-bg);
+  --color-state-error-border: var(--state-error-border);
+  --color-state-error-solid: var(--state-error-solid);
   --color-state-info: var(--state-info);
+  --color-state-info-bg: var(--state-info-bg);
+  --color-state-info-border: var(--state-info-border);
+  --color-state-info-solid: var(--state-info-solid);
   --color-focus-ring: var(--focus-ring);
 
   /* Typography scale — semantic sizes (Tailwind v4 --text-* tokens).
@@ -387,9 +404,21 @@
      separate open item because darkening further erodes the categorical ramp's
      hue distinctness. */
   --state-success: #15803d;
+  --state-success-bg: #f0fdf4;
+  --state-success-border: #bbf7d0;
+  --state-success-solid: #15803d;
   --state-warning: #9b5e07;
+  --state-warning-bg: #fffbeb;
+  --state-warning-border: #fde68a;
+  --state-warning-solid: #9b5e07;
   --state-error: #b91c1c;
+  --state-error-bg: #fef2f2;
+  --state-error-border: #fecaca;
+  --state-error-solid: #b91c1c;
   --state-info: #0369a1;
+  --state-info-bg: #f0f9ff;
+  --state-info-border: #bae6fd;
+  --state-info-solid: #0369a1;
   --focus-ring: #006699;
 
   /* Elevation shadows (light mode) */
@@ -397,8 +426,29 @@
   --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.07), 0 4px 14px -2px rgb(0 0 0 / 0.10);
   --elevation-3: 0 8px 30px -5px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.05);
 
+  /* Shared viewport HUD safe-area tokens (mobile <640px default) */
+  --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+  --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+  --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 0.75rem);
+
   background-color: var(--color-surface-50);
   color: var(--color-surface-900);
+}
+
+@media (min-width: 640px) {
+  :root {
+    --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 1rem);
+    --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+    --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 1rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 1rem);
+    --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
+    --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 1.25rem);
+  }
 }
 
 /* Crafted Map Components */
@@ -511,9 +561,21 @@
      raised #334155 (7.37/8.31/5.46/6.21); the previous values dropped to 3.74
      (error) there. focus-ring matches success at 4.5:1 minimum on raised. */
   --state-success: #86efac;
+  --state-success-bg: rgba(134, 239, 172, 0.12);
+  --state-success-border: rgba(134, 239, 172, 0.28);
+  --state-success-solid: #15803d;
   --state-warning: #fde68a;
+  --state-warning-bg: rgba(253, 230, 138, 0.12);
+  --state-warning-border: rgba(253, 230, 138, 0.28);
+  --state-warning-solid: #9b5e07;
   --state-error: #fca5a5;
+  --state-error-bg: rgba(252, 165, 165, 0.12);
+  --state-error-border: rgba(252, 165, 165, 0.28);
+  --state-error-solid: #b91c1c;
   --state-info: #7dd3fc;
+  --state-info-bg: rgba(125, 211, 252, 0.12);
+  --state-info-border: rgba(125, 211, 252, 0.28);
+  --state-info-solid: #0369a1;
   --focus-ring: #38bdf8;
 
   /* Elevation shadows (dark mode) — stronger to stay visible on dark surfaces */
@@ -540,34 +602,36 @@ body {
 
 /* MapLibre Controls Clearance & Accessibility Target Sizing */
 .maplibregl-ctrl-bottom-right {
-  margin-bottom: 8px !important;
-  margin-right: 12px !important;
+  margin-bottom: var(--hud-bottom-inset) !important;
+  margin-right: var(--hud-side-inset) !important;
 }
 
 .maplibregl-ctrl-bottom-left {
-  margin-bottom: 30px !important;
-  margin-left: 12px !important;
+  margin-bottom: calc(var(--hud-bottom-inset) + 1.25rem) !important;
+  margin-left: var(--hud-side-inset) !important;
 }
 
 @media (max-width: 768px) {
   .maplibregl-ctrl-bottom-right {
-    margin-right: 72px !important;
-    margin-bottom: 64px !important;
+    margin-right: calc(var(--hud-side-inset) + 3.75rem) !important;
+    margin-bottom: calc(var(--hud-bottom-inset) + 3.25rem) !important;
   }
   .maplibregl-ctrl-bottom-left {
-    margin-bottom: 16px !important;
+    margin-bottom: var(--hud-bottom-inset) !important;
   }
 }
 @media (max-width: 390px) {
   .maplibregl-ctrl-bottom-right {
-    margin-right: 72px !important;
-    margin-bottom: 84px !important;
+    margin-right: calc(var(--hud-side-inset) + 3.75rem) !important;
+    margin-bottom: calc(var(--hud-bottom-inset) + 4.5rem) !important;
   }
 }
 
 .maplibregl-ctrl-attrib-button {
   min-width: 44px !important;
   min-height: 44px !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
 }
 
 .maplibregl-ctrl-attrib a {
@@ -643,10 +707,32 @@ body {
      use the verified dark-background AA values (>=4.5:1) rather than the
      light-card literals (#15803d / #9b5e07) which dropped to 3.15-3.66:1. */
   --color-state-success: #86efac;
+  --color-state-success-bg: rgba(134, 239, 172, 0.12);
+  --color-state-success-border: rgba(134, 239, 172, 0.28);
+  --color-state-success-solid: #15803d;
   --color-state-warning: #fde68a;
+  --color-state-warning-bg: rgba(253, 230, 138, 0.12);
+  --color-state-warning-border: rgba(253, 230, 138, 0.28);
+  --color-state-warning-solid: #9b5e07;
   --color-state-error: #fca5a5;
+  --color-state-error-bg: rgba(252, 165, 165, 0.12);
+  --color-state-error-border: rgba(252, 165, 165, 0.28);
+  --color-state-error-solid: #b91c1c;
   --color-state-info: #7dd3fc;
+  --color-state-info-bg: rgba(125, 211, 252, 0.12);
+  --color-state-info-border: rgba(125, 211, 252, 0.28);
+  --color-state-info-solid: #0369a1;
   --color-focus-ring: #38bdf8;
+  /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
+  --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 12.25rem);
+}
+
+@media (min-width: 768px) {
+  .dark .public-editorial,
+  .dark.public-editorial,
+  .public-editorial {
+    --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 5.25rem);
+  }
 }
 
 /* Landing film-grain overlay (2026-09-05 perf): same-origin inline SVG noise.
