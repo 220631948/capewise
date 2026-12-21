@@ -27,9 +27,10 @@
  *   Output: File glob list for eslint.config.js warning downgrade block
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Initialized with 59 legacy files during eslint-plugin-jsx-a11y
- *     rollout so npx eslint "src/" --quiet fails on any new or clean-file
- *     accessibility regression while surfacing warnings on untouched debt.
+ *   - 2026-12-21: Initialized with legacy files during eslint-plugin-jsx-a11y
+ *     rollout (synced with master: 61 files) so npx eslint "src/" --quiet fails
+ *     on any new or clean-file accessibility regression while surfacing warnings
+ *     on untouched debt.
  *
  * AI AGENT NOTES:
  *   - Never add newly created files to this allowlist.
@@ -71,13 +72,15 @@ export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/components/map/drawer/ParcelStatutoryBadgeBar.tsx',
   'src/components/map/openData/CuratedTab.tsx',
   'src/components/map/openData/LiveSearchTab.tsx',
+  'src/components/map/rail/RailBookmarksPanel.tsx',
+  'src/components/map/rail/RailProjectsPanel.tsx',
   'src/components/map/selection/MultiParcelPortfolioSummary.tsx',
   'src/components/neighborhood/AmenityCategory.tsx',
-  'src/components/places/PlacesAutocompleteInput.tsx',
   'src/components/planning/DevelopmentRightsCard.tsx',
   'src/components/planning/permitwise/OpportunityScoreCard.tsx',
   'src/components/property/TariffEstimator.tsx',
   'src/components/report/ReportPreflightModal.tsx',
+  'src/components/search/OmniSearchErrorBoundary.tsx',
   'src/components/search/OmniSearchPalette.tsx',
   'src/components/solar/InsightsTab.tsx',
   'src/components/tax/UdzTaxSimulatorStudio.tsx',
