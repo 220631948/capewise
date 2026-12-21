@@ -132,7 +132,7 @@ export async function fetchDevelopmentPrecedent(
     clearTimeout(timer);
   }
 
-  let body: any = null;
+  let body: any;
   try {
     body = await response.json();
   } catch {

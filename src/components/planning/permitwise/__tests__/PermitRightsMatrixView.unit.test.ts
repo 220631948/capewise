@@ -306,10 +306,8 @@ describe('PBI-038: PermitRightsMatrixView Unit & Contract Tests', () => {
       });
 
       // Simulate partial failure where checklist is stripped/omitted
-      const partialResult: ConsentPrerequisiteResult = {
-        ...evalResult,
-        checklist: undefined,
-      };
+      const { checklist: _omitted, ...rest } = evalResult;
+      const partialResult: ConsentPrerequisiteResult = rest;
 
       const hasFormalApplication = [
         'CONSENT_REQUIRED',

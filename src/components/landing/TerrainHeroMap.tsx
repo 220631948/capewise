@@ -371,6 +371,10 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
     const prefersReducedMotion = typeof window !== 'undefined'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false;
+    const onReadyRef = useRef(onReady);
+    onReadyRef.current = onReady;
+    const prefersReducedMotionRef = useRef(prefersReducedMotion);
+    prefersReducedMotionRef.current = prefersReducedMotion;
 
     useEffect(() => {
       const container = containerRef.current;
@@ -521,7 +525,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
 
         isReadyRef.current = true;
         setHeroReady(true);
-        onReady?.();
+        onReadyRef.current?.();
 
         map.on('click', (e: maplibregl.MapMouseEvent) => {
           const clickedPoint = inspectedPointRef.current;
@@ -541,7 +545,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
           }
         });
 
-        if (!prefersReducedMotion) {
+        if (!prefersReducedMotionRef.current) {
           setTimeout(() => {
             if (!mapRef.current) return;
             map.easeTo({
@@ -561,15 +565,16 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
 
       mapRef.current = map;
 
+      const rafIdHandle = rafIdRef;
       return () => {
         isReadyRef.current = false;
         isAnimatingRef.current = false;
-        cancelAnimationFrame(rafIdRef.current);
+        cancelAnimationFrame(rafIdHandle.current);
         focusGuard.disconnect();
         map.remove();
         mapRef.current = null;
       };
-    }, []);  
+    }, [setAnalysisRing, setInspectedFeature]);
 
     useEffect(() => {
       const map = mapRef.current;

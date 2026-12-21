@@ -41,6 +41,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { PriceForecastResult } from '../../types/forecast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 interface Props {
   forecast: PriceForecastResult;
@@ -59,13 +60,14 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
   }), [forecast?.historicalData, forecast?.forecastData]);
 
   const uniqueData = useMemo(() => {
-    if (!forecast || !forecast.historicalData) return [];
+    const parsed: { h: { year: number; value: number }[]; f: { year: number; value: number }[] } = JSON.parse(serializedData);
+    if (!parsed.h.length) return [];
     
-    const chartData = forecast.historicalData.map(d => ({ year: d.year, Historical: d.value, Forecast: null }))
+    const chartData = parsed.h.map(d => ({ year: d.year, Historical: d.value, Forecast: null as number | null }))
       .concat([
-        { year: currentYear, Historical: forecast.historicalData.find(h => h.year === currentYear)?.value || null, Forecast: forecast.historicalData.find(h => h.year === currentYear)?.value || null }
+        { year: currentYear, Historical: parsed.h.find(h => h.year === currentYear)?.value || null, Forecast: parsed.h.find(h => h.year === currentYear)?.value || null }
       ])
-      .concat(forecast.forecastData.map(d => ({ year: d.year, Historical: null, Forecast: d.value })))
+      .concat(parsed.f.map(d => ({ year: d.year, Historical: null as number | null, Forecast: d.value })))
       .filter(d => d.Historical !== null || d.Forecast !== null)
       .sort((a, b) => a.year - b.year);
 
@@ -81,8 +83,28 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
 
   if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
 
+  const firstYear = uniqueData[0]?.year;
+  const lastYear = uniqueData[uniqueData.length - 1]?.year;
+  const chartSummary = firstYear && lastYear
+    ? `Historical and projected valuations from ${firstYear} to ${lastYear}.`
+    : undefined;
+
   return (
-    <div className={`${className} h-full w-full min-h-[192px] min-w-0 relative select-none`} style={{ width: '100%', height: '100%', minHeight: '192px' }}>
+    <AccessibleChartContainer
+      label="Historical and projected property price forecast line chart"
+      summary={chartSummary}
+      tableData={{
+        caption: 'Historical and forecast property valuations by year',
+        headers: ['Year', 'Historical Valuation', 'Forecast Valuation'],
+        rows: uniqueData.map((row) => [
+          row.year,
+          row.Historical !== null ? formatCurrency(row.Historical) : '—',
+          row.Forecast !== null ? formatCurrency(row.Forecast) : '—',
+        ]),
+      }}
+      className={`${className} h-full w-full min-h-[192px] min-w-0 relative select-none`}
+      style={{ width: '100%', height: '100%', minHeight: '192px' }}
+    >
       <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 320, height: 128 }}>
         <LineChart data={uniqueData} margin={{ top: 10, right: 10, left: 10, bottom: 5 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
@@ -112,6 +134,6 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
           <Line type="monotone" dataKey="Forecast" stroke="#10b981" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3, fill: '#10b981' }} activeDot={{ r: 5 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
-    </div>
+    </AccessibleChartContainer>
   );
 };
