@@ -175,7 +175,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     } catch {
       return null;
     }
-  }, [lng, lat, feature.geometry]);
+  }, [lng, lat, feature]);
 
   // === Visual Zone B: Key Metrics ===
 

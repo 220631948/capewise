@@ -171,8 +171,8 @@ export const DevelopmentCapacityCard: React.FC<DevelopmentCapacityCardProps> = (
       try {
         // Use demo store for now; production would use live cadastre/address points
         const result = calculateCapacityFromDemoStore({
-          activeSuburbs: scope?.activeSuburbs ?? hookActiveSuburbs,
-          isCitywide: scope?.isCitywide ?? hookIsCitywide,
+          activeSuburbs: effectiveActiveSuburbs,
+          isCitywide: effectiveIsCitywide,
         });
         setResult(result);
       } catch (err) {
@@ -182,7 +182,7 @@ export const DevelopmentCapacityCard: React.FC<DevelopmentCapacityCardProps> = (
       }
     };
     load();
-  }, [effectiveActiveSuburbs, effectiveIsCitywide, scope]);
+  }, [effectiveActiveSuburbs, effectiveIsCitywide]);
 
   const toggleSuburb = (suburb: string) => {
     setExpandedSuburbs((prev) => {
