@@ -8441,6 +8441,15 @@ Your answers MUST adhere to the following rules:
     objectionPackEntitlementMiddleware,
     async (req, res) => {
       try {
+        const rawTenantId = (req as any).auth?.identity?.tenantId;
+        const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
+        if (!tenantId) {
+          return res.status(403).json({
+            error: 'Missing tenant isolation context',
+            code: 'TENANT_REQUIRED',
+          });
+        }
+
         const raw = req.body || {};
         const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
         const isCommercial = formType === 'FORM_B_COMMERCIAL';
@@ -8762,8 +8771,7 @@ Your answers MUST adhere to the following rules:
         const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
         const filename = `coct_mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`;
 
-        // Cryptographic Report Sealing & Usage Tracking
-        const tenantId = (req.headers['x-tenant-id'] as string) || 'default-tenant';
+        // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
         const sealDigest = computeCanonicalPayloadDigest({
           erfNumber,
           allotmentArea: suburb,
