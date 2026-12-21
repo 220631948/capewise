@@ -206,23 +206,23 @@ export const AppLayout = () => {
   }
 
   let connectionStatusLabel = 'Systems normal';
-  let statusColorDot = 'bg-emerald-500';
+  let statusColorDot = 'bg-state-success';
   if (isAnyOffline) {
     connectionStatusLabel = 'Gateway disrupted';
-    statusColorDot = 'bg-rose-500 animate-pulse';
+    statusColorDot = 'bg-state-error animate-pulse';
   } else if (isAnyDegraded) {
     connectionStatusLabel = 'Degraded performance';
-    statusColorDot = 'bg-amber-500 animate-pulse';
+    statusColorDot = 'bg-state-warning animate-pulse';
   } else if (isAnyChecking) {
     connectionStatusLabel = 'Syncing gateways';
-    statusColorDot = 'bg-sky-400 animate-pulse';
+    statusColorDot = 'bg-primary-400 animate-pulse';
   }
 
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300 transition-colors duration-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-state-success/20 selection:text-state-success transition-colors duration-200">
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -303,14 +303,14 @@ export const AppLayout = () => {
 
         {/* Workspace Restructure/Restriction Recovery Banner */}
         {profileError && (
-          <div className="bg-amber-950/40 backdrop-blur border-b border-amber-500/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-amber-300">
+          <div className="bg-state-warning/40 backdrop-blur border-b border-state-warning/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-state-warning">
             <span className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+              <span className="h-1.5 w-1.5 rounded-full bg-state-warning animate-pulse" />
               Oops! Restricted workspace partition access detected: {profileError.replace(/"/g, '')}. We are safely retrying to synchronize.
             </span>
             <button 
               onClick={() => window.location.reload()} 
-              className="text-[10px] bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-amber-200 transition-all cursor-pointer"
+              className="text-[10px] bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-state-warning transition-all cursor-pointer"
             >
               Re-sync Session
             </button>
@@ -389,10 +389,10 @@ export const AppLayout = () => {
               className={cn(
               "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               !isOnline 
-                ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
+                ? "bg-state-error-bg text-state-error border-state-error-border shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-state-error/15"
                 : isAnyOffline
-                  ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                  ? "bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning/15"
+                  : "bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success/15"
             )}
               onClick={() => {
                     checkAllServices();
@@ -407,19 +407,19 @@ export const AppLayout = () => {
             >
               {!isOnline ? (
                 <>
-                  <WifiOff className="h-3 w-3 text-rose-500 animate-bounce" />
+                  <WifiOff className="h-3 w-3 text-state-error animate-bounce" />
                   <span className="hidden sm:inline">Offline</span>
                   <span className="sm:hidden sr-only">Offline</span>
                 </>
               ) : isAnyOffline ? (
                 <>
-                  <Wifi className="h-3 w-3 text-amber-500" />
+                  <Wifi className="h-3 w-3 text-state-warning" />
                   <span className="hidden sm:inline">Cached sync</span>
                   <span className="sm:hidden sr-only">Cached</span>
                 </>
               ) : (
                 <>
-                  <Wifi className="h-3 w-3 text-emerald-500" />
+                  <Wifi className="h-3 w-3 text-state-success" />
                   <span className="hidden sm:inline">Live sync</span>
                   <span className="sm:hidden sr-only">Live</span>
                 </>
@@ -439,7 +439,7 @@ export const AppLayout = () => {
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-50 animate-pulse" />
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-state-success rounded-full border border-surface-50 animate-pulse" />
               )}
             </button>
 
@@ -458,7 +458,7 @@ export const AppLayout = () => {
                       className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
                     />
                   ) : (
-                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-800 dark:text-emerald-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
                       {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                     </span>
                   )}
@@ -482,8 +482,8 @@ export const AppLayout = () => {
                   <span>Profile &amp; Settings</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error dark:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                  <span className="h-4 w-4 shrink-0 text-state-error dark:text-rose-400">🚪</span>
+                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
                   <span>Sign Out Session</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>

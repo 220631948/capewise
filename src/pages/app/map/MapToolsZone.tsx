@@ -225,7 +225,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           </div>
         )}
         {isBufferPicking && (
-          <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300 max-w-full text-center">
+          <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md max-w-full text-center">
             Buffer picking: click map to set center • EPSG:4326 [lng, lat]
           </div>
         )}
@@ -431,14 +431,14 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Similar Parcels Floating Intelligence HUD */}
       {similarParcelsState && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-amber-500/50 rounded-xl shadow-xl p-3 text-surface-900 dark:text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-state-warning/50 rounded-xl shadow-xl p-3 text-surface-900 dark:text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
           <div className="flex items-center justify-between gap-4 border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-xl border border-amber-500/40">
+              <div className="p-1.5 bg-state-warning/20 text-state-warning rounded-xl border border-state-warning/40">
                 <Layers className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="font-bold text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                <h4 className="font-bold text-xs text-state-warning flex items-center gap-1.5">
                   Similar Parcels Highlighted (
                   <span className="font-mono tabular-nums">{similarParcelsState.matches.length}</span> Matches)
                 </h4>
@@ -471,13 +471,13 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                     duration: 1200,
                   });
                 }}
-                className="shrink-0 bg-surface-100/90 dark:bg-surface-800/90 hover:bg-surface-200/80 dark:hover:bg-surface-700/80 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-colors min-w-[140px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="shrink-0 bg-surface-100/90 dark:bg-surface-800/90 hover:bg-surface-200/80 dark:hover:bg-surface-700/80 border border-state-warning/30 hover:border-state-warning p-2 rounded-xl text-left transition-colors min-w-[140px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono tabular-nums font-bold text-xs text-surface-900 dark:text-surface-100">
                     ERF {m.erfNo}
                   </span>
-                  <span className="text-[11px] bg-amber-500/20 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
+                  <span className="text-[11px] bg-state-warning/20 text-state-warning px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
                     {m.similarityScore}%
                   </span>
                 </div>

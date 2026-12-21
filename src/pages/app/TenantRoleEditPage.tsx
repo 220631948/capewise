@@ -198,7 +198,7 @@ export const TenantRoleEditPage: React.FC = () => {
       <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
         <form onSubmit={handleSave} className="p-6 space-y-6">
           {error && (
-            <div className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200">
+            <div className="bg-state-error-bg text-state-error p-4 rounded-lg text-sm border border-state-error-border">
               {error}
             </div>
           )}
