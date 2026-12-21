@@ -4,12 +4,12 @@
  * PURPOSE:
  *   Barrel module for the CapeWise server-side backend layer
  *   (`src/backend/`). Re-exports the Firestore/Algolia foundation,
- *   the indexing trigger, vector-tile generation, and the Express
- *   search/autocomplete handlers so consumers import one module.
+ *   the indexing trigger, and the Express search/autocomplete
+ *   handlers so consumers import one module.
  *
  * RESPONSIBILITIES:
  *   - Aggregate-export backend modules (firebase, algolia, indexing
- *     trigger, vector tiles, search API)
+ *     trigger, search API)
  *
  * ARCHITECTURE ROLE:
  *   Consumed by server-side code (cloud function triggers, Express
@@ -20,11 +20,10 @@
  *   - getAdminApp / getDb            (from ./firebase)
  *   - getAlgoliaClient, index consts (from ./algolia)
  *   - indexPropertyTrigger           (from ./indexingTrigger)
- *   - generateVectorTiles/getTilePbf (from ./vectorTiles)
  *   - searchProperties/autocomplete  (from ./searchApi)
  *
  * DEPENDENCIES:
- *   - ./firebase, ./algolia, ./indexingTrigger, ./vectorTiles, ./searchApi
+ *   - ./firebase, ./algolia, ./indexingTrigger, ./searchApi
  *
  * DATA FLOW:
  *   Input:
@@ -43,5 +42,4 @@
 export * from './firebase';
 export * from './algolia';
 export * from './indexingTrigger';
-export * from './vectorTiles';
 export * from './searchApi';
