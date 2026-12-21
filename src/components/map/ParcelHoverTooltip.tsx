@@ -34,6 +34,10 @@
  *     Rendered fixed-position tooltip; no Firestore/API calls.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Subscribed directly to useHoveredParcelSelector() in
+ *     src/store/mapHoverStore.ts so pointer movement only re-renders
+ *     this tooltip leaf (feature prop remains optional for explicit
+ *     overrides/tests).
  *   - Added live CoCT statutory rates estimate per Requirement R3
  *   - feature.lngLat is in screen pixels (EPSG:3857 viewport)
  *   - Preserves pointer-events-none for non-blocking map dragging
@@ -56,19 +60,19 @@ import { Building, MapPin, Tag, Waves } from 'lucide-react';
 import { ErfRecord } from '@/hooks/useErfSearch';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { useHoveredParcelSelector, type HoveredParcelData } from '@/store/mapHoverStore';
 
 interface ParcelHoverTooltipProps {
-  feature: {
-    lngLat: { x: number; y: number };
-    properties: any;
-  } | null;
+  feature?: HoveredParcelData | null;
   record?: ErfRecord | null;
 }
 
 export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature, record }) => {
-  if (!feature) return null;
+  const storeFeature = useHoveredParcelSelector();
+  const activeFeature = feature !== undefined ? feature : storeFeature;
+  if (!activeFeature) return null;
 
-  const props = feature.properties || {};
+  const props = activeFeature.properties || {};
   const erfNum = record?.erfNumber || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Parcel';
   const suburb = record?.allotmentArea || props.ALLOTMENT_AREA || props.ADRS_SBRB || props.suburb || 'Cape Town';
   const zoning = record?.zoning || props.ZONING || props.zoning || 'SR1 - Single Residential';
@@ -94,8 +98,8 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
       exit={{ opacity: 0, scale: 0.9 }}
       transition={{ duration: 0.15 }}
       style={{
-        left: Math.min(window.innerWidth - 250, feature.lngLat.x + 15),
-        top: Math.max(20, feature.lngLat.y - 110),
+        left: Math.min(window.innerWidth - 250, activeFeature.lngLat.x + 15),
+        top: Math.max(20, activeFeature.lngLat.y - 110),
       }}
       className="fixed z-[var(--z-dock,40)] pointer-events-none w-64 p-3.5 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 backdrop-blur-md shadow-2xl text-surface-900 dark:text-surface-100 text-xs space-y-2.5"
     >
