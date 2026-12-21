@@ -185,3 +185,113 @@ export async function enforceSearchAccess(
   }
   return { allowed: true, identity, decodedToken: decoded };
 }
+
+export const SUPER_ADMIN_ROLES: readonly string[] = ['super_admin', 'superadmin'];
+
+export interface TargetClaimsLike {
+  role?: unknown;
+  isSuperAdmin?: unknown;
+  superadmin?: unknown;
+  tenantId?: unknown;
+  [key: string]: unknown;
+}
+
+export function normalizeRoleName(role: unknown): string {
+  if (typeof role !== 'string') return '';
+  const trimmed = role.trim().toLowerCase();
+  return trimmed === 'superadmin' ? 'super_admin' : trimmed;
+}
+
+export function isSuperAdminClaims(claims: TargetClaimsLike | null | undefined): boolean {
+  if (!claims || typeof claims !== 'object') return false;
+  if (claims.isSuperAdmin === true || claims.superadmin === true) return true;
+  const normalized = normalizeRoleName(claims.role);
+  return SUPER_ADMIN_ROLES.includes(normalized);
+}
+
+/**
+ * Numeric privilege tier for comparing caller and target claims.
+ * Higher number = strictly higher privilege:
+ *   4: super_admin (or isSuperAdmin/superadmin flag)
+ *   3: owner
+ *   2: tenant_admin
+ *   1: standard_user / other non-admin role
+ *   0: none / missing
+ */
+export function getPrivilegeTier(claims: TargetClaimsLike | null | undefined): number {
+  if (!claims || typeof claims !== 'object') return 0;
+  if (isSuperAdminClaims(claims)) return 4;
+  const normalized = normalizeRoleName(claims.role);
+  if (normalized === 'owner') return 3;
+  if (normalized === 'tenant_admin') return 2;
+  if (normalized) return 1;
+  return 0;
+}
+
+export interface AdminTargetAccessDecision {
+  allowed: boolean;
+  status?: 403;
+  reason?: 'tenant_mismatch' | 'target_super_admin' | 'target_higher_privilege';
+  error?: string;
+}
+
+/**
+ * Shared target-privilege and tenant-scoping guard for admin operations
+ * targeting another user account (impersonation, forced password reset, etc.).
+ *
+ * Platform super_admin callers are always allowed. Non-super-admin callers
+ * must have a non-empty tenantId matching the target's non-empty tenantId,
+ * and may never target a super_admin or any account with a higher privilege tier.
+ */
+export function evaluateAdminTargetAccess(
+  caller: Pick<RequesterIdentity, 'isSuperAdmin' | 'role' | 'tenantId'>,
+  targetClaims: TargetClaimsLike | null | undefined,
+  actionLabel = 'manage'
+): AdminTargetAccessDecision {
+  if (caller.isSuperAdmin) {
+    return { allowed: true };
+  }
+
+  const callerTenantId =
+    typeof caller.tenantId === 'string' && caller.tenantId.trim() ? caller.tenantId.trim() : null;
+  const targetTenantId =
+    typeof targetClaims?.tenantId === 'string' && targetClaims.tenantId.trim()
+      ? targetClaims.tenantId.trim()
+      : null;
+
+  if (!callerTenantId || !targetTenantId || callerTenantId !== targetTenantId) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: 'tenant_mismatch',
+      error: `Forbidden: Cannot ${actionLabel} a user from a different tenant`,
+    };
+  }
+
+  if (isSuperAdminClaims(targetClaims)) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: 'target_super_admin',
+      error: `Forbidden: Cannot ${actionLabel} a super_admin account`,
+    };
+  }
+
+  const callerTier = getPrivilegeTier({
+    role: caller.role,
+    isSuperAdmin: caller.isSuperAdmin,
+  });
+  const targetTier = getPrivilegeTier(targetClaims);
+
+  if (targetTier > callerTier) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: 'target_higher_privilege',
+      error: `Forbidden: Cannot ${actionLabel} a user with higher privileges`,
+    };
+  }
+
+  return { allowed: true };
+}
+
