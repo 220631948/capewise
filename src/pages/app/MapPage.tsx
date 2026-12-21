@@ -470,6 +470,7 @@ import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
@@ -512,7 +513,11 @@ import { useOpenDataRuntime } from './map/useOpenDataRuntime';
 import { useDrawSession } from './map/useDrawSession';
 import { useBufferAnalysis } from './map/useBufferAnalysis';
 import { useGisAgentShell } from './map/useGisAgentShell';
-import { useMapSessionBinding } from './map/useMapSessionBinding';
+import {
+  useMapSessionBinding,
+  applyMapStateToSearchParams,
+  buildMapShareUrl,
+} from './map/useMapSessionBinding';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
 
 export {
@@ -595,6 +600,7 @@ export const MapPage = () => {
     searchParams, setSearchParams,
     initialSession,
     activeLayers, setActiveLayersRaw,
+    urlOverrides,
   } = useMapSessionBinding();
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
@@ -1395,6 +1401,66 @@ export const MapPage = () => {
       setSearchParams(nextParams, { replace: true });
     }
   }, [selectedErf, drawerOpen, rightDrawerTab]);
+
+  // Debounce-sync camera, active layers, and basemap to URL query params (`lat`, `lng`, `z`, `layers`, `base`)
+  // while preserving `erf`, `tab`, `location`, and any other params.
+  const urlSyncSnapshot = useMemo(
+    () => ({
+      lat: Number(viewState.latitude.toFixed(5)),
+      lng: Number(viewState.longitude.toFixed(5)),
+      zoom: Number(viewState.zoom.toFixed(2)),
+      activeLayers,
+      baseMap: baseMap as string,
+    }),
+    [viewState.latitude, viewState.longitude, viewState.zoom, activeLayers, baseMap]
+  );
+  const debouncedUrlSyncSnapshot = useDebouncedValue(urlSyncSnapshot, 500);
+  const hasSkippedInitialUrlSyncRef = useRef(false);
+
+  useEffect(() => {
+    if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) return;
+    if (!hasSkippedInitialUrlSyncRef.current) {
+      hasSkippedInitialUrlSyncRef.current = true;
+      return;
+    }
+    setSearchParams(
+      (prev) => {
+        const next = applyMapStateToSearchParams(prev, debouncedUrlSyncSnapshot);
+        return next.toString() === prev.toString() ? prev : next;
+      },
+      { replace: true }
+    );
+  }, [debouncedUrlSyncSnapshot, setSearchParams]);
+
+  const handleShareMapLink = useCallback(async () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/map';
+    const currentView = viewStateRef.current;
+    const shareUrl = buildMapShareUrl(origin, pathname, searchParams, {
+      lat: currentView.latitude,
+      lng: currentView.longitude,
+      zoom: currentView.zoom,
+      activeLayers,
+      baseMap: baseMap as string,
+    });
+    try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      toast({
+        title: 'Map link copied',
+        description: 'Share this URL to open the current viewport and active layers.',
+        variant: 'success',
+      });
+    } catch {
+      toast({
+        title: 'Could not copy map link',
+        description: shareUrl,
+        variant: 'destructive',
+      });
+    }
+  }, [searchParams, activeLayers, baseMap, toast]);
 
   // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
   useEffect(() => {
@@ -2219,9 +2285,9 @@ export const MapPage = () => {
     if (mapInitRef.current) return;
     if (profile && profile.defaultMapCenter) {
       mapInitRef.current = true;
-      // Only apply defaults if location.state didn't override it bounds
+      // Only apply defaults if location.state or shared URL params didn't override bounds
       const state = location.state as any;
-      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId) {
+      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -2236,7 +2302,7 @@ export const MapPage = () => {
           }));
         }
       }
-      if (layerPrefs?.defaultViews || profile?.preferredLayers) {
+      if (!urlOverrides.hasLayers && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
         const allDesiredLayers = Array.from(
           new Set(layerPrefs?.defaultViews?.length
             ? layerPrefs.defaultViews
@@ -2259,12 +2325,12 @@ export const MapPage = () => {
       if (layerPrefs?.mapTheme) {
         setMapTheme(layerPrefs.mapTheme);
       }
-      if (layerPrefs?.baseMap) {
+      if (!urlOverrides.hasBaseMap && layerPrefs?.baseMap) {
         setBaseMap(layerPrefs.baseMap as any);
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state]);
+  }, [profile, layerPrefs, location.state, urlOverrides]);
 
   const handleToggleLayer = (layerId: string) => {
     setActiveLayers((prev) => {
@@ -4175,6 +4241,7 @@ export const MapPage = () => {
                   }
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
+                onShareLinkClick={handleShareMapLink}
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
