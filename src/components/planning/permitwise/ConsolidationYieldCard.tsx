@@ -67,7 +67,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-surface-100">
         <div>
           <div className="flex items-center gap-2">
-            <Scale className="w-5 h-5 text-emerald-600" />
+            <Scale className="w-5 h-5 text-state-success" />
             <h3 className="font-semibold text-base text-surface-900">Consolidation Yield Uplift</h3>
           </div>
           <p className="text-xs text-surface-500 mt-0.5">
@@ -77,19 +77,19 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
 
         <div className="flex items-center gap-1.5">
           {consolidated.isSplitZoned ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-state-warning-bg text-state-warning border border-state-warning-border">
+              <AlertTriangle className="w-3.5 h-3.5 text-state-warning" />
               Split Zoned Site
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-state-success-bg text-state-success border border-state-success-border">
+              <CheckCircle2 className="w-3.5 h-3.5 text-state-success" />
               Unified {consolidated.primaryZoningCode}
             </span>
           )}
 
           {data.isContiguous && (
-            <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
+            <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-primary-50 text-primary-800 border border-primary-200">
               Contiguous Site
             </span>
           )}
@@ -102,7 +102,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
         <div className="p-3.5 rounded-lg bg-surface-50 border border-surface-200/60">
           <div className="flex items-center justify-between text-xs text-surface-500">
             <span>Permissible GFA</span>
-            <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+            <TrendingUp className="w-3.5 h-3.5 text-state-success" />
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-lg font-bold text-surface-900">
@@ -110,7 +110,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
             </span>
             <span className="text-xs text-surface-500">m²</span>
           </div>
-          <div className="mt-1 text-xs font-semibold text-emerald-700">
+          <div className="mt-1 text-xs font-semibold text-state-success">
             +{lift.gfaLiftSqm.toLocaleString()} m² ({lift.gfaLiftPercent > 0 ? `+${lift.gfaLiftPercent}%` : '0%'})
           </div>
         </div>
@@ -119,7 +119,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
         <div className="p-3.5 rounded-lg bg-surface-50 border border-surface-200/60">
           <div className="flex items-center justify-between text-xs text-surface-500">
             <span>Setbacks Dissolved</span>
-            <Maximize2 className="w-3.5 h-3.5 text-blue-600" />
+            <Maximize2 className="w-3.5 h-3.5 text-primary-600" />
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-lg font-bold text-surface-900">
@@ -127,7 +127,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
             </span>
             <span className="text-xs text-surface-500">m</span>
           </div>
-          <div className="mt-1 text-xs font-medium text-blue-700">
+          <div className="mt-1 text-xs font-medium text-primary-700">
             +{lift.footprintExpansionSqm.toFixed(0)} m² buildable ground
           </div>
         </div>
@@ -136,7 +136,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
         <div className="p-3.5 rounded-lg bg-surface-50 border border-surface-200/60 col-span-2 sm:col-span-1">
           <div className="flex items-center justify-between text-xs text-surface-500">
             <span>Max Dwelling Units</span>
-            <Building className="w-3.5 h-3.5 text-purple-600" />
+            <Building className="w-3.5 h-3.5 text-primary-600" />
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-lg font-bold text-surface-900">
@@ -144,7 +144,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
             </span>
             <span className="text-xs text-surface-500">units</span>
           </div>
-          <div className="mt-1 text-xs font-medium text-purple-700">
+          <div className="mt-1 text-xs font-medium text-primary-700">
             {lift.dwellingUnitLift > 0 ? `+${lift.dwellingUnitLift} additional units` : 'Baseline capacity'}
           </div>
         </div>
@@ -160,7 +160,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
         </div>
         <div className="w-full bg-surface-200 rounded-full h-2 overflow-hidden">
           <div
-            className="bg-emerald-600 h-2 rounded-full transition-all duration-500"
+            className="bg-state-success-solid h-2 rounded-full transition-all duration-500"
             style={{ width: `${Math.min(100, Math.max(0, lift.unutilizedHeadroomPercent))}%` }}
           />
         </div>
@@ -176,9 +176,9 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
           {lift.advisories.map((adv, idx) => (
             <div
               key={idx}
-              className="flex items-start gap-2 p-2.5 rounded-md bg-amber-50/80 border border-amber-200 text-xs text-amber-900"
+              className="flex items-start gap-2 p-2.5 rounded-md bg-state-warning/80 border border-state-warning-border text-xs text-state-warning"
             >
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
               <span>{adv}</span>
             </div>
           ))}
@@ -189,7 +189,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
       {developmentCharges.applicable && (
         <div className="mb-4 p-3 rounded-lg bg-surface-50 border border-surface-200 text-xs text-surface-700">
           <div className="flex items-center gap-1.5 font-semibold text-surface-900 mb-1">
-            <Info className="w-3.5 h-3.5 text-blue-600" />
+            <Info className="w-3.5 h-3.5 text-primary-600" />
             <span>Development Charges Notice (MPBL Item 139)</span>
           </div>
           <p className="text-surface-600 text-[11px] leading-relaxed">
@@ -216,7 +216,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
             <div className="flex items-center gap-2">
               <span>Rezoning Opportunity Ladder (1,000m² Threshold)</span>
               {consolidated.consolidatedAreaSqm >= 1000 && (
-                <span className="px-1.5 py-0.5 text-[10px] rounded bg-emerald-100 text-emerald-800 font-bold">
+                <span className="px-1.5 py-0.5 text-[10px] rounded bg-state-success-bg text-state-success font-bold">
                   ELIGIBLE
                 </span>
               )}
@@ -243,14 +243,14 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
                   </div>
 
                   <div className="text-right shrink-0">
-                    <div className="text-xs font-bold text-emerald-700">
+                    <div className="text-xs font-bold text-state-success">
                       +{opt.incrementalGfaSqm.toLocaleString()} m²
                     </div>
                     {onSelectRezoning && (
                       <button
                         type="button"
                         onClick={() => onSelectRezoning(opt.zoneCode)}
-                        className="mt-1 text-[11px] text-blue-600 hover:text-blue-800 font-medium"
+                        className="mt-1 text-[11px] text-primary-600 hover:text-primary-800 font-medium"
                       >
                         Model Scenario
                       </button>
