@@ -115,6 +115,7 @@ export interface MapWorkspacePanelsProps {
   setShowSuburbChoropleth?: (show: boolean) => void;
   suburbChoroplethLoading?: boolean;
   suburbChoroplethError?: string | null;
+  importedLayersLoading?: boolean;
   historicalYear: number | null;
   setHistoricalYear: (year: number | null) => void;
   layerOpacities: Record<string, number>;
@@ -180,6 +181,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
   setShowSuburbChoropleth,
   suburbChoroplethLoading,
   suburbChoroplethError,
+  importedLayersLoading,
   historicalYear,
   setHistoricalYear,
   layerOpacities,
@@ -352,6 +354,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   setShowSuburbChoropleth={setShowSuburbChoropleth}
                   suburbChoroplethLoading={suburbChoroplethLoading}
                   suburbChoroplethError={suburbChoroplethError}
+                  importedLayersLoading={importedLayersLoading}
                   historicalYear={historicalYear}
                   setHistoricalYear={setHistoricalYear}
                   layerOpacities={layerOpacities}

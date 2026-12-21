@@ -1541,7 +1541,11 @@ export const MapPage = () => {
   }, []);
 
   const { saveVerification } = useOSINTVerification();
-  const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
+  const importedGeoJsonActive = activeLayers.includes("imported_geojson");
+  const { importedLayers, layersLoading: importedLayersLoading } = useImportedGeoJsonLayers(
+    profile?.tenantId,
+    { enabled: importedGeoJsonActive },
+  );
 
 
   
@@ -4250,6 +4254,7 @@ export const MapPage = () => {
                 setShowSuburbChoropleth={setShowSuburbChoropleth}
                 suburbChoroplethLoading={suburbChoroplethLoading}
                 suburbChoroplethError={suburbChoroplethError}
+                importedLayersLoading={importedLayersLoading}
                 historicalYear={historicalYear}
                 setHistoricalYear={setHistoricalYear}
                 layerOpacities={layerOpacities}
