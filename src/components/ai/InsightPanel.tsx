@@ -148,8 +148,11 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
     setStream(insightStream);
   };
 
+  const generateInsightRef = React.useRef(generateInsight);
+  generateInsightRef.current = generateInsight;
+
   useEffect(() => {
-    generateInsight();
+    generateInsightRef.current();
   }, [feature.id, engine]); // Regenerate when a new parcel is selected or engine changes
 
   return (

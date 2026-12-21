@@ -76,7 +76,7 @@ const FeatureAttributeTable = lazy(() => import("@/components/map/selection/Feat
 import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
 import { ArcGisSpatialGeoprocessingHUD } from "@/components/map/ArcGisSpatialGeoprocessingHUD";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
-import { useMapWorkspace } from "./MapWorkspaceContext";
+import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { DrawMode } from "@/components/map/DrawToolbar";
 
 export interface MapToolsZoneProps {
@@ -159,13 +159,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
-  const workspace = (() => {
-    try {
-      return useMapWorkspace();
-    } catch {
-      return null;
-    }
-  })();
+  const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
   const isSpatialBuilderOpen = workspace?.showSpatialBuilder ?? false;
 
@@ -183,8 +177,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
         className={cn(
           "absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-0.75rem)] sm:w-auto max-w-[calc(100vw-0.75rem)] px-1 sm:px-0 transition-[top] duration-300",
           isSpatialBuilderOpen
-            ? "top-[calc(env(safe-area-inset-top,0px)+17.5rem)]"
-            : "top-[calc(env(safe-area-inset-top,0px)+4.75rem)] sm:top-[calc(env(safe-area-inset-top,0px)+5rem)]"
+            ? "top-[calc(var(--hud-top-inset)+16.75rem)] sm:top-[calc(var(--hud-top-inset)+16.5rem)]"
+            : "top-[calc(var(--hud-top-inset)+4rem)]"
         )}
       >
         <SpatialActionPill
@@ -225,7 +219,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           </div>
         )}
         {isBufferPicking && (
-          <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md max-w-full text-center">
+          <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">
             Buffer picking: click map to set center • EPSG:4326 [lng, lat]
           </div>
         )}
@@ -233,7 +227,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Select-by-attribute / select-by-location workbench */}
       {isQueryBuilderOpen && getSelectionFeatures && (
-        <div className="absolute left-1/2 top-[calc(env(safe-area-inset-top,0px)+9.25rem)] z-[var(--z-tool-strip,30)] max-h-[calc(100vh-12rem)] -translate-x-1/2 overflow-y-auto px-1 pointer-events-auto w-full sm:w-auto flex justify-center">
+        <div className="absolute left-1/2 top-[calc(var(--hud-top-inset)+8.5rem)] z-[var(--z-tool-strip,30)] max-h-[calc(100vh-12rem)] -translate-x-1/2 overflow-y-auto px-1 pointer-events-auto w-full sm:w-auto flex justify-center">
           <Suspense fallback={null}>
             <SelectionWorkbench
               getFeatures={getSelectionFeatures}
@@ -256,7 +250,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Generic feature attribute table (map ↔ table selection sync) */}
       {isAttributeTableOpen && getSelectionFeatures && (
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-[var(--z-tool-strip,30)] flex justify-center sm:inset-x-4 sm:bottom-4">
+        <div className="pointer-events-none absolute inset-x-[var(--hud-side-inset)] bottom-[var(--hud-bottom-inset)] z-[var(--z-tool-strip,30)] flex justify-center">
           <Suspense fallback={null}>
             <FeatureAttributeTable
               getFeatures={getSelectionFeatures}
@@ -274,8 +268,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Parametric Buffer Panel & Intersection Results (Right Dock offset) */}
       <div
-        style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-        className="absolute top-[calc(env(safe-area-inset-top,0px)+7rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-[right] duration-300 w-[calc(100vw-1rem)] sm:w-auto right-2 sm:right-4 max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
+        style={{ right: rightOffset ? `calc(var(--hud-side-inset) + ${rightOffset}px)` : 'var(--hud-side-inset)' }}
+        className="absolute top-[calc(var(--hud-top-inset)+6.25rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-[right] duration-300 w-[calc(100vw-1rem)] sm:w-auto max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
       >
         {showBuffer && (
           <div className="flex items-center gap-2">
@@ -413,8 +407,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       {/* Site Measurement HUD Overlay */}
       {(isMeasuringMode || liveMeasurement) && (
         <div
-          style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : "16px" }}
-          className="absolute top-16 pointer-events-auto transition-[right] duration-300"
+          style={{ right: rightOffset ? `calc(var(--hud-side-inset) + ${rightOffset}px)` : 'var(--hud-side-inset)' }}
+          className="absolute top-[calc(var(--hud-top-inset)+3rem)] pointer-events-auto transition-[right] duration-300"
         >
           <Suspense fallback={null}>
             <SiteMeasurementHUD
@@ -431,14 +425,14 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Similar Parcels Floating Intelligence HUD */}
       {similarParcelsState && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-state-warning/50 rounded-xl shadow-xl p-3 text-surface-900 dark:text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="absolute bottom-[calc(var(--hud-bottom-inset)+4.25rem)] left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-state-warning/50 rounded-xl shadow-xl p-3 text-surface-900 dark:text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
           <div className="flex items-center justify-between gap-4 border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 bg-state-warning/20 text-state-warning rounded-xl border border-state-warning/40">
+              <div className="p-1.5 bg-state-warning/20 text-state-warning dark:text-state-warning rounded-xl border border-state-warning/40">
                 <Layers className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="font-bold text-xs text-state-warning flex items-center gap-1.5">
+                <h4 className="font-bold text-xs text-state-warning dark:text-state-warning flex items-center gap-1.5">
                   Similar Parcels Highlighted (
                   <span className="font-mono tabular-nums">{similarParcelsState.matches.length}</span> Matches)
                 </h4>
@@ -477,7 +471,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   <span className="font-mono tabular-nums font-bold text-xs text-surface-900 dark:text-surface-100">
                     ERF {m.erfNo}
                   </span>
-                  <span className="text-[11px] bg-state-warning/20 text-state-warning px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
+                  <span className="text-[11px] bg-state-warning/20 text-state-warning dark:text-state-warning px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
                     {m.similarityScore}%
                   </span>
                 </div>
