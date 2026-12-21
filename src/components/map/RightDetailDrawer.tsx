@@ -62,6 +62,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
+import { DrawerErrorBoundary } from './DrawerErrorBoundary';
 import type { ErfRecord } from '@/hooks/useErfSearch';
 import { DataConfidenceTier } from '@/types/confidence';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
@@ -167,41 +168,7 @@ export interface RightDetailDrawerProps {
   isInert?: boolean;
 }
 
-interface DrawerErrorBoundaryProps {
-  children: React.ReactNode;
-}
-interface DrawerErrorBoundaryState {
-  hasError: boolean;
-  error: Error | null;
-}
-class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, DrawerErrorBoundaryState> {
-  state: DrawerErrorBoundaryState = { hasError: false, error: null };
-  static getDerivedStateFromError(error: Error) {
-    return { hasError: true, error };
-  }
-  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.warn("DrawerErrorBoundary caught an error in detail panel:", error, errorInfo);
-  }
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="p-4 bg-state-warning/10 border border-state-warning/30 rounded-xl text-surface-900 dark:text-surface-100 text-xs space-y-2 m-4 shadow-xs">
-          <p className="font-bold text-state-warning">Parcel Analytics Preview</p>          <p className="text-[11px] text-surface-600 dark:text-surface-400">
-            Some analytical modules for this parcel could not be rendered, but all core spatial attributes remain intact.
-          </p>
-          <button
-            type="button"
-            onClick={() => this.setState({ hasError: false, error: null })}
-            className="px-3 py-1.5 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            Retry Analytics
-          </button>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
+export { DrawerErrorBoundary };
 
 interface RightDetailDrawerContentProps extends RightDetailDrawerProps {
   feature: ErfRecord;
@@ -270,11 +237,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
   const memoizedValuationTrends = useMemo(() => {
     return getValuationTrends(feature?.valuationHistory || []);
-  }, [feature?.id, feature?.valuationHistory]);
+  }, [feature?.valuationHistory]);
 
   const memoizedTransactionHistory = useMemo(() => {
     return getTransactionHistory(feature?.transactionHistory || []);
-  }, [feature?.id, feature?.transactionHistory]);
+  }, [feature?.transactionHistory]);
 
   // Elevation fetch with primitive lat/lng dependencies
   const centerLat = feature?.center ? (Array.isArray(feature.center) ? feature.center[1] : feature.center.lat) : undefined;
@@ -334,7 +301,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
   const memoizedTransactions = useMemo(() => {
     return feature?.transactionHistory || (EMPTY_ARRAY as unknown as { date: string; price: number; type: string }[]);
-  }, [feature?.id, feature?.transactionHistory]);
+  }, [feature?.transactionHistory]);
 
   // Transaction Anomalies Evaluation
   const anomalyResult = useTransactionAnomalies({
@@ -372,7 +339,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         confidenceCategory: (typeof feature.avmConfidenceScore === 'string' ? feature.avmConfidenceScore : feature.avmConfidenceScore && feature.avmConfidenceScore >= 80 ? 'High' : feature.avmConfidenceScore && feature.avmConfidenceScore >= 50 ? 'Moderate' : 'Low') as 'High' | 'Moderate' | 'Low',
         valuationMethod: 'Automated Valuation Model',
         valuationTimestamp: typeof feature.updatedAt === 'string' ? feature.updatedAt : '2026-09-04T00:00:00.000Z',
-        rentalEstimate: undefined,
         marketSegment: marketSegment?.segment || "General",
         keyDrivers: (marketSegment?.drivers?.map((d) => (typeof d === 'string' ? d : JSON.stringify(d))) as string[]) || ["Location", "Zoning"],
       };
@@ -385,7 +351,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         confidenceCategory: 'High' as const,
         valuationMethod: 'Municipal Roll Valuation (GV2025)',
         valuationTimestamp: '2025-07-01T00:00:00.000Z',
-        rentalEstimate: undefined,
         marketSegment: marketSegment?.segment || "General",
         keyDrivers: ["Municipal Roll", "Historical Data"],
       };
@@ -397,11 +362,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       confidenceCategory: 'Low' as const,
       valuationMethod: 'Pending Calibration',
       valuationTimestamp: new Date().toISOString(),
-      rentalEstimate: undefined,
       marketSegment: "Unknown",
       keyDrivers: [],
     };
-  }, [feature?.id, feature?.estimatedValueAvm, feature?.avmConfidenceScore, feature?.lastValuation, feature?.updatedAt, marketSegment]);
+  }, [feature?.estimatedValueAvm, feature?.avmConfidenceScore, feature?.lastValuation, feature?.updatedAt, marketSegment]);
 
   // CoCT Statutory Rates & Services Model
   const coctRatesResult = useMemo(() => {
@@ -415,7 +379,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       console.warn("Rates scorecard computation error:", e);
       return null;
     }
-  }, [feature?.id, feature?.lastValuation, feature?.landValue, feature?.zoning, valuationResult.estimatedValue]);
+  }, [feature, valuationResult.estimatedValue]);
 
   // UDZ Tax eligibility
   const udzEligibility = useMemo(() => {
@@ -452,7 +416,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           : [feature.center.lng, feature.center.lat] as [number, number])
       : null;
     return evaluateFloodAndWaterTableRisk(sub, elevation, feature.floodHazardArea, c);
-  }, [feature?.center, elevation, feature?.suburb, feature?.allotmentArea, feature?.address, feature?.floodHazardArea]);
+  }, [feature, elevation]);
 
   // DMS 2015 Zoning Development Envelope
   const zoningEnvelope = useMemo(() => {
@@ -816,7 +780,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       }
     >
       {/* Main Tab Content Area */}
-      <DrawerErrorBoundary>
+      <DrawerErrorBoundary
+        resetKey={`parcel-content:${String(feature?.id ?? feature?.erfNumber ?? '')}`}
+      >
           {!feature ? (
             <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
               <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
@@ -1106,24 +1072,28 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
   // A higher-priority major overlay claiming the slot (e.g. the GIS agent panel
   // opened from the drawer) dismisses this drawer. 'right-drawer' is our own claim,
   // so it must not trigger a close, and 'none' is the transitional release state.
+  const { isOpen: drawerIsOpen, setIsOpen: setDrawerOpenProp, selectedParcels: drawerSelectedParcels } = props;
   React.useEffect(() => {
-    if (!props.isOpen) return;
+    if (!drawerIsOpen) return;
     if (
       activeMajorOverlay !== 'none' &&
       activeMajorOverlay !== 'right-drawer' &&
-      (props.selectedParcels?.length ?? 0) <= 1
+      (drawerSelectedParcels?.length ?? 0) <= 1
     ) {
-      props.setIsOpen(false);
+      setDrawerOpenProp(false);
     }
-  }, [props.isOpen, activeMajorOverlay, props.setIsOpen, props.selectedParcels]);
+  }, [drawerIsOpen, activeMajorOverlay, setDrawerOpenProp, drawerSelectedParcels]);
 
   if (!props.isOpen) return null;
 
 
   // Mode 2: Multi-Parcel Selection Mode
   if (props.selectedParcels && props.selectedParcels.length > 1) {
+    const multiSelectionKey = props.selectedParcels
+      .map((parcel) => String(parcel.id ?? parcel.erfNumber ?? ''))
+      .join('|');
     return (
-      <DrawerErrorBoundary>
+      <DrawerErrorBoundary resetKey={`multi:${multiSelectionKey}`}>
         <div className={cn("h-full w-full bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl flex flex-col overflow-hidden", props.className)}>
           <div className="p-3 border-b border-surface-200/80 dark:border-surface-800 flex items-center justify-between shrink-0 min-h-[44px]">
             <span className="text-xs font-bold uppercase tracking-wider font-display text-surface-900 dark:text-surface-100 tabular-nums">
@@ -1157,8 +1127,10 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
 
   if (!props.feature) return null;
 
+  const singleParcelKey = String(props.feature.id ?? props.feature.erfNumber ?? '');
+
   return (
-    <DrawerErrorBoundary>
+    <DrawerErrorBoundary resetKey={`parcel:${singleParcelKey}`}>
       <RightDetailDrawerContent {...props} feature={props.feature} />
     </DrawerErrorBoundary>
   );

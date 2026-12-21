@@ -96,6 +96,7 @@ import {
   Palette
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
@@ -342,9 +343,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   const { importGeoJSON, isImporting } = useTenantData();
   const { verifiedLocations } = useVerifiedLocations();
   const { user } = useAuth();
-  const { loadSymbology, saveSymbology } = user
-    ? useLayerSymbology(user.uid)
-    : { loadSymbology: async () => null, saveSymbology: async () => {} };
+  const { loadSymbology, saveSymbology } = useLayerSymbology(user?.uid);
 
   // Symbology panel state. Configs live in the shared store so the map renderer
   // receives them; this component is only the editor. fields/sampleValues are
@@ -861,15 +860,16 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           className,
         )}
       >
-        <Button
+        <IconButton
+          type="button"
           variant="ghost"
-          size="icon"
-          onClick={() => setIsOpen(true)}
+          size="md"
+          icon={ChevronRight}
+          label="Expand layers panel"
           title="Expand layers"
+          onClick={() => setIsOpen(true)}
           className="text-surface-500 hover:text-surface-900"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </Button>
+        />
       </div>
     );
   }

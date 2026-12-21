@@ -42,18 +42,18 @@
 import React from 'react';
 import { AlertTriangle, ShieldAlert, X } from 'lucide-react';
 import { Button } from './Button';
+import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
 
 export const ApiErrorBanner: React.FC = () => {
   const error = useApiErrorStore((s) => s.error);
   const clearApiError = useApiErrorStore((s) => s.clearApiError);
+  const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
 
   if (!error) return null;
 
   const isAuthError = error.isAuthError;   // 401 -> Unauthorized
   const isAuthzError = error.isAuthzError; // 403 -> Forbidden
-
-  const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
 
   if (isAuthError) {
     return (
@@ -81,14 +81,15 @@ export const ApiErrorBanner: React.FC = () => {
           >
             Sign in
           </Button>
-          <Button
+          <IconButton
+            type="button"
             size="sm"
             variant="ghost"
+            icon={X}
+            label="Dismiss session expired alert"
             onClick={dismiss}
-            className="text-xs text-surface-500 hover:text-surface-700"
-          >
-            <X className="h-3 w-3" aria-hidden="true" />
-          </Button>
+            className="text-surface-500 hover:text-surface-700"
+          />
         </div>
       </div>
     );
@@ -109,9 +110,15 @@ export const ApiErrorBanner: React.FC = () => {
           </p>
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
-          <Button size="sm" variant="ghost" onClick={dismiss} className="text-xs text-surface-500 hover:text-surface-700">
-            <X className="h-3 w-3" aria-hidden="true" />
-          </Button>
+          <IconButton
+            type="button"
+            size="sm"
+            variant="ghost"
+            icon={X}
+            label="Dismiss authorization error alert"
+            onClick={dismiss}
+            className="text-surface-500 hover:text-surface-700"
+          />
         </div>
       </div>
     );
@@ -143,14 +150,15 @@ export const ApiErrorBanner: React.FC = () => {
         >
           Retry
         </Button>
-        <Button
+        <IconButton
+          type="button"
           size="sm"
           variant="ghost"
+          icon={X}
+          label="Dismiss partial data error alert"
           onClick={dismiss}
-          className="text-xs text-surface-500 hover:text-surface-700"
-        >
-          <X className="h-3 w-3" aria-hidden="true" />
-        </Button>
+          className="text-surface-500 hover:text-surface-700"
+        />
       </div>
     </div>
   );

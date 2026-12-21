@@ -124,12 +124,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   isOpen,
   onClose,
   user,
-  erfNumber,
+  erfNumber: initialErfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
   onComplete,
 }) => {
+  const isParcelLocked = initialErfNumber.trim().length > 0;
   const [state, setState] = useState<CheckoutState>('idle');
+  const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
@@ -151,22 +153,25 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [acknowledged, setAcknowledged] = useState(false);
 
   useEffect(() => {
+    setErfNumber(initialErfNumber);
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
-  }, [initialProfile, suburb, isOpen]);
+  }, [initialErfNumber, initialProfile, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
+  const buyerEmailRef = React.useRef(buyerEmail);
+  buyerEmailRef.current = buyerEmail;
   useEffect(() => {
-    if (!isOpen) return;
-    if (!buyerEmail && user?.email) setBuyerEmail(user.email);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefill once on open; buyerEmail intentionally excluded so an edit is not clobbered
+    if (!isOpen || !user?.email || buyerEmailRef.current) return;
+    setBuyerEmail(user.email);
   }, [isOpen, user?.email]);
 
   // Buyer email is required by the server (server.ts MISSING_CHECKOUT_FIELDS guard).
   // Prefill from the signed-in account when one exists; guests type their own.
   // A valid email is also required by the PSP session, so validate before enabling the CTA.
   const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
+  const erfNumberValid = erfNumber.trim().length > 0;
   const clearError = useCallback(() => setError(null), []);
 
   const handleClose = useCallback(() => {
@@ -182,22 +187,29 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
-    async (_lookupResult?: any, suburbOverride?: string) => {
-      const targetSuburb = suburbOverride ?? selectedSuburb;
+    async (lookupResult?: any, suburbOverride?: string) => {
+      const targetSuburb = suburbOverride || lookupResult?.suburb || selectedSuburb;
+      const resolvedErf = lookupResult?.erfNumber || erfNumber.trim();
       setState('session');
       setIsLoading(true);
 
       try {
+        const cancelQuery = new URLSearchParams({
+          erfNumber: resolvedErf,
+          ...(targetSuburb ? { suburb: targetSuburb } : {}),
+        }).toString();
+
         const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             profile: selectedProfile,
-            erfNumber,
+            erfNumber: resolvedErf,
             suburb: targetSuburb,
+            sg26: lookupResult?.sg26Code,
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
-            cancelUrl: window.location.origin + '/commercial/cancel',
+            cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
           }),
         });
 
@@ -239,7 +251,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
       try {
         const url = resolveApiUrl(
-          `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(erfNumber)}&suburb=${encodeURIComponent(targetSuburb)}`
+          `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(erfNumber.trim())}&suburb=${encodeURIComponent(targetSuburb.trim())}`
         );
         const response = await fetch(url);
 
@@ -252,10 +264,21 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         }
 
         if (!response.ok) {
-          throw new Error(`Lookup failed: ${response.status}`);
+          const errorData = await response.json().catch(() => ({}));
+          if (response.status === 404) {
+            throw new Error(
+              errorData.code === 'ERF_NOT_FOUND_IN_SUBURB'
+                ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
+                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`
+            );
+          }
+          throw new Error(errorData.error || `Lookup failed: ${response.status}`);
         }
 
         const data = await response.json();
+        if (data?.suburb && !targetSuburb) {
+          setSelectedSuburb(data.suburb);
+        }
         // Fail closed before creating a session: the server rejects a falsy
         // buyerEmail with 400, so never spend a request on an invalid address.
         if (!buyerEmailValid) {
@@ -269,7 +292,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           return;
         }
         // Lookup succeeded — proceed to checkout session
-        await handleCreateSession(data, targetSuburb);
+        await handleCreateSession(data, data?.suburb || targetSuburb);
       } catch (err: any) {
         setState('error');
         setError({
@@ -280,7 +303,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [erfNumber, selectedSuburb, handleCreateSession]
+    [erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
@@ -312,10 +335,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       const response = await fetch(entitlement.downloadUrl);
 
       if (response.status === 401 || response.status === 403) {
+        const errorData = await response.json().catch(() => ({}));
         setState('error');
         setError({
-          message: 'Entitlement token expired or invalid. Please complete payment again.',
-          code: 'TOKEN_INVALID_OR_EXPIRED',
+          message:
+            errorData.code === 'TOKEN_EXPIRED'
+              ? 'Your 24-hour download link has expired. Use Report Recovery to request a fresh link.'
+              : 'Entitlement token expired or invalid. Please complete payment again or recover your report.',
+          code: errorData.code || 'TOKEN_INVALID_OR_EXPIRED',
           retryable: true,
         });
         setIsLoading(false);
@@ -367,8 +394,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     <Dialog open={isOpen} onOpenChange={(next) => { if (!next) handleClose(); }}>
       <DialogContent
         hideCloseButton
-        overlayClassName="z-modal bg-surface-900/80 backdrop-blur-sm"
-        className="z-modal w-[calc(100%-2rem)] max-w-2xl max-h-[90vh] p-0 gap-0 flex flex-col overflow-hidden bg-surface-100 border border-surface-300 rounded-xl shadow-2xl"
+        overlayClassName="z-[var(--z-modal,100)] bg-surface-900/80 backdrop-blur-sm"
+        className="z-[var(--z-modal,100)] w-[calc(100%-2rem)] max-w-2xl max-h-[90vh] p-0 gap-0 flex flex-col overflow-hidden bg-surface-100 border border-surface-300 rounded-xl shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-surface-200">
@@ -401,7 +428,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 <AlertCircle className="w-5 h-5 text-state-error shrink-0" />
                 <div>
                   <h3 className="text-sm font-semibold text-state-error">{error.message}</h3>
-                  {error.retryable && (
+                  {error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID_OR_EXPIRED' ? (
+                    <a
+                      href={`/support/report-recovery${entitlement?.sealId ? `?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED` : '?reason=TOKEN_EXPIRED'}`}
+                      className="inline-flex items-center min-h-[44px] mt-2 px-3 rounded-lg border border-surface-300 bg-surface-50 text-xs font-semibold text-primary-600 hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Recover expired report link
+                    </a>
+                  ) : error.retryable ? (
                     <Button
                       variant="outline"
                       size="sm"
@@ -413,7 +447,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                     >
                       Try again
                     </Button>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -451,15 +485,54 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {/* State: Idle / Lookup / Session */}
           {(state === 'idle' || state === 'lookup' || state === 'session') && (
             <div className="space-y-4">
-              {/* Erf info */}
-              <div className="flex items-center space-x-3 p-3 bg-surface-50 rounded-lg border border-surface-200">
-                <Building2 className="w-5 h-5 text-surface-900 shrink-0" />
-                <div>
-                  <p className="text-xs text-surface-900/70">ERF Number</p>
-                  <p className="text-sm font-medium text-surface-900">{erfNumber}</p>
+              {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
+              {isParcelLocked ? (
+                <div className="flex items-center space-x-3 p-3 bg-surface-50 rounded-lg border border-surface-200">
+                  <Building2 className="w-5 h-5 text-surface-900 shrink-0" />
+                  <div>
+                    <p className="text-xs text-surface-900/70">ERF Number</p>
+                    <p className="text-sm font-medium text-surface-900">{erfNumber}</p>
+                  </div>
+                  <p className="text-xs text-surface-900/70">{selectedSuburb}</p>
                 </div>
-                <p className="text-xs text-surface-900/70">{selectedSuburb}</p>
-              </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-surface-50 rounded-lg border border-surface-200">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="checkout-erf-number"
+                      className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                    >
+                      City of Cape Town Erf Number
+                    </label>
+                    <input
+                      type="text"
+                      id="checkout-erf-number"
+                      value={erfNumber}
+                      onChange={(e) => setErfNumber(e.target.value)}
+                      required
+                      aria-required="true"
+                      placeholder="e.g. 1029 or 55443"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="checkout-suburb"
+                      className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                    >
+                      Suburb (optional — prompted if multiple match)
+                    </label>
+                    <input
+                      type="text"
+                      id="checkout-suburb"
+                      value={selectedSuburb}
+                      onChange={(e) => setSelectedSuburb(e.target.value)}
+                      placeholder="e.g. Claremont or Camps Bay"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Interactive tier comparison matrix + selector */}
               <DossierTierComparisonTable
@@ -523,7 +596,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 onClick={() => {
                   void handleLookup();
                 }}
-                disabled={isLoading || !acknowledged || !buyerEmailValid}
+                disabled={isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid}
                 className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
               >
                 {isLoading ? (
