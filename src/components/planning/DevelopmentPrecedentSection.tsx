@@ -98,7 +98,7 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
         if (runIdRef.current !== runId) return;
         setState({ kind: 'error', message: 'Development precedent could not be loaded.' });
       });
-  }, [identity, identityKey]);
+  }, [identity]);
 
   useEffect(() => {
     run();
