@@ -357,17 +357,17 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       </div>
                     </div>
 
-                    <div className="p-3 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20">
-                      <div className="text-[10px] uppercase font-bold text-red-500 tracking-wider flex items-center justify-between">
+                    <div className="p-3 rounded-lg border border-state-error-border bg-state-error/50 dark:bg-state-error-bg">
+                      <div className="text-[10px] uppercase font-bold text-state-error tracking-wider flex items-center justify-between">
                         <span>GV2025 Certified Roll</span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 font-bold">
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-state-error-bg text-state-error font-bold">
                           +{analysis.percentageChange}%
                         </span>
                       </div>
-                      <div className="text-base font-semibold text-red-700 dark:text-red-300 mt-1">
+                      <div className="text-base font-semibold text-state-error mt-1">
                         R {analysis.currentRoll.marketValueZar.toLocaleString()}
                       </div>
-                      <div className="text-[10px] text-red-600/80 dark:text-red-400 mt-0.5">
+                      <div className="text-[10px] text-state-error/80 dark:text-state-error mt-0.5">
                         Rates: R {analysis.currentRoll.monthlyRatesZar.toLocaleString()}/mo
                       </div>
                     </div>
@@ -377,15 +377,15 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/40">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-                        <AlertTriangle className={`w-4 h-4 ${analysis.anomalySeverity === 'CRITICAL' ? 'text-red-500' : 'text-amber-500'}`} />
+                        <AlertTriangle className={`w-4 h-4 ${analysis.anomalySeverity === 'CRITICAL' ? 'text-state-error' : 'text-state-warning'}`} />
                         Overvaluation Severity Index
                       </span>
                       <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                         analysis.anomalySeverity === 'CRITICAL'
-                          ? 'bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300'
+                          ? 'bg-state-error-bg text-state-error'
                           : analysis.anomalySeverity === 'HIGH'
-                          ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
-                          : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                          ? 'bg-state-warning-bg text-state-warning'
+                          : 'bg-state-success-bg text-state-success'
                       }`}>
                         {analysis.anomalySeverity} ({analysis.anomalyScore}/100)
                       </span>
@@ -394,7 +394,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     <div className="w-full h-2.5 rounded-full bg-surface-200 dark:bg-surface-700 overflow-hidden mb-2">
                       <div
                         className={`h-full transition-all duration-500 rounded-full ${
-                          analysis.anomalyScore > 75 ? 'bg-red-500' : analysis.anomalyScore > 50 ? 'bg-amber-500' : 'bg-emerald-500'
+                          analysis.anomalyScore > 75 ? 'bg-state-error' : analysis.anomalyScore > 50 ? 'bg-state-warning' : 'bg-state-success'
                         }`}
                         style={{ width: `${analysis.anomalyScore}%` }}
                       />
@@ -409,22 +409,22 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   </div>
 
                   {/* Cumulative Financial Savings Hero Card */}
-                  <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20">
-                    <div className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 tracking-wider flex items-center justify-between">
+                  <div className="p-4 rounded-xl border border-state-success-border bg-state-success/60 dark:bg-state-success-bg">
+                    <div className="text-[10px] uppercase font-bold text-state-success tracking-wider flex items-center justify-between">
                       <span>Potential Statutory Rates Relief</span>
-                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold">
+                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-state-success-bg text-state-success font-bold">
                         Viability: {analysis.appealViability}
                       </span>
                     </div>
 
-                    <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 mt-1">
+                    <div className="text-2xl font-bold text-state-success mt-1">
                       R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()} ZAR
                     </div>
-                    <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
+                    <div className="text-xs text-state-success font-medium mt-0.5">
                       Cumulative 5-Year General Valuation Cycle Savings
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-emerald-200/60 dark:border-emerald-900/60 text-xs">
+                    <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-state-success/60 dark:border-state-success-border text-xs">
                       <div>
                         <span className="text-surface-500 text-[10px] block">Monthly Rates Relief</span>
                         <span className="font-semibold text-surface-800 dark:text-surface-100">
@@ -724,15 +724,15 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30 text-xs space-y-1.5">
                     <div className="flex justify-between font-semibold">
                       <span>Certified Roll Valuation:</span>
-                      <span className="text-red-500">R {analysis.currentRoll.marketValueZar.toLocaleString()}</span>
+                      <span className="text-state-error">R {analysis.currentRoll.marketValueZar.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between font-semibold">
                       <span>Proposed Fair Value:</span>
-                      <span className="text-emerald-500">R {(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}</span>
+                      <span className="text-state-success">R {(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between font-semibold">
                       <span>Projected 5-Yr Tax Relief:</span>
-                      <span className="text-emerald-500">R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()}</span>
+                      <span className="text-state-success">R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between text-surface-500 text-[11px]">
                       <span>Evidence Attached:</span>
@@ -764,25 +764,25 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     <motion.div
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
-                      className="p-4 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-3"
+                      className="p-4 rounded-xl border border-state-success-border bg-state-success/70 dark:bg-state-success-bg space-y-3"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                          <Check className="w-4 h-4 text-emerald-500" />
+                        <span className="text-xs font-bold text-state-success flex items-center gap-1.5">
+                          <Check className="w-4 h-4 text-state-success" />
                           Objection Dossier Ready
                         </span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-200/60 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-state-success/60 dark:bg-state-success-bg text-state-success">
                           {generatedPacket.objectionNumber}
                         </span>
                       </div>
 
-                      <p className="text-[11px] text-emerald-700/90 dark:text-emerald-400">
+                      <p className="text-[11px] text-state-success/90 dark:text-state-success">
                         2-page certified MPRA Section 49 Objection notice generated with comparative sales schedule, statutory ground citations, and signature schedule.
                       </p>
 
                       <Button
                         variant="default"
-                        className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+                        className="w-full flex items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white"
                         onClick={handleDownloadPdf}
                       >
                         <Download className="w-4 h-4" />

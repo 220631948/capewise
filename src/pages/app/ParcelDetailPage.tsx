@@ -236,9 +236,9 @@ export const ParcelDetailPage = () => {
 
   const riskBandColor = (band: string) => {
     switch (band) {
-      case 'Low': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      case 'Moderate': return 'bg-amber-50 text-amber-700 border-amber-200';
-      case 'High': return 'bg-rose-50 text-rose-700 border-rose-200';
+      case 'Low': return 'bg-state-success-bg text-state-success border-state-success-border';
+      case 'Moderate': return 'bg-state-warning-bg text-state-warning border-state-warning-border';
+      case 'High': return 'bg-state-error-bg text-state-error border-state-error-border';
       default: return 'bg-surface-50 text-surface-700 border-surface-200';
     }
   };
@@ -265,8 +265,8 @@ export const ParcelDetailPage = () => {
                     variant="secondary"
                     className={
                       isVerifiedRecord
-                        ? 'bg-emerald-100 text-emerald-800 border-none font-mono text-xs'
-                        : 'bg-amber-100 text-amber-800 border-none font-mono text-xs'
+                        ? 'bg-state-success-bg text-state-success border-none font-mono text-xs'
+                        : 'bg-state-warning-bg text-state-warning border-none font-mono text-xs'
                     }
                   >
                     {isVerifiedRecord ? 'LIVE RECORD' : 'DEMO — UNVERIFIED'}
@@ -285,9 +285,9 @@ export const ParcelDetailPage = () => {
                   variant="outline" 
                   size="sm" 
                   onClick={() => handlePrint()}
-                  className="border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-semibold"
+                  className="border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15 font-semibold"
                 >
-                  <FileStack className="w-4 h-4 mr-2 text-emerald-600" />
+                  <FileStack className="w-4 h-4 mr-2 text-state-success" />
                   Export PDF Dossier
                 </Button>
               )}
@@ -378,7 +378,7 @@ export const ParcelDetailPage = () => {
                   />
                   {propertyRisk && (
                     <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
-                       <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-amber-800 uppercase tracking-widest">
+                       <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-state-warning uppercase tracking-widest">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Risk Assessment Summary
                        </div>
@@ -417,7 +417,7 @@ export const ParcelDetailPage = () => {
                   </div>
                   <div>
                     <span className="text-sm font-medium text-surface-600 block">Current Zoning</span>
-                    <span className="mt-1 text-sm text-emerald-800 font-bold block">
+                    <span className="mt-1 text-sm text-state-success font-bold block">
                       {parcelData?.zoning || 'N/A'}
                     </span>
                   </div>
@@ -458,8 +458,8 @@ export const ParcelDetailPage = () => {
         ) : activeTab === 'zoning' ? (
           <div className="space-y-6">
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex gap-3 text-emerald-800 text-sm">
-                <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-600" />
+              <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 flex gap-3 text-state-success text-sm">
+                <ShieldCheck className="w-5 h-5 shrink-0 text-state-success" />
                 <div>
                   <p className="font-bold">Authoritative Zoning Record</p>
                   <p className="opacity-90">Extracted from CCT Development Management Scheme (DMS). Use for contextual analysis only.</p>
@@ -474,7 +474,7 @@ export const ParcelDetailPage = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
                  <div>
                   <span className="text-sm font-medium text-surface-600 block">Zoning Designation</span>
-                  <span className="mt-1 text-sm font-bold text-emerald-800 block">{parcelData?.zoning || 'N/A'}</span>
+                  <span className="mt-1 text-sm font-bold text-state-success block">{parcelData?.zoning || 'N/A'}</span>
                 </div>
                 <div>
                   <span className="text-sm font-medium text-surface-600 block">Category</span>
@@ -493,7 +493,7 @@ export const ParcelDetailPage = () => {
                     <span className="text-sm font-medium text-surface-600 block">Overlay Zones / Policy Context</span>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {parcelData?.zoningFeature?.properties?.OPW_DESC?.split(';').map((overlay: string) => (
-                        <Badge key={overlay} variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 font-semibold">
+                        <Badge key={overlay} variant="outline" className="bg-state-warning-bg text-state-warning border-state-warning-border font-semibold">
                           {overlay.trim()}
                         </Badge>
                       ))}
@@ -523,7 +523,7 @@ export const ParcelDetailPage = () => {
                     <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
                       <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
                         <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                          <AlertTriangle className="w-5 h-5 text-amber-500" />
+                          <AlertTriangle className="w-5 h-5 text-state-warning" />
                           Risk Assessment Breakdown
                         </h3>
                         <div className="flex gap-2">
@@ -578,7 +578,7 @@ export const ParcelDetailPage = () => {
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="flex items-center justify-between border-b border-surface-100 pb-4">
                  <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                    <Home className="w-5 h-5 text-emerald-500" />
+                    <Home className="w-5 h-5 text-state-success" />
                     Valuation & Market Data
                  </h3>
                  <Badge variant="outline" className="bg-surface-50 text-surface-500">
@@ -587,12 +587,12 @@ export const ParcelDetailPage = () => {
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                 <div className="flex flex-col items-center justify-center p-8 bg-emerald-50 rounded-xl border border-emerald-100">
-                    <span className="text-sm text-emerald-800 font-medium mb-1">Estimated Value</span>
-                    <span className="text-3xl font-bold text-emerald-900">
+                 <div className="flex flex-col items-center justify-center p-8 bg-state-success-bg rounded-xl border border-state-success-border">
+                    <span className="text-sm text-state-success font-medium mb-1">Estimated Value</span>
+                    <span className="text-3xl font-bold text-state-success">
                       {valuation?.estimatedValue ? `R ${(valuation.estimatedValue / 1000000).toFixed(2)}M` : 'N/A'}
                     </span>
-                    <span className="text-xs text-emerald-600 mt-2">Method: {valuation?.valuationMethod || 'Spatial Model'}</span>
+                    <span className="text-xs text-state-success mt-2">Method: {valuation?.valuationMethod || 'Spatial Model'}</span>
                  </div>
                  
                  <div className="space-y-4">
@@ -600,7 +600,7 @@ export const ParcelDetailPage = () => {
                     <p className="text-sm text-surface-600">
                       Automated valuation models (AVM) incorporate spatial variables, zoning rights, and proximal market activity to estimate current worth.
                     </p>
-                    <div className="bg-amber-50 text-amber-800 text-xs p-3 rounded border border-amber-200">
+                    <div className="bg-state-warning-bg text-state-warning text-xs p-3 rounded border border-state-warning-border">
                        Note: Estimations rely heavily on spatial attributes. Physical improvements not captured in GIS metadata will not be reflected.
                     </div>
                   </div>
@@ -667,7 +667,7 @@ export const ParcelDetailPage = () => {
                   {parcelData?.center && parcelData.center.lat !== 0 && (
                     <div className="mb-8 space-y-4">
                        <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight flex items-center gap-2">
-                         <MapPin className="w-4 h-4 text-red-500" />
+                         <MapPin className="w-4 h-4 text-state-error" />
                          Street Level Context
                        </h3>
                        <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
@@ -704,7 +704,7 @@ export const ParcelDetailPage = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200">
                   <div>
                     <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-blue-500" />
+                      <MapPin className="w-4 h-4 text-primary-500" />
                       Authoritative Proximity
                     </h3>
                     <div className="mt-1 text-sm text-surface-900 space-y-3">
@@ -720,7 +720,7 @@ export const ParcelDetailPage = () => {
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
-                       <Layers className="w-4 h-4 text-orange-500" />
+                       <Layers className="w-4 h-4 text-state-warning" />
                        Nearby Places (Google)
                     </h3>
                     <div className="mt-1 text-sm text-surface-900 text-center">

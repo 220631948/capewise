@@ -128,7 +128,7 @@ export const WatchlistsPage = () => {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
-               <Bell className="h-6 w-6 text-rose-500" /> Watchlists & Alerts
+               <Bell className="h-6 w-6 text-state-error" /> Watchlists & Alerts
             </h1>
             <p className="text-sm text-surface-600 mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>
           </div>
@@ -138,7 +138,7 @@ export const WatchlistsPage = () => {
         </div>
 
         {isCreating && (
-          <Card className="p-6 border-rose-200 shadow-sm animate-in fade-in zoom-in-95">
+          <Card className="p-6 border-state-error-border shadow-sm animate-in fade-in zoom-in-95">
             <h2 className="text-sm font-semibold text-surface-900 mb-4">Create New Watchlist</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -204,7 +204,7 @@ export const WatchlistsPage = () => {
                </div>
             </div>
             <div className="mt-6 flex gap-3">
-               <Button onClick={handleCreate} disabled={!newWatchlist.name} className="bg-rose-600 hover:bg-rose-700">Save Watchlist</Button>
+               <Button onClick={handleCreate} disabled={!newWatchlist.name} className="bg-state-error-solid hover:bg-state-error-solid/90">Save Watchlist</Button>
                <Button variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
             </div>
           </Card>
@@ -226,21 +226,21 @@ export const WatchlistsPage = () => {
                        <div className="flex items-center gap-2">
                          <h3 className="font-semibold text-surface-900">{wl.name}</h3>
                          {wl.alertsEnabled && (
-                           <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded border border-emerald-200">ALERTS ON</span>
+                           <span className="text-xs bg-state-success-bg text-state-success px-2 py-0.5 rounded border border-state-success-border">ALERTS ON</span>
                          )}
                        </div>
                        <div className="flex items-center gap-1">
                          <button 
                            onClick={() => handleToggleAlerts(wl)}
                            aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
-                           className="p-1 text-surface-400 hover:text-rose-600 transition-colors cursor-pointer rounded"
+                           className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded"
                          >
-                           {wl.alertsEnabled ? <Bell className="h-4 w-4 text-rose-600" /> : <Bell className="h-4 w-4" />}
+                           {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
                          </button>
                          <button 
                            onClick={() => handleDelete(wl)} 
                            aria-label={`Delete watchlist ${wl.name}`}
-                           className="text-surface-400 hover:text-rose-600 transition-colors cursor-pointer"
+                           className="text-surface-400 hover:text-state-error transition-colors cursor-pointer"
                          >
                            <Trash2 className="h-4 w-4" />
                          </button>
@@ -276,11 +276,11 @@ export const WatchlistsPage = () => {
                    return (
                      <div key={log.id} className={cn(
                        "p-4 border rounded-lg flex items-center justify-between transition-colors",
-                       !log.read ? "bg-rose-50 border-rose-200" : "bg-surface-50 border-surface-200"
+                       !log.read ? "bg-state-error-bg border-state-error-border" : "bg-surface-50 border-surface-200"
                      )}>
                         <div>
                           <div className="flex items-center gap-2 mb-1">
-                             <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-rose-500" : "bg-surface-300")} />
+                             <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-state-error" : "bg-surface-300")} />
                              <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                           </div>
                           <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>

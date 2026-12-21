@@ -183,7 +183,7 @@ export const DataStatusDashboard: React.FC = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Source Health Dashboard</h1>
               <p className="text-surface-500 mt-1">Diagnostics Lab — curated source manifest with live fetch where connected.</p>
               {/* TRACK R7 copy-only: manifest below is a curated static sample, not live telemetry. Live parcel fetches run on parcel dossiers. */}
-              <p className="mt-2 max-w-2xl rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+              <p className="mt-2 max-w-2xl rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning">
                 <strong>DEMO manifest — static sample.</strong> Source list and validation logs below illustrate integration states; they are not live monitoring output. Live cadastre fetches run on-demand from parcel dossiers.
               </p>
             </div>
@@ -199,19 +199,19 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Active Live Sources</span>
-               <div className="text-3xl font-bold text-emerald-600 flex items-center gap-2">
+               <div className="text-3xl font-bold text-state-success flex items-center gap-2">
                  {activeLiveSources} <CheckCircle2 className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-amber-200 flex flex-col gap-1 shadow-sm bg-amber-50">
-               <span className="text-amber-800 text-sm font-medium">Degraded Sources</span>
-               <div className="text-3xl font-bold text-amber-600 flex items-center gap-2">
+            <div className="bg-surface-50 p-4 rounded-xl border border-state-warning-border flex flex-col gap-1 shadow-sm bg-state-warning-bg">
+               <span className="text-state-warning text-sm font-medium">Degraded Sources</span>
+               <div className="text-3xl font-bold text-state-warning flex items-center gap-2">
                  {degradedSources} <AlertTriangle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-rose-200 flex flex-col gap-1 shadow-sm bg-rose-50">
-               <span className="text-rose-800 text-sm font-medium">Failed Sources</span>
-               <div className="text-3xl font-bold text-rose-600 flex items-center gap-2">
+            <div className="bg-surface-50 p-4 rounded-xl border border-state-error-border flex flex-col gap-1 shadow-sm bg-state-error-bg">
+               <span className="text-state-error text-sm font-medium">Failed Sources</span>
+               <div className="text-3xl font-bold text-state-error flex items-center gap-2">
                  {failedSources} <AlertCircle className="h-6 w-6" />
                </div>
             </div>
@@ -248,12 +248,12 @@ export const DataStatusDashboard: React.FC = () => {
                      </div>
                      <div className="min-w-[120px]">
                        {source.status === 'healthy' && (
-                         <span className="inline-flex items-center gap-1.5 text-emerald-700 bg-emerald-100 px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                         <span className="inline-flex items-center gap-1.5 text-state-success bg-state-success-bg px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
                            <ShieldCheck className="h-3.5 w-3.5" /> Healthy
                          </span>
                        )}
                        {source.status === 'degraded' && (
-                         <span className="inline-flex items-center gap-1.5 text-amber-700 bg-amber-100 px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                         <span className="inline-flex items-center gap-1.5 text-state-warning bg-state-warning-bg px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
                            <ShieldAlert className="h-3.5 w-3.5" /> Degraded
                          </span>
                        )}
@@ -319,9 +319,9 @@ export const DataStatusDashboard: React.FC = () => {
                    </p>
                    <div className="flex items-center gap-3">
                       <div className="flex-1 h-2 bg-surface-100 rounded-full overflow-hidden">
-                         <div className="h-full bg-emerald-500 w-[100%]" />
+                         <div className="h-full bg-state-success w-[100%]" />
                       </div>
-                      <span className="text-[10px] font-bold text-emerald-600">IDLE</span>
+                      <span className="text-[10px] font-bold text-state-success">IDLE</span>
                    </div>
                    <p className="text-[10px] text-surface-400 italic">No pending files in organization bucket.</p>
                 </div>
@@ -350,14 +350,14 @@ export const DataStatusDashboard: React.FC = () => {
                       <td className="px-5 py-3 whitespace-nowrap text-surface-500">{new Date().toLocaleString()}</td>
                       <td className="px-5 py-3 font-medium text-surface-900">cct_land_parcels</td>
                       <td className="px-5 py-3 text-surface-600">Fetch Success</td>
-                      <td className="px-5 py-3"><span className="text-emerald-600 font-medium">Verified</span></td>
+                      <td className="px-5 py-3"><span className="text-state-success font-medium">Verified</span></td>
                       <td className="px-5 py-3 text-surface-600 truncate max-w-sm">REST API replied with valid GeoJSON schema.</td>
                     </tr>
                     <tr className="hover:bg-surface-50">
                       <td className="px-5 py-3 whitespace-nowrap text-surface-500">{new Date(Date.now() - 300000).toLocaleString()}</td>
                       <td className="px-5 py-3 font-medium text-surface-900">osm_geofabrik_sa</td>
                       <td className="px-5 py-3 text-surface-600">Geometry Check</td>
-                      <td className="px-5 py-3"><span className="text-amber-600 font-medium">Warning</span></td>
+                      <td className="px-5 py-3"><span className="text-state-warning font-medium">Warning</span></td>
                       <td className="px-5 py-3 text-surface-600 truncate max-w-sm">Polygons missing expected metadata keys.</td>
                     </tr>
                   </tbody>
