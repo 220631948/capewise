@@ -121,6 +121,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
@@ -556,16 +557,22 @@ export const AppLayout = () => {
         <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <ApiErrorBanner />
-            <Suspense fallback={
-              <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
-                <div className="flex flex-col items-center gap-3">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                  <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+            <RouteErrorBoundary
+              shellName="app-layout"
+              fallbackRoute="/app/map"
+              fallbackRouteLabel="Return to Map"
+            >
+              <Suspense fallback={
+                <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                    <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+                  </div>
                 </div>
-              </div>
-            }>
-              <Outlet />
-            </Suspense>
+              }>
+                <Outlet />
+              </Suspense>
+            </RouteErrorBoundary>
           </div>
           
           {/* Spatial compare drawer list slider */}
