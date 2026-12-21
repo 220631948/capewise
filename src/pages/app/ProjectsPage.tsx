@@ -43,8 +43,10 @@ import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucid
 import { Button, ErrorState } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
 import { Link, useNavigate } from 'react-router';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const ProjectsPage = () => {
+   useRouteMeta({ title: 'Projects — CapeWise GIS' });
    const { projects, isLoading, error, createProject } = useProjects();
    const [searchQuery, setSearchQuery] = useState('');
    const [isCreating, setIsCreating] = useState(false);

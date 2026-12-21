@@ -61,8 +61,10 @@ import { Edit2, Map, Layers, Bell, LogOut, Moon, Sun, Monitor } from 'lucide-rea
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const ProfilePage = () => {
+  useRouteMeta({ title: 'Profile & Settings — CapeWise GIS' });
   const { user, logout } = useAuth();
   const { profile, updateProfile: updateFirestoreProfile } = useProfile();
   const { preferences: layerPrefs, updatePreferences: updateLayerPrefs } = useLayerPreferences();

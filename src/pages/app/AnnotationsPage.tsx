@@ -50,8 +50,10 @@ import { EmptyState, Skeleton, Button } from '@/components/ui';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const AnnotationsPage = () => {
+  useRouteMeta({ title: 'My Annotations — CapeWise GIS' });
   const navigate = useNavigate();
   const { annotations, isLoading, deleteAnnotation, updateAnnotation } = useAnnotations();
   const { projects } = useProjects();

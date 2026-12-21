@@ -84,6 +84,7 @@ import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const ParcelDetailPage = () => {
   const { parcelId } = useParams();
@@ -95,6 +96,12 @@ export const ParcelDetailPage = () => {
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useRouteMeta({
+    title: parcelData?.erfNumber
+      ? `ERF ${parcelData.erfNumber}${parcelData.allotmentArea ? `, ${parcelData.allotmentArea}` : ''} — CapeWise GIS`
+      : 'Parcel Detail — CapeWise GIS',
+  });
 
   const reportRef = React.useRef<HTMLDivElement>(null);
   const handlePrint = useReactToPrint({

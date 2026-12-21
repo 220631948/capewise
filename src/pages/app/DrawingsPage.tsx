@@ -62,8 +62,10 @@ import {
   sortableKeyboardCoordinates,
   rectSortingStrategy,
 } from '@dnd-kit/sortable';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const DrawingsPage = () => {
+  useRouteMeta({ title: 'My Drawings — CapeWise GIS' });
   const navigate = useNavigate();
   const { drawings, isLoading, updateDrawing, deleteDrawing, reorderDrawings } = useDrawings();
   const { projects } = useProjects();

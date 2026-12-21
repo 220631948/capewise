@@ -81,6 +81,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 // Custom Type Definitions for Market Analytics
 interface AnalyticsData {
@@ -419,6 +420,7 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
 };
 
 export const AnalyticsPage: React.FC = () => {
+  useRouteMeta({ title: 'Property Market Analytics — CapeWise GIS' });
   const { toast } = useToast();
   const { profile } = useProfile();
   const [selectedRegion, setSelectedRegion] = useState<string>('Atlantic Seaboard');

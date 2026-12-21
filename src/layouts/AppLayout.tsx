@@ -142,6 +142,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 
 export const AppLayout = () => {
@@ -150,6 +151,9 @@ export const AppLayout = () => {
   const location = useLocation();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
+  // WCAG 2.2 SC 2.4.2: clear stale public titles during auth-gate / Suspense transitions
+  // without overwriting a mounted child route's useRouteMeta title.
+  useRouteTitleFallback('Workspace — CapeWise GIS', `${location.pathname}:${isAuthReady}`);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between

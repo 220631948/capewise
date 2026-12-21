@@ -36,6 +36,7 @@ import { useToast } from '@/components/ui/useToast';
 import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService';
 import { searchCCTParcels } from '@/source_connectors/cctOpenDataClient';
 import { geminiService } from '@/services/geminiService';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface WizardState {
   erfNumber: string;
@@ -63,6 +64,7 @@ export const REZONING_STATUTORY_DISCLAIMER =
   'STATUTORY ADVISORY: This tool is an automated spatial planning pre-screening engine. It does NOT constitute a formal Land Use Planning Application under Section 42 of the City of Cape Town Municipal Planning By-law (MPBL 2015). Statutory applications must be compiled and submitted by an accredited SACPLAN Professional Planner.';
 
 export const RezoningWizard: React.FC = () => {
+  useRouteMeta({ title: 'Rezoning Wizard — CapeWise GIS' });
   const { toast } = useToast();
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(false);

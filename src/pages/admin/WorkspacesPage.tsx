@@ -37,6 +37,7 @@ import { useToast } from '@/components/ui/useToast';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
 import { updateDoc } from '@/lib/safeFirestore';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface WorkspaceRecord {
   id: string;
@@ -50,6 +51,7 @@ export interface WorkspaceRecord {
 }
 
 export const WorkspacesPage: React.FC = () => {
+  useRouteMeta({ title: 'Workspace Management — CapeWise GIS' });
   const { isSuperAdmin } = useAuth();
   const { profile } = useProfile();
   const { toast } = useToast();

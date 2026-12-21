@@ -60,8 +60,10 @@ import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const WatchlistsPage = () => {
+  useRouteMeta({ title: 'Watchlists & Alerts — CapeWise GIS' });
   const { watchlists, matchLogs, isLoading, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = useWatchlists();
   const { toast } = useToast();
   const [isCreating, setIsCreating] = useState(false);

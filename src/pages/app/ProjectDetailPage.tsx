@@ -78,6 +78,7 @@ import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const verificationUnavailableMessage = 'Verification and reports are unavailable until this project has a matched parcel and persisted verification records. Uploaded files are not verified property evidence.';
 
@@ -93,6 +94,9 @@ export const ProjectDetailPage: React.FC = () => {
    const { uploadImage, isUploading } = useStorage();
 
    const [project, setProject] = useState<SavedProject | null>(null);
+   useRouteMeta({
+      title: project?.title ? `${project.title} — CapeWise GIS` : 'Project Detail — CapeWise GIS',
+   });
    const [activeTab, setActiveTab] = useState<'overview' | 'evidence' | 'findings' | 'reports'>('overview');
    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
    const [isDeleting, setIsDeleting] = useState(false);

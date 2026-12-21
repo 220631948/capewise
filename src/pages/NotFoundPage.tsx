@@ -30,8 +30,15 @@
 import React from 'react';
 import { Link } from 'react-router';
 import { Compass, Map as MapIcon } from 'lucide-react';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const NotFoundPage: React.FC = () => {
+  useRouteMeta({
+    title: 'Page not found (404) — CapeWise GIS',
+    description:
+      'The requested CapeWise page could not be found. Return to the home page or open the interactive Cape Town spatial map.',
+  });
+
   return (
     <div className="flex min-h-[70vh] items-center justify-center bg-surface-50 px-4 py-16">
       <div className="w-full max-w-lg text-center">

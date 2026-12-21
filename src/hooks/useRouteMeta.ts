@@ -11,18 +11,25 @@
  *   - create-or-update <meta name="description">
  *   - stay inert during SSR/preview where document is undefined
  * ARCHITECTURE ROLE:
- *   Leaf hook used by the public pages under PublicLayout (Landing, SignIn, SignUp,
- *   RegisterTenant, Sources, SourceDetail). Not used by /app/* — those surfaces are
- *   auth-walled and must not be optimised for indexing.
+ *   Leaf hook used by both public pages under PublicLayout (passing { title, description })
+ *   and authenticated pages under AppLayout (passing { title } only so private views
+ *   remain unoptimized for search indexing). Also provides useRouteTitleFallback for
+ *   AppLayout to clear stale public titles during auth-gate or Suspense transitions
+ *   without overwriting a mounted child page's title.
  * KEY ELEMENTS:
  *   - RouteMeta (interface)
  *   - useRouteMeta (hook)
+ *   - useRouteTitleFallback (hook)
  * DEPENDENCIES:
  *   - react (useEffect)
  * DATA FLOW:
- *   Input: { title, description } from the calling page.  Output: head mutation only.
+ *   Input: { title, description? } from the calling page. Output: head mutation only.
  * CHANGE NOTES:
- *   - Only title + description are written. og:title / og:description / twitter:* stay
+ *   - 2026-12-21: Extended RouteMeta so description is optional; /app/* routes pass
+ *     { title } only so authenticated tabs satisfy WCAG 2.2 SC 2.4.2 without writing
+ *     SEO <meta name="description"> tags. Added useRouteTitleFallback with active-claim
+ *     tracking so AppLayout never overwrites a child page's title.
+ *   - Only title + optional description are written. og:title / og:description / twitter:* stay
  *     static in index.html: the crawlers that read social cards generally do not execute
  *     JS, so per-route social tags set from React would be decorative at best.
  *   - <link rel="canonical"> is deliberately NOT touched. The canonical origin is
@@ -32,15 +39,19 @@
  *     title; the landing route passes the same string to avoid a visible title flip.
  * AI AGENT NOTES:
  *   - Keep copy factual: no ratings, no "approved/compliant", no invented coverage claims.
- *   - Do not add /app/* routes here; private surfaces need noindex, not metadata.
+ *   - Authenticated /app/* routes must pass { title } only (omit description) so private
+ *     surfaces remain unoptimized for search indexing.
  * ============================================================
  */
 import { useEffect } from 'react';
 
 export interface RouteMeta {
   title: string;
-  description: string;
+  description?: string;
 }
+
+let activeRouteMetaCount = 0;
+let routeMetaClaimSeq = 0;
 
 function upsertDescription(content: string): void {
   let tag = document.head.querySelector<HTMLMetaElement>('meta[name="description"]');
@@ -55,7 +66,34 @@ function upsertDescription(content: string): void {
 export function useRouteMeta({ title, description }: RouteMeta): void {
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    activeRouteMetaCount += 1;
+    return () => {
+      activeRouteMetaCount = Math.max(0, activeRouteMetaCount - 1);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    routeMetaClaimSeq += 1;
     document.title = title;
-    upsertDescription(description);
+    if (description !== undefined) {
+      upsertDescription(description);
+    }
   }, [title, description]);
+}
+
+/**
+ * Sets a safe fallback document.title in a layout shell (e.g. AppLayout) while a child
+ * route is suspended or gated behind auth readiness. Because child useEffect hooks run
+ * before parent layout useEffect hooks in React, the fallback only applies when no child
+ * page currently holds a useRouteMeta claim.
+ */
+export function useRouteTitleFallback(fallbackTitle: string, routeKey: string): void {
+  const claimSeqAtRender = routeMetaClaimSeq;
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (activeRouteMetaCount === 0 && routeMetaClaimSeq === claimSeqAtRender) {
+      document.title = fallbackTitle;
+    }
+  }, [fallbackTitle, routeKey]);
 }
