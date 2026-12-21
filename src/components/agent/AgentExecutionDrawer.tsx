@@ -80,7 +80,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
       status: 'VERIFIED',
       duration: '4ms',
       output: '250m buffer polygon in EPSG:4326',
-      icon: <Compass className="w-3.5 h-3.5 text-cyan-500" />
+      icon: <Compass className="w-3.5 h-3.5 text-primary-500" />
     },
     {
       id: 'tool-02',
@@ -96,7 +96,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
       status: 'VERIFIED',
       duration: '2ms',
       output: '4/4 checks passed; SHA-256 sealed',
-      icon: <FileCheck className="w-3.5 h-3.5 text-emerald-500" />
+      icon: <FileCheck className="w-3.5 h-3.5 text-state-success" />
     }
   ];
 
@@ -152,7 +152,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
         <div className="grid grid-cols-2 gap-2 p-4 text-xs">
           <div className="p-2.5 bg-surface-100 dark:bg-surface-800/80 rounded-xl border border-surface-200 dark:border-surface-700/60">
             <span className="text-[10px] text-surface-400 block font-medium">Evidence Registered</span>
-            <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">{evidenceCount} items</span>
+            <span className="text-sm font-bold text-state-success">{evidenceCount} items</span>
           </div>
           <div className="p-2.5 bg-surface-100 dark:bg-surface-800/80 rounded-xl border border-surface-200 dark:border-surface-700/60">
             <span className="text-[10px] text-surface-400 block font-medium">Findings Compiled</span>
@@ -180,7 +180,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-surface-500">
                   <span className="truncate max-w-[180px]">{tool.output}</span>
-                  <span className="text-emerald-500 font-bold flex items-center gap-0.5">
+                  <span className="text-state-success font-bold flex items-center gap-0.5">
                     <CheckCircle2 className="w-2.5 h-2.5" /> OK
                   </span>
                 </div>

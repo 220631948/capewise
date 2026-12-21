@@ -243,7 +243,7 @@ export const AppLayout = () => {
   });
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300 transition-colors duration-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-state-success/20 selection:text-state-success transition-colors duration-200">
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -327,10 +327,10 @@ export const AppLayout = () => {
           <div
             role="alert"
             aria-live="polite"
-            className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-300 dark:border-amber-500/30 px-4 sm:px-6 py-2 flex items-center justify-between gap-3 z-40 text-xs font-medium text-amber-950 dark:text-amber-200 shrink-0"
+            className="bg-state-warning-bg border-b border-state-warning-border px-4 sm:px-6 py-2 flex items-center justify-between gap-3 z-40 text-xs font-medium text-state-warning shrink-0"
           >
             <span className="flex items-center gap-2 min-w-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-600 dark:bg-amber-400 shrink-0" aria-hidden="true" />
+              <span className="h-1.5 w-1.5 rounded-full bg-state-warning shrink-0" aria-hidden="true" />
               <span className="truncate">
                 Restricted workspace partition access detected: {profileError.replace(/"/g, '')}. Retrying to synchronize.
               </span>
@@ -338,7 +338,7 @@ export const AppLayout = () => {
             <button 
               type="button"
               onClick={() => window.location.reload()} 
-              className="min-h-[44px] shrink-0 text-xs bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-400/50 dark:border-amber-400/30 rounded px-3 uppercase tracking-wider font-bold text-amber-950 dark:text-amber-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] shrink-0 text-xs bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning-border rounded px-3 uppercase tracking-wider font-bold text-state-warning transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Re-sync Session
             </button>
@@ -404,10 +404,10 @@ export const AppLayout = () => {
               className={cn(
                 "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1 text-meta font-semibold border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
                 !isOnline
-                  ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-200 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-950/70"
+                  ? "bg-state-error-bg text-state-error border-state-error-border hover:bg-state-error/15"
                   : isCachedSync
-                    ? "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100 dark:hover:bg-amber-950/70"
-                    : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/50 hover:bg-emerald-100 dark:hover:bg-emerald-950/70"
+                    ? "bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning/15"
+                    : "bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success/15"
               )}
               onClick={handleConnectivityCheck}
               title="Click to re-check geospatial gateways"
@@ -446,7 +446,7 @@ export const AppLayout = () => {
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-50" aria-hidden="true" />
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-state-success rounded-full border border-surface-50" aria-hidden="true" />
               )}
             </button>
 
@@ -465,7 +465,7 @@ export const AppLayout = () => {
                       className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
                     />
                   ) : (
-                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-800 dark:text-emerald-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
                       {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                     </span>
                   )}
@@ -489,8 +489,8 @@ export const AppLayout = () => {
                   <span>Profile &amp; Settings</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error dark:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                  <span className="h-4 w-4 shrink-0 text-state-error dark:text-rose-400">🚪</span>
+                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
                   <span>Sign Out Session</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>

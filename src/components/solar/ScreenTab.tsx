@@ -90,7 +90,7 @@ export const ScreenTab: React.FC = () => {
       {/* Header / Controls */}
       <div className="flex items-center justify-between gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
         <div className="flex items-center gap-2">
-          <Sun className="h-4 w-4 text-amber-500" />
+          <Sun className="h-4 w-4 text-state-warning" />
           <span className="text-sm font-semibold text-surface-800 uppercase tracking-wider">Solar Screening</span>
         </div>
         <div className="flex items-center gap-2">

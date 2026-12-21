@@ -138,7 +138,7 @@ export const SourcesPage = () => {
   );
 
   return (
-    <div className="bg-surface-950 min-h-full pb-32 relative text-surface-100 selection:bg-rose-500/30">
+    <div className="bg-surface-950 min-h-full pb-32 relative text-surface-100 selection:bg-state-error/30">
       {/* Viewport-anchored by design: WebGLBackground's root is `fixed inset-0 … z-[-1]`.
           Passing `absolute inset-0` here made tailwind-merge re-anchor this full-page decorative
           layer to the scrolling shell below, so it moved 0→142px once the header laid out and
@@ -157,14 +157,14 @@ export const SourcesPage = () => {
           transition={{ duration: 0.5 }}
           className="max-w-7xl mx-auto space-y-8 relative z-10"
         >
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-bold tracking-widest uppercase font-mono shadow-[0_0_15px_-3px_rgba(244,63,94,0.3)]">
-            <Layers className="h-4 w-4 text-rose-400" aria-hidden="true" />
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-error/10 border border-state-error/20 text-state-error text-xs font-bold tracking-widest uppercase font-mono shadow-[0_0_15px_-3px_rgba(244,63,94,0.3)]">
+            <Layers className="h-4 w-4 text-state-error" aria-hidden="true" />
             Authoritative Provenance Engine
           </div>
           
           <div className="space-y-4">
             <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-white flex items-center gap-4 font-sans">
-              <Database className="h-12 w-12 text-rose-500 drop-shadow-[0_0_15px_rgba(244,63,94,0.4)]" />
+              <Database className="h-12 w-12 text-state-error drop-shadow-[0_0_15px_rgba(244,63,94,0.4)]" />
               Spatial Data Catalog
             </h1>
             
@@ -188,7 +188,7 @@ export const SourcesPage = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search datasets, providers, or layer schemes..."
               aria-label="Search datasets, providers, or layer schemes"
-              className="w-full pl-12 pr-4 py-4 bg-surface-950/80 border border-surface-800 rounded-xl text-white placeholder:text-surface-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-surface-700"
+              className="w-full pl-12 pr-4 py-4 bg-surface-950/80 border border-surface-800 rounded-xl text-white placeholder:text-surface-500 focus:outline-none focus:border-state-error focus:ring-1 focus:ring-state-error transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-surface-700"
             />
           </div>
         </motion.div>
@@ -226,7 +226,7 @@ export const SourcesPage = () => {
               onClick={() => navigate('/app/map')}
               className="min-h-[44px] px-4 py-2.5 bg-surface-800 hover:bg-surface-700 text-surface-200 font-semibold text-sm rounded-xl flex items-center gap-2 transition-all cursor-pointer border border-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Layers className="w-4 h-4 text-emerald-400" />
+              <Layers className="w-4 h-4 text-state-success" />
               <span>View Map</span>
             </button>
           </div>
@@ -240,8 +240,8 @@ export const SourcesPage = () => {
           <div>
             <div className="bg-surface-900/40 border border-surface-800/80 p-8 rounded-2xl backdrop-blur-md h-full flex flex-col justify-between space-y-6">
               <div className="space-y-4">
-                <h2 className="text-xs font-semibold text-rose-400 uppercase tracking-widest font-mono flex items-center gap-2">
-                  <HelpCircle className="h-4.5 w-4.5 text-rose-400 shrink-0" />
+                <h2 className="text-xs font-semibold text-state-error uppercase tracking-widest font-mono flex items-center gap-2">
+                  <HelpCircle className="h-4.5 w-4.5 text-state-error shrink-0" />
                   Data Custody Policy
                 </h2>
                 <p className="text-sm text-surface-200 leading-relaxed font-light">
@@ -251,7 +251,7 @@ export const SourcesPage = () => {
               </div>
               <div className="pt-4 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-300 font-mono">
                 <span>Update Cadence</span>
-                <span className="text-emerald-400 font-bold tracking-wider uppercase">Hourly Poll</span>
+                <span className="text-state-success font-bold tracking-wider uppercase">Hourly Poll</span>
               </div>
             </div>
           </div>
@@ -259,7 +259,7 @@ export const SourcesPage = () => {
 
         <DataStatusBanner
           variant="info"
-          className="w-full border-l-4 border-l-cyan-500 bg-surface-900/60 border-surface-800 text-surface-200"
+          className="w-full border-l-4 border-l-primary-500 bg-surface-900/60 border-surface-800 text-surface-200"
           title="Catalog Service Availability"
           description="City of Cape Town Land Parcels and Zoning boundaries are fully active. Commercial, spatial-financial buffers, and internal property registry vectors are currently locked under sandbox tenancy rules. Verify live tokens using the catalog dashboard cards below."
         />
@@ -268,7 +268,7 @@ export const SourcesPage = () => {
         <section className="space-y-6">
           <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
-              <ShieldCheck className="h-5 w-5 text-emerald-400" />
+              <ShieldCheck className="h-5 w-5 text-state-success" />
               Authoritative Public Registries
             </h2>
             <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
@@ -297,7 +297,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30 hover:bg-surface-900/60"
+                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
                   ))
@@ -313,7 +313,7 @@ export const SourcesPage = () => {
         <section className="space-y-6">
           <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
-              <Database className="h-5 w-5 text-cyan-400" />
+              <Database className="h-5 w-5 text-primary-400" />
               Open Contextual Datasets
             </h2>
             <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
@@ -342,7 +342,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30 hover:bg-surface-900/60"
+                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
                   ))
@@ -358,7 +358,7 @@ export const SourcesPage = () => {
         <section className="space-y-6">
           <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
-              <Server className="h-5 w-5 text-amber-400" />
+              <Server className="h-5 w-5 text-state-warning" />
               Analytical Remote Sensing & Imagery
             </h2>
             <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
@@ -387,7 +387,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30 hover:bg-surface-900/60"
+                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
                   ))
@@ -432,7 +432,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full opacity-80 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30"
+                        className="h-full opacity-80 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-state-error/30"
                       />
                     </motion.div>
                   ))

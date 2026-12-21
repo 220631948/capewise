@@ -74,18 +74,18 @@ export const ImpersonationBanner = () => {
   return (
     <div 
       id="impersonation-notification-bar"
-      className="w-full shrink-0 z-50 bg-gradient-to-r from-amber-600 via-rose-600 to-amber-600 text-white shadow-lg border-b border-rose-700/60 font-sans transition-all duration-300"
+      className="w-full shrink-0 z-50 bg-gradient-to-r from-state-warning via-state-error to-state-warning text-white shadow-lg border-b border-state-error/60 font-sans transition-all duration-300"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-col sm:flex-row items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center justify-center bg-black/20 rounded-lg p-1.5 shrink-0 border border-white/20 shadow-inner">
-            <ShieldAlert className="w-5 h-5 text-amber-200" aria-hidden="true" />
+            <ShieldAlert className="w-5 h-5 text-state-warning" aria-hidden="true" />
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="bg-amber-950/60 text-amber-200 border border-amber-400/30 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 shrink-0">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+              <span className="bg-state-warning/60 text-state-warning border border-state-warning/30 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 shrink-0">
+                <span className="h-1.5 w-1.5 rounded-full bg-state-warning" aria-hidden="true" />
                 Impersonating Session
               </span>
               {isReadOnly && (
@@ -97,12 +97,12 @@ export const ImpersonationBanner = () => {
             </div>
 
             <div className="flex items-center gap-1.5 truncate">
-              <UserCheck className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+              <UserCheck className="w-3.5 h-3.5 text-state-warning shrink-0" />
               <span className="font-semibold text-white truncate" title={impersonatedIdentifier}>
                 {impersonatedIdentifier}
               </span>
               {impersonatingAdminUid && (
-                <span className="text-[11px] text-amber-100/80 font-mono hidden md:inline">
+                <span className="text-[11px] text-state-warning/80 font-mono hidden md:inline">
                   (Admin: {impersonatingAdminUid}{impersonatorRole ? ` • ${impersonatorRole}` : ''})
                 </span>
               )}
@@ -111,8 +111,8 @@ export const ImpersonationBanner = () => {
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          <span className="hidden lg:inline-flex items-center gap-1 text-[10px] uppercase font-mono text-amber-100/70 bg-black/10 px-2 py-1 rounded">
-            <Eye className="w-3 h-3 text-amber-300" />
+          <span className="hidden lg:inline-flex items-center gap-1 text-[10px] uppercase font-mono text-state-warning/70 bg-black/10 px-2 py-1 rounded">
+            <Eye className="w-3 h-3 text-state-warning" />
             Audit Logging Active
           </span>
 
@@ -121,17 +121,17 @@ export const ImpersonationBanner = () => {
             size="sm"
             onClick={handleStop}
             disabled={isStopping}
-            className="bg-surface-50 text-rose-950 hover:bg-rose-50 border-white shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
+            className="bg-surface-50 text-state-error hover:bg-state-error/15 border-white shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
             id="end-impersonation-btn"
           >
             {isStopping ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-700" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-state-error" />
                 <span>Ending...</span>
               </>
             ) : (
               <>
-                <LogOut className="w-3.5 h-3.5 text-rose-700" />
+                <LogOut className="w-3.5 h-3.5 text-state-error" />
                 <span>End Impersonation</span>
               </>
             )}
