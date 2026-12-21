@@ -106,16 +106,16 @@ import {
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
 
-// Modular drawer tab components & types
+// Modular drawer shell, tab bar & types (direct imports to preserve lazy tab chunks)
+import { DrawerShell } from '@/components/map/drawer/DrawerShell';
+import { CANONICAL_DRAWER_TABS } from '@/components/map/drawer/DrawerTabBar';
 import {
-  DrawerShell,
-  CANONICAL_DRAWER_TABS,
   normalizeDrawerTab,
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
   type DrawerTab,
-} from '@/components/map/drawer';
+} from '@/components/map/drawer/types';
 import {
   SectionalUnitsTab,
 } from '@/components/map/drawer/SectionalUnitsTab';

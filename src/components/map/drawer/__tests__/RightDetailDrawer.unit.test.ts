@@ -13,18 +13,18 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
+import { DrawerTabBar, CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
+import { PropertyTab } from '../PropertyTab';
+import { PlanningTab } from '../PlanningTab';
+import { ValuationTab } from '../ValuationTab';
+import { EnvironmentTab } from '../EnvironmentTab';
+import { DealsTab } from '../DealsTab';
 import {
-  DrawerTabBar,
-  PropertyTab,
-  PlanningTab,
-  ValuationTab,
-  EnvironmentTab,
-  DealsTab,
-  CANONICAL_DRAWER_TABS,
   normalizeDrawerTab,
-} from '../index';
+  type CanonicalDrawerTab,
+  type LegacyDrawerTab,
+} from '../types';
 import { RightDetailDrawer } from '@/components/map/RightDetailDrawer';
-import type { CanonicalDrawerTab, LegacyDrawerTab } from '../types';
 
 describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   // -------------------------------------------------------------
