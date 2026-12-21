@@ -629,7 +629,7 @@ export function useErfSearch() {
     } finally {
       setIsSearching(false);
     }
-  }, []);
+  }, [user]);
 
   const clearResults = useCallback(() => { setResults([]); setAuthNotice(null); }, []);
 

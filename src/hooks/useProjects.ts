@@ -120,7 +120,7 @@ export function useProjects() {
         setIsLoading(false);
       }
     }
-  }, [user?.uid, user?.tenantId]);
+  }, [user]);
 
   useEffect(() => {
     let mounted = true;

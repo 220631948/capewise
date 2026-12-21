@@ -340,26 +340,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
 const isProtectedRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
 
-  // Defer Firebase auth initialization to avoid blocking landing page LCP
-  // Initialize immediately for protected routes, defer for public routes
-  useEffect(() => {
-    // Initialize auth immediately if we're on a protected route
-    if (isProtectedRoute) {
-      initializeAuthListener();
-    } else {
-      // For public routes, defer initialization using requestIdleCallback
-      // Similar to pattern in TerrainHeroMap.tsx
-      const requestIdleCallback = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
-        .requestIdleCallback;
-      if (requestIdleCallback) {
-        requestIdleCallback(initializeAuthListener, { timeout: 2000 });
-      } else {
-        // Fallback to setTimeout if requestIdleCallback is not supported
-        setTimeout(initializeAuthListener, 3000);
-      }
-    }
-  }, [isProtectedRoute]);
-
   // Function to initialize the auth listener
   const unsubscribeRef = React.useRef<(() => void) | null>(null);
   const isMountedRef = React.useRef(true);
@@ -538,7 +518,23 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     
     unsubscribeRef.current = unsubscribe;
     return () => unsubscribe();
-  }, [auth, db, resolveAuthReady, useAppStore]);
+  }, []);
+
+  // Defer Firebase auth initialization to avoid blocking landing page LCP
+  // Initialize immediately for protected routes, defer for public routes
+  useEffect(() => {
+    if (isProtectedRoute) {
+      initializeAuthListener();
+    } else {
+      const requestIdleCallback = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+        .requestIdleCallback;
+      if (requestIdleCallback) {
+        requestIdleCallback(initializeAuthListener, { timeout: 2000 });
+      } else {
+        setTimeout(initializeAuthListener, 3000);
+      }
+    }
+  }, [isProtectedRoute, initializeAuthListener]);
 
   // QA-004: Periodic re-polling of user profile/claims every 30 seconds during an active
   // session so role/tenant access changes are detected without requiring a manual refresh.
@@ -572,7 +568,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         console.warn('[AuthContext] Periodic claims re-poll failed:', err);
       },
     });
-  }, [user, isAuthReady, googleAccessToken, useAppStore]);
+  }, [user, isAuthReady, googleAccessToken]);
 
   const signInWithGoogle = useCallback(async () => {
     const resultUser = await firebaseSignInWithGoogle();
@@ -714,7 +710,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     role,
     refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, refreshCustomClaims, logPermissionDeniedError]);
+  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>
@@ -729,4 +725,8 @@ export const useAuth = () => {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
+};
+
+export const useOptionalAuth = () => {
+  return useContext(AuthContext);
 };
