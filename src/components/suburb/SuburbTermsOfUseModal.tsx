@@ -48,10 +48,8 @@ import {
   AlertDialogDescription,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
   AlertDialogFooter,
 } from "@/components/ui/AlertDialog";
-import { Button } from "@/components/ui/Button";
 
 export interface SuburbTermsOfUseBannerProps {
   isOpen: boolean;
@@ -72,11 +70,6 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
 
   return (
     <AlertDialog open={isOpen}>
-      <AlertDialogTrigger asChild>
-        <Button variant="outline" size="sm" disabled>
-          {/* Placeholder trigger - modal is controlled by isOpen prop */}
-        </Button>
-      </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Data Provenance &amp; Terms of Use</AlertDialogTitle>
