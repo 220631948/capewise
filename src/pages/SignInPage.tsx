@@ -33,6 +33,7 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
  *   - 2026-11-12: Sign-in copy remediated — H1 "Access Terminal"→"Sign in to CapeWise"; button "Initialize Session"/"Decrypting..."→"Sign in"/"Signing in…"; "Forgot Security Key?"→"Forgot password?"; "Need specialized access?"→"New to CapeWise? Create an account". Form ids (#email, #password, submit) unchanged.
  *   - 2026-10-17: Preserve complete internal return destinations after sign-in;
  *     recovery dialogs restore focus to the button that opened them.
@@ -53,7 +54,6 @@
  * ============================================================
  */
 import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -63,7 +63,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithRetry } from '@/utils/authRetry';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 const WebGLBackground = lazy(() =>
   import('@/components/ui/WebGLBackground').then((m) => ({ default: m.WebGLBackground }))
 );
