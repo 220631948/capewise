@@ -88,12 +88,13 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
   const featAny = feature as unknown as Record<string, unknown>;
 
   const initialYear = useMemo(() => {
+    const featRecord = feature as unknown as Record<string, unknown>;
     const raw =
       (feature as any).yearBuilt ??
       (feature.properties as any)?.yearBuilt ??
       (feature.properties as any)?.constructionYear ??
-      featAny.yearBuilt ??
-      featAny.constructionYear;
+      featRecord.yearBuilt ??
+      featRecord.constructionYear;
     const num =
       typeof raw === 'number'
         ? raw
@@ -101,7 +102,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         ? Number(raw)
         : null;
     return typeof num === 'number' && Number.isFinite(num) && num > 0 ? Math.round(num) : null;
-  }, [feature, feature.properties, featAny.yearBuilt, featAny.constructionYear]);
+  }, [feature]);
 
   const [internalYear, setInternalYear] = useState<number | null>(initialYear);
   const [yearInputStr, setYearInputStr] = useState<string>(() =>

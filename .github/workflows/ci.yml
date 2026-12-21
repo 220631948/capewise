@@ -89,7 +89,7 @@ jobs:
         run: npm install -g npm@11.14.1 && npm ci
 
       - name: Run ESLint
-        run: npx eslint "src/" --quiet
+        run: npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
 
       - name: Run TypeScript typecheck
         run: npx tsc --noEmit

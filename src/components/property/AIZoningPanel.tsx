@@ -177,9 +177,12 @@ isGR ? `- **Institution / Care facility / Retirement village**
     }
   };
 
+  const fetchAIZoningExplanationRef = React.useRef(fetchAIZoningExplanation);
+  fetchAIZoningExplanationRef.current = fetchAIZoningExplanation;
+
   useEffect(() => {
     if (zoningCode) {
-      fetchAIZoningExplanation();
+      fetchAIZoningExplanationRef.current();
     }
   }, [zoningCode, zoningCategory, municipality]);
 
