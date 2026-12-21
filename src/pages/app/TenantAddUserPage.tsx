@@ -39,13 +39,18 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
-import { ArrowLeft, Mail, Info } from 'lucide-react';
+import { Link, useNavigate } from 'react-router';
+import { ArrowLeft, Mail, Info, CreditCard, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
-import { addMemberToTenant, getTenantRoles, TenantRole } from '@/lib/tenancy';
+import {
+  addMemberToTenant,
+  getTenantRoles,
+  SeatLimitReachedError,
+  type TenantRole,
+} from '@/lib/tenancy';
 
 export const TenantAddUserPage: React.FC = () => {
   const navigate = useNavigate();
@@ -56,6 +61,13 @@ export const TenantAddUserPage: React.FC = () => {
   const [roles, setRoles] = useState<TenantRole[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [seatLimitError, setSeatLimitError] = useState<{
+    message: string;
+    upgradeUrl: string;
+    currentUsers: number;
+    maxUsers: number;
+  } | null>(null);
+  const [inviteSentMessage, setInviteSentMessage] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadRoles() {
@@ -78,13 +90,27 @@ export const TenantAddUserPage: React.FC = () => {
 
     setLoading(true);
     setError(null);
+    setSeatLimitError(null);
+    setInviteSentMessage(null);
     try {
       if (profile?.tenantId) {
-        await addMemberToTenant(profile.tenantId, inviteEmail, inviteRole);
-        navigate('/app/team');
+        const result = await addMemberToTenant(profile.tenantId, inviteEmail, inviteRole);
+        setInviteSentMessage(
+          `Invitation sent to ${inviteEmail.trim()} (code ${result.inviteCode}). An onboarding email with a single-use claim link has been dispatched.`
+        );
+        setInviteEmail('');
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to invite user.');
+      if (err instanceof SeatLimitReachedError || err?.code === 'SEAT_LIMIT_REACHED') {
+        setSeatLimitError({
+          message: err.message || 'Workspace seat limit reached. Upgrade your plan to invite more teammates.',
+          upgradeUrl: err.upgradeUrl || '/app/settings?tab=billing',
+          currentUsers: Number(err.currentUsers ?? 0),
+          maxUsers: Number(err.maxUsers ?? 0),
+        });
+      } else {
+        setError(err.message || 'Failed to invite user.');
+      }
     } finally {
       setLoading(false);
     }
@@ -101,11 +127,50 @@ export const TenantAddUserPage: React.FC = () => {
           Back to Team
         </button>
         <h1 className="text-3xl font-bold text-surface-900 mb-2">Invite New User</h1>
-        <p className="text-surface-500">Add a new member to your organization.</p>
+        <p className="text-surface-500">Send a single-use onboarding invitation link to add a teammate to your workspace.</p>
       </div>
 
       <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
         <form onSubmit={handleInvite} className="p-6 space-y-6">
+          {inviteSentMessage && (
+            <div
+              className="bg-emerald-50 text-emerald-900 p-4 rounded-xl text-sm border border-emerald-200 flex items-start gap-3"
+              data-testid="invite-sent-banner"
+            >
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="space-y-2">
+                <p className="font-medium">{inviteSentMessage}</p>
+                <Button type="button" size="sm" variant="outline" onClick={() => navigate('/app/team')}>
+                  Return to Team Directory
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {seatLimitError && (
+            <div
+              className="bg-amber-50 text-amber-950 p-4 rounded-xl text-sm border border-amber-300 space-y-3"
+              data-testid="seat-limit-upgrade-banner"
+            >
+              <p className="font-semibold">{seatLimitError.message}</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  to={seatLimitError.upgradeUrl}
+                  data-testid="seat-limit-upgrade-link"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  Upgrade Plan in Billing &amp; Plans
+                </Link>
+                {seatLimitError.maxUsers > 0 && (
+                  <span className="text-xs font-mono text-amber-800">
+                    Seats used: {seatLimitError.currentUsers} / {seatLimitError.maxUsers}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200">
               {error}
@@ -127,7 +192,7 @@ export const TenantAddUserPage: React.FC = () => {
                 />
               </div>
               <p className="text-xs text-surface-500 mt-2">
-                Users must sign in with Google or Email once to create a platform profile before they can be assigned a role.
+                We will email this address a single-use invitation link locked to their email. No placeholder account is created before they accept.
               </p>
             </div>
 

@@ -99,7 +99,8 @@ const FAQS: FAQ[] = [
     q: 'Is CapeWise free?',
     a: (
       <>
-        Browsing parcels, the data catalog, and report verification are free. Some workspace features (saved maps, team collaboration, dossier export) require a tenant subscription. Checkout currently runs in a local dev mode; see your tenant settings for the live pricing surface when it is enabled.
+        Browsing parcels, the data catalog, and report verification are free, and every new workspace starts on the Pilot (Free) tier with 2 seats and 5 monthly exports. Workspace owners can upgrade to self-serve monthly ZAR plans — Pro (R299/mo), Team (R660/mo), or Enterprise (R1,990/mo) — download VAT-ready receipts, or cancel auto-renewal anytime from{' '}
+        <Link to="/app/settings?tab=billing" className={linkClass}>Tenant Settings &rarr; Billing &amp; Plans</Link>.
       </>
     ),
   },

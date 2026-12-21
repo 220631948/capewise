@@ -73,6 +73,11 @@ export interface SubscriptionRecord {
   exportQuota: number;
   exportsUsed: number;
   updatedAt: string;
+  maxUsers?: number;
+  monthlyPriceZar?: number;
+  cancelAtPeriodEnd?: boolean;
+  canceledAt?: string | null;
+  gatewaySubscriptionToken?: string | null;
 }
 
 export interface PaymentTransactionRecord {
@@ -83,4 +88,10 @@ export interface PaymentTransactionRecord {
   status: 'succeeded' | 'failed' | 'pending';
   gatewayId: PaymentGatewayId;
   createdAt: string;
+  planId?: PlanTier;
+  invoiceNumber?: string;
+  description?: string;
+  vatZar?: number;
+  subtotalZar?: number;
+  currency?: 'ZAR';
 }

@@ -55,6 +55,7 @@
  */
 
 import crypto from 'node:crypto';
+import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -135,32 +136,63 @@ export interface TokenVerificationResult {
   expiresAt?: number;
 }
 
+export interface CreateSubscriptionCheckoutParams {
+  planId: PaidPlanTier;
+  tenantId: string;
+  userId: string;
+  buyerEmail: string;
+  returnUrl: string;
+  cancelUrl: string;
+  notifyUrl?: string;
+}
+
+export interface SubscriptionCheckoutSessionResult {
+  sessionId: string;
+  checkoutUrl: string;
+  amountZar: number;
+  currency: 'ZAR';
+  planId: PaidPlanTier;
+  maxUsers: number;
+  exportQuota: number;
+  billingCycle: 'monthly';
+  isMock?: boolean;
+}
+
+export interface PaymentSessionSubscriptionOptions {
+  subscriptionType: 1;
+  billingDate: string;
+  recurringAmountZar: number;
+  frequency: 3; // 3 = Monthly in PayFast recurring billing
+  cycles: 0; // 0 = Indefinite until cancelled
+}
+
+export interface CreateProviderSessionParams {
+  amountZar: number;
+  reference: string;
+  buyerEmail: string;
+  itemName: string;
+  returnUrl: string;
+  cancelUrl: string;
+  notifyUrl?: string;
+  customStr1?: string;
+  customStr2?: string;
+  customStr3?: string;
+  subscription?: PaymentSessionSubscriptionOptions;
+}
+
 export interface IPaymentProvider {
   name: string;
-  createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }>;
+  createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }>;
   verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
 }
 
 export class MockPaymentProvider implements IPaymentProvider {
   name = 'mock';
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
     const sessionId = `sess_${crypto.randomBytes(8).toString('hex')}`;
-    const checkoutUrl = `${params.returnUrl}?session_id=${sessionId}&ref=${params.reference}`;
+    const separator = params.returnUrl.includes('?') ? '&' : '?';
+    const checkoutUrl = `${params.returnUrl}${separator}session_id=${sessionId}&ref=${params.reference}`;
     return { sessionId, checkoutUrl };
   }
 
@@ -181,14 +213,7 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     }
   ) {}
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
     const baseUrl = this.config.isSandbox
       ? 'https://sandbox.payfast.co.za/eng/process'
       : 'https://www.payfast.co.za/eng/process';
@@ -199,11 +224,28 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       merchant_key: this.config.merchantKey,
       return_url: params.returnUrl,
       cancel_url: params.cancelUrl,
-      email_address: params.buyerEmail,
-      m_payment_id: params.reference,
-      amount: params.amountZar.toFixed(2),
-      item_name: params.itemName,
     });
+
+    if (params.notifyUrl) {
+      searchParams.append('notify_url', params.notifyUrl);
+    }
+
+    searchParams.append('email_address', params.buyerEmail);
+    searchParams.append('m_payment_id', params.reference);
+    searchParams.append('amount', params.amountZar.toFixed(2));
+    searchParams.append('item_name', params.itemName);
+
+    if (params.customStr1) searchParams.append('custom_str1', params.customStr1);
+    if (params.customStr2) searchParams.append('custom_str2', params.customStr2);
+    if (params.customStr3) searchParams.append('custom_str3', params.customStr3);
+
+    if (params.subscription) {
+      searchParams.append('subscription_type', String(params.subscription.subscriptionType));
+      searchParams.append('billing_date', params.subscription.billingDate);
+      searchParams.append('recurring_amount', params.subscription.recurringAmountZar.toFixed(2));
+      searchParams.append('frequency', String(params.subscription.frequency));
+      searchParams.append('cycles', String(params.subscription.cycles));
+    }
 
     if (this.config.passphrase) {
       const pfParamString = searchParams.toString() + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
@@ -544,6 +586,58 @@ export class PaymentGatewayService {
       currency: 'ZAR',
       profile: params.profile,
       isUpgrade,
+      isMock: this.provider.name === 'mock',
+    };
+  }
+
+  /**
+   * Create a recurring monthly ZAR subscription checkout session for a workspace tier.
+   * Server computes all pricing, seat limits, and export quotas from PLAN_CATALOG.
+   */
+  async createSubscriptionCheckoutSession(
+    params: CreateSubscriptionCheckoutParams
+  ): Promise<SubscriptionCheckoutSessionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    if (!isPaidPlanTier(params.planId)) {
+      throw new Error('INVALID_PLAN_TIER');
+    }
+
+    const plan = PLAN_CATALOG[params.planId];
+    const reference = `sub_${params.tenantId.replace(/[^a-zA-Z0-9_-]/g, '')}_${crypto.randomBytes(6).toString('hex')}`;
+    const billingDate = new Date().toISOString().slice(0, 10);
+    const itemName = `CapeWise ${plan.name} Plan (Monthly)`;
+
+    const session = await this.provider.createSession({
+      amountZar: plan.monthlyPriceZar,
+      reference,
+      buyerEmail: params.buyerEmail,
+      itemName,
+      returnUrl: params.returnUrl,
+      cancelUrl: params.cancelUrl,
+      notifyUrl: params.notifyUrl,
+      customStr1: params.tenantId,
+      customStr2: plan.id,
+      customStr3: 'subscription',
+      subscription: {
+        subscriptionType: 1,
+        billingDate,
+        recurringAmountZar: plan.monthlyPriceZar,
+        frequency: 3,
+        cycles: 0,
+      },
+    });
+
+    return {
+      sessionId: session.sessionId,
+      checkoutUrl: session.checkoutUrl,
+      amountZar: plan.monthlyPriceZar,
+      currency: 'ZAR',
+      planId: params.planId,
+      maxUsers: plan.maxUsers,
+      exportQuota: plan.exportQuota,
+      billingCycle: 'monthly',
       isMock: this.provider.name === 'mock',
     };
   }
