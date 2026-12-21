@@ -133,7 +133,7 @@ export const RegisterTenantPage: React.FC = () => {
             Please create an account or sign in to establish your organization's spatial workspace.
           </p>
           <div className="flex flex-col gap-3">
-            <Button asChild className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
+            <Button asChild className="w-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
               <Link to="/sign-up">Create Account</Link>
             </Button>
             <Button variant="ghost" asChild className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800">

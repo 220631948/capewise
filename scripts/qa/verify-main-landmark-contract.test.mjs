@@ -25,8 +25,9 @@
  *   - Assert no fallback/skeleton/loading component in src/ renders a <main>
  *
  * ARCHITECTURE ROLE:
- *   Standalone QA contract. NOT YET wired into `test:quality` —
- *   package.json is deliberately untouched (see CHANGE NOTES).
+ *   QA contract wired into `test:quality` in package.json (executed by
+ *   `npm run test:quality`, `npm run test:all`, `npm run gates`, and the
+ *   CI `validate` job).
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path, node:url
@@ -37,11 +38,9 @@
  *   - 2026-11-29: Created after the duplicate-<main> defect was diagnosed
  *     (src/App.tsx:176-184 fallback, outer <Suspense> at src/App.tsx:277,
  *     src/layouts/PublicLayout.tsx:172 landmark, src/layouts/AppLayout.tsx:475
- *     landmark and :479-486 correct inner boundary). Deliberately NOT added to
- *     package.json's test:quality in the same change: package.json is currently
- *     staged with an unrelated pre-existing edit, and adding a script here would
- *     mix an unstaged change into that index. Run it directly:
- *       node --test scripts/qa/verify-main-landmark-contract.test.mjs
+ *     landmark and :479-486 correct inner boundary).
+ *   - 2026-12-21: Wired into package.json `test:quality` so local gates and
+ *     CI `validate` enforce the single-<main> landmark contract automatically.
  * ============================================================
  */
 import { test } from 'node:test';

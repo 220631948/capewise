@@ -17,29 +17,34 @@
 #
 # KEY ELEMENTS:
 #   - jobs.validate (Lint, Typecheck & Build)
+#   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - actions/checkout@v4, actions/setup-node@v6 / ./.github/actions/setup-node-npm (Node 22)
 #   - npm pinned to 11.14.1 in the install step: runner-bundled npm 10.9.9 cannot
 #     resolve this lockfile (`npm ci` fails EUSAGE, Missing: esbuild@0.18.20)
 #   - gitleaks/gitleaks-action@v2
+#   - actions/upload-artifact@v4 (per-route axe JSON diagnostics)
 #
 # DATA FLOW:
 #   Input:
 #    every push/PR commit
 #   Output:
-#     Per-job check runs; gate succeeds only if validate succeeds
+#     Per-job check runs; gate succeeds only if validate and a11y-audit succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
 #     "CI & Security Checks" context string
 #   - Gate has no if:always on purpose: skipped is not success,
-#     so a failed validate keeps the merge blocked
+#     so a failed validate or a11y-audit keeps the merge blocked
 #   - Concurrency cancels superseded runs per workflow+ref
 #   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added to validate. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
+#   - 2026-12-21: added blocking `a11y-audit` job running Playwright + @axe-core/playwright
+#     across all 14 public/guest routes at desktop and mobile viewports and wired it into
+#     `jobs.gate.needs`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -163,11 +168,77 @@ jobs:
       - name: Security gate (working tree)
         run: bash scripts/quality/security-gate.sh --dir .
 
+  a11y-audit:
+    name: Accessibility Audit (Playwright + axe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Ensure Chromium browser is available
+        run: |
+          if [ ! -x /usr/bin/google-chrome ] && [ ! -x /usr/bin/chromium ]; then
+            npx playwright install chromium
+          fi
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Start local server on :3001
+        env:
+          PORT: 3001
+          CORS_ORIGINS: http://127.0.0.1:3001
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+        run: |
+          nohup node dist/server.cjs > a11y-server.log 2>&1 &
+          SERVER_PID=$!
+          echo "SERVER_PID=$SERVER_PID" >> $GITHUB_ENV
+          for i in {1..30}; do
+            if curl -sf http://127.0.0.1:3001/ >/dev/null; then
+              echo "Server ready"
+              break
+            fi
+            sleep 1
+          done
+          if ! curl -sf http://127.0.0.1:3001/ >/dev/null; then
+            echo "Server failed to start"
+            cat a11y-server.log
+            kill $SERVER_PID 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Run Playwright + axe WCAG 2.2 AA audit across 14 public and guest routes
+        run: node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+
+      - name: Upload per-route axe diagnostic JSON artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a11y-audit-diagnostics
+          path: a11y-audit-out/
+          retention-days: 14
+
+      - name: Stop local server
+        if: always()
+        run: |
+          if [ -n "${SERVER_PID:-}" ]; then
+            kill "$SERVER_PID" 2>/dev/null || true
+          fi
+
   gate:
     name: CI & Security Checks
-    needs: [validate]
+    needs: [validate, a11y-audit]
     runs-on: ubuntu-latest
 
     steps:
-      - name: Confirm validation passed
-        run: 'echo "validate result: ${{ needs.validate.result }}"'
+      - name: Confirm validation and accessibility checks passed
+        run: |
+          echo "validate result: ${{ needs.validate.result }}"
+          echo "a11y-audit result: ${{ needs.a11y-audit.result }}"
