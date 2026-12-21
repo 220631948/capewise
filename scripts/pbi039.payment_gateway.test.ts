@@ -18,6 +18,9 @@ import {
   MockPaymentProvider,
   PayFastPaymentProvider,
   StripePaymentProvider,
+  buildPaymentGatewayService,
+  doesEntitlementTokenMatchRequest,
+  doesProfileCover,
   resolvePaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
@@ -451,6 +454,146 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
           assert.ok(err.message.includes('Stripe checkout session creation failed'), 'Should throw Stripe error');
           return true;
         }
+      );
+    });
+  });
+
+  describe('Secret Fail-Closed & Entitlement Token Claim Binding', () => {
+    test('20. buildPaymentGatewayService returns null when no HMAC secret is configured', () => {
+      const svc = buildPaymentGatewayService(mockDb as any, {});
+      assert.equal(svc, null, 'Must fail closed when PAYMENT_HMAC_SECRET and COMMERCIAL_SECRET_KEY are unset');
+
+      const svcWithPaymentSecret = buildPaymentGatewayService(mockDb as any, {
+        PAYMENT_HMAC_SECRET: 'strong-test-secret',
+      });
+      assert.ok(svcWithPaymentSecret instanceof PaymentGatewayService);
+
+      const svcWithCommercialSecret = buildPaymentGatewayService(mockDb as any, {
+        COMMERCIAL_SECRET_KEY: 'strong-commercial-secret',
+      });
+      assert.ok(svcWithCommercialSecret instanceof PaymentGatewayService);
+    });
+
+    test('21. doesProfileCover enforces tier hierarchy and fails closed on unknown tiers', () => {
+      assert.equal(doesProfileCover('TIER_1_FACTUAL', 'TIER_1_FACTUAL'), true);
+      assert.equal(doesProfileCover('TIER_2_FEASIBILITY', 'TIER_1_FACTUAL'), true);
+      assert.equal(doesProfileCover('TIER_2_FEASIBILITY', 'TIER_2_FEASIBILITY'), true);
+      assert.equal(doesProfileCover('TIER_1_FACTUAL', 'TIER_2_FEASIBILITY'), false);
+      assert.equal(doesProfileCover(undefined, 'TIER_1_FACTUAL'), false);
+      assert.equal(doesProfileCover('TIER_1_FACTUAL', undefined), false);
+      assert.equal(doesProfileCover('UNKNOWN_TIER', 'TIER_1_FACTUAL'), false);
+      assert.equal(doesProfileCover('TIER_2_FEASIBILITY', 'UNKNOWN_TIER'), false);
+    });
+
+    test('22. doesEntitlementTokenMatchRequest binds uid/buyerEmail, sg26, and profile', () => {
+      const token = gateway.issueEntitlementToken({
+        sealId: 'seal_bind_1',
+        buyerEmail: 'usera@example.com',
+        uid: 'user-a',
+        sg26: 'C0160000000000010000000000',
+        profile: 'TIER_1_FACTUAL',
+      });
+      const verified = gateway.verifyEntitlementToken(token);
+      assert.equal(verified.valid, true);
+
+      // Exact match succeeds
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        true
+      );
+
+      // Cross-user uid mismatch fails even if email matches
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-b',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Cross-parcel sg26 mismatch fails
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000999999999999',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Missing request sg26 fails
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: undefined,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Tier upgrade replay fails
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_2_FEASIBILITY',
+        }),
+        false
+      );
+
+      // Email-only token (no uid) matches case-insensitively and rejects other emails
+      const emailOnlyToken = gateway.issueEntitlementToken({
+        sealId: 'seal_bind_2',
+        buyerEmail: 'Buyer@Example.com',
+        sg26: 'C0160000000000010000000000',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      const verifiedEmailOnly = gateway.verifyEntitlementToken(emailOnlyToken);
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedEmailOnly, {
+          uid: 'some-uid',
+          buyerEmail: '  buyer@example.com ',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        true
+      );
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedEmailOnly, {
+          uid: 'some-uid',
+          buyerEmail: 'other@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Unbound token without sg26 fails
+      const unboundToken = gateway.issueEntitlementToken({
+        sealId: 'seal_bind_3',
+        buyerEmail: 'usera@example.com',
+        uid: 'user-a',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      const verifiedUnbound = gateway.verifyEntitlementToken(unboundToken);
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedUnbound, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
       );
     });
   });

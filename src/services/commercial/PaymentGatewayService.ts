@@ -31,6 +31,9 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 (entitlement token binding): added `doesProfileCover` and
+ *     `doesEntitlementTokenMatchRequest` helpers to bind verified entitlement tokens
+ *     to the active requester (uid or buyerEmail), parcel (sg26), and dossier tier (profile).
  *   - 2026-10-30 (B-T1/B-T2 payment fail-closed): added `resolvePaymentProvider` (PayFast only
  *     with BOTH env creds, no defaults; Mock only under explicit MOCK_PAYFAST=true; else null),
  *     `resolvePaymentSecretKey` (one HMAC secret chain across all routes) and
@@ -136,6 +139,69 @@ export interface TokenVerificationResult {
   sg26?: string;
   profile?: DossierProfile;
   expiresAt?: number;
+}
+
+const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
+  TIER_1_FACTUAL: 1,
+  TIER_2_FEASIBILITY: 2,
+};
+
+/**
+ * Check whether an entitlement token's dossier profile covers the requested profile.
+ * TIER_2_FEASIBILITY covers both TIER_2_FEASIBILITY and TIER_1_FACTUAL;
+ * TIER_1_FACTUAL covers only TIER_1_FACTUAL. Unknown or missing profiles fail closed.
+ */
+export function doesProfileCover(
+  tokenProfile: string | undefined,
+  requestedProfile: string | undefined
+): boolean {
+  if (!tokenProfile || !requestedProfile) return false;
+  const tokenRank = DOSSIER_PROFILE_RANK[tokenProfile as DossierProfile];
+  const requestedRank = DOSSIER_PROFILE_RANK[requestedProfile as DossierProfile];
+  if (!tokenRank || !requestedRank) return false;
+  return tokenRank >= requestedRank;
+}
+
+export interface EntitlementBindingRequest {
+  uid?: string;
+  buyerEmail?: string;
+  sg26?: string;
+  profile?: DossierProfile | string;
+}
+
+/**
+ * Verify that a cryptographically valid entitlement token is bound to the
+ * active requester (uid or buyerEmail when uid is absent), parcel (sg26),
+ * and dossier tier (profile). Fails closed on missing or mismatched claims.
+ */
+export function doesEntitlementTokenMatchRequest(
+  verifyRes: TokenVerificationResult,
+  request: EntitlementBindingRequest
+): boolean {
+  if (!verifyRes.valid) return false;
+
+  // 1. Owner binding: match uid when present on token, otherwise fall back to buyerEmail
+  const tokenUid = typeof verifyRes.uid === 'string' ? verifyRes.uid.trim() : '';
+  const reqUid = typeof request.uid === 'string' ? request.uid.trim() : '';
+  if (tokenUid) {
+    if (!reqUid || tokenUid !== reqUid) return false;
+  } else {
+    const tokenEmail =
+      typeof verifyRes.buyerEmail === 'string' ? verifyRes.buyerEmail.toLowerCase().trim() : '';
+    const reqEmail =
+      typeof request.buyerEmail === 'string' ? request.buyerEmail.toLowerCase().trim() : '';
+    if (!tokenEmail || !reqEmail || tokenEmail !== reqEmail) return false;
+  }
+
+  // 2. Parcel binding: token sg26 must be present and match requested sg26
+  const tokenSg26 = typeof verifyRes.sg26 === 'string' ? verifyRes.sg26.trim() : '';
+  const reqSg26 = typeof request.sg26 === 'string' ? request.sg26.trim() : '';
+  if (!tokenSg26 || !reqSg26 || tokenSg26 !== reqSg26) return false;
+
+  // 3. Tier binding: token profile must cover requested profile
+  if (!doesProfileCover(verifyRes.profile, request.profile)) return false;
+
+  return true;
 }
 
 export interface IPaymentProvider {

@@ -64,6 +64,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 (entitlement hardening): removed hardcoded HMAC fallback secret in
+ *     getPaymentGatewayService (delegating to buildPaymentGatewayService so billing
+ *     routes return 503 when unconfigured), bound entitlement tokens to requester
+ *     uid/email, sg26, and profile on /api/billing/entitlements/status and
+ *     dossierEntitlementMiddleware, and made dossierEntitlementMiddleware fail closed
+ *     with 503 when Firestore is unavailable.
  *   - 2026-12-13 (proxy hardening): the GET cache lookup now runs before
  *     proxyLimiter so a cache hit costs no token; the upstream timeout is per
  *     attempt (10s each) and a client disconnect aborts the in-flight fetch
@@ -376,7 +382,8 @@ import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/pe
 import {
   PaymentGatewayService,
   MockPaymentProvider,
-  PayFastPaymentProvider,
+  buildPaymentGatewayService,
+  doesEntitlementTokenMatchRequest,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -3756,28 +3763,8 @@ Your answers MUST adhere to the following rules:
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
   // -------------------------------------------------------------------------
 
-  function getPaymentGatewayService(db: any): PaymentGatewayService {
-    const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
-    // Fail closed, matching resolvePaymentProvider(): the mock exists only under
-    // explicit MOCK_PAYFAST=true and PayFast only with BOTH merchant
-    // credentials. The previous `|| !isPayFastConfigured` mapped
-    // "unconfigured" onto the mock, and the hardcoded merchant id/key
-    // defaults below it are the credential defaults the service forbids.
-    const isMock = process.env.MOCK_PAYFAST === 'true';
-
-    const provider = isMock && !isPayFastConfigured
-      ? new MockPaymentProvider()
-      : isPayFastConfigured
-        ? new PayFastPaymentProvider({
-            merchantId: process.env.PAYFAST_MERCHANT_ID!,
-            merchantKey: process.env.PAYFAST_MERCHANT_KEY!,
-            passphrase: process.env.PAYFAST_PASSPHRASE,
-            isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
-          })
-        : null;
-
-    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
-    return new PaymentGatewayService({ provider, db, secretKey });
+  function getPaymentGatewayService(db: any): PaymentGatewayService | null {
+    return buildPaymentGatewayService(db);
   }
 
   // 1. Checkout session initialization (Provider-agnostic / PayFast / Mock)
@@ -3801,6 +3788,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3841,6 +3834,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       // MockPaymentProvider.verifyWebhook accepts any payload, so a webhook is
       // only verifiable against a real PSP. Without one this route must fail
       // closed instead of writing entitlement records from anonymous requests
@@ -3916,12 +3915,27 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
 
       // Check token if passed in header or query
-      const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.query.token as string);
+      const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.query.token;
+      const token = typeof rawToken === 'string' ? rawToken.trim() : '';
       if (token) {
         const verifyRes = paymentService.verifyEntitlementToken(token);
-        if (verifyRes.valid) {
+        if (
+          verifyRes.valid &&
+          doesEntitlementTokenMatchRequest(verifyRes, {
+            uid,
+            buyerEmail,
+            sg26,
+            profile,
+          })
+        ) {
           return res.json({
             entitled: true,
             token,
@@ -3931,16 +3945,30 @@ Your answers MUST adhere to the following rules:
         }
       }
 
-      // Check database entitlement record
-      const result = await paymentService.checkEntitlement({
-        uid,
-        buyerEmail,
-        sg26,
-        profile,
+      // Check database entitlement record (bounded so unreachable Firestore fails closed instead of hanging)
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        paymentService.checkEntitlement({
+          uid,
+          buyerEmail,
+          sg26,
+          profile,
+        }),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
+        }),
+      ]).finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
       });
 
       return res.json(result);
     } catch (err: any) {
+      if (err?.message === 'FIRESTORE_TIMEOUT') {
+        return res.status(503).json({
+          error: 'Entitlement store unavailable',
+          code: 'ENTITLEMENT_STORE_UNAVAILABLE',
+        });
+      }
       console.error('[Billing] Failed to query entitlement status:', err);
       return sendSafeError(res, err, { message: "Failed to query entitlement status" });
     }
@@ -3968,6 +3996,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
@@ -6715,27 +6749,58 @@ Your answers MUST adhere to the following rules:
   const dossierEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
     const db = getDb();
     if (!db) {
-      return next();
+      return res.status(503).json({
+        error: 'Entitlement service unavailable',
+        code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+      });
     }
 
-    // PBI-039: If valid 24h HMAC commercial entitlement token is provided, bypass tenant quota
-    const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.body?.entitlementToken as string);
+    // PBI-039: If valid 24h HMAC commercial entitlement token is provided and bound
+    // to the active requester, parcel, and profile, bypass tenant quota
+    const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
+    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     if (token) {
       try {
         const paymentService = getPaymentGatewayService(db);
-        const verifyRes = paymentService.verifyEntitlementToken(token);
-        if (verifyRes.valid) {
-          (req as any).entitlementToken = token;
-          (req as any).isTokenEntitled = true;
-          return next();
+        if (paymentService) {
+          const verifyRes = paymentService.verifyEntitlementToken(token);
+          const uid = (req as any).auth?.identity?.uid || (req as any).auth?.uid;
+          const buyerEmail = (req as any).auth?.identity?.email || (req as any).auth?.email;
+          const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
+          const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
+
+          if (
+            verifyRes.valid &&
+            doesEntitlementTokenMatchRequest(verifyRes, {
+              uid,
+              buyerEmail,
+              sg26: requestedSg26,
+              profile: requestedProfile,
+            })
+          ) {
+            (req as any).entitlementToken = token;
+            (req as any).isTokenEntitled = true;
+            return next();
+          }
         }
-      } catch (err) {
+      } catch {
         // Fall back to tenant subscription quota on token verification failure
       }
     }
 
     const subStore = new SubscriptionStore({ db });
-    createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "dossier-export", { enforceQuota: true })(req, res, next);
+    const getBoundedSubscription = (tId: string) => {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        subStore.getSubscription(tId),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
+        }),
+      ]).finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
+      });
+    };
+    createRequireEntitlement({ getSubscription: getBoundedSubscription }, "dossier-export", { enforceQuota: true })(req, res, next);
   };
 
   app.post('/api/planning/dossier/generate', planningLimiter, requireAuth(), dossierEntitlementMiddleware, async (req, res) => {
