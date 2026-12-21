@@ -87,7 +87,7 @@ export const TenantPermissionsPage: React.FC = () => {
                     </div>
                     <p className="text-xs text-surface-500 mt-1">{p.desc}</p>
                   </div>
-                  <div className="w-5 h-5 bg-emerald-100 text-emerald-600 rounded flex items-center justify-center">
+                  <div className="w-5 h-5 bg-state-success-bg text-state-success rounded flex items-center justify-center">
                     <Check className="w-3.5 h-3.5" />
                   </div>
                 </div>
@@ -97,9 +97,9 @@ export const TenantPermissionsPage: React.FC = () => {
         ))}
       </div>
 
-      <div className="p-6 bg-amber-50 border border-amber-200 rounded-2xl flex gap-4">
-         <ShieldAlert className="w-6 h-6 text-amber-600 shrink-0" />
-         <div className="text-sm text-amber-800 leading-relaxed">
+      <div className="p-6 bg-state-warning-bg border border-state-warning-border rounded-2xl flex gap-4">
+         <ShieldAlert className="w-6 h-6 text-state-warning shrink-0" />
+         <div className="text-sm text-state-warning leading-relaxed">
             <p className="font-bold">System Level Restrictions</p>
             <p>Some permissions are hard-coded to your subscription tier (Spark Enterprise) and cannot be assigned to Viewer roles.</p>
          </div>

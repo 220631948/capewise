@@ -281,7 +281,7 @@ export const ImportPage = () => {
                 onChange={handleFileChange}
               />
               {parseError && (
-                <p className="mt-2 text-sm text-rose-600"><AlertCircle className="mr-1 inline h-4 w-4" /> {parseError}</p>
+                <p className="mt-2 text-sm text-state-error"><AlertCircle className="mr-1 inline h-4 w-4" /> {parseError}</p>
               )}
             </div>
 
@@ -372,11 +372,11 @@ export const ImportPage = () => {
                 </div>
                 <div className="bg-surface-50 p-4 rounded border border-surface-200">
                   <div className="text-surface-500 text-xs uppercase font-semibold">Processed</div>
-                  <div className="text-2xl font-semibold text-emerald-600">{jobResult.processedRows}</div>
+                  <div className="text-2xl font-semibold text-state-success">{jobResult.processedRows}</div>
                 </div>
                 <div className="bg-surface-50 p-4 rounded border border-surface-200">
                   <div className="text-surface-500 text-xs uppercase font-semibold">Errors</div>
-                  <div className="text-2xl font-semibold text-rose-600">{jobResult.errorRows.length}</div>
+                  <div className="text-2xl font-semibold text-state-error">{jobResult.errorRows.length}</div>
                 </div>
               </div>
             )}
@@ -395,7 +395,7 @@ export const ImportPage = () => {
                       <tr key={`${e.row}-${e.field}`} className="border-b border-surface-100">
                         <td className="px-2 py-1 text-surface-600">#{e.row}</td>
                         <td className="px-2 py-1 text-surface-600">{e.field ?? '—'}</td>
-                        <td className="px-2 py-1 text-rose-600">{e.reason}</td>
+                        <td className="px-2 py-1 text-state-error">{e.reason}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -404,7 +404,7 @@ export const ImportPage = () => {
             )}
             {jobResult?.resultLayerId && (
               <div className="mt-4 flex items-center gap-2 text-sm text-surface-600">
-                <CheckCircle className="h-4 w-4 text-emerald-500" />
+                <CheckCircle className="h-4 w-4 text-state-success" />
                 <span>Persisted as imported layer: <span className="font-mono">{jobResult.resultLayerId}</span></span>
               </div>
             )}

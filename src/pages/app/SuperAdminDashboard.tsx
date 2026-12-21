@@ -119,7 +119,7 @@ export const SuperAdminDashboard: React.FC = () => {
               onClick={() => setShowCreateModal(true)}
               title="Create Tenant Account"
               aria-label="Create Tenant Account"
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 border border-emerald-700 text-[11px] font-bold tracking-wide uppercase text-white hover:bg-emerald-500 hover:text-white cursor-pointer transition-colors shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-state-success-solid border border-state-success text-[11px] font-bold tracking-wide uppercase text-white hover:bg-state-success-solid/90 hover:text-white cursor-pointer transition-colors shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             >
               <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Create Tenant Account</span>
@@ -140,10 +140,10 @@ export const SuperAdminDashboard: React.FC = () => {
       {/* Stats Grid — TRACK R10: headline stats are DEMO placeholders; diagnostics log table below is live Firestore. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Registered Tenants', value: stats.totalTenants, icon: Building2, desc: 'Enterprise organizations', color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20' },
-          { label: 'Active Users', value: stats.totalUsers, icon: Users, desc: 'Across all workspaces', color: 'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-500/10 border-cyan-100 dark:border-cyan-500/20' },
-          { label: 'Indexed Parcels', value: stats.activeMeters, icon: Database, desc: 'Live GIS coordinate buffers', color: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20' },
-          { label: 'System Uptime Status', value: stats.syncHealth, icon: Activity, desc: 'Zero-fault connection index', color: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-100 dark:border-rose-500/20' },
+          { label: 'Registered Tenants', value: stats.totalTenants, icon: Building2, desc: 'Enterprise organizations', color: 'text-state-success bg-state-success-bg dark:bg-state-success/10 border-state-success-border dark:border-state-success/20' },
+          { label: 'Active Users', value: stats.totalUsers, icon: Users, desc: 'Across all workspaces', color: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10 border-primary-100 dark:border-primary-500/20' },
+          { label: 'Indexed Parcels', value: stats.activeMeters, icon: Database, desc: 'Live GIS coordinate buffers', color: 'text-state-warning bg-state-warning-bg dark:bg-state-warning/10 border-state-warning-border dark:border-state-warning/20' },
+          { label: 'System Uptime Status', value: stats.syncHealth, icon: Activity, desc: 'Zero-fault connection index', color: 'text-state-error bg-state-error-bg dark:bg-state-error/10 border-state-error-border dark:border-state-error/20' },
         ].map((item, index) => (
           <motion.div
             key={item.label}
@@ -155,7 +155,7 @@ export const SuperAdminDashboard: React.FC = () => {
             <div className="space-y-1.5 min-w-0">
               <h2 className="text-[11px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-medium">
                 {item.label}
-                <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
+                <span className="rounded border border-state-warning-border bg-state-warning-bg px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-state-warning">DEMO</span>
               </h2>
               <p className="text-2xl font-bold text-surface-900 dark:text-surface-300 tracking-tight">
                 {item.value}
@@ -186,7 +186,7 @@ export const SuperAdminDashboard: React.FC = () => {
           <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md">
             <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2">
-                <Radio className="w-4.5 h-4.5 text-emerald-500 animate-pulse" />
+                <Radio className="w-4.5 h-4.5 text-state-success animate-pulse" />
                 <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">Centralized API Request Interceptor (Diagnostics Log)</h2>
               </div>
               <span className="text-[10px] font-mono bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
@@ -232,8 +232,8 @@ export const SuperAdminDashboard: React.FC = () => {
                           <td className="py-3 px-3">
                             <span className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
                               isErr 
-                                ? "bg-red-500/10 text-red-500 dark:text-red-400 border border-red-500/20" 
-                                : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                                ? "bg-state-error/10 text-state-error border border-state-error/20" 
+                                : "bg-state-success/10 text-state-success border border-state-success/20"
                             }`}>
                               {log.status === 0 ? 'FAIL' : log.status}
                             </span>
@@ -241,7 +241,7 @@ export const SuperAdminDashboard: React.FC = () => {
                           <td className="py-3 px-3 max-w-[220px] truncate font-mono text-[11px] text-surface-800 dark:text-surface-300" title={log.url}>
                             {log.method} <span className="text-surface-400 dark:text-surface-500">{log.url}</span>
                             {log.error && (
-                              <span className="block text-[10px] text-red-500 dark:text-red-400 italic font-sans mt-0.5 max-w-full truncate">
+                              <span className="block text-[10px] text-state-error italic font-sans mt-0.5 max-w-full truncate">
                                 Error: {log.error}
                               </span>
                             )}
@@ -266,7 +266,7 @@ export const SuperAdminDashboard: React.FC = () => {
         <div className="space-y-4">
           <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
-              <ShieldAlert className="w-5 h-5 text-amber-500" />
+              <ShieldAlert className="w-5 h-5 text-state-warning" />
               <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">System Security Gatekeeper</h2>
             </div>
 
@@ -284,7 +284,7 @@ export const SuperAdminDashboard: React.FC = () => {
 
               <div className="p-3 bg-surface-50 dark:bg-surface-900/40 border border-surface-200 dark:border-surface-800 rounded-lg space-y-1.5">
                 <span className="flex items-center gap-1.5 text-xs text-surface-800 dark:text-white font-medium">
-                  <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping" />
+                  <span className="w-1.5 h-1.5 bg-state-success rounded-full animate-ping" />
                   Service Connection status
                 </span>
                 <p className="text-[11px] text-surface-400 dark:text-surface-500">Google Workspace Scopes and Firebase Integration verified operational.</p>

@@ -141,7 +141,7 @@ export const TenantUserRolePage: React.FC = () => {
   if (error && !user) {
     return (
       <div className="p-8 max-w-4xl mx-auto">
-        <div className="bg-rose-50 text-rose-700 p-6 rounded-lg text-sm border border-rose-200">
+        <div className="bg-state-error-bg text-state-error p-6 rounded-lg text-sm border border-state-error-border">
           <p className="font-bold text-base mb-2">Error</p>
           <p>{error}</p>
           <Button className="mt-4" onClick={() => navigate('/app/team')}>Return to Team</Button>
@@ -172,7 +172,7 @@ export const TenantUserRolePage: React.FC = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200">
+        <div className="bg-state-error-bg text-state-error p-4 rounded-lg text-sm border border-state-error-border">
           {error}
         </div>
       )}
@@ -235,7 +235,7 @@ export const TenantUserRolePage: React.FC = () => {
                 <div className="divide-y divide-surface-100">
                   {activeRoleConfig.permissions.map(perm => (
                     <div key={perm} className="p-4 px-6 flex items-center gap-3">
-                      <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                      <div className="w-6 h-6 rounded-full bg-state-success-bg text-state-success flex items-center justify-center shrink-0">
                         <Check className="w-3.5 h-3.5" />
                       </div>
                       <code className="text-xs font-mono text-surface-700 bg-surface-100 px-2 py-1 rounded">
@@ -268,10 +268,10 @@ export const TenantUserRolePage: React.FC = () => {
                   <thead>
                     <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
                       <th className="py-2.5 px-4 font-semibold">Authoritative Dataset</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-emerald-600">Create</th>
+                      <th className="py-2.5 px-4 text-center font-semibold text-state-success">Create</th>
                       <th className="py-2.5 px-4 text-center font-semibold text-primary-600">Read</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-amber-600">Update</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-rose-600">Delete</th>
+                      <th className="py-2.5 px-4 text-center font-semibold text-state-warning">Update</th>
+                      <th className="py-2.5 px-4 text-center font-semibold text-state-error">Delete</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-100">

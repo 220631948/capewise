@@ -246,7 +246,7 @@ export const TenantsPage: React.FC = () => {
           
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Add Organization</span>
@@ -255,7 +255,7 @@ export const TenantsPage: React.FC = () => {
       </div>
 
       {/* Control bar */}
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="tenants-search-input" className="sr-only">Filter tenants by name, ID or primary email</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -302,7 +302,7 @@ export const TenantsPage: React.FC = () => {
                 filteredTenants.map((tenant) => (
                   <tr key={tenant.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
                     <td className="py-4 px-4 font-semibold text-surface-900 dark:text-surface-300 flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                      <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-state-success shrink-0">
                         <Building2 className="w-4 h-4" />
                       </div>
                       <span>{tenant.name}</span>
@@ -319,8 +319,8 @@ export const TenantsPage: React.FC = () => {
                     <td className="py-4 px-4">
                       <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
                         tenant.tier === 'enterprise'
-                          ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20"
-                          : "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-100 dark:border-cyan-500/20"
+                          ? "bg-state-success-bg dark:bg-state-success/10 text-state-success border-state-success-border dark:border-state-success/20"
+                          : "bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-100 dark:border-primary-500/20"
                       }`}>
                         {tenant.tier?.toUpperCase()}
                       </span>
@@ -339,7 +339,7 @@ export const TenantsPage: React.FC = () => {
                         </button>
                         <button
                           onClick={() => handleDeleteTenant(tenant)}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-[10px] font-semibold text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/30 cursor-pointer transition-colors"
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-state-error-bg hover:bg-state-error/15 dark:hover:bg-state-error-bg text-[10px] font-semibold text-state-error border border-state-error-border cursor-pointer transition-colors"
                         >
                           <Trash2 className="w-3 h-3" />
                           <span>Delete</span>
@@ -359,7 +359,7 @@ export const TenantsPage: React.FC = () => {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <Building2 className="w-4 h-4 text-state-success" />
               Add New Tenant Workspace
             </DialogTitle>
           </DialogHeader>
@@ -378,7 +378,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgName}
                 onChange={e => setNewOrgName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -394,7 +394,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgEmail}
                 onChange={e => setNewOrgEmail(e.target.value)}
                 aria-label="Admin Email (Optional)"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -408,7 +408,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgTier}
                 onChange={e => setNewOrgTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -428,7 +428,7 @@ export const TenantsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold cursor-pointer disabled:opacity-40"
+                className="px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg font-bold cursor-pointer disabled:opacity-40"
               >
                 {saving ? 'Creating...' : 'Register Organization'}
               </button>
@@ -442,7 +442,7 @@ export const TenantsPage: React.FC = () => {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <Building2 className="w-4 h-4 text-state-success" />
               Edit Tenant Workspace
             </DialogTitle>
           </DialogHeader>
@@ -461,7 +461,7 @@ export const TenantsPage: React.FC = () => {
                 value={editName}
                 onChange={e => setEditName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -478,7 +478,7 @@ export const TenantsPage: React.FC = () => {
                 value={editEmail}
                 onChange={e => setEditEmail(e.target.value)}
                 aria-label="Admin Email"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -492,7 +492,7 @@ export const TenantsPage: React.FC = () => {
                 value={editTier}
                 onChange={e => setEditTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -512,7 +512,7 @@ export const TenantsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={updating}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold cursor-pointer disabled:opacity-40"
+                className="px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg font-bold cursor-pointer disabled:opacity-40"
               >
                 {updating ? 'Saving...' : 'Save Workspace'}
               </button>

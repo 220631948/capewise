@@ -144,21 +144,21 @@ export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({
               key={crit.id} 
               className={cn(
                 "flex items-start gap-3 p-3 rounded-lg border transition-colors",
-                isPass ? "bg-emerald-50/50 border-emerald-100" : "bg-rose-50/50 border-rose-100"
+                isPass ? "bg-state-success/50 border-state-success-border" : "bg-state-error/50 border-state-error-border"
               )}
             >
               <div className="mt-0.5 shrink-0">
                 {isPass ? (
-                  <CheckCircle className="w-4 h-4 text-emerald-500" />
+                  <CheckCircle className="w-4 h-4 text-state-success" />
                 ) : (
-                  <AlertTriangle className="w-4 h-4 text-rose-500" />
+                  <AlertTriangle className="w-4 h-4 text-state-error" />
                 )}
               </div>
               <div>
-                <h4 className={cn("text-sm font-semibold", isPass ? "text-emerald-900" : "text-rose-900")}>
+                <h4 className={cn("text-sm font-semibold", isPass ? "text-state-success" : "text-state-error")}>
                   {crit.label}
                 </h4>
-                <p className={cn("text-[11px] mt-0.5 leading-snug", isPass ? "text-emerald-700/80" : "text-rose-700/80")}>
+                <p className={cn("text-[11px] mt-0.5 leading-snug", isPass ? "text-state-success/80" : "text-state-error/80")}>
                   {crit.desc}
                 </p>
               </div>

@@ -301,7 +301,7 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'watchlists' && (
             <div className="space-y-3">
               {unreadAlerts > 0 && (
-                <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
+                <p className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs font-semibold text-state-warning">
                   {unreadAlerts} unread match alert{unreadAlerts === 1 ? '' : 's'} — see <Link to="/app/watchlists" className="underline">Watchlists</Link>.
                 </p>
               )}
