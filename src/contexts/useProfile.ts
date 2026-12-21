@@ -55,9 +55,7 @@
  * ============================================================
  */
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { doc, serverTimestamp, onSnapshot } from 'firebase/firestore';
-import { setDoc } from '@/lib/safeFirestore';
-import { db } from '@/lib/firebase';
+import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -133,44 +131,70 @@ function useProfileInternal(): ProfileContextValue {
 
 
     let resolved = false;
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
 
     const timeoutId = setTimeout(() => {
-      if (!resolved) {
+      if (!resolved && !cancelled) {
         setProfile(fallbackProfile);
         setLoading(false);
       }
     }, 2500);
-    
-    const profileRef = doc(db, 'user_profiles', user.uid);
-    const unsubscribe = onSnapshot(profileRef, (snap) => {
-      resolved = true;
-      clearTimeout(timeoutId);
-      if (snap.exists()) {
-        setProfile({ ...fallbackProfile, ...snap.data() } as UserProfile);
-      } else {
+
+    void Promise.all([loadFirebaseModule(), loadFirestore()])
+      .then(([{ db }, { doc, onSnapshot }]) => {
+        if (cancelled) return;
+        const profileRef = doc(db, 'user_profiles', user.uid);
+        unsubscribe = onSnapshot(profileRef, (snap) => {
+          resolved = true;
+          clearTimeout(timeoutId);
+          if (cancelled) return;
+          if (snap.exists()) {
+            setProfile({ ...fallbackProfile, ...snap.data() } as UserProfile);
+          } else {
+            setProfile(fallbackProfile);
+          }
+          setLoading(false);
+        }, (err) => {
+          resolved = true;
+          clearTimeout(timeoutId);
+          if (cancelled) return;
+          setProfile(fallbackProfile);
+          // S2-001: never silence a failed profile read — surface it for diagnostics while
+          // keeping the neutral (fabrication-free) fallback so guards stay fail-closed.
+          setError('profile_read_failed');
+          console.warn('[useProfile] user_profiles/{uid} snapshot failed; falling back to claim-scoped profile.', err?.code || err);
+          setLoading(false);
+        });
+      })
+      .catch((err) => {
+        resolved = true;
+        clearTimeout(timeoutId);
+        if (cancelled) return;
         setProfile(fallbackProfile);
-      }
-      setLoading(false);
-    }, (err) => {
-      resolved = true;
-      clearTimeout(timeoutId);
-      setProfile(fallbackProfile);
-      // S2-001: never silence a failed profile read — surface it for diagnostics while
-      // keeping the neutral (fabrication-free) fallback so guards stay fail-closed.
-      setError('profile_read_failed');
-      console.warn('[useProfile] user_profiles/{uid} snapshot failed; falling back to claim-scoped profile.', err?.code || err);
-      setLoading(false);
-    });
+        setError('profile_read_failed');
+        console.warn('[useProfile] Failed to dynamically load Firestore for profile snapshot.', err);
+        setLoading(false);
+      });
 
     return () => {
+      cancelled = true;
       clearTimeout(timeoutId);
-      unsubscribe();
+      if (unsubscribe) {
+        unsubscribe();
+      }
     };
   }, [user?.uid]);
 
   const updateProfile = useCallback(async (updates: Partial<UserProfile>) => {
     if (!user) throw new Error("Must be logged in to update profile");
-    
+
+    const [{ db }, { doc, serverTimestamp }, { setDoc }] = await Promise.all([
+      loadFirebaseModule(),
+      loadFirestore(),
+      loadSafeFirestore(),
+    ]);
+
     const profileRef = doc(db, 'user_profiles', user.uid);
     await setDoc(profileRef, {
       ...updates,
