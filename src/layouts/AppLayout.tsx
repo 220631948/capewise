@@ -185,8 +185,6 @@ export const AppLayout = () => {
   };
 
   const isAnyOffline = services.some(s => s.status === 'offline');
-  const isAnyDegraded = services.some(s => s.status === 'degraded');
-  const isAnyChecking = services.some(s => s.status === 'checking');
 
   // CAPE-001: persist the collapse state on every change so a hard refresh
   // keeps the user's choice. Storage failure degrades to session-only.
@@ -214,19 +212,6 @@ export const AppLayout = () => {
         </div>
       </div>
     );
-  }
-
-  let connectionStatusLabel = 'Systems normal';
-  let statusColorDot = 'bg-state-success';
-  if (isAnyOffline) {
-    connectionStatusLabel = 'Gateway disrupted';
-    statusColorDot = 'bg-state-error animate-pulse';
-  } else if (isAnyDegraded) {
-    connectionStatusLabel = 'Degraded performance';
-    statusColorDot = 'bg-state-warning animate-pulse';
-  } else if (isAnyChecking) {
-    connectionStatusLabel = 'Syncing gateways';
-    statusColorDot = 'bg-primary-400 animate-pulse';
   }
 
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
@@ -375,67 +360,50 @@ export const AppLayout = () => {
 
           {/* Top-Right action items list */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {/* Current CRS projections details */}
-            <button
-              type="button"
-              onClick={() => {
-                    checkAllServices();
-                    toast({
-                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
-                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
-                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
-                    });
-                  }}
-              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              title="Click to re-ping gateways"
-            >
-              <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
-              <span>{connectionStatusLabel}</span>
-              <span className="text-surface-600" aria-hidden="true">|</span>
-              <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
-            </button>
-
-            {/* Connectivity Health Indicator Badge */}
+            {/* Unified Connectivity Health & CRS Status Pill */}
             <button
               type="button"
               className={cn(
-              "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
-              !isOnline 
-                ? "bg-state-error-bg text-state-error border-state-error-border shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-state-error/15"
-                : isAnyOffline
-                  ? "bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning/15"
-                  : "bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success/15"
-            )}
+                "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1 text-meta font-semibold border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+                !isOnline
+                  ? "bg-state-error-bg text-state-error border-state-error-border shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-state-error/15"
+                  : isAnyOffline
+                    ? "bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning/15"
+                    : "bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success/15"
+              )}
               onClick={() => {
-                    checkAllServices();
-                    toast({
-                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
-                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
-                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
-                    });
-                  }}
-              title="Connection status with geospatial providers"
-              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Live sync"}
+                checkAllServices();
+                toast({
+                  title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
+                  description: !isOnline
+                    ? "Working offline — geospatial providers unreachable."
+                    : isAnyOffline
+                      ? "Some geospatial services degraded / cached."
+                      : "All geospatial services online.",
+                  variant: !isOnline ? "destructive" : "default"
+                });
+              }}
+              title="Connection status with geospatial providers (click to re-ping gateways)"
+              aria-label={!isOnline ? "Working offline — EPSG:4326" : isAnyOffline ? "Cached sync — EPSG:4326" : "Live sync — EPSG:4326"}
             >
               {!isOnline ? (
                 <>
-                  <WifiOff className="h-3 w-3 text-state-error animate-bounce" />
-                  <span className="hidden sm:inline">Offline</span>
-                  <span className="sm:hidden sr-only">Offline</span>
+                  <WifiOff className="h-3 w-3 text-state-error animate-bounce" aria-hidden="true" />
+                  <span>Offline</span>
                 </>
               ) : isAnyOffline ? (
                 <>
-                  <Wifi className="h-3 w-3 text-state-warning" />
-                  <span className="hidden sm:inline">Cached sync</span>
-                  <span className="sm:hidden sr-only">Cached</span>
+                  <Wifi className="h-3 w-3 text-state-warning" aria-hidden="true" />
+                  <span>Cached sync</span>
                 </>
               ) : (
                 <>
-                  <Wifi className="h-3 w-3 text-state-success" />
-                  <span className="hidden sm:inline">Live sync</span>
-                  <span className="sm:hidden sr-only">Live</span>
+                  <Wifi className="h-3 w-3 text-state-success" aria-hidden="true" />
+                  <span>Live sync</span>
                 </>
               )}
+              <span className="hidden lg:inline opacity-40" aria-hidden="true">|</span>
+              <span className="hidden lg:inline font-mono font-normal" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </button>
 
             {/* Global Light/Dark Theme Switcher */}
