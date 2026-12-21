@@ -96,6 +96,10 @@ export const EXCLUDED_TESTS = new Map([
     'scripts/fetchWithAuthRetry.test.ts',
     'Uses node:test mock.module() which requires Node --experimental-test-module-mocks (not supported by `tsx --test`) and fails to intercept `@/lib/firebase` through the tsx ESM alias loader on Node 22.',
   ],
+  [
+    'scripts/field/test_survey_pipeline.test.ts',
+    'Requires GDAL/osgeo Python bindings (python3-gdal was removed from CI in #757) and integration infrastructure; cannot run in stateless CI.',
+  ],
 ]);
 
 /**

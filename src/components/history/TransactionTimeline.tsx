@@ -116,10 +116,10 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       return (
         <div className="bg-surface-50 p-2 border border-surface-200 shadow-md rounded text-xs">
           <p className="font-bold">{point.date}</p>
-          <p className="font-semibold text-emerald-600">R {point.price.toLocaleString()}</p>
+          <p className="font-semibold text-state-success">R {point.price.toLocaleString()}</p>
           <p className="text-surface-500 mt-1">{point.type}</p>
           {point.anomaly && (
-             <p className="text-rose-600 font-bold mt-1">⚠ Anomaly Detected</p>
+             <p className="text-state-error font-bold mt-1">⚠ Anomaly Detected</p>
           )}
         </div>
       );
@@ -164,7 +164,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       </div>
 
       {anomalies.length > 0 && (
-        <div className="text-[10px] bg-rose-50 text-rose-700 p-2 rounded -mt-2">
+        <div className="text-[10px] bg-state-error-bg text-state-error p-2 rounded -mt-2">
            <strong>Flag:</strong> High price volatility within short period (&lt;6 months, &gt;30%).
         </div>
       )}
