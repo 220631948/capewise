@@ -174,9 +174,6 @@
  *   - 2026-09-05 map-visibility: opening Suitability Studio / MarketChat /
  *     GisAgent dispatches capewise:hud:exclusive-expand so transient HUDs
  *     yield; task panels themselves never auto-close (one-way yield).
- *   - 2026-09-05 type fix: legacy radius onRadiusChange now calls
- *     queryNearbyFeatures(center, radius, renderedFeatures) like the
- *     canonical sites (was passed map instance — never typechecked).
  *   - Spatial Intersection: true booleanIntersects / booleanPointInPolygon / pointsWithinPolygon with centroid fallback, handles point/line/polygon, table reflection, empty/error states
  *   - Vector ingestion seam: GeoJSON, API features, imported layers, drawings flow through collectAllVectorFeatures; mock fixtures isolated in src/fixtures/
  *   - P0-1 save wiring: SaveMapDialog receives live activeLayers plus an
@@ -186,9 +183,8 @@
  *   - P0-2 table-to-map sync: table checkbox ids resolve through the seam
  *     id/OBJECTID/ERF_NO index (workspace tableMapSync) into
  *     replaceWithMany/clear so map highlights follow the table
- *   - P1 legacy buffer hidden (not deleted): RadiusResultsPanel and the
- *     legacy radius-buffer source are gated off; context-menu radius entry
- *     routes through ParametricBufferPanel with EPSG:4326 guards
+ *   - Legacy radius path removed: all radius/buffer entry routes through
+ *     ParametricBufferPanel + ParametricBufferLayers with EPSG:4326 guards
  *   - Router state idempotency: guarded focusErf, savedMapId, and focusDrawing transitions via refs to prevent re-render cascades (React #185)
  *   - 2026-09-03: Added activateLayers and targetCoordinates deep-linking support
  *     in location.state for seamless transitions from Planning Studio (isochrones,
@@ -218,7 +214,7 @@
  *   - 2026-09-04 Lighthouse 100%: Gated SourceManager on isMapReady to eliminate style diff warnings;
  *     aligned button aria-labels with visible text (Open Data, Table View, Search shortcut).
  *   - 2026-09-04 Performance & A11y: Code-split GuidedTour, DrawingStyleEditor, AnnotationEditor,
- *     FilterPanel, SiteMeasurementHUD, RecentActivityPanel, CollaborationPanel, RadiusResultsPanel;
+ *     FilterPanel, SiteMeasurementHUD, RecentActivityPanel, CollaborationPanel;
  *     aligned search button accessible name to eliminate label-content mismatch.
  *   - 2026-09-04 Console zero-error: Conditionally mount ArcGisSpatialGeoprocessingHUD only when
  *     showGeoprocessing is active to eliminate background geodesic buffer re-render loops.
@@ -256,6 +252,8 @@
  *     activation (drawToolsActivated latch) or while user_drawings is visible;
  *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
  *     tools/lasso/box/radius activate identically on the deferred chunk.
+ *   - 2026-12-21: Mounted dismissible GuestMapTip inside #app-root-container for
+ *     unauthenticated visitors (persisted via capewise_guest_map_tip_dismissed).
  *   - 2026-12-21 perf: replaced unfiltered map.queryRenderedFeatures() calls across all five
  *     buffer/radius analysis handlers with queryScopedRenderedFeatures scoped to projected
  *     query bounds and active analysis layers.
@@ -331,7 +329,6 @@ import {
    FilterPanel,
    RecentActivityPanel,
    CollaborationPanel,
-   RadiusResultsPanel,
    FeaturePopup,
    DrawControl,
    ProjectPulseLayer,
@@ -404,6 +401,7 @@ import {
 
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -469,7 +467,7 @@ const turf = {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
-import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
+import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
@@ -514,7 +512,6 @@ import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
  */
 import { useSimilarParcels } from './map/useSimilarParcels';
 import { usePlanningOverlays } from './map/usePlanningOverlays';
-import { useRadiusAnalysis } from './map/useRadiusAnalysis';
 import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
@@ -1675,22 +1672,6 @@ export const MapPage = () => {
     }
   };
 
-  // Radius Analysis state
-  const {
-    radiusResults, setRadiusResults,
-    analysisRadius, setAnalysisRadius,
-    analysisCenter, setAnalysisCenter,
-    isAnalyzing, setIsAnalyzing,
-    radiusBuffer, setRadiusBuffer,
-  } = useRadiusAnalysis();
-  // DEPRECATED legacy radius path kill-switch (hidden, not deleted): all
-  // buffer entry routes through ParametricBufferPanel. Resurface for audit
-  // only via localStorage 'capewise:legacy-radius' = '1'.
-  const showLegacyRadiusPath =
-    typeof window !== 'undefined' &&
-    window.localStorage?.getItem('capewise:legacy-radius') === '1';
-
-  
   // Slice 1 toolbar hierarchy: hover inspect is always-on (no toggle surface);
   // hover state lives in useParcelSelection (Slice 1) and drives ParcelHoverTooltip.
   const isHoverInspectActive = true;
@@ -2430,10 +2411,7 @@ export const MapPage = () => {
         duration: 2000
       });
       
-      setAnalysisCenter([lng, lat]);
-      
       const bufGeojson = getBufferPolygon([lng, lat], targetRadius);
-      setRadiusBuffer(bufGeojson);
       setBufferFeature(bufGeojson);
       setShowBuffer(true);
       
@@ -2457,8 +2435,6 @@ export const MapPage = () => {
         zoom: 15.5,
         duration: 2000
       });
-      
-      setAnalysisCenter([lng, lat]);
     };
 
     const handleGisLayers = (e: Event) => {
@@ -2496,7 +2472,7 @@ export const MapPage = () => {
       window.removeEventListener('gis:layers', handleGisLayers);
       window.removeEventListener('map:activate-layer', handleActivateLayer);
     };
-  }, [setActiveLayers, setAnalysisCenter, setBufferFeature, setBufferResults, setLayerOpacities, setRadiusBuffer, setShowBuffer]);
+  }, [setActiveLayers, setBufferFeature, setBufferResults, setLayerOpacities, setShowBuffer]);
 
   useEffect(() => {
     let featureGeometry = null;
@@ -3074,25 +3050,6 @@ export const MapPage = () => {
       setContextMenu(null);
       return;
     }
-    if (drawMode === "radius") {
-      const { lng, lat } = evt.lngLat;
-      setAnalysisCenter([lng, lat]);
-      setIsAnalyzing(true);
-      const buffer = getBufferPolygon([lng, lat], analysisRadius);
-      setRadiusBuffer(buffer);
-      setTimeout(() => {
-        const map = mapRef.current?.getMap();
-        if (map) {
-          const features = queryScopedRenderedFeatures(map, {
-            bbox: computeRadiusBBox([lng, lat], analysisRadius),
-          });
-          const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
-          setRadiusResults(results);
-        }
-        setIsAnalyzing(false);
-      }, 800);
-      return;
-    }
     if (isBufferPicking) {
       const { lng, lat } = evt.lngLat;
       try {
@@ -3122,7 +3079,7 @@ export const MapPage = () => {
     } finally {
       setIsFetchingFeature(false);
     }
-  }, [analysisRadius, drawMode, isBufferPicking, parametricBuffer, setAnalysisCenter, setContextMenu, setDrawerOpen, setIsAnalyzing, setIsBufferPicking, setIsFetchingFeature, setRadiusBuffer, setRadiusResults, setSelectedErf]);
+  }, [drawMode, isBufferPicking, parametricBuffer, setContextMenu, setDrawerOpen, setIsBufferPicking, setIsFetchingFeature, setSelectedErf]);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -3514,32 +3471,6 @@ export const MapPage = () => {
     setContextMenu(null);
   };
 
-  const handleStartRadiusSearchAt = (lng: number, lat: number) => {
-    setAnalysisCenter([lng, lat]);
-    setIsAnalyzing(true);
-    
-    // Generate buffer for visual
-    const buffer = getBufferPolygon([lng, lat], analysisRadius);
-    setRadiusBuffer(buffer);
-
-    // Perform query after short delay to simulate "thinking"
-    setTimeout(() => {
-      const map = mapRef.current?.getMap();
-      if (map) {
-        const features = queryScopedRenderedFeatures(map, {
-          bbox: computeRadiusBBox([lng, lat], analysisRadius),
-        });
-        const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
-        setRadiusResults(results);
-      }
-      setIsAnalyzing(false);
-    }, 800);
-    
-    setDrawMode("radius");
-    setContextMenu(null);
-    setToastMsg("Started radial spatial buffer audit at coordinates.");
-  };
-
   const drawingAnnotations = annotations.filter(a => a.targetId === selectedDrawingId && a.targetType === 'drawing');
 
   const handleRestoreActivity = (activity: RecentActivity) => {
@@ -3881,12 +3812,20 @@ export const MapPage = () => {
     }
   };
 
-  const handleCaptureView = () => {
-    const map = mapRef.current?.getMap();
-    if (map) {
+  const captureMapSnapshotDataUrl = useCallback((): string | null => {
+    try {
+      const map = mapRef.current?.getMap();
+      if (!map) return null;
       const canvas = map.getCanvas();
-      const dataUrl = canvas.toDataURL('image/png');
-      
+      return canvas ? canvas.toDataURL('image/png') : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleCaptureView = () => {
+    const dataUrl = captureMapSnapshotDataUrl();
+    if (dataUrl) {
       const link = document.createElement('a');
       link.href = dataUrl;
       link.download = `capewise-capture-${Date.now()}.png`;
@@ -4048,6 +3987,7 @@ export const MapPage = () => {
     <MapWorkspaceProvider>
       <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
+      <GuestMapTip />
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
@@ -4139,7 +4079,7 @@ export const MapPage = () => {
                 drawMode={drawMode}
                 onSelectDistance={() => { setDrawMode("line"); setIsToolsOpen(true); }}
                 onSelectArea={() => { setDrawMode("polygon"); setIsMeasuringMode(true); setIsToolsOpen(true); }}
-                onSelectRadius={() => { setDrawMode("radius"); setIsToolsOpen(true); }}
+                onSelectRadius={() => { handleModeChange("radius"); setIsToolsOpen(true); }}
                 onSelectPoint={() => { setDrawMode("point"); setIsToolsOpen(true); }}
                 projects={projects}
                 annotations={annotations}
@@ -5227,31 +5167,6 @@ export const MapPage = () => {
           </Source>
         )}
 
-              {/* DEPRECATED legacy radius-buffer render path (hidden, not deleted):
-                  all buffer entry is routed through ParametricBufferPanel +
-                  ParametricBufferLayers. Kept for audit trail only. */}
-              {showLegacyRadiusPath && radiusBuffer && (
-                <Source id="radius-buffer" type="geojson" data={radiusBuffer}>
-                  <Layer
-                    id="radius-buffer-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": "#6366f1", // primary-500
-                      "fill-opacity": 0.1,
-                    }}
-                  />
-                  <Layer
-                    id="radius-buffer-line"
-                    type="line"
-                    paint={{
-                      "line-color": "#6366f1",
-                      "line-width": 2,
-                      "line-dasharray": [4, 4],
-                    }}
-                  />
-                </Source>
-              )}
-
               {geoprocessingBuffer && (
                 <Source id="geoprocessing-buffer" type="geojson" data={geoprocessingBuffer}>
                   <Layer
@@ -5853,6 +5768,7 @@ export const MapPage = () => {
               <Suspense fallback={null}>
                 <CadastreDataTableModal
                   isOpen={isSpreadsheetOpen}
+                  onCaptureMapSnapshot={captureMapSnapshotDataUrl}
                   onClose={() => {
                     setIsSpreadsheetOpen(false);
                     setSpreadsheetParcels(undefined);
@@ -6447,46 +6363,6 @@ export const MapPage = () => {
             <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
           </Suspense>
         </div>
-      )}
-
-      {/* DEPRECATED legacy RadiusResultsPanel path (hidden, not deleted):
-          superseded by ParametricBufferPanel + IntersectionResultsPanel.
-          All buffer entry is routed through the parametric panel. */}
-      {showLegacyRadiusPath && analysisCenter && radiusBuffer && (
-        <Suspense fallback={null}>
-          <RadiusResultsPanel 
-            radius={analysisRadius}
-            center={analysisCenter}
-            results={radiusResults}
-            isLoading={isAnalyzing}
-            onRadiusChange={(newRadius) => {
-              setAnalysisRadius(newRadius);
-              const buffer = getBufferPolygon(analysisCenter, newRadius);
-              setRadiusBuffer(buffer);
-              setIsAnalyzing(true);
-              setTimeout(() => {
-                const map = mapRef.current?.getMap();
-                if (map) {
-                  // Type fix (2026-09-05): queryNearbyFeatures takes
-                  // (center, radius, features) — mirror the canonical call
-                  // sites; previously passed (map, center, radius), which
-                  // could never typecheck or run correctly.
-                  const features = queryScopedRenderedFeatures(map, {
-                    bbox: computeRadiusBBox(analysisCenter, newRadius),
-                  });
-                  const nearby = queryNearbyFeatures(analysisCenter, newRadius, features);
-                  setRadiusResults(nearby);
-                }
-                setIsAnalyzing(false);
-              }, 600);
-            }}
-            onClose={() => {
-              setRadiusBuffer(null);
-              setRadiusResults([]);
-              setAnalysisCenter(null);
-            }}
-          />
-        </Suspense>
       )}
 
       {/* Custom Right-Click Context Menu */}

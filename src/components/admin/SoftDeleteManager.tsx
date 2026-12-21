@@ -58,6 +58,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { auditService } from '@/services/AuditService';
 import { Loader2, RefreshCcw, ShieldAlert, Trash2, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/useToast';
@@ -192,9 +193,17 @@ export const SoftDeleteManager = () => {
               <p className="text-xs text-surface-400">Manage soft-deleted system entities</p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={fetchDeletedRecords} disabled={loading} className="h-8 border-surface-700 hover:bg-surface-800">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
-          </Button>
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            icon={loading ? Loader2 : RefreshCcw}
+            iconClassName={loading ? 'animate-spin' : undefined}
+            label="Refresh deleted records"
+            onClick={fetchDeletedRecords}
+            disabled={loading}
+            className="border border-surface-700 hover:bg-surface-800 text-surface-200"
+          />
         </div>
       </CardHeader>
       <CardContent className="p-6">
