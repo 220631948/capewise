@@ -78,7 +78,7 @@ export const OverlayRegistryProvider: React.FC<{ children: ReactNode }> = ({ chi
     return null;
   }, [activeMajor, activeTool, isLegendExpanded]);
 
-  const openOverlay = (id: OverlayId) => {
+  const openOverlay = React.useCallback((id: OverlayId) => {
     switch (id) {
       case 'detail_drawer':
         setActiveMajor('right-drawer');
@@ -96,9 +96,9 @@ export const OverlayRegistryProvider: React.FC<{ children: ReactNode }> = ({ chi
         setLegendExpanded(true);
         break;
     }
-  };
+  }, [setActiveMajor, setActiveTool, setLegendExpanded]);
 
-  const closeOverlay = (id?: OverlayId) => {
+  const closeOverlay = React.useCallback((id?: OverlayId) => {
     if (!id || activeOverlayId === id) {
       if (id === 'draw_tools') {
         setActiveTool('none');
@@ -108,19 +108,19 @@ export const OverlayRegistryProvider: React.FC<{ children: ReactNode }> = ({ chi
         setActiveMajor('none');
       }
     }
-  };
+  }, [activeOverlayId, setActiveMajor, setActiveTool, setLegendExpanded]);
 
-  const toggleOverlay = (id: OverlayId) => {
+  const toggleOverlay = React.useCallback((id: OverlayId) => {
     if (activeOverlayId === id) {
       closeOverlay(id);
     } else {
       openOverlay(id);
     }
-  };
+  }, [activeOverlayId, closeOverlay, openOverlay]);
 
-  const isOverlayActive = (id: OverlayId) => {
+  const isOverlayActive = React.useCallback((id: OverlayId) => {
     return activeOverlayId === id;
-  };
+  }, [activeOverlayId]);
 
   const hasLargeOverlayOpen = useMemo(() => {
     return activeMajor === 'right-drawer' || 
@@ -135,7 +135,7 @@ export const OverlayRegistryProvider: React.FC<{ children: ReactNode }> = ({ chi
     toggleOverlay,
     isOverlayActive,
     hasLargeOverlayOpen
-  }), [activeOverlayId, hasLargeOverlayOpen]);
+  }), [activeOverlayId, openOverlay, closeOverlay, toggleOverlay, isOverlayActive, hasLargeOverlayOpen]);
 
   return (
     <OverlayRegistryContext.Provider value={value}>

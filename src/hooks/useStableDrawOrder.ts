@@ -40,6 +40,7 @@ export function useStableDrawOrder(
   isBasemapSwitching = false
 ) {
   const timerRef = useRef<number | null>(null);
+  const depsKey = deps.map((d) => String(d)).join("|");
 
   useEffect(() => {
     const current = mapRef.current;
@@ -86,5 +87,5 @@ export function useStableDrawOrder(
       if (timerRef.current) window.clearTimeout(timerRef.current);
       map.off?.("styledata", debounced);
     };
-  }, [...deps, isBasemapSwitching]);
+  }, [mapRef, depsKey, isBasemapSwitching]);
 }

@@ -288,15 +288,6 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
     onConfigChange(newConfig);
   }, [localConfig, onConfigChange]);
 
-  // Handle field change
-  const handleFieldChange = useCallback((field: string) => {
-    updateConfig({ valueField: field });
-    // Re-run classification preview
-    if (sampleValues.length > 0) {
-      runClassificationPreview(field);
-    }
-  }, [updateConfig, sampleValues]);
-
   // Run classification and persist the resulting class boundaries into the config.
   //
   // The preview alone was a dead end: the renderer needs the boundaries to build a
@@ -323,6 +314,15 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
     updateConfig({ graduatedColoursConfig: { ...config, breaks: result.breaks, field } });
   }, [sampleValues, localConfig.graduatedColoursConfig, updateConfig]);
 
+  // Handle field change
+  const handleFieldChange = useCallback((field: string) => {
+    updateConfig({ valueField: field });
+    // Re-run classification preview
+    if (sampleValues.length > 0) {
+      runClassificationPreview(field);
+    }
+  }, [updateConfig, sampleValues, runClassificationPreview]);
+
   // Graduated symbols classify on their own field; same persistence rule applies.
   const runGraduatedSymbolsPreview = useCallback((field: string) => {
     if (sampleValues.length === 0) return;
@@ -343,7 +343,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
     if (sampleValues.length > 0) {
       runClassificationPreview(localConfig.valueField);
     }
-  }, [localConfig, updateConfig]);
+  }, [localConfig, updateConfig, runClassificationPreview, sampleValues.length]);
 
   // Renderer type tabs
   const renderTabs = () => (

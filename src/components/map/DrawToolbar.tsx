@@ -64,6 +64,7 @@ import {
   Layers
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { IconButton } from '@/components/ui/IconButton';
 import { useMap } from 'react-map-gl/maplibre';
 
 export type DrawMode = 'select' | 'point' | 'line' | 'polygon' | 'square' | 'edit' | 'radius';
@@ -131,15 +132,17 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   };
 
   const [isMinimized, setIsMinimized] = useState(false);
-  const [wasMinimizedBefore, setWasMinimizedBefore] = useState(false);
+  const isMinimizedRef = useRef(isMinimized);
+  isMinimizedRef.current = isMinimized;
+  const wasMinimizedBeforeRef = useRef(false);
 
   React.useEffect(() => {
     if (forceMinimize) {
-      if (!isMinimized) setWasMinimizedBefore(true);
+      if (!isMinimizedRef.current) wasMinimizedBeforeRef.current = true;
       setIsMinimized(true);
-    } else if (wasMinimizedBefore) {
+    } else if (wasMinimizedBeforeRef.current) {
       setIsMinimized(false);
-      setWasMinimizedBefore(false);
+      wasMinimizedBeforeRef.current = false;
     }
   }, [forceMinimize]);
 
@@ -149,16 +152,19 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
         "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl p-1",
         className
       )}>
-        <button
+        <IconButton
+          type="button"
+          size="md"
+          variant="surface"
+          icon={PencilRuler}
+          label="Expand Draw Tools"
+          title="Expand Draw Tools"
           onClick={() => {
             setIsMinimized(false);
             window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'draw-toolbar' } }));
           }}
-          title="Expand Draw Tools"
-          className="p-3 bg-surface-100 hover:bg-surface-200 text-surface-600 hover:text-surface-900 rounded-xl transition-[color,background-color,border-color,opacity,transform] flex items-center justify-center cursor-pointer"
-        >
-          <PencilRuler className="w-5 h-5" />
-        </button>
+          className="rounded-xl"
+        />
       </div>
     );
   }

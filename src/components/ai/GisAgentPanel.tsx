@@ -56,8 +56,9 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Bot, Play, Loader2, FileText, CheckCircle2, AlertTriangle, Sparkles, MapPin } from 'lucide-react';
+import { Bot, Play, Loader2, FileText, CheckCircle2, AlertTriangle, Sparkles, MapPin, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { FormField, FormFieldControl } from '@/components/ui/FormField';
@@ -205,9 +206,15 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
           <Bot className="w-5 h-5 text-primary-600" />
           <h2 className="text-sm font-bold text-surface-900">GIS Agent Studio</h2>
         </div>
-        <Button variant="ghost" size="sm" onClick={onClose} className="h-6 w-6 p-0 text-surface-400">
-          <X className="w-4 h-4" />
-        </Button>
+        <IconButton
+          type="button"
+          variant="ghost"
+          size="sm"
+          icon={X}
+          label="Close GIS Agent Studio"
+          onClick={onClose}
+          className="text-surface-400"
+        />
       </div>
 
       <div className="p-4 space-y-4 border-b border-surface-100">
@@ -335,7 +342,3 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
     </div>
   );
 };
-
-const X = ({ className }: { className?: string }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-);

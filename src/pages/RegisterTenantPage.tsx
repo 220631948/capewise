@@ -48,7 +48,7 @@
  */
 
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router';
+import { useNavigate, useLocation, Link } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
@@ -68,8 +68,9 @@ export const RegisterTenantPage: React.FC = () => {
   const [tenantName, setTenantName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { user } = useAuth();
+  const { user, refreshCustomClaims } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,7 +97,7 @@ export const RegisterTenantPage: React.FC = () => {
         body: JSON.stringify({ tenantName })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       
       if (!res.ok) {
         throw new Error(data.error || 'Failed to register tenant');
@@ -106,8 +107,26 @@ export const RegisterTenantPage: React.FC = () => {
       if (data.customToken) {
         await signInWithCustomToken(auth, data.customToken);
       }
+      await refreshCustomClaims();
 
-      navigate('/app/map');
+      const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
+      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
+      const isInternalTarget =
+        pathname.startsWith('/') &&
+        !pathname.startsWith('//') &&
+        !pathname.includes('\\') &&
+        pathname !== '/register-tenant';
+
+      navigate(
+        isInternalTarget
+          ? {
+              pathname,
+              search: typeof from?.search === 'string' ? from.search : '',
+              hash: typeof from?.hash === 'string' ? from.hash : '',
+            }
+          : '/app/map',
+        { replace: true }
+      );
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');
@@ -135,10 +154,10 @@ export const RegisterTenantPage: React.FC = () => {
           </p>
           <div className="flex flex-col gap-3">
             <Button asChild className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
-              <Link to="/sign-up">Create Account</Link>
+              <Link to="/sign-up" state={{ from: location }}>Create Account</Link>
             </Button>
             <Button variant="ghost" asChild className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800">
-              <Link to="/sign-in">Sign In Instead</Link>
+              <Link to="/sign-in" state={{ from: location }}>Sign In Instead</Link>
             </Button>
           </div>
           <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
