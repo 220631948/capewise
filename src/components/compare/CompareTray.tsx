@@ -60,9 +60,9 @@ export const CompareTray = () => {
   const getIcon = (type: CompareItemType) => {
     switch (type) {
       case 'parcel': return <Component className="w-4 h-4 text-primary-500" />;
-      case 'area': return <Map className="w-4 h-4 text-emerald-500" />;
-      case 'saved-map': return <LayoutDashboard className="w-4 h-4 text-blue-500" />;
-      case 'bookmark': return <Bookmark className="w-4 h-4 text-amber-500" />;
+      case 'area': return <Map className="w-4 h-4 text-state-success" />;
+      case 'saved-map': return <LayoutDashboard className="w-4 h-4 text-primary-500" />;
+      case 'bookmark': return <Bookmark className="w-4 h-4 text-state-warning" />;
       default: return <Activity className="w-4 h-4" />;
     }
   };
@@ -88,7 +88,7 @@ export const CompareTray = () => {
                  <div className="flex flex-col min-w-0">
                     <span className="text-xs font-semibold text-white truncate w-full" title={item.title}>{item.title}</span>
                  </div>
-                 <button onClick={() => removeFromCompare(item.id)} aria-label={`Remove ${item.title} from compare`} className="shrink-0 ml-auto p-1 text-surface-400 hover:text-rose-400 rounded-md hover:bg-surface-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                 <button onClick={() => removeFromCompare(item.id)} aria-label={`Remove ${item.title} from compare`} className="shrink-0 ml-auto p-1 text-surface-400 hover:text-state-error rounded-md hover:bg-surface-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <X className="w-3.5 h-3.5" />
                  </button>
               </div>
