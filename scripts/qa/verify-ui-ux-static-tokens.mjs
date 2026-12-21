@@ -113,7 +113,6 @@ function surfaces(tokens, theme) {
 }
 
 const light = surfaces(rootTokens, ':root');
-const dark = surfaces(darkTokens, '.dark');
 const primaryLight = themeTokens['color-primary-600'];
 const primaryDark = themeTokens['color-primary-400'];
 
@@ -123,12 +122,12 @@ const pairs = [
   ['Light Mode: Muted text (surface-600 on surface-50)', light['600'], light['50'], 4.5],
   ['Light Mode: Tertiary meta (surface-500 on surface-50)', light['500'], light['50'], 4.5],
   ['Light Mode: Action link (primary-600 on surface-50)', primaryLight, light['50'], 4.5],
-  ['Dark Mode: Body text (surface-900 on surface-50)', dark['900'], dark['50'], 4.5],
-  ['Dark Mode: Secondary text (surface-800 on surface-50)', dark['800'], dark['50'], 4.5],
-  ['Dark Mode: Muted text (surface-700 on surface-50)', dark['700'], dark['50'], 4.5],
-  ['Dark Mode: Tertiary meta (surface-600 on surface-50)', dark['600'], dark['50'], 4.5],
-  ['Dark Mode: Dimmed meta (surface-500 on surface-50)', dark['500'], dark['50'], 4.5],
-  ['Dark Mode: Action link (primary-400 on surface-50)', primaryDark, dark['50'], 4.5],
+  ['Dark Mode: Body text (surface-50 on surface-900)', light['50'], light['900'], 4.5],
+  ['Dark Mode: Secondary text (surface-100 on surface-900)', light['100'], light['900'], 4.5],
+  ['Dark Mode: Muted text (surface-200 on surface-900)', light['200'], light['900'], 4.5],
+  ['Dark Mode: Tertiary meta (surface-300 on surface-900)', light['300'], light['900'], 4.5],
+  ['Dark Mode: Dimmed meta (surface-400 on surface-900)', light['400'], light['900'], 4.5],
+  ['Dark Mode: Action link (primary-400 on surface-900)', primaryDark, light['900'], 4.5],
 ];
 
 console.log('\n1. Contrast of the documented token pairs (WCAG 2.2 AA):');

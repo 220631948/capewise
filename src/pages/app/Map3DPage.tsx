@@ -121,14 +121,14 @@ export const Map3DPage: React.FC = () => {
 
   if (isSuperAdmin && browseMode !== 'general') {
     return (
-      <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full">
-        <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
+      <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-900 p-6 overflow-y-auto w-full h-full">
+        <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
           <div className="mx-auto w-16 h-16 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center justify-center">
             <ShieldAlert className="w-8 h-8 text-amber-500 animate-pulse" />
           </div>
           
           <div className="space-y-2">
-            <h2 className="text-xl font-bold tracking-tight text-surface-900 font-display">
+            <h2 className="text-xl font-bold tracking-tight text-surface-900 dark:text-surface-50 font-display">
               SuperAdmin 3D Map Barrier Mode
             </h2>
             <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
@@ -136,13 +136,13 @@ export const Map3DPage: React.FC = () => {
             </p>
           </div>
           
-          <p className="text-sm text-surface-600 leading-relaxed">
+          <p className="text-sm text-surface-600 dark:text-surface-300 leading-relaxed">
             The Interactive GIS Photorealistic 3D Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
           </p>
 
-          <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-100 p-3.5 rounded-lg border border-surface-200 dark:border-surface-300 text-left font-mono leading-relaxed space-y-2">
+          <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-900 p-3.5 rounded-lg border border-surface-200 dark:border-surface-700 text-left font-mono leading-relaxed space-y-2">
             <div>
-              <span className="font-bold text-surface-900 block mb-1">💡 Administrative Guidelines:</span>
+              <span className="font-bold text-surface-900 dark:text-surface-50 block mb-1">💡 Administrative Guidelines:</span>
               To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, switch to general browse mode or trigger an impersonation session.
             </div>
             <div className="pt-2 flex justify-center">
@@ -193,23 +193,23 @@ export const Map3DPage: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full w-full relative bg-surface-50 dark:bg-surface-100 text-surface-900 font-sans">
+    <div className="flex h-full w-full relative bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 font-sans">
       <h1 className="sr-only">Cape Town 3D Explorer & Photorealistic Elevation</h1>
       <div className="flex-1 relative">
         {!webglAvailable ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-0">
-             <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
+          <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-900 p-6 z-0">
+             <div className="text-center max-w-md bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-8 rounded-2xl shadow-2xl">
                 <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
                   <AlertTriangle className="h-5 w-5 animate-pulse" />
                 </div>
-                <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL2 Not Supported</h3>
+                <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 mb-2">WebGL2 Not Supported</h3>
                 <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
                   Photorealistic 3D rendering of Cape Town and the Western Cape requires WebGL2. 
                   Your current browser or sandbox platform does not support WebGL2 graphics acceleration.
                 </p>
-                <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                  <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
-                  <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
+                <div className="bg-surface-50 dark:bg-surface-900 p-4 border border-surface-200 dark:border-surface-700 rounded-xl text-left space-y-2">
+                  <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600 dark:text-surface-300">Recommended Steps</h4>
+                  <ul className="text-[11px] text-surface-600 dark:text-surface-300 space-y-1.5 pl-4 list-disc">
                     <li>Use major modern desktop browsers (Chrome, Safari, Firefox, Edge)</li>
                     <li>Ensure hardware acceleration is enabled in browser settings</li>
                     <li>Open this application outside sandboxed environments or iframe viewports</li>
@@ -282,7 +282,7 @@ export const Map3DPage: React.FC = () => {
         {/* Floating Side Info Panel / Viewpoints Selector */}
         <div className="absolute top-4 left-3 sm:left-4 z-10 flex flex-col gap-3 max-w-[calc(100vw-5.25rem)] sm:max-w-sm w-full">
           {/* Main Context Card */}
-          <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
+          <div className="bg-surface-50/95 dark:bg-surface-900/95 text-surface-900 dark:text-surface-50 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-700">
             <div className="flex items-center gap-2 mb-2">
               <Globe className="h-5 w-5 text-purple-400" />
               <h2 className="font-bold text-md tracking-tight">Cape Town 3D Explorer</h2>
@@ -292,9 +292,9 @@ export const Map3DPage: React.FC = () => {
             </p>
 
             {/* Mode Selector */}
-            <div className="flex items-center justify-between gap-2 border-t border-surface-200 dark:border-surface-300 pt-3 mt-1">
-              <span className="text-xs font-semibold text-surface-600">Basemap Mode</span>
-              <div className="flex bg-surface-50 dark:bg-surface-100 rounded-lg p-0.5 border border-surface-200 dark:border-surface-300 gap-1">
+            <div className="flex items-center justify-between gap-2 border-t border-surface-200 dark:border-surface-700 pt-3 mt-1">
+              <span className="text-xs font-semibold text-surface-600 dark:text-surface-300">Basemap Mode</span>
+              <div className="flex bg-surface-50 dark:bg-surface-900 rounded-lg p-0.5 border border-surface-200 dark:border-surface-700 gap-1">
                 {(['HYBRID', 'SATELLITE'] as const).map(mode => (
                   <button
                     key={mode}
@@ -302,8 +302,8 @@ export const Map3DPage: React.FC = () => {
                     onClick={() => setMapMode(mode)}
                     className={`min-h-[32px] text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       mapMode === mode
-                        ? 'bg-primary-600 text-surface-50 dark:bg-primary-600 dark:text-surface-900'
-                        : 'text-surface-600 hover:text-surface-900 hover:bg-surface-200'
+                        ? 'bg-primary-600 text-surface-50 dark:bg-primary-500 dark:text-surface-900'
+                        : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-200 dark:hover:bg-surface-700'
                     }`}
                   >
                     {mode === 'HYBRID' ? 'Hybrid' : 'Satellite'}
@@ -314,20 +314,20 @@ export const Map3DPage: React.FC = () => {
           </div>
 
           {/* Quick Viewpoints List */}
-          <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300 flex flex-col gap-2">
+          <div className="bg-surface-50/95 dark:bg-surface-900/95 text-surface-900 dark:text-surface-50 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-700 flex flex-col gap-2">
             <div className="flex items-center gap-1.5 mb-1">
               <Compass className="h-4 w-4 text-emerald-400" />
-              <span className="text-xs font-bold text-surface-600">Geospatial Key Hotspots</span>
+              <span className="text-xs font-bold text-surface-600 dark:text-surface-300">Geospatial Key Hotspots</span>
             </div>
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
               {CAPE_TOWN_VIEWPOINTS.map((vp) => (
                 <button
                   key={vp.name}
                   onClick={() => handleSelectViewpoint(vp)}
-                  className="w-full text-left p-2 rounded-xl bg-surface-50/50 dark:bg-surface-100/50 hover:bg-surface-100 dark:hover:bg-surface-200 border border-surface-200 dark:border-surface-300 transition-all flex flex-col gap-0.5 group"
+                  className="w-full text-left p-2 rounded-xl bg-surface-50/50 dark:bg-surface-900/50 hover:bg-surface-100 dark:hover:bg-surface-800 border border-surface-200 dark:border-surface-700 transition-all flex flex-col gap-0.5 group"
                 >
                   <div className="flex justify-between items-center w-full">
-                    <span className="text-xs font-semibold text-surface-900 group-hover:text-purple-400 transition-colors">
+                    <span className="text-xs font-semibold text-surface-900 dark:text-surface-50 group-hover:text-purple-400 transition-colors">
                       {vp.name}
                     </span>
                     <Navigation className="h-3 w-3 text-surface-500 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
@@ -343,20 +343,20 @@ export const Map3DPage: React.FC = () => {
         <div className="absolute top-4 right-3 sm:right-4 z-10 flex flex-col items-end gap-3">
           {/* Active Project/Context Banner */}
           {activeProject && (
-            <div className="hidden sm:block bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
+            <div className="hidden sm:block bg-surface-50/95 dark:bg-surface-900/95 text-surface-900 dark:text-surface-50 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-700 max-w-xs text-right">
               <div className="text-[10px] text-primary-600 dark:text-primary-400 font-bold uppercase tracking-wider">PROJECT INTEL</div>
-              <h3 className="font-bold text-xs text-surface-900 truncate mt-0.5">{activeProject.title}</h3>
+              <h3 className="font-bold text-xs text-surface-900 dark:text-surface-50 truncate mt-0.5">{activeProject.title}</h3>
             </div>
           )}
 
           {/* Custom Navigation HUD controls */}
-          <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-1.5 border border-surface-200 dark:border-surface-300 flex flex-col gap-1">
+          <div className="bg-surface-50/95 dark:bg-surface-900/95 text-surface-900 dark:text-surface-50 backdrop-blur-md shadow-xl rounded-2xl p-1.5 border border-surface-200 dark:border-surface-700 flex flex-col gap-1">
             <button
               type="button"
               onClick={() => handleZoom(0.8)}
               title="Zoom In"
               aria-label="Zoom In"
-              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 dark:hover:bg-surface-700 flex items-center justify-center text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <ZoomIn className="h-4 w-4" />
             </button>
@@ -365,17 +365,17 @@ export const Map3DPage: React.FC = () => {
               onClick={() => handleZoom(1.25)}
               title="Zoom Out"
               aria-label="Zoom Out"
-              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 dark:hover:bg-surface-700 flex items-center justify-center text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <ZoomOut className="h-4 w-4" />
             </button>
-            <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
+            <div className="h-px bg-surface-200 dark:bg-surface-700 my-0.5" aria-hidden="true" />
             <button
               type="button"
               onClick={() => handleRotate(-45)}
               title="Rotate Counter-Clockwise"
               aria-label="Rotate Counter-Clockwise"
-              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 dark:hover:bg-surface-700 flex items-center justify-center text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Compass className="h-4 w-4 -rotate-45" />
             </button>
@@ -384,18 +384,18 @@ export const Map3DPage: React.FC = () => {
               onClick={() => handleRotate(45)}
               title="Rotate Clockwise"
               aria-label="Rotate Clockwise"
-              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 dark:hover:bg-surface-700 flex items-center justify-center text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Compass className="h-4 w-4 rotate-45" />
             </button>
-            <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
+            <div className="h-px bg-surface-200 dark:bg-surface-700 my-0.5" aria-hidden="true" />
             <button
               type="button"
               onClick={() => setIsMapFullscreen(!isMapFullscreen)}
               title={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
               aria-label={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
-              className={`min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                isMapFullscreen ? 'text-state-warning bg-surface-200' : 'text-surface-700 hover:text-surface-900'
+              className={`min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 dark:hover:bg-surface-700 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                isMapFullscreen ? 'text-state-warning bg-surface-200 dark:bg-surface-700' : 'text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50'
               }`}
             >
               {isMapFullscreen ? (

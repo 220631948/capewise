@@ -196,7 +196,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
         activePrimaryTool === 'select'
           ? 'bg-primary-600 text-white shadow-sm font-semibold'
-          : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+          : 'text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
       )}
     >
       {getSelectIcon()}
@@ -221,7 +221,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
         activePrimaryTool === 'draw' || isDrawingActive
           ? 'bg-primary-600 text-white shadow-sm font-semibold'
-          : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+          : 'text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
       )}
     >
       <PenTool className="w-4 h-4" />
@@ -239,7 +239,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
     <nav
       aria-label="GIS Workstation Primary Tools"
       className={cn(
-        'flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl shadow-xl text-surface-900 select-none max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
+        'flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-700 rounded-xl shadow-xl text-surface-900 dark:text-surface-50 select-none max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
         className
       )}
     >
@@ -252,7 +252,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           <DropdownMenuContent
             align="start"
             aria-label="Spatial Selection Modes"
-            className="w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-xl bg-surface-50 p-1.5 text-surface-900"
+            className="w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-xl bg-surface-50 dark:bg-surface-900 p-1.5 text-surface-900 dark:text-surface-50"
           >
             <DropdownMenuItem
               onSelect={() => {
@@ -261,7 +261,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                selectionMode === 'single' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                selectionMode === 'single' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900 dark:text-surface-50'
               )}
             >
               <MousePointer className="w-3.5 h-3.5" />
@@ -274,7 +274,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                selectionMode === 'multi' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                selectionMode === 'multi' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900 dark:text-surface-50'
               )}
             >
               <Users className="w-3.5 h-3.5" />
@@ -287,7 +287,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                selectionMode === 'lasso' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                selectionMode === 'lasso' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900 dark:text-surface-50'
               )}
             >
               <Hexagon className="w-3.5 h-3.5" />
@@ -300,7 +300,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                selectionMode === 'box' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                selectionMode === 'box' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900 dark:text-surface-50'
               )}
             >
               <Square className="w-3.5 h-3.5" />
@@ -339,7 +339,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           activePrimaryTool === 'buffer' || showBuffer || isBufferActive
             ? 'bg-primary-600 text-white shadow-sm font-semibold'
-            : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+            : 'text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
         )}
       >
         <CircleDot className="w-4 h-4" />
@@ -357,7 +357,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           activePrimaryTool === 'measure' || isMeasuring
             ? 'bg-primary-600 text-white shadow-sm font-semibold'
-            : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+            : 'text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
         )}
       >
         <Ruler className="w-4 h-4" />
@@ -373,7 +373,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           <DropdownMenuContent
             align="start"
             aria-label="Vector Drawing Modes"
-            className="w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-xl bg-surface-50 p-1.5 text-surface-900"
+            className="w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-xl bg-surface-50 dark:bg-surface-900 p-1.5 text-surface-900 dark:text-surface-50"
           >
             <DropdownMenuItem
               onSelect={() => {
@@ -382,7 +382,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                drawMode === 'draw_point' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                drawMode === 'draw_point' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900 dark:text-surface-50'
               )}
             >
               <Pencil className="w-3.5 h-3.5" />
@@ -395,7 +395,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                drawMode === 'draw_line_string' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                drawMode === 'draw_line_string' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900 dark:text-surface-50'
               )}
             >
               <Ruler className="w-3.5 h-3.5" />
@@ -408,7 +408,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                drawMode === 'draw_polygon' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                drawMode === 'draw_polygon' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900 dark:text-surface-50'
               )}
             >
               <Hexagon className="w-3.5 h-3.5" />
@@ -421,7 +421,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               }}
               className={cn(
                 'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
-                drawMode === 'draw_rectangle' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
+                drawMode === 'draw_rectangle' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900 dark:text-surface-50'
               )}
             >
               <Square className="w-3.5 h-3.5" />
@@ -431,7 +431,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         )}
       </DropdownMenu>
 
-      <div className="hidden sm:block h-5 w-px bg-surface-200 mx-0.5 sm:mx-1" aria-hidden="true" />
+      <div className="hidden sm:block h-5 w-px bg-surface-200 dark:bg-surface-700 mx-0.5 sm:mx-1" aria-hidden="true" />
 
       {/* 5. 3D Massing Toggle (hidden on mobile where 3D toggle is in the bottom-right control stack) */}
       {onToggle3d && (
@@ -445,7 +445,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
             'hidden sm:flex shrink-0 items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             is3dActive
               ? 'bg-primary-600 text-white shadow-sm font-semibold'
-              : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+              : 'text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
           )}
         >
           <Boxes className="w-4 h-4" />
@@ -464,7 +464,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           showSpatialBuilder
             ? 'bg-primary-600 text-surface-50 shadow-sm font-semibold'
-            : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+            : 'text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
         )}
       >
         <span className="hidden sm:inline">AI Query</span>
@@ -480,8 +480,8 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         className={cn(
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           isLegendExpanded
-            ? 'bg-surface-200 text-surface-900 shadow-sm'
-            : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+            ? 'bg-surface-200 dark:bg-surface-700 text-surface-900 dark:text-surface-50 shadow-sm'
+            : 'text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
         )}
       >
         <Layers className="w-4 h-4" />
@@ -495,7 +495,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           onClick={() => setActivePrimaryTool('none')}
           title="Clear active tool (Escape)"
           aria-label="Clear active tool"
-          className="p-1.5 min-w-[44px] min-h-[44px] flex shrink-0 items-center justify-center text-surface-700 hover:text-state-error hover:bg-surface-100 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="p-1.5 min-w-[44px] min-h-[44px] flex shrink-0 items-center justify-center text-surface-700 dark:text-surface-200 hover:text-state-error hover:bg-surface-100 dark:hover:bg-surface-800 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <X className="w-4 h-4" />
         </button>

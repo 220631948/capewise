@@ -189,7 +189,7 @@ const LoadingFallback = () => (
   <div
     role="status"
     aria-live="polite"
-    className="flex items-center justify-center h-full w-full bg-surface-50"
+    className="flex items-center justify-center h-full w-full bg-surface-50 dark:bg-surface-900"
   >
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>

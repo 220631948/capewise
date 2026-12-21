@@ -229,25 +229,25 @@ export const ParcelDetailPage = () => {
       case 'Low': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
       case 'Moderate': return 'bg-amber-50 text-amber-700 border-amber-200';
       case 'High': return 'bg-rose-50 text-rose-700 border-rose-200';
-      default: return 'bg-surface-50 text-surface-700 border-surface-200';
+      default: return 'bg-surface-50 dark:bg-surface-900 text-surface-700 dark:text-surface-200 border-surface-200 dark:border-surface-700';
     }
   };
 
   return (
-    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50">
+    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50 dark:bg-surface-900">
       {/* Header */}
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+      <header className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="flex items-center text-sm text-surface-500 mb-1">
-                <Link to="/app/map" className="hover:text-surface-900 transition-colors">Map</Link>
+                <Link to="/app/map" className="hover:text-surface-900 dark:hover:text-surface-50 transition-colors">Map</Link>
                 <ChevronRight className="w-4 h-4 mx-1" />
-                <Link to={`/app/areas/${parcelData?.allotmentArea || 'area'}`} className="hover:text-surface-900 transition-colors">{parcelData ? parcelData.allotmentArea : 'Area'}</Link>
+                <Link to={`/app/areas/${parcelData?.allotmentArea || 'area'}`} className="hover:text-surface-900 dark:hover:text-surface-50 transition-colors">{parcelData ? parcelData.allotmentArea : 'Area'}</Link>
                 <ChevronRight className="w-4 h-4 mx-1" />
                 <span>Parcel {parcelData ? parcelData.erfNumber : (isLoading ? '(Loading)' : parcelId)}</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 mb-1">
+              <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-50 tracking-tight flex items-center gap-2 mb-1">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 {isLoading ? <Skeleton className="h-8 w-48" /> : (parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : 'Unknown Parcel')}
                 {!isLoading && parcelData && (
@@ -303,7 +303,7 @@ export const ParcelDetailPage = () => {
         
         {/* Tabs */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex gap-6 border-t border-surface-200 mt-4 overflow-x-auto">
+          <div className="flex gap-6 border-t border-surface-200 dark:border-surface-700 mt-4 overflow-x-auto">
             {tabs.map(tab => (
               <button
                 key={tab.id}
@@ -312,7 +312,7 @@ export const ParcelDetailPage = () => {
                   "py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
                   activeTab === tab.id
                     ? "border-primary-600 text-primary-600"
-                    : "border-transparent text-surface-500 hover:text-surface-700 hover:border-surface-300"
+                    : "border-transparent text-surface-500 hover:text-surface-700 dark:hover:text-surface-200 hover:border-surface-300 dark:hover:border-surface-600"
                 )}
               >
                 {tab.label}
@@ -345,7 +345,7 @@ export const ParcelDetailPage = () => {
           )}
 
           {isLoading ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm">
                 <Skeleton className="h-6 w-1/4 mb-4" />
                 <Skeleton className="h-4 w-full mb-2" />
                 <Skeleton className="h-4 w-full mb-2" />
@@ -367,8 +367,8 @@ export const ParcelDetailPage = () => {
                     riskAssessment={propertyRisk}
                   />
                   {propertyRisk && (
-                    <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
-                       <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-amber-800 uppercase tracking-widest">
+                    <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 overflow-hidden shadow-sm flex flex-col">
+                       <div className="p-3 border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 flex items-center gap-2 text-xs font-semibold text-amber-800 uppercase tracking-widest">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Risk Assessment Summary
                        </div>
@@ -381,32 +381,32 @@ export const ParcelDetailPage = () => {
               )}
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                 <div className="md:col-span-2 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                 <div className="md:col-span-2 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm">
+                <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                   <Info className="w-5 h-5 text-surface-400" />
                   Parcel Summary
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Parcel Identifier</span>
-                    <span className="mt-1 text-sm text-surface-900 font-mono bg-surface-100 px-2 py-1 rounded inline-block font-semibold">{parcelData?.id || 'N/A'}</span>
+                    <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Parcel Identifier</span>
+                    <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 font-mono bg-surface-100 dark:bg-surface-800 px-2 py-1 rounded inline-block font-semibold">{parcelData?.id || 'N/A'}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Address / Locality</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.address || <span className="italic text-surface-600">Not available</span>}</span>
+                    <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Address / Locality</span>
+                    <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 font-medium block">{parcelData?.address || <span className="italic text-surface-600 dark:text-surface-300">Not available</span>}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Area / Suburb</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.allotmentArea || <span className="italic text-surface-600">Not available</span>}</span>
+                    <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Area / Suburb</span>
+                    <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 font-medium block">{parcelData?.allotmentArea || <span className="italic text-surface-600 dark:text-surface-300">Not available</span>}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Parcel Size</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">
+                    <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Parcel Size</span>
+                    <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 font-medium block">
                        {parcelData?.properties?.SHAPE_Area ? `${Math.round(parcelData.properties.SHAPE_Area)} m²` : 'N/A'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Current Zoning</span>
+                    <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Current Zoning</span>
                     <span className="mt-1 text-sm text-emerald-800 font-bold block">
                       {parcelData?.zoning || 'N/A'}
                     </span>
@@ -416,19 +416,19 @@ export const ParcelDetailPage = () => {
               
               {/* Quick stats / Actions sidebar */}
               <div className="space-y-6">
-                <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm">
-                  <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider mb-4 flex items-center gap-2">
+                <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-5 shadow-sm">
+                  <h3 className="text-xs font-bold text-surface-600 dark:text-surface-300 uppercase tracking-wider mb-4 flex items-center gap-2">
                     <FolderPlus className="w-3.5 h-3.5" />
                     Quick Actions
                   </h3>
                   <div className="space-y-3">
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100" onClick={() => navigate('/app/projects/new')}>
+                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800" onClick={() => navigate('/app/projects/new')}>
                       Create Project from ERF
                     </Button>
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100">
+                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800">
                       Request Valuation Audit
                     </Button>
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100">
+                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800">
                       Download OSINT Report
                     </Button>
                   </div>
@@ -447,7 +447,7 @@ export const ParcelDetailPage = () => {
           </div>
         ) : activeTab === 'zoning' ? (
           <div className="space-y-6">
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm">
               <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex gap-3 text-emerald-800 text-sm">
                 <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-600" />
                 <div>
@@ -456,31 +456,31 @@ export const ParcelDetailPage = () => {
                 </div>
               </div>
               
-              <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                 <Layers className="w-5 h-5 text-surface-400" />
                 Zoning & Land Use Details
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
                  <div>
-                  <span className="text-sm font-medium text-surface-600 block">Zoning Designation</span>
+                  <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Zoning Designation</span>
                   <span className="mt-1 text-sm font-bold text-emerald-800 block">{parcelData?.zoning || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Category</span>
-                  <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.zoningCategory || 'N/A'}</span>
+                  <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Category</span>
+                  <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 font-medium block">{parcelData?.zoningCategory || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Primary Code</span>
-                  <span className="mt-1 text-sm text-surface-900 font-mono font-medium block">{parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}</span>
+                  <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Primary Code</span>
+                  <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 font-mono font-medium block">{parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Zoning Scheme</span>
-                  <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}</span>
+                  <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Zoning Scheme</span>
+                  <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 font-medium block">{parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}</span>
                 </div>
                 {parcelData?.zoningFeature?.properties?.OPW_DESC && (
                   <div className="sm:col-span-2">
-                    <span className="text-sm font-medium text-surface-600 block">Overlay Zones / Policy Context</span>
+                    <span className="text-sm font-medium text-surface-600 dark:text-surface-300 block">Overlay Zones / Policy Context</span>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {parcelData?.zoningFeature?.properties?.OPW_DESC?.split(';').map((overlay: string) => (
                         <Badge key={overlay} variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 font-semibold">
@@ -510,9 +510,9 @@ export const ParcelDetailPage = () => {
 
                  {/* Detailed Breakdown Panel */}
                  <div className="md:col-span-2 space-y-6">
-                    <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
-                      <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
-                        <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                    <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 shadow-sm h-full">
+                      <div className="flex items-center justify-between border-b border-surface-100 dark:border-surface-800 pb-4 mb-6">
+                        <h3 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-amber-500" />
                           Risk Assessment Breakdown
                         </h3>
@@ -527,11 +527,11 @@ export const ParcelDetailPage = () => {
                         {propertyRisk?.subScores.map((sub, i) => {
                           const display = formatRiskSubScoreDisplay(sub);
                           return (
-                            <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm">
+                            <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 group transition-all hover:bg-surface-50 dark:hover:bg-surface-900 hover:border-surface-200 dark:hover:border-surface-700 hover:shadow-sm">
                               <div className={cn("w-1 h-auto rounded-full", display.barClass)} />
                               <div className="flex-1">
                                 <div className="flex justify-between items-center mb-2 gap-2">
-                                  <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h4>
+                                  <h4 className="text-sm font-bold text-surface-900 dark:text-surface-50 uppercase tracking-tight">{sub.category}</h4>
                                   <span className={cn(
                                     "text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0",
                                     display.badgeClass
@@ -541,7 +541,7 @@ export const ParcelDetailPage = () => {
                                 </div>
                                 <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
                                   {sub.factors.map((f, j) => (
-                                    <li key={j} className="text-[11px] text-surface-600 flex items-start gap-1.5">
+                                    <li key={j} className="text-[11px] text-surface-600 dark:text-surface-300 flex items-start gap-1.5">
                                       <span className="text-surface-300 mt-1">•</span> {f}
                                     </li>
                                   ))}
@@ -565,13 +565,13 @@ export const ParcelDetailPage = () => {
               </div>
             </div>
           ) : activeTab === 'market' ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-              <div className="flex items-center justify-between border-b border-surface-100 pb-4">
-                 <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+            <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm">
+              <div className="flex items-center justify-between border-b border-surface-100 dark:border-surface-800 pb-4">
+                 <h3 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                     <Home className="w-5 h-5 text-emerald-500" />
                     Valuation & Market Data
                  </h3>
-                 <Badge variant="outline" className="bg-surface-50 text-surface-500">
+                 <Badge variant="outline" className="bg-surface-50 dark:bg-surface-900 text-surface-500">
                     {valuation?.confidenceCategory || 'Medium'} Confidence
                  </Badge>
               </div>
@@ -586,8 +586,8 @@ export const ParcelDetailPage = () => {
                  </div>
                  
                  <div className="space-y-4">
-                    <h4 className="text-sm font-bold text-surface-900 uppercase">Valuation Context</h4>
-                    <p className="text-sm text-surface-600">
+                    <h4 className="text-sm font-bold text-surface-900 dark:text-surface-50 uppercase">Valuation Context</h4>
+                    <p className="text-sm text-surface-600 dark:text-surface-300">
                       Automated valuation models (AVM) incorporate spatial variables, zoning rights, and proximal market activity to estimate current worth.
                     </p>
                     <div className="bg-amber-50 text-amber-800 text-xs p-3 rounded border border-amber-200">
@@ -596,9 +596,9 @@ export const ParcelDetailPage = () => {
                   </div>
               </div>
 
-              <div className="pt-6 border-t border-surface-100">
-                <h4 className="text-sm font-bold text-surface-900 uppercase mb-4">Value Trajectory & Forecast</h4>
-                <div className="bg-surface-50 p-6 rounded-lg border border-surface-200">
+              <div className="pt-6 border-t border-surface-100 dark:border-surface-800">
+                <h4 className="text-sm font-bold text-surface-900 dark:text-surface-50 uppercase mb-4">Value Trajectory & Forecast</h4>
+                <div className="bg-surface-50 dark:bg-surface-900 p-6 rounded-lg border border-surface-200 dark:border-surface-700">
                   <PriceForecastChart 
                     currentValue={valuation?.estimatedValue || 0} 
                     growthRate={priceForecast?.growthRate || 0.05} 
@@ -610,23 +610,23 @@ export const ParcelDetailPage = () => {
               </div>
 
               {/* Municipal Service Charges & Rates Assessment */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h4>
+              <div className="pt-6 border-t border-surface-100 dark:border-surface-800 space-y-4">
+                <h4 className="text-sm font-bold text-surface-900 dark:text-surface-50 uppercase">CoCT Rates & Basic Service Charges</h4>
                 <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <RatesServicesScorecard />
                 </div>
               </div>
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
+              <div className="pt-6 border-t border-surface-100 dark:border-surface-800 space-y-4">
+                <h4 className="text-sm font-bold text-surface-900 dark:text-surface-50 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
                 <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <ComparableSalesPanel />
                 </div>
               </div>
 
               {/* Machine Learning Future Valuation Engine Panel */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
+              <div className="pt-6 border-t border-surface-100 dark:border-surface-800 space-y-4">
                 <FutureValuationMLPanel
                   parcelData={parcelData}
                   currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
@@ -647,20 +647,20 @@ export const ParcelDetailPage = () => {
               />
             </div>
           ) : activeTab === 'context' ? (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
+             <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-8 shadow-sm">
                 <div>
-                  <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2 mb-6">
+                  <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2 mb-6">
                     <MapIcon className="w-5 h-5 text-surface-400" />
                     Context Analysis
                   </h2>
                   
                   {parcelData?.center && parcelData.center.lat !== 0 && (
                     <div className="mb-8 space-y-4">
-                       <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight flex items-center gap-2">
+                       <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 uppercase tracking-tight flex items-center gap-2">
                          <MapPin className="w-4 h-4 text-red-500" />
                          Street Level Context
                        </h3>
-                       <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
+                       <div className="aspect-video bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200 dark:border-surface-700 shadow-inner relative group">
                           <GoogleStreetView 
                              location={parcelData.center} 
                              className="w-full h-full"
@@ -691,29 +691,29 @@ export const ParcelDetailPage = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200 dark:border-surface-700">
                   <div>
-                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 uppercase mb-4 flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-blue-500" />
                       Authoritative Proximity
                     </h3>
-                    <div className="mt-1 text-sm text-surface-900 space-y-3">
-                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
-                          <span className="text-xs text-surface-600">Transit Access</span>
-                          <span className="text-xs font-bold text-surface-900">MyCiTi Stop (450m)</span>
+                    <div className="mt-1 text-sm text-surface-900 dark:text-surface-50 space-y-3">
+                       <div className="p-2 rounded bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 flex items-center justify-between">
+                          <span className="text-xs text-surface-600 dark:text-surface-300">Transit Access</span>
+                          <span className="text-xs font-bold text-surface-900 dark:text-surface-50">MyCiTi Stop (450m)</span>
                        </div>
-                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
-                          <span className="text-xs text-surface-600">Safety Services</span>
-                          <span className="text-xs font-bold text-surface-900">SAPS Station (1.2km)</span>
+                       <div className="p-2 rounded bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 flex items-center justify-between">
+                          <span className="text-xs text-surface-600 dark:text-surface-300">Safety Services</span>
+                          <span className="text-xs font-bold text-surface-900 dark:text-surface-50">SAPS Station (1.2km)</span>
                        </div>
                     </div>
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 uppercase mb-4 flex items-center gap-2">
                        <Layers className="w-4 h-4 text-orange-500" />
                        Nearby Places (Google)
                     </h3>
-                    <div className="mt-1 text-sm text-surface-900 text-center">
+                    <div className="mt-1 text-sm text-surface-900 dark:text-surface-50 text-center">
                        {parcelData?.center && (
                          <GoogleNearbyPlaces location={parcelData.center} />
                        )}
@@ -753,7 +753,7 @@ export const ParcelDetailPage = () => {
               />
             </div>
           ) : activeTab === 'workspace' ? (
-            <div className="space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
+            <div className="space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 shadow-sm">
               <PropertyWorkspacePanel 
                 parcel={parcelData} 
                 valuation={valuation}

@@ -58,7 +58,7 @@ export const OwnershipChangeAlert: React.FC<Props> = ({ event, className }) => {
             Ownership changes are detected using title deed transfer records.
           </p>
           
-          <div className="bg-surface-50 rounded p-2 border border-blue-100 text-xs text-surface-700 space-y-1">
+          <div className="bg-surface-50 dark:bg-surface-900 rounded p-2 border border-blue-100 text-xs text-surface-700 dark:text-surface-200 space-y-1">
              {event.transferDate && (
                 <div className="flex justify-between">
                    <span className="text-surface-500">Transfer date:</span>
@@ -72,7 +72,7 @@ export const OwnershipChangeAlert: React.FC<Props> = ({ event, className }) => {
                 </div>
              )}
              {event.previousOwnerType && (
-                <div className="flex justify-between border-t border-surface-100 pt-1 mt-1">
+                <div className="flex justify-between border-t border-surface-100 dark:border-surface-800 pt-1 mt-1">
                    <span className="text-surface-500">Previous owner:</span>
                    <span className="font-medium truncate max-w-[150px]" title={event.previousOwnerType}>
                       {event.previousOwnerType} {event.previousOwnerCategory ? `(${event.previousOwnerCategory})` : ''}

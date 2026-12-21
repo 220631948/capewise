@@ -73,7 +73,7 @@ export const PlaceChip: React.FC<PlaceChipProps> = ({
         "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border min-h-[44px] min-w-[44px] justify-center",
         active 
           ? "bg-primary-600 border-primary-600 text-white shadow-sm" 
-          : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300 hover:text-surface-700",
+          : "bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-surface-500 hover:border-surface-300 dark:hover:border-surface-600 hover:text-surface-700 dark:hover:text-surface-200",
         className
       )}
     >
@@ -82,7 +82,7 @@ export const PlaceChip: React.FC<PlaceChipProps> = ({
       {count !== undefined && (
         <span className={cn(
           "ml-0.5 rounded-full px-1 py-0.5 min-w-[14px]",
-          active ? "bg-primary-500/50" : "bg-surface-100 text-surface-500"
+          active ? "bg-primary-500/50" : "bg-surface-100 dark:bg-surface-800 text-surface-500"
         )}>
           {count}
         </span>

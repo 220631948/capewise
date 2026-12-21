@@ -52,13 +52,13 @@ export const NeighborhoodProfileCard: React.FC<NeighborhoodProfileCardProps> = (
   if (!location) return null;
 
   return (
-    <Card className="p-4 border-surface-200 shadow-sm flex flex-col gap-4 bg-surface-50/50 backdrop-blur-sm">
-      <div className="flex items-center gap-3 border-b border-surface-100 pb-3">
+    <Card className="p-4 border-surface-200 dark:border-surface-700 shadow-sm flex flex-col gap-4 bg-surface-50/50 dark:bg-surface-900/50 backdrop-blur-sm">
+      <div className="flex items-center gap-3 border-b border-surface-100 dark:border-surface-800 pb-3">
          <div className="bg-primary-100 p-2 rounded-md text-primary-600">
            <Building2 className="w-5 h-5" />
          </div>
          <div>
-            <h3 className="text-base font-bold text-surface-900">Neighborhood Profile</h3>
+            <h3 className="text-base font-bold text-surface-900 dark:text-surface-50">Neighborhood Profile</h3>
             <div className="flex items-center gap-1.5 text-xs text-surface-500 mt-0.5">
                <MapPin className="w-3 h-3" />
                <span>{suburb || 'Local Area'} {erfCode ? `(ERF ${erfCode})` : ''}</span>

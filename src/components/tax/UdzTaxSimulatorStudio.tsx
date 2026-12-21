@@ -308,7 +308,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'refurbishment'
                       ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
@@ -335,7 +335,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'new_erection'
                       ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
@@ -362,7 +362,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'low_cost_residential'
                       ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
@@ -494,7 +494,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 className={`text-[11px] px-2 py-1 rounded border transition-colors cursor-pointer ${
                   capexZar === preset.value
                     ? 'bg-primary-50 text-primary-700 border-primary-300 dark:bg-primary-950 dark:text-primary-300 dark:border-primary-800 font-bold'
-                    : 'bg-surface-50 dark:bg-surface-800 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                    : 'bg-surface-50 dark:bg-surface-800 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
                 }`}
               >
                 {preset.label}

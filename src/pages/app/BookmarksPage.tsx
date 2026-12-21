@@ -69,14 +69,14 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
    }, [bookmark]);
 
    return (
-      <div className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+      <div className="group bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
          <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
                <Bookmark className={`h-4 w-4 shrink-0 ${liveData ? 'text-emerald-500' : 'text-surface-400'}`} />
-               <h2 className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-emerald-800' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h2>
+               <h2 className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-emerald-800' : 'text-surface-900 dark:text-surface-50'}`} title={bookmark.label}>{bookmark.label}</h2>
                {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
             </div>
-            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-emerald-100 text-emerald-700' : 'text-surface-400 bg-surface-100'}`}>
+            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-emerald-100 text-emerald-700' : 'text-surface-400 bg-surface-100 dark:bg-surface-800'}`}>
                {liveData ? 'LIVE PARCEL' : bookmark.type}
             </span>
          </div>
@@ -85,9 +85,9 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
             {bookmark.notes || 'No notes.'}
          </p>
          
-         <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 pt-3 mt-auto">
+         <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 dark:border-surface-800 pt-3 mt-auto">
             {bookmark.projectId ? (
-               <Link to={`/app/projects/${bookmark.projectId}`} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
+               <Link to={`/app/projects/${bookmark.projectId}`} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 dark:hover:text-surface-50 transition-colors">
                   <FolderKanban className="h-3.5 w-3.5" />
                   View Project
                </Link>
@@ -153,12 +153,12 @@ export const BookmarksPage = () => {
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
-               <h1 className="text-2xl font-semibold text-surface-900 tracking-tight">Bookmarks</h1>
-               <p className="text-surface-600 text-sm mt-1">Quick links to saved map views and properties.</p>
+               <h1 className="text-2xl font-semibold text-surface-900 dark:text-surface-50 tracking-tight">Bookmarks</h1>
+               <p className="text-surface-600 dark:text-surface-300 text-sm mt-1">Quick links to saved map views and properties.</p>
             </div>
          </div>
 
-         <div className="flex bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative">
+         <div className="flex bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm relative">
             <label htmlFor="bookmarks-filter-input" className="sr-only">Filter bookmarks</label>
             <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
             <input 
@@ -169,7 +169,7 @@ export const BookmarksPage = () => {
                onChange={(e) => setSearchQuery(e.target.value)}
                placeholder="Filter bookmarks..."
                aria-label="Filter bookmarks"
-               className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
+               className="w-full pl-9 pr-4 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
             />
          </div>
 
@@ -179,19 +179,19 @@ export const BookmarksPage = () => {
          </div>
 
          {filteredBookmarks.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 dark:bg-surface-900 rounded-xl border border-dashed border-surface-300 dark:border-surface-600 relative overflow-hidden">
                {isLoading && (
                  <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
                     <div className="h-full bg-primary-500 w-1/3 animate-pulse" />
                  </div>
                )}
-               <div className="h-16 w-16 bg-surface-100 rounded-full flex items-center justify-center mb-4">
+               <div className="h-16 w-16 bg-surface-100 dark:bg-surface-800 rounded-full flex items-center justify-center mb-4">
                   <Bookmark className="h-8 w-8 text-surface-400" />
                </div>
-               <h2 className="text-lg font-semibold text-surface-900 mb-2">
+               <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 mb-2">
                   {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
                </h2>
-               <p className="text-surface-600 text-balance max-w-sm mb-4">
+               <p className="text-surface-600 dark:text-surface-300 text-balance max-w-sm mb-4">
                   {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
                </p>
                <Link to="/app/map" className="text-rose-700 font-medium text-sm hover:underline">

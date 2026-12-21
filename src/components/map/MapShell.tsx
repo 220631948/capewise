@@ -45,7 +45,7 @@ function MapShell(): React.ReactNode {
       id="app-root-container"
       role="region"
       aria-label="Interactive Spatial Intelligence Map"
-      className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden"
+      className="relative isolate flex flex-col h-full w-full bg-surface-50 dark:bg-surface-900 overflow-hidden"
     >
       {/* Page title (sr-only) */}
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
@@ -53,7 +53,7 @@ function MapShell(): React.ReactNode {
       {/* Left discovery rail skeleton */}
       <aside
         className={cn(
-          "hidden lg:flex flex-col w-64 bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300",
+          "hidden lg:flex flex-col w-64 bg-surface-50 dark:bg-surface-900 border-r border-surface-200 dark:border-surface-700",
           "flex-shrink-0"
         )}
       >
@@ -63,14 +63,14 @@ function MapShell(): React.ReactNode {
       </aside>
 
       {/* Main map viewport area */}
-      <main className="flex-1 relative w-full h-full bg-surface-100 dark:bg-surface-200 overflow-hidden">
+      <main className="flex-1 relative w-full h-full bg-surface-100 dark:bg-surface-800 overflow-hidden">
         {/* Map canvas placeholder */}
         <div
           id="map-canvas-placeholder"
-          className="w-full h-full relative bg-surface-100 dark:bg-surface-200"
+          className="w-full h-full relative bg-surface-100 dark:bg-surface-800"
           aria-label="Map canvas placeholder"
         >
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-surface-500 dark:text-surface-600">
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-surface-500 dark:text-surface-400">
             <div className="animate-pulse h-8 w-8 rounded-full border-2 border-primary-500 border-t-transparent mb-3" />
             <p className="text-xs font-mono">Initializing GIS canvas…</p>
           </div>
@@ -80,29 +80,29 @@ function MapShell(): React.ReactNode {
         <div
           className="absolute top-3 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] pointer-events-none max-w-[calc(100vw-1rem)]"
         >
-          <div className="h-10 w-48 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse" />
+          <div className="h-10 w-48 rounded-full bg-surface-100 dark:bg-surface-800 animate-pulse" />
         </div>
 
         {/* Bottom status bar skeleton */}
         <div
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] h-8 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse w-40"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] h-8 rounded-full bg-surface-100 dark:bg-surface-800 animate-pulse w-40"
         />
       </main>
 
       {/* Layer panel content (LCP-critical text) */}
       <section
         className={cn(
-          "hidden lg:block w-64 bg-surface-50 dark:bg-surface-100 border-l border-surface-200 dark:border-surface-300",
+          "hidden lg:block w-64 bg-surface-50 dark:bg-surface-900 border-l border-surface-200 dark:border-surface-700",
           "flex-shrink-0"
         )}
       >
-        <div className="px-4 py-1 border-b border-surface-100 dark:border-surface-300 bg-surface-50 dark:bg-surface-100 shrink-0 h-14 flex items-center justify-between">
-          <h2 className="text-xs font-bold text-surface-900 tracking-tight uppercase truncate">
+        <div className="px-4 py-1 border-b border-surface-100 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 shrink-0 h-14 flex items-center justify-between">
+          <h2 className="text-xs font-bold text-surface-900 dark:text-surface-50 tracking-tight uppercase truncate">
             Property Intelligence
           </h2>
         </div>
-        <div className="p-3 bg-surface-50 dark:bg-surface-100">
-          <p className="text-[10px] text-surface-700 mb-2 leading-tight px-1 font-medium">
+        <div className="p-3 bg-surface-50 dark:bg-surface-900">
+          <p className="text-[10px] text-surface-700 dark:text-surface-200 mb-2 leading-tight px-1 font-medium">
             15-minute accessibility isochrones, statutory catchment floodlines,
             and municipal C3 maintenance hotspots.
           </p>

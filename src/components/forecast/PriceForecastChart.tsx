@@ -79,7 +79,7 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
     return `R${val}`;
   };
 
-  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
+  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 dark:bg-surface-800 rounded-md ${className}`}></div>;
 
   return (
     <div className={`${className} h-full w-full min-h-[192px] min-w-0 relative select-none`} style={{ width: '100%', height: '100%', minHeight: '192px' }}>

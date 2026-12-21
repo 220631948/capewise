@@ -144,12 +144,12 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
   return (
     <div className="space-y-8 max-w-6xl mx-auto px-6 py-8">
       {/* Top Welcome & Quick Actions */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-200 pb-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-700 pb-6">
         <div>
-          <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-50 tracking-tight flex items-center gap-2.5">
             <FolderKanban className="w-6 h-6 text-primary-500" /> Spatial Intelligence Command Center
           </h1>
-          <p className="text-xs text-surface-600 mt-1">
+          <p className="text-xs text-surface-600 dark:text-surface-300 mt-1">
             Evidence-led spatial decision platform for the City of Cape Town statutory data pack.
           </p>
         </div>
@@ -175,7 +175,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300 flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-primary-500" /> System Health & Quality KPIs
             </h2>
             <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
@@ -190,14 +190,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {healthKpis.map((kpi) => (
-            <Card key={kpi.title} className="p-4 bg-surface-50 border border-surface-200 flex items-center gap-3.5 shadow-xs">
-              <div className="p-2.5 bg-surface-100 rounded-xl">
+            <Card key={kpi.title} className="p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 flex items-center gap-3.5 shadow-xs">
+              <div className="p-2.5 bg-surface-100 dark:bg-surface-800 rounded-xl">
                 {kpi.icon}
               </div>
               <div>
-                <span className="text-[11px] font-medium text-surface-600 block">{kpi.title}</span>
-                <span className="text-lg font-bold text-surface-900">{kpi.value}</span>
-                <span className="text-[10px] text-surface-600 block">{kpi.subtitle}</span>
+                <span className="text-[11px] font-medium text-surface-600 dark:text-surface-300 block">{kpi.title}</span>
+                <span className="text-lg font-bold text-surface-900 dark:text-surface-50">{kpi.value}</span>
+                <span className="text-[10px] text-surface-600 dark:text-surface-300 block">{kpi.subtitle}</span>
               </div>
             </Card>
           ))}
@@ -208,7 +208,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-500" /> Needs Attention ({workQueueItems.length})
             </h2>
             <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
@@ -219,7 +219,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
           {workQueueItems.map((item) => (
             <Card 
               key={item.id}
-              className="p-4 bg-surface-50 border border-surface-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-primary-500/40 transition-all shadow-xs"
+              className="p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-primary-500/40 transition-all shadow-xs"
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
@@ -230,14 +230,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                   }`}>
                     {item.urgency} PRIORITY
                   </span>
-                  <span className="text-xs font-semibold text-surface-900">{item.title}</span>
+                  <span className="text-xs font-semibold text-surface-900 dark:text-surface-50">{item.title}</span>
                 </div>
-                <p className="text-xs text-surface-600">{item.description}</p>
+                <p className="text-xs text-surface-600 dark:text-surface-300">{item.description}</p>
               </div>
 
               <Button
                 onClick={() => navigate(`/app/map?erf=${item.erf}`)}
-                className="bg-surface-200 hover:bg-primary-500 hover:text-white text-surface-900 text-xs flex items-center gap-1.5 shrink-0 transition-colors font-semibold"
+                className="bg-surface-200 dark:bg-surface-700 hover:bg-primary-500 hover:text-white text-surface-900 dark:text-surface-50 text-xs flex items-center gap-1.5 shrink-0 transition-colors font-semibold"
               >
                 Inspect on Map <ArrowRight className="w-3.5 h-3.5" />
               </Button>
@@ -249,7 +249,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       {/* PANEL 3: Active & Recent Projects Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300 flex items-center gap-2">
             <Layers className="w-4 h-4 text-primary-500" /> Active Spatial Workspaces ({projects.length})
           </h2>
           <Button 
@@ -263,10 +263,10 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
         </div>
 
         {projects.length === 0 ? (
-          <div className="text-center py-12 border-2 border-dashed border-surface-200 rounded-xl bg-surface-50">
+          <div className="text-center py-12 border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl bg-surface-50 dark:bg-surface-900">
             <Layers className="w-10 h-10 text-surface-400 mx-auto mb-2 opacity-50" />
-            <h3 className="text-sm font-medium text-surface-900">No active projects</h3>
-            <p className="text-xs text-surface-600 mt-1">Create your first due diligence project to begin spatial analysis.</p>
+            <h3 className="text-sm font-medium text-surface-900 dark:text-surface-50">No active projects</h3>
+            <p className="text-xs text-surface-600 dark:text-surface-300 mt-1">Create your first due diligence project to begin spatial analysis.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -274,11 +274,11 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
               <Card 
                 key={proj.id}
                 onClick={() => navigate(`/app/projects/${proj.id}`)}
-                className="p-5 bg-surface-50 border border-surface-200 hover:border-primary-500/50 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+                className="p-5 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 hover:border-primary-500/50 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-surface-600 bg-surface-100 px-2 py-0.5 rounded border border-surface-200">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-surface-600 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-2 py-0.5 rounded border border-surface-200 dark:border-surface-700">
                       {proj.privacy}
                     </span>
                     <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
@@ -286,13 +286,13 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                     </span>
                   </div>
 
-                  <h3 className="text-sm font-bold text-surface-900 line-clamp-1 mb-1">{proj.title}</h3>
-                  <p className="text-xs text-surface-600 line-clamp-2 mb-4">
+                  <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 line-clamp-1 mb-1">{proj.title}</h3>
+                  <p className="text-xs text-surface-600 dark:text-surface-300 line-clamp-2 mb-4">
                     {proj.description || 'Spatial Due Diligence & Statutory Valuation Project'}
                   </p>
                 </div>
 
-                <div className="pt-3 border-t border-surface-200 flex items-center justify-between text-[11px] text-surface-600">
+                <div className="pt-3 border-t border-surface-200 dark:border-surface-700 flex items-center justify-between text-[11px] text-surface-600 dark:text-surface-300">
                   <span className="flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5 text-primary-500" /> Evidence & Findings
                   </span>

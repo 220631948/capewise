@@ -87,7 +87,7 @@ export const DepthCard: React.FC<DepthCardProps> = ({ children, className }) => 
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       className={cn(
-        "relative rounded-xl border border-surface-200/50 bg-surface-50/80 backdrop-blur-md shadow-xl overflow-hidden",
+        "relative rounded-xl border border-surface-200/50 dark:border-surface-800/60 bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-md shadow-xl overflow-hidden",
         className
       )}
     >

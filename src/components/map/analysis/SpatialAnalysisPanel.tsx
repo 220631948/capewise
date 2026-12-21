@@ -66,30 +66,30 @@ export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({
   }, []);
 
   return (
-    <Card className="p-4 shadow-xl w-80 pointer-events-auto border border-surface-200 bg-surface-50">
+    <Card className="p-4 shadow-xl w-80 pointer-events-auto border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900">
       <div className="flex items-center justify-between mb-4">
-         <h2 className="text-sm font-bold text-surface-900">Geospatial Analysis</h2>
-         <button onClick={onClose} aria-label="Close geospatial analysis" className="text-surface-400 hover:text-surface-600">
+         <h2 className="text-sm font-bold text-surface-900 dark:text-surface-50">Geospatial Analysis</h2>
+         <button onClick={onClose} aria-label="Close geospatial analysis" className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-300">
             <X className="w-4 h-4" />
          </button>
       </div>
 
-      <div className="flex bg-surface-100 rounded-md p-1 mb-4">
+      <div className="flex bg-surface-100 dark:bg-surface-800 rounded-md p-1 mb-4">
          <button 
            onClick={() => setActiveTab('buffer')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'buffer' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'buffer' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-50')}
          >
            Buffer
          </button>
          <button 
            onClick={() => setActiveTab('measure')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'measure' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'measure' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-50')}
          >
            Measure
          </button>
          <button 
            onClick={() => setActiveTab('query')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'query' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'query' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-50')}
          >
            Query
          </button>

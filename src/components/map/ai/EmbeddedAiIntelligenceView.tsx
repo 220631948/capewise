@@ -187,7 +187,7 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
   };
 
   return (
-    <div className={cn('flex flex-col h-full w-full bg-surface-50 overflow-hidden', className)}>
+    <div className={cn('flex flex-col h-full w-full bg-surface-50 dark:bg-surface-900 overflow-hidden', className)}>
       {/* Grounding Context Chip Bar */}
       <div className="px-4 py-2 border-b border-surface-200 dark:border-surface-800 bg-surface-100/60 dark:bg-surface-900/60 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -207,7 +207,7 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
       </div>
 
       {/* Preset Quick Prompts */}
-      <div className="px-4 py-2 border-b border-surface-200 dark:border-surface-800 bg-surface-50 flex items-center gap-1.5 overflow-x-auto shrink-0 scrollbar-none">
+      <div className="px-4 py-2 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center gap-1.5 overflow-x-auto shrink-0 scrollbar-none">
         {PRESET_PROMPTS.map((preset) => (
           <button
             key={preset.label}
@@ -280,7 +280,7 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
           e.preventDefault();
           handleSendMessage();
         }}
-        className="p-3 border-t border-surface-200 dark:border-surface-800 bg-surface-50 shrink-0 flex items-center gap-2"
+        className="p-3 border-t border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shrink-0 flex items-center gap-2"
       >
         <input
           type="text"

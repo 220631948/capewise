@@ -136,7 +136,7 @@ const SortableTaskItem = ({
   const getStatusBadge = () => {
     switch (task.status) {
       case 'todo':
-        return <Badge variant="secondary" className="bg-surface-100 text-surface-600 border-none px-2 py-0">To Do</Badge>;
+        return <Badge variant="secondary" className="bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-none px-2 py-0">To Do</Badge>;
       case 'in_progress':
         return <Badge variant="default" className="bg-primary-100 text-primary-700 hover:bg-primary-100 border-none px-2 py-0">In Progress</Badge>;
       case 'done':
@@ -210,7 +210,7 @@ const SortableTaskItem = ({
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as 'low' | 'medium' | 'high')}
                 aria-label="Edit task priority"
-                className="w-full text-xs bg-surface-50 border border-surface-200 rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+                className="w-full text-xs bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
@@ -245,9 +245,9 @@ const SortableTaskItem = ({
       style={style}
       className={cn(
         "flex flex-col sm:flex-row sm:items-center gap-3 p-3 transition-all mb-1 group relative",
-        isDragging ? "border-primary-500 shadow-md ring-2 ring-primary-500/20" : "hover:border-surface-300",
-        isDone ? "bg-surface-50/50 opacity-80" : "bg-surface-50 shadow-sm",
-        isSubtask ? "ml-8 sm:ml-12 border-l-4 border-l-primary-300 bg-surface-50/30" : "border-l-4 border-l-transparent",
+        isDragging ? "border-primary-500 shadow-md ring-2 ring-primary-500/20" : "hover:border-surface-300 dark:hover:border-surface-600",
+        isDone ? "bg-surface-50/50 dark:bg-surface-900/50 opacity-80" : "bg-surface-50 dark:bg-surface-900 shadow-sm",
+        isSubtask ? "ml-8 sm:ml-12 border-l-4 border-l-primary-300 bg-surface-50/30 dark:bg-surface-900/30" : "border-l-4 border-l-transparent",
         !isSubtask && subtaskCount > 0 && "border-l-primary-500"
       )}
     >
@@ -256,13 +256,13 @@ const SortableTaskItem = ({
           <button 
             onClick={onToggleExpand}
             aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
-            className="mt-1 p-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600 transition-colors"
+            className="mt-1 p-1 hover:bg-surface-100 dark:hover:bg-surface-800 rounded text-surface-400 hover:text-primary-600 transition-colors"
           >
             {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           </button>
         )}
         
-        <div {...attributes} {...listeners} className="cursor-grab hover:bg-surface-100 p-1.5 rounded text-surface-400 mt-0.5 shrink-0 transition-colors">
+        <div {...attributes} {...listeners} className="cursor-grab hover:bg-surface-100 dark:hover:bg-surface-800 p-1.5 rounded text-surface-400 mt-0.5 shrink-0 transition-colors">
           <GripVertical className="h-4 w-4" />
         </div>
         
@@ -272,7 +272,7 @@ const SortableTaskItem = ({
            whileTap={{ scale: 0.9 }}
            whileHover={{ scale: 1.05 }}
            className={cn("mt-1 w-5 h-5 rounded border-2 flex items-center justify-center transition-all shrink-0 cursor-pointer overflow-hidden", 
-             isDone ? "bg-emerald-500 border-emerald-500 text-white" : "border-surface-300 hover:border-primary-500" )}
+             isDone ? "bg-emerald-500 border-emerald-500 text-white" : "border-surface-300 dark:border-surface-600 hover:border-primary-500" )}
         >
           <AnimatePresence initial={false} mode="wait">
             {isDone ? (
@@ -293,7 +293,7 @@ const SortableTaskItem = ({
         <div className="flex-1 min-w-0">
           <div className="flex items-center flex-wrap gap-2 mb-1">
             <div className="relative inline-block max-w-[280px] sm:max-w-[450px] overflow-hidden truncate">
-              <span className={cn("font-medium text-sm", isDone ? "text-surface-400" : "text-surface-900")}>
+              <span className={cn("font-medium text-sm", isDone ? "text-surface-400" : "text-surface-900 dark:text-surface-50")}>
                 {task.title}
               </span>
               <AnimatePresence>
@@ -461,11 +461,11 @@ export const TasksPage = () => {
     <div className="p-6 md:p-8 max-w-4xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50 mb-1 flex items-center gap-2">
             <CheckSquare className="h-6 w-6 text-primary-500" />
             Tasks
           </h1>
-          <p className="text-surface-600">Manage your spatial analysis objectives and to-dos.</p>
+          <p className="text-surface-600 dark:text-surface-300">Manage your spatial analysis objectives and to-dos.</p>
         </div>
         {!isCreating && (
           <Button onClick={() => setIsCreating(true)} className="bg-primary-600 hover:bg-primary-700 text-white shrink-0">
@@ -490,7 +490,7 @@ export const TasksPage = () => {
         </div>
 
         {isCreating && (
-          <Card className="p-5 bg-surface-50 border-primary-100 shadow-xl border-2">
+          <Card className="p-5 bg-surface-50 dark:bg-surface-900 border-primary-100 shadow-xl border-2">
             <form onSubmit={handleCreateTask} className="space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-primary-900">
@@ -538,7 +538,7 @@ export const TasksPage = () => {
                     value={newTaskPriority}
                     onChange={(e) => setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')}
                     aria-label="New task priority"
-                    className="w-full text-sm bg-surface-50 border border-surface-200 rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full text-sm bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -573,9 +573,9 @@ export const TasksPage = () => {
 
       {/* Filter & Sort Controls */}
       {!isLoading && localTasks.length > 0 && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-surface-50 p-3 rounded-xl border border-surface-200">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-surface-50 dark:bg-surface-900 p-3 rounded-xl border border-surface-200 dark:border-surface-700">
           <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <div className="flex items-center gap-1.5 p-1 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700">
                {(['all', 'todo', 'in_progress', 'done'] as const).map((f) => (
                 <button 
                   key={f}
@@ -583,8 +583,8 @@ export const TasksPage = () => {
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     statusFilter === f 
-                      ? "bg-surface-50 text-primary-600 shadow-sm ring-1 ring-surface-200" 
-                      : "text-surface-400 hover:text-surface-600"
+                      ? "bg-surface-50 dark:bg-surface-900 text-primary-600 shadow-sm ring-1 ring-surface-200" 
+                      : "text-surface-400 hover:text-surface-600 dark:hover:text-surface-300"
                   )}
                 >
                   {f === 'all' ? 'All' : f.replace('_', ' ')}
@@ -592,7 +592,7 @@ export const TasksPage = () => {
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <div className="flex items-center gap-1.5 p-1 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700">
                {(['all', 'low', 'medium', 'high'] as const).map((p) => (
                 <button 
                   key={p}
@@ -600,8 +600,8 @@ export const TasksPage = () => {
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     filterPriority === p 
-                      ? "bg-surface-50 text-amber-600 shadow-sm ring-1 ring-surface-200" 
-                      : "text-surface-400 hover:text-surface-600"
+                      ? "bg-surface-50 dark:bg-surface-900 text-amber-600 shadow-sm ring-1 ring-surface-200" 
+                      : "text-surface-400 hover:text-surface-600 dark:hover:text-surface-300"
                   )}
                 >
                   {p}
@@ -613,7 +613,7 @@ export const TasksPage = () => {
           <div className="flex items-center gap-2 mt-2 lg:mt-0">
              <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400 whitespace-nowrap">Sort:</span>
              <select 
-               className="text-[11px] font-medium bg-surface-50 border border-surface-200 rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="text-[11px] font-medium bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
                value={sortBy}
                onChange={(e) => setSortBy(e.target.value as 'order' | 'priority' | 'dueDate')}
              >
@@ -628,21 +628,21 @@ export const TasksPage = () => {
       {/* Task List */}
       <div className="flex-1">
         {localTasks.length === 0 && !isCreating ? (
-          <div className="text-center p-12 bg-surface-50 border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
+          <div className="text-center p-12 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl border-dashed relative overflow-hidden">
             {isLoading && (
               <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
                  <div className="h-full bg-primary-500 w-1/3 animate-[slide_1.5s_ease-in-out_infinite]" />
               </div>
             )}
             <CheckSquare className="w-12 h-12 text-surface-300 mx-auto mb-3" />
-            <h2 className="text-sm font-semibold text-surface-900">No tasks yet</h2>
-            <p className="text-xs text-surface-600 mt-1 mb-4">Add tasks to keep track of your work.</p>
+            <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-50">No tasks yet</h2>
+            <p className="text-xs text-surface-600 dark:text-surface-300 mt-1 mb-4">Add tasks to keep track of your work.</p>
             <Button onClick={() => setIsCreating(true)} variant="secondary">
               <Plus className="w-4 h-4 mr-2" /> Create First Task
             </Button>
           </div>
         ) : rootTasks.length === 0 && tasks.length > 0 ? (
-          <div className="text-center p-12 text-surface-500 bg-surface-50 rounded-xl">
+          <div className="text-center p-12 text-surface-500 bg-surface-50 dark:bg-surface-900 rounded-xl">
              <Search className="w-8 h-8 text-surface-300 mx-auto mb-2 opacity-50" />
              <p className="text-sm">No tasks match your current filters.</p>
              <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-primary-600 font-bold uppercase tracking-widest text-[10px]">

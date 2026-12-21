@@ -140,9 +140,9 @@ export const LibraryPage: React.FC = () => {
   const activeConfig = LIB_TABS.find((t) => t.id === activeTab) ?? LIB_TABS[0];
 
   return (
-    <div className="flex-1 overflow-y-auto bg-surface-50 p-6 font-sans">
+    <div className="flex-1 overflow-y-auto bg-surface-50 dark:bg-surface-900 p-6 font-sans">
       <div className="mx-auto max-w-7xl space-y-6 pb-12">
-        <div className="flex flex-col gap-4 border-b border-surface-200 pb-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 border-b border-surface-200 dark:border-surface-700 pb-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
               <span className="bg-primary-50 text-primary-700 text-xs font-mono font-semibold uppercase tracking-wider py-1 px-2.5 rounded-sm">
@@ -152,7 +152,7 @@ export const LibraryPage: React.FC = () => {
                 {isLoading ? 'Syncing…' : `${totalSaved} saved items`}
               </span>
             </div>
-            <h1 className="mt-1 flex items-center gap-2 text-3xl font-extrabold tracking-tight text-surface-900 font-display">
+            <h1 className="mt-1 flex items-center gap-2 text-3xl font-extrabold tracking-tight text-surface-900 dark:text-surface-50 font-display">
               <Library className="h-7 w-7 text-primary-600" aria-hidden />
               Library — All Saved
             </h1>
@@ -179,11 +179,11 @@ export const LibraryPage: React.FC = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search titles, notes, places…"
             aria-label="Search across library"
-            className="w-full min-h-[44px] rounded-xl border border-surface-200 bg-surface-50 py-2.5 pl-10 pr-4 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+            className="w-full min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 py-2.5 pl-10 pr-4 text-sm text-surface-900 dark:text-surface-50 focus:outline-none focus:ring-2 focus:ring-focus-ring"
           />
         </div>
 
-        <div role="tablist" aria-label="Library collections" className="flex gap-1.5 overflow-x-auto border-b border-surface-200 pb-2">
+        <div role="tablist" aria-label="Library collections" className="flex gap-1.5 overflow-x-auto border-b border-surface-200 dark:border-surface-700 pb-2">
           {LIB_TABS.map((tab) => {
             const selected = activeTab === tab.id;
             return (
@@ -198,7 +198,7 @@ export const LibraryPage: React.FC = () => {
                   'flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   selected
                     ? 'bg-primary-600 text-white shadow-sm'
-                    : 'bg-surface-50 text-surface-600 border border-surface-200 hover:text-surface-900 hover:border-surface-300',
+                    : 'bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300 border border-surface-200 dark:border-surface-700 hover:text-surface-900 dark:hover:text-surface-50 hover:border-surface-300 dark:hover:border-surface-600',
                 )}
               >
                 {TAB_ICONS[tab.id]}
@@ -206,7 +206,7 @@ export const LibraryPage: React.FC = () => {
                 <span
                   className={cn(
                     'rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold',
-                    selected ? 'bg-white/20 text-white' : 'bg-surface-100 text-surface-600',
+                    selected ? 'bg-white/20 text-white' : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300',
                   )}
                 >
                   {counts[tab.id]}
@@ -226,7 +226,7 @@ export const LibraryPage: React.FC = () => {
             <p className="text-sm text-surface-500">{activeConfig.hint}</p>
             <Link
               to={activeConfig.route}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-200 bg-surface-50 px-4 py-2 text-xs font-bold uppercase tracking-wider text-surface-700 hover:text-surface-900 hover:border-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-4 py-2 text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-surface-50 hover:border-surface-300 dark:hover:border-surface-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Open full list <ArrowRight className="h-3.5 w-3.5" aria-hidden />
             </Link>
@@ -235,13 +235,13 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'drawings' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredDrawings.slice(0, 6).map((d) => (
-                <div key={d.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                  <p className="truncate text-sm font-semibold text-surface-900">{d.title}</p>
+                <div key={d.id} className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 shadow-sm">
+                  <p className="truncate text-sm font-semibold text-surface-900 dark:text-surface-50">{d.title}</p>
                   <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-surface-500">{d.geometryType}</p>
                 </div>
               ))}
               {filteredDrawings.length === 0 && (
-                <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+                <p className="col-span-full rounded-xl border border-dashed border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 p-8 text-center text-sm text-surface-500">
                   No drawings match. <Link to="/app/drawings" className="font-semibold text-primary-600 hover:underline">Manage drawings</Link>
                 </p>
               )}
@@ -251,13 +251,13 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'notes' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredNotes.slice(0, 6).map((a) => (
-                <div key={a.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                  <p className="truncate text-sm font-semibold text-surface-900">{a.title}</p>
+                <div key={a.id} className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 shadow-sm">
+                  <p className="truncate text-sm font-semibold text-surface-900 dark:text-surface-50">{a.title}</p>
                   <p className="mt-1 line-clamp-2 text-xs text-surface-500">{a.body}</p>
                 </div>
               ))}
               {filteredNotes.length === 0 && (
-                <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+                <p className="col-span-full rounded-xl border border-dashed border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 p-8 text-center text-sm text-surface-500">
                   No notes match. <Link to="/app/annotations" className="font-semibold text-primary-600 hover:underline">Manage notes</Link>
                 </p>
               )}
@@ -267,13 +267,13 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'bookmarks' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredBookmarks.slice(0, 6).map((b) => (
-                <div key={b.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                  <p className="truncate text-sm font-semibold text-surface-900">{b.label}</p>
+                <div key={b.id} className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 shadow-sm">
+                  <p className="truncate text-sm font-semibold text-surface-900 dark:text-surface-50">{b.label}</p>
                   <p className="mt-1 line-clamp-2 text-xs text-surface-500">{b.notes || 'No notes.'}</p>
                 </div>
               ))}
               {filteredBookmarks.length === 0 && (
-                <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+                <p className="col-span-full rounded-xl border border-dashed border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 p-8 text-center text-sm text-surface-500">
                   No bookmarks match. <Link to="/app/bookmarks" className="font-semibold text-primary-600 hover:underline">Manage bookmarks</Link>
                 </p>
               )}
@@ -283,13 +283,13 @@ export const LibraryPage: React.FC = () => {
           {activeTab === 'saved-maps' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredMaps.slice(0, 6).map((m) => (
-                <div key={m.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                  <p className="truncate text-sm font-semibold text-surface-900">{m.title}</p>
+                <div key={m.id} className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 shadow-sm">
+                  <p className="truncate text-sm font-semibold text-surface-900 dark:text-surface-50">{m.title}</p>
                   <p className="mt-1 line-clamp-2 text-xs text-surface-500">{m.description || 'No description.'}</p>
                 </div>
               ))}
               {filteredMaps.length === 0 && (
-                <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+                <p className="col-span-full rounded-xl border border-dashed border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 p-8 text-center text-sm text-surface-500">
                   No saved maps match. <Link to="/app/saved-maps" className="font-semibold text-primary-600 hover:underline">Manage saved maps</Link>
                 </p>
               )}
@@ -305,15 +305,15 @@ export const LibraryPage: React.FC = () => {
               )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {filteredWatchlists.slice(0, 6).map((w) => (
-                  <div key={w.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                    <p className="truncate text-sm font-semibold text-surface-900">{w.name}</p>
+                  <div key={w.id} className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 shadow-sm">
+                    <p className="truncate text-sm font-semibold text-surface-900 dark:text-surface-50">{w.name}</p>
                     <p className="mt-1 text-xs text-surface-500">
                       {[w.filters.allotmentArea, w.filters.zoning].filter(Boolean).join(' · ') || 'No filters'}
                     </p>
                   </div>
                 ))}
                 {filteredWatchlists.length === 0 && (
-                  <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+                  <p className="col-span-full rounded-xl border border-dashed border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 p-8 text-center text-sm text-surface-500">
                     No watchlists match. <Link to="/app/watchlists" className="font-semibold text-primary-600 hover:underline">Manage watchlists</Link>
                   </p>
                 )}
@@ -322,12 +322,12 @@ export const LibraryPage: React.FC = () => {
           )}
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-surface-200 pt-4">
+        <div className="flex flex-wrap gap-2 border-t border-surface-200 dark:border-surface-700 pt-4">
           {LIB_TABS.map((tab) => (
             <Link
               key={tab.id}
               to={tab.route}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-surface-50 border border-surface-200 px-3 py-2 text-xs font-semibold text-surface-600 hover:text-surface-900 hover:border-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 px-3 py-2 text-xs font-semibold text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 hover:border-surface-300 dark:hover:border-surface-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {TAB_ICONS[tab.id]} {tab.label} deep-link
             </Link>

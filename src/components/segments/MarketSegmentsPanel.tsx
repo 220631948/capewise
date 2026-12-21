@@ -48,7 +48,7 @@ interface Props {
 
 export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }) => {
   return (
-    <div className={cn("bg-surface-50 p-4 rounded-lg border border-surface-200 mt-4", className)}>
+    <div className={cn("bg-surface-50 dark:bg-surface-900 p-4 rounded-lg border border-surface-200 dark:border-surface-700 mt-4", className)}>
       <div className="flex items-start justify-between mb-3">
         <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
           <PieChart className="h-3 w-3" /> Market Segmentation
@@ -60,7 +60,7 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
       </div>
 
       <div className="mb-4">
-        <div className="text-xl font-bold text-surface-900 leading-tight">
+        <div className="text-xl font-bold text-surface-900 dark:text-surface-50 leading-tight">
           {segmentation.segment}
         </div>
         <p className="text-[10px] text-surface-500 mt-1 uppercase font-semibold">
@@ -70,21 +70,21 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
 
       <div className="space-y-2 mb-3">
         {segmentation.drivers.map((d, i) => (
-          <div key={i} className="bg-surface-50 border border-surface-100 rounded px-2.5 py-1.5 flex flex-col gap-0.5">
-             <span className="text-[10px] font-bold text-surface-700">{d.feature}</span>
+          <div key={i} className="bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 rounded px-2.5 py-1.5 flex flex-col gap-0.5">
+             <span className="text-[10px] font-bold text-surface-700 dark:text-surface-200">{d.feature}</span>
              <span className="text-[10px] text-surface-500 leading-tight">{d.impact}</span>
           </div>
         ))}
       </div>
 
-      <div className="mt-3 p-2 bg-surface-50 border border-surface-200 rounded flex gap-2">
+      <div className="mt-3 p-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded flex gap-2">
         <Info className="w-3.5 h-3.5 text-surface-400 mt-0.5 shrink-0" />
         <p className="text-[9px] text-surface-500 leading-relaxed">
           Segments are algorithmically assigned using cadastral characteristics. Filtering the map or reports by this segment will yield highly comparable properties.
         </p>
       </div>
       
-      <div className="mt-3 pt-2 pl-1 border-t border-surface-200 flex justify-end items-center">
+      <div className="mt-3 pt-2 pl-1 border-t border-surface-200 dark:border-surface-700 flex justify-end items-center">
          <span className="text-[9px] text-surface-400">{new Date(segmentation.evaluatedAt).toLocaleString()}</span>
       </div>
     </div>

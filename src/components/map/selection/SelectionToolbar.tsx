@@ -78,7 +78,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
       role="toolbar"
       aria-label="Spatial selection tools"
       className={cn(
-        'flex items-center gap-1 rounded-2xl border border-surface-200 bg-surface-50/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.12)] backdrop-blur-md',
+        'flex items-center gap-1 rounded-2xl border border-surface-200 dark:border-surface-700 bg-surface-50/95 dark:bg-surface-900/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.12)] backdrop-blur-md',
         'dark:border-surface-800 dark:bg-surface-900/95',
         className
       )}
@@ -144,7 +144,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
           className={cn(
             'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 text-xs font-semibold transition-colors',
             selectedCount > 0
-              ? 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700'
+              ? 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:hover:text-surface-50 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700'
               : 'border-transparent bg-transparent text-surface-400 opacity-50',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1'
           )}
@@ -188,7 +188,7 @@ const ModeButton: React.FC<ModeButtonProps> = ({ active, disabled, icon: Icon, l
         'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 py-2 text-xs font-semibold transition-[color,background-color,border-color,opacity,transform]',
         active
           ? 'border-primary-500 bg-primary-600 text-white shadow-md ring-2 ring-primary-500/20'
-          : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 hover:text-primary-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:text-primary-300',
+          : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:text-primary-300',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1',
         disabled && 'pointer-events-none opacity-50'
       )}

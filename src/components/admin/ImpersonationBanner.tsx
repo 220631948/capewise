@@ -120,7 +120,7 @@ export const ImpersonationBanner = () => {
             size="sm"
             onClick={handleStop}
             disabled={isStopping}
-            className="bg-surface-50 text-rose-950 hover:bg-rose-50 border-white shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
+            className="bg-surface-50 dark:bg-surface-900 text-rose-950 hover:bg-rose-50 border-white shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
             id="end-impersonation-btn"
           >
             {isStopping ? (

@@ -259,7 +259,7 @@ isGR ? `- **Institution / Care facility / Retirement village**
             </div>
           </div>
         ) : insight ? (
-          <div className="prose prose-sm max-w-none text-surface-700 prose-headings:text-emerald-950 prose-a:text-emerald-600 font-sans leading-relaxed">
+          <div className="prose prose-sm max-w-none text-surface-700 dark:text-surface-200 prose-headings:text-emerald-950 prose-a:text-emerald-600 font-sans leading-relaxed">
             <ReactMarkdown>{insight}</ReactMarkdown>
           </div>
         ) : (

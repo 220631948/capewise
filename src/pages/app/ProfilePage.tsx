@@ -248,8 +248,8 @@ export const ProfilePage = () => {
   return (
     <div className="p-6 md:p-8 max-w-3xl mx-auto w-full space-y-8">
       <div className="mb-4">
-        <h1 className="text-2xl font-bold tracking-tight text-surface-900">Profile & Settings</h1>
-        <p className="text-surface-600">Manage your personal information and map workspace defaults.</p>
+        <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">Profile & Settings</h1>
+        <p className="text-surface-600 dark:text-surface-300">Manage your personal information and map workspace defaults.</p>
       </div>
 
       {error && <div className="p-3 bg-red-50 text-red-600 text-sm rounded-md border border-red-100">{error}</div>}
@@ -258,10 +258,10 @@ export const ProfilePage = () => {
       <Card>
         <CardHeader>
           <CardTitle>Account Details</CardTitle>
-          <CardDescription className="text-surface-600">Your identity is securely managed by Firebase.</CardDescription>
+          <CardDescription className="text-surface-600 dark:text-surface-300">Your identity is securely managed by Firebase.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="p-6 bg-surface-50 border border-surface-200 rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
+          <div className="p-6 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
             <div className="relative group cursor-pointer shrink-0" onClick={() => !isSaving && fileInputRef.current?.click()}>
               {user?.photoURL ? (
                 <img src={user.photoURL} alt={user.displayName || 'Avatar'} className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-sm transition-opacity group-hover:opacity-80" />
@@ -290,17 +290,17 @@ export const ProfilePage = () => {
               {!isEditing ? (
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                     <h2 className="font-semibold text-xl text-surface-900">{user?.displayName || 'Unknown User'}</h2>
-                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-surface-400 hover:text-surface-900" onClick={() => setIsEditing(true)}>
+                     <h2 className="font-semibold text-xl text-surface-900 dark:text-surface-50">{user?.displayName || 'Unknown User'}</h2>
+                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-surface-400 hover:text-surface-900 dark:hover:text-surface-50" onClick={() => setIsEditing(true)}>
                         <Edit2 className="h-3 w-3" />
                      </Button>
                   </div>
-                  <p className="text-surface-600">{user?.email}</p>
+                  <p className="text-surface-600 dark:text-surface-300">{user?.email}</p>
                 </div>
               ) : (
                 <form onSubmit={handleSaveIdentity} className="space-y-3 w-full max-w-sm">
                   <div className="space-y-1">
-                    <label htmlFor="profile-display-name-input" className="text-xs font-medium text-surface-700">Display Name</label>
+                    <label htmlFor="profile-display-name-input" className="text-xs font-medium text-surface-700 dark:text-surface-200">Display Name</label>
                     <Input 
                       id="profile-display-name-input"
                       name="profileDisplayName"
@@ -327,7 +327,7 @@ export const ProfilePage = () => {
                 </form>
               )}
               
-              <div className="flex items-center gap-2 pt-2 border-t border-surface-200 flex-wrap">
+              <div className="flex items-center gap-2 pt-2 border-t border-surface-200 dark:border-surface-700 flex-wrap">
                 <Badge variant={user?.emailVerified ? 'success' : 'secondary'}>
                    {user?.emailVerified ? 'Email Verified' : 'Unverified'}
                 </Badge>
@@ -341,7 +341,7 @@ export const ProfilePage = () => {
                     Tenant ID: {profile.tenantId}
                   </Badge>
                 )}
-                <div className="text-xs text-surface-700 font-mono bg-surface-50 px-2 py-1 rounded border border-surface-200 font-semibold">
+                <div className="text-xs text-surface-700 dark:text-surface-200 font-mono bg-surface-50 dark:bg-surface-900 px-2 py-1 rounded border border-surface-200 dark:border-surface-700 font-semibold">
                    UID: {user?.uid.substring(0, 8)}...
                 </div>
               </div>
@@ -351,7 +351,7 @@ export const ProfilePage = () => {
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100 dark:border-surface-800">
           <div>
             <CardTitle>Map Preferences</CardTitle>
             <CardDescription className="mt-1">Configure your default workspace initialization.</CardDescription>
@@ -367,33 +367,33 @@ export const ProfilePage = () => {
              <div className="space-y-8">
                <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-1 flex items-center gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300 mb-1 flex items-center gap-2">
                        <Map className="h-3.5 w-3.5" /> Default Focus
                     </h3>
-                    <p className="text-surface-900 font-medium">
+                    <p className="text-surface-900 dark:text-surface-50 font-medium">
                        {profile?.defaultMapCenter?.lat.toFixed(4) || '-33.9249'}, {profile?.defaultMapCenter?.lng.toFixed(4) || '18.4241'}
                     </p>
                   </div>
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-1">Zoom Level</h3>
-                    <p className="text-surface-900 font-medium">{profile?.defaultZoom || 12}</p>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300 mb-1">Zoom Level</h3>
+                    <p className="text-surface-900 dark:text-surface-50 font-medium">{profile?.defaultZoom || 12}</p>
                   </div>
                </div>
 
                <div>
-                 <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-2 flex items-center gap-2">
+                 <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300 mb-2 flex items-center gap-2">
                     <Layers className="h-3.5 w-3.5" /> Preferred Layers On Startup
                  </h3>
                  {profile?.preferredLayers && profile.preferredLayers.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                        {profile.preferredLayers.map(layer => (
-                          <span key={layer} className="px-2.5 py-1 bg-surface-100 text-surface-700 text-xs rounded-md font-medium border border-surface-200">
+                          <span key={layer} className="px-2.5 py-1 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 text-xs rounded-md font-medium border border-surface-200 dark:border-surface-700">
                              {layer}
                           </span>
                        ))}
                     </div>
                  ) : (
-                    <p className="text-sm text-surface-600 italic">No preferred layers selected. Map will load empty context.</p>
+                    <p className="text-sm text-surface-600 dark:text-surface-300 italic">No preferred layers selected. Map will load empty context.</p>
                  )}
                </div>
              </div>
@@ -401,7 +401,7 @@ export const ProfilePage = () => {
              <form onSubmit={handleSavePrefs} className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                    <div className="space-y-1.5">
-                      <label htmlFor="profile-map-lat" className="text-xs font-medium text-surface-700">Latitude</label>
+                      <label htmlFor="profile-map-lat" className="text-xs font-medium text-surface-700 dark:text-surface-200">Latitude</label>
                       <Input 
                         id="profile-map-lat"
                         name="profileMapLat"
@@ -415,7 +415,7 @@ export const ProfilePage = () => {
                       />
                    </div>
                    <div className="space-y-1.5">
-                      <label htmlFor="profile-map-lng" className="text-xs font-medium text-surface-700">Longitude</label>
+                      <label htmlFor="profile-map-lng" className="text-xs font-medium text-surface-700 dark:text-surface-200">Longitude</label>
                       <Input 
                         id="profile-map-lng"
                         name="profileMapLng"
@@ -429,7 +429,7 @@ export const ProfilePage = () => {
                       />
                    </div>
                    <div className="space-y-1.5">
-                      <label htmlFor="profile-map-zoom" className="text-xs font-medium text-surface-700">Zoom Level (1-20)</label>
+                      <label htmlFor="profile-map-zoom" className="text-xs font-medium text-surface-700 dark:text-surface-200">Zoom Level (1-20)</label>
                       <Input 
                         id="profile-map-zoom"
                         name="profileMapZoom"
@@ -446,8 +446,8 @@ export const ProfilePage = () => {
                 </div>
 
                 <div className="space-y-3">
-                   <label className="text-xs font-medium text-surface-700">Preferred Layers On Startup</label>
-                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-surface-50 rounded-xl border border-surface-200">
+                   <label className="text-xs font-medium text-surface-700 dark:text-surface-200">Preferred Layers On Startup</label>
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700">
                       {VERIFIED_SOURCES.map(source => (
                          <label key={source.sourceId} className="flex items-center gap-3 cursor-pointer">
                             <input 
@@ -457,16 +457,16 @@ export const ProfilePage = () => {
                                checked={preferredLayers.includes(source.sourceId)} 
                                onChange={() => toggleLayerPreference(source.sourceId)}
                                aria-label={source.name}
-                               className="rounded border-surface-300 text-rose-600 focus:ring-rose-500"
+                               className="rounded border-surface-300 dark:border-surface-600 text-rose-600 focus:ring-rose-500"
                                disabled={isSaving}
                             />
-                            <span className="text-sm font-medium text-surface-900">{source.name}</span>
+                            <span className="text-sm font-medium text-surface-900 dark:text-surface-50">{source.name}</span>
                          </label>
                       ))}
                    </div>
                 </div>
 
-                <div className="flex gap-2 justify-end pt-4 border-t border-surface-100">
+                <div className="flex gap-2 justify-end pt-4 border-t border-surface-100 dark:border-surface-800">
                    <Button type="button" variant="outline" onClick={() => setIsEditingPrefs(false)} disabled={isSaving}>Cancel</Button>
                    <Button type="submit" disabled={isSaving} className="bg-surface-900 text-white hover:bg-surface-800">
                       {isSaving ? 'Saving...' : 'Save Preferences'}
@@ -478,10 +478,10 @@ export const ProfilePage = () => {
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100 dark:border-surface-800">
           <div>
             <CardTitle>Notifications</CardTitle>
-            <CardDescription className="mt-1 text-surface-600">Manage what alerts you receive.</CardDescription>
+            <CardDescription className="mt-1 text-surface-600 dark:text-surface-300">Manage what alerts you receive.</CardDescription>
           </div>
           {!isEditingNotif && (
              <Button variant="outline" size="sm" onClick={() => setIsEditingNotif(true)}>
@@ -493,36 +493,36 @@ export const ProfilePage = () => {
            {!isEditingNotif ? (
               <div className="space-y-4">
                  <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.emailAlerts ?? true ? 'bg-emerald-100 text-emerald-700' : 'bg-surface-100 text-surface-400'}`}>
+                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.emailAlerts ?? true ? 'bg-emerald-100 text-emerald-700' : 'bg-surface-100 dark:bg-surface-800 text-surface-400'}`}>
                        <Bell className="h-4 w-4" />
                     </div>
                     <div>
-                       <p className="text-sm font-medium text-surface-900">Email Alerts</p>
-                       <p className="text-xs text-surface-600">{(profile?.notificationPreferences?.emailAlerts ?? true) ? 'Enabled' : 'Disabled'}</p>
+                       <p className="text-sm font-medium text-surface-900 dark:text-surface-50">Email Alerts</p>
+                       <p className="text-xs text-surface-600 dark:text-surface-300">{(profile?.notificationPreferences?.emailAlerts ?? true) ? 'Enabled' : 'Disabled'}</p>
                     </div>
                  </div>
                  <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.productUpdates ?? false ? 'bg-primary-100 text-primary-700' : 'bg-surface-100 text-surface-400'}`}>
+                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.productUpdates ?? false ? 'bg-primary-100 text-primary-700' : 'bg-surface-100 dark:bg-surface-800 text-surface-400'}`}>
                        <Bell className="h-4 w-4" />
                     </div>
                     <div>
-                       <p className="text-sm font-medium text-surface-900">Product Updates</p>
-                       <p className="text-xs text-surface-600">{(profile?.notificationPreferences?.productUpdates ?? false) ? 'Enabled' : 'Disabled'}</p>
+                       <p className="text-sm font-medium text-surface-900 dark:text-surface-50">Product Updates</p>
+                       <p className="text-xs text-surface-600 dark:text-surface-300">{(profile?.notificationPreferences?.productUpdates ?? false) ? 'Enabled' : 'Disabled'}</p>
                     </div>
                  </div>
               </div>
            ) : (
               <form onSubmit={handleSaveNotifs} className="space-y-4">
-                 <label htmlFor="notif-email-alerts" className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
+                 <label htmlFor="notif-email-alerts" className="flex items-center justify-between p-4 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 cursor-pointer hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors">
                     <div>
-                       <p className="text-sm font-medium text-surface-900">Important Email Alerts</p>
-                       <p className="text-xs text-surface-600">Project sharing, mentions, and system alerts.</p>
+                       <p className="text-sm font-medium text-surface-900 dark:text-surface-50">Important Email Alerts</p>
+                       <p className="text-xs text-surface-600 dark:text-surface-300">Project sharing, mentions, and system alerts.</p>
                     </div>
                     <input 
                       id="notif-email-alerts"
                       name="notifEmailAlerts"
                       type="checkbox" 
-                      className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300"
+                      className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300 dark:border-surface-600"
                       checked={emailAlerts}
                       onChange={e => setEmailAlerts(e.target.checked)}
                       aria-label="Important Email Alerts"
@@ -530,16 +530,16 @@ export const ProfilePage = () => {
                     />
                  </label>
                  
-                 <label htmlFor="notif-product-updates" className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
+                 <label htmlFor="notif-product-updates" className="flex items-center justify-between p-4 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 cursor-pointer hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors">
                     <div>
-                       <p className="text-sm font-medium text-surface-900">Product Updates</p>
+                       <p className="text-sm font-medium text-surface-900 dark:text-surface-50">Product Updates</p>
                        <p className="text-xs text-surface-500">News about new data sources and features.</p>
                     </div>
                     <input 
                       id="notif-product-updates"
                       name="notifProductUpdates"
                       type="checkbox" 
-                      className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300"
+                      className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300 dark:border-surface-600"
                       checked={productUpdates}
                       onChange={e => setProductUpdates(e.target.checked)}
                       aria-label="Product Updates"
@@ -547,7 +547,7 @@ export const ProfilePage = () => {
                     />
                  </label>
 
-                 <div className="flex gap-2 justify-end pt-4 border-t border-surface-100">
+                 <div className="flex gap-2 justify-end pt-4 border-t border-surface-100 dark:border-surface-800">
                     <Button type="button" variant="outline" onClick={() => setIsEditingNotif(false)} disabled={isSaving}>Cancel</Button>
                     <Button type="submit" disabled={isSaving} className="bg-surface-900 text-white hover:bg-surface-800">
                        {isSaving ? 'Saving...' : 'Save Preferences'}
@@ -561,7 +561,7 @@ export const ProfilePage = () => {
       <Card>
         <CardHeader>
            <CardTitle>Appearance</CardTitle>
-           <CardDescription className="text-surface-600">Customize the interface theme.</CardDescription>
+           <CardDescription className="text-surface-600 dark:text-surface-300">Customize the interface theme.</CardDescription>
         </CardHeader>
         <CardContent>
            <div className="flex flex-col sm:flex-row gap-4" role="radiogroup" aria-label="Select appearance theme">
@@ -574,7 +574,7 @@ export const ProfilePage = () => {
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'light' 
                     ? 'border-primary-500 bg-primary-50/70 text-primary-900 ring-2 ring-primary-500/20 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                    : 'border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
                 }`}
               >
                 <Sun className="h-6 w-6 mb-2 text-amber-500" />
@@ -589,7 +589,7 @@ export const ProfilePage = () => {
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'dark' 
                     ? 'border-primary-500 bg-primary-500/15 text-primary-400 ring-2 ring-primary-500/30 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                    : 'border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
                 }`}
               >
                 <Moon className="h-6 w-6 mb-2 text-primary-400" />
@@ -604,7 +604,7 @@ export const ProfilePage = () => {
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'system' 
                     ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-2 ring-emerald-500/20 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                    : 'border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800'
                 }`}
               >
                 <Monitor className="h-6 w-6 mb-2 text-emerald-500" />

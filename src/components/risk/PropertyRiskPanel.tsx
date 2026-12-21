@@ -65,7 +65,7 @@ export function formatRiskSubScoreDisplay(sub: RiskSubScore): FormattedRiskSubSc
     return {
       labelText: 'Unknown / Not Assessed',
       scoreText: 'Unknown / Not Assessed',
-      badgeClass: 'bg-surface-100 text-surface-700 border-surface-300',
+      badgeClass: 'bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 border-surface-300 dark:border-surface-600',
       barClass: 'bg-surface-400',
     };
   }
@@ -115,7 +115,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
       case 'High': return 'bg-orange-50 text-orange-700 border-orange-200';
       case 'Moderate': return 'bg-amber-50 text-amber-700 border-amber-200';
       case 'Low': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      case 'Unknown': return 'bg-surface-100 text-surface-700 border-surface-300';
+      case 'Unknown': return 'bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 border-surface-300 dark:border-surface-600';
     }
   };
 
@@ -135,9 +135,9 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
   const strokeOffset = arcLength * (1 - score / 100);
 
   return (
-    <div className={cn("bg-surface-50 p-6 rounded-xl border border-surface-200 shadow-sm transition-all hover:shadow-md", className)}>
+    <div className={cn("bg-surface-50 dark:bg-surface-900 p-6 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm transition-all hover:shadow-md", className)}>
       <div className="flex justify-between items-center mb-4">
-        <h3 className="text-[10px] uppercase font-black text-surface-600 tracking-[0.15em] flex items-center gap-2">
+        <h3 className="text-[10px] uppercase font-black text-surface-600 dark:text-surface-300 tracking-[0.15em] flex items-center gap-2">
           <ShieldAlert className="h-3.5 w-3.5 text-primary-500" /> 
           Risk Intelligence Profile
         </h3>
@@ -173,7 +173,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
           </svg>
           
           <div className="absolute bottom-0 text-center flex flex-col items-center">
-            <div className="text-3xl font-black text-surface-900 leading-none font-mono">{risk.totalScore}</div>
+            <div className="text-3xl font-black text-surface-900 dark:text-surface-50 leading-none font-mono">{risk.totalScore}</div>
             <div className={cn("px-2 py-0.5 mt-1 rounded border text-[10px] font-bold uppercase tracking-wider", getBandStyles(risk.band))}>
               {risk.band} Risk
             </div>
@@ -185,9 +185,9 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
         {risk.subScores.map(sub => {
           const display = formatRiskSubScoreDisplay(sub);
           return (
-            <div key={sub.category} className="bg-surface-50 border border-surface-100 rounded p-2">
+            <div key={sub.category} className="bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 rounded p-2">
               <div className="flex justify-between items-center mb-1 gap-2">
-                <span className="text-xs font-semibold text-surface-800">{sub.category}</span>
+                <span className="text-xs font-semibold text-surface-800 dark:text-surface-100">{sub.category}</span>
                 <span className={cn("text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase shrink-0", display.badgeClass)}>
                   {display.labelText}
                 </span>
@@ -203,12 +203,12 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
       </div>
 
       {risk.missingData.length > 0 && (
-         <div className="mt-4 p-3 bg-surface-50 border border-surface-100 rounded-lg flex gap-3">
+         <div className="mt-4 p-3 bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 rounded-lg flex gap-3">
            <Info className="w-4 h-4 text-surface-400 mt-0.5 shrink-0" />
            <div>
              <p className="text-[10px] font-black text-surface-500 uppercase tracking-wider mb-0.5">Observation Gaps</p>
              <p className="text-[10px] text-surface-400 leading-tight">
-               Primary metrics for <span className="font-medium text-surface-600">{risk.missingData.join(', ')}</span> are currently unverified for this precinct.
+               Primary metrics for <span className="font-medium text-surface-600 dark:text-surface-300">{risk.missingData.join(', ')}</span> are currently unverified for this precinct.
              </p>
            </div>
          </div>
@@ -223,7 +223,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
          </div>
       ) : null}
       
-      <p className="text-[9px] text-surface-400 mt-3 pt-3 border-t border-surface-200">
+      <p className="text-[9px] text-surface-400 mt-3 pt-3 border-t border-surface-200 dark:border-surface-700">
         This is an automated scoring based on available spatial data (e.g. flood areas, zoning). It does not substitute professional environmental or engineering assessments.
       </p>
     </div>

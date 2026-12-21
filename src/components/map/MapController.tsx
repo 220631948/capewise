@@ -152,7 +152,7 @@ export const MapController: React.FC<MapControllerProps> = ({
       <div 
         style={style}
         className={cn(
-          "absolute bottom-6 right-20 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-colors duration-300",
+          "absolute bottom-6 right-20 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-900/95 border border-surface-200/80 dark:border-surface-700/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-colors duration-300",
           className
         )}
         aria-label="Map Controller Minimized"
@@ -207,7 +207,7 @@ export const MapController: React.FC<MapControllerProps> = ({
     <div 
       style={style}
       className={cn(
-        "absolute bottom-16 right-4 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-colors duration-300",
+        "absolute bottom-16 right-4 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-900/95 border border-surface-200/80 dark:border-surface-700/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-colors duration-300",
         className
       )}
       aria-label="Map Controls Overlay"
@@ -247,7 +247,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             </span>
             <span>{apiCallsCount} / {quotaLimit}</span>
           </div>
-          <div className="w-full bg-surface-50 dark:bg-surface-100 rounded-full h-2 overflow-hidden border border-surface-200 dark:border-surface-300">
+          <div className="w-full bg-surface-50 dark:bg-surface-900 rounded-full h-2 overflow-hidden border border-surface-200 dark:border-surface-700">
             <div 
               className={cn(
                 "h-full rounded-full transition-[width] duration-300",
@@ -345,7 +345,7 @@ export const MapController: React.FC<MapControllerProps> = ({
               "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-colors min-h-[44px] sm:min-h-[36px]",
               activeLayers.includes('google-traffic')
                 ? "bg-state-success/20 border-state-success/40 text-state-success hover:bg-state-success/30"
-                : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"
+                : "bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50"
             )}
             title="Toggle Google Maps Live Traffic Overlay"
           >
@@ -359,7 +359,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             size="sm"
             onClick={() => setIsMapFullscreen(!isMapFullscreen)}
             aria-label={isMapFullscreen ? "Compact Map View" : "Maximize Map View"}
-            className="flex items-center gap-1.5 bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900 shrink-0 font-medium cursor-pointer min-h-[44px] sm:min-h-[36px]"
+            className="flex items-center gap-1.5 bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 shrink-0 font-medium cursor-pointer min-h-[44px] sm:min-h-[36px]"
           >
             {isMapFullscreen ? (
               <>
@@ -385,7 +385,7 @@ export const MapController: React.FC<MapControllerProps> = ({
                 "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer min-h-[44px] sm:min-h-[36px]",
                 showCrosshair
                   ? "bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20"
-                  : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"
+                  : "bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50"
               )}
               title="Toggle Crosshair Overlay"
             >
@@ -405,7 +405,7 @@ export const MapController: React.FC<MapControllerProps> = ({
                 "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-colors cursor-pointer min-h-[44px] sm:min-h-[36px]",
                 (Math.abs(bearing) > 0.5 || pitch > 0.5)
                   ? "bg-rose-500/10 border-rose-500/40 text-rose-400 hover:bg-rose-500/20"
-                  : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"
+                  : "bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50"
               )}
               title={`Reset Orientation to North (Current: ${Math.round(((bearing % 360) + 360) % 360)}°, Pitch: ${Math.round(pitch)}°)`}
             >

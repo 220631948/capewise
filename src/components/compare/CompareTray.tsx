@@ -94,7 +94,7 @@ export const CompareTray = () => {
               </div>
             ))}
             {compareItems.length < MAX_COMPARE_ITEMS && (
-              <div className="flex items-center justify-center shrink-0 w-10 h-10 border border-dashed border-surface-700 rounded-lg text-surface-500 text-xs font-medium">
+              <div className="flex items-center justify-center shrink-0 w-10 h-10 border border-dashed border-surface-600 rounded-lg text-surface-400 text-xs font-medium">
                  {compareItems.length + 1}
               </div>
             )}
@@ -106,7 +106,7 @@ export const CompareTray = () => {
             </button>
             <Button 
                onClick={() => navigate('/app/compare')} 
-               className="bg-primary-600 hover:bg-primary-500 text-white border-0 shadow-lg w-full md:w-auto h-10"
+               className="border-0 shadow-lg w-full md:w-auto h-10"
             >
                Compare Now <ArrowRight className="w-4 h-4 ml-2" />
             </Button>

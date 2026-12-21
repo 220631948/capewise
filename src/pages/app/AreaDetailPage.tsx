@@ -83,17 +83,17 @@ export const AreaDetailPage = () => {
   ];
 
   return (
-    <div className="flex flex-col h-full bg-surface-50">
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+    <div className="flex flex-col h-full bg-surface-50 dark:bg-surface-900">
+      <header className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="flex items-center text-sm text-surface-500 mb-1">
-                <Link to="/app/areas" className="hover:text-surface-900 transition-colors">Areas</Link>
+                <Link to="/app/areas" className="hover:text-surface-900 dark:hover:text-surface-50 transition-colors">Areas</Link>
                 <ChevronRight className="w-4 h-4 mx-1" />
                 <span>Area Analysis</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 capitalize">
+              <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-50 tracking-tight flex items-center gap-2 capitalize">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 {areaId?.replace('-', ' ')}
               </h1>
@@ -120,7 +120,7 @@ export const AreaDetailPage = () => {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex gap-6 border-t border-surface-200 mt-4 overflow-x-auto">
+          <div className="flex gap-6 border-t border-surface-200 dark:border-surface-700 mt-4 overflow-x-auto">
             {tabs.map(tab => (
               <button
                 key={tab.id}
@@ -129,7 +129,7 @@ export const AreaDetailPage = () => {
                   "py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
                   activeTab === tab.id
                     ? "border-primary-600 text-primary-600"
-                    : "border-transparent text-surface-500 hover:text-surface-700 hover:border-surface-300"
+                    : "border-transparent text-surface-500 hover:text-surface-700 dark:hover:text-surface-200 hover:border-surface-300 dark:hover:border-surface-600"
                 )}
               >
                 {tab.label}
@@ -159,36 +159,36 @@ export const AreaDetailPage = () => {
           />
 
           {activeTab === 'overview' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-               <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+             <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm">
+               <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                  <Info className="w-5 h-5 text-surface-400" />
                  Area Overview
                </h2>
                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                  <div>
                    <span className="text-sm font-medium text-surface-500">Area Name</span>
-                   <span className="mt-1 text-sm text-surface-900 capitalize block">{areaId?.replace('-', ' ')}</span>
+                   <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 capitalize block">{areaId?.replace('-', ' ')}</span>
                  </div>
                  <div>
                    <span className="text-sm font-medium text-surface-500">Description</span>
-                   <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                   <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 block">Not available from source</span>
                  </div>
                  <div>
                    <span className="text-sm font-medium text-surface-500">Boundary Context</span>
-                   <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                   <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 block">Not available from source</span>
                  </div>
                  <div>
                    <span className="text-sm font-medium text-surface-500">Population & Density</span>
-                   <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                   <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 block">Not available from source</span>
                  </div>
                </div>
              </div>
           )}
 
           {activeTab === 'planning' && (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+            <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
               <BookOpen className="w-12 h-12 text-surface-300 mb-4" />
-              <h3 className="text-lg font-semibold text-surface-900">Planning & Policy</h3>
+              <h3 className="text-lg font-semibold text-surface-900 dark:text-surface-50">Planning & Policy</h3>
               <p className="text-surface-500 max-w-md">
                 Zoning patterns, policy overlays, and development frameworks will appear here once verified sources interact with this area.
               </p>
@@ -196,9 +196,9 @@ export const AreaDetailPage = () => {
           )}
 
           {activeTab === 'market' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+             <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
                <Activity className="w-12 h-12 text-surface-300 mb-4" />
-               <h3 className="text-lg font-semibold text-surface-900">Market Signals</h3>
+               <h3 className="text-lg font-semibold text-surface-900 dark:text-surface-50">Market Signals</h3>
                <p className="text-surface-500 max-w-md">
                  <strong>No market source connected yet.</strong> Metrics for listing activity, transfer trends, and val summaries will be configured once verified integrations exist.
                </p>
@@ -206,42 +206,42 @@ export const AreaDetailPage = () => {
           )}
 
           {activeTab === 'env' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+             <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm">
                 <EnvironmentalSummaryCard featureId={areaId} />
              </div>
           )}
 
           {activeTab === 'infrastructure' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+             <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm">
+                <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                   <Layers className="w-5 h-5 text-surface-400" />
                   Infrastructure & Services
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                    <div>
                      <span className="text-sm font-medium text-surface-500">Transport Links</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                     <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 block">Not available from source</span>
                    </div>
                    <div>
                      <span className="text-sm font-medium text-surface-500">Schools & Clinics</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                     <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 block">Not available from source</span>
                    </div>
                    <div>
                      <span className="text-sm font-medium text-surface-500">Utilities</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                     <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 block">Not available from source</span>
                    </div>
                    <div>
                      <span className="text-sm font-medium text-surface-500">Public Facilities</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                     <span className="mt-1 text-sm text-surface-900 dark:text-surface-50 block">Not available from source</span>
                    </div>
                  </div>
              </div>
           )}
 
           {activeTab === 'projects' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+             <div className="bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
                 <FolderPlus className="w-12 h-12 text-surface-300 mb-4" />
-                <h2 className="text-lg font-semibold text-surface-900">Projects & Activity</h2>
+                <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50">Projects & Activity</h2>
                 <p className="text-surface-500 max-w-md">
                   No linked user projects, saved maps, or drawings found for this area. Features will populate once connected by user workflows.
                 </p>

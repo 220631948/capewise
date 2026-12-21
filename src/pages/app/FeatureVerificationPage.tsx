@@ -374,7 +374,7 @@ export const FeatureVerificationPage: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-surface-900/20 rounded-3xl border border-surface-200/50 backdrop-blur-md">
+    <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-surface-900/20 rounded-3xl border border-surface-200/50 dark:border-surface-700/50 backdrop-blur-md">
       {/* Header Banner */}
       <div className="bg-gradient-to-r from-primary-900 via-primary-950 to-surface-900 text-white rounded-2xl p-6 sm:p-10 border border-primary-500/20 shadow-2xl relative overflow-hidden">
         <div className="absolute inset-x-0 bottom-0 top-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-10 pointer-events-none" />
@@ -414,28 +414,28 @@ export const FeatureVerificationPage: React.FC = () => {
         {/* Verification controls */}
         <div className="lg:col-span-8 space-y-8">
           
-          <div className="flex border-b border-surface-200 pb-2 overflow-x-auto gap-2">
+          <div className="flex border-b border-surface-200 dark:border-surface-700 pb-2 overflow-x-auto gap-2">
             <button 
               onClick={() => setActiveTab('all')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'all' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'all' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 dark:text-surface-200 hover:text-primary-700 hover:bg-primary-50'}`}
             >
               All Integrations
             </button>
             <button 
               onClick={() => setActiveTab('rbac')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'rbac' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'rbac' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 dark:text-surface-200 hover:text-primary-700 hover:bg-primary-50'}`}
             >
               Workspace & Security
             </button>
             <button 
               onClick={() => setActiveTab('osint')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'osint' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'osint' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 dark:text-surface-200 hover:text-primary-700 hover:bg-primary-50'}`}
             >
               Automated OSINT & Validation
             </button>
             <button 
               onClick={() => setActiveTab('analytics')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'analytics' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'analytics' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 dark:text-surface-200 hover:text-primary-700 hover:bg-primary-50'}`}
             >
               Predictive Models
             </button>
@@ -451,7 +451,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-sm p-6 space-y-4"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex gap-3">
@@ -459,10 +459,10 @@ export const FeatureVerificationPage: React.FC = () => {
                       <Database className="w-6 h-6" />
                     </div>
                     <div>
-                      <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                      <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                         1 & 2. Tenant Workspace Isolation
                       </h2>
-                      <p className="text-xs text-surface-600 leading-relaxed mt-1">
+                      <p className="text-xs text-surface-600 dark:text-surface-300 leading-relaxed mt-1">
                         Create an isolated workspace for your organisation's spatial data. Enforce zero-leak boundaries.
                       </p>
                     </div>
@@ -472,21 +472,21 @@ export const FeatureVerificationPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 text-xs font-mono text-surface-700">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700 text-xs font-mono text-surface-700 dark:text-surface-200">
                   <div>
-                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">WORKSPACE PROFILE</p>
-                    <p><span className="text-surface-600">Name:</span> <strong className="text-surface-900 capitalize">{profile?.tenantId ? profile.tenantId.replace('tenant-', 'Precinct ') : 'Cape Town Intelligence Unified'}</strong></p>
-                    <p><span className="text-surface-600">Tenant Hash:</span> <strong className="text-primary-700">{profile?.tenantId || 'tenant-cct-enterprise'}</strong></p>
+                    <p className="text-surface-600 dark:text-surface-300 uppercase tracking-widest text-[9px] font-bold mb-1">WORKSPACE PROFILE</p>
+                    <p><span className="text-surface-600 dark:text-surface-300">Name:</span> <strong className="text-surface-900 dark:text-surface-50 capitalize">{profile?.tenantId ? profile.tenantId.replace('tenant-', 'Precinct ') : 'Cape Town Intelligence Unified'}</strong></p>
+                    <p><span className="text-surface-600 dark:text-surface-300">Tenant Hash:</span> <strong className="text-primary-700">{profile?.tenantId || 'tenant-cct-enterprise'}</strong></p>
                   </div>
                   <div>
-                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">BOUNDARY POLICIES</p>
-                    <p><span className="text-surface-600">Isolation Standard:</span> <strong>RFC 7946 Tenant Isolation</strong></p>
-                    <p><span className="text-surface-600">Local Residency:</span> <strong className="text-surface-900">Cape Town Cloud District</strong></p>
+                    <p className="text-surface-600 dark:text-surface-300 uppercase tracking-widest text-[9px] font-bold mb-1">BOUNDARY POLICIES</p>
+                    <p><span className="text-surface-600 dark:text-surface-300">Isolation Standard:</span> <strong>RFC 7946 Tenant Isolation</strong></p>
+                    <p><span className="text-surface-600 dark:text-surface-300">Local Residency:</span> <strong className="text-surface-900 dark:text-surface-50">Cape Town Cloud District</strong></p>
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-surface-100 pt-4">
-                  <span className="text-xs text-surface-600">
+                <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-surface-100 dark:border-surface-800 pt-4">
+                  <span className="text-xs text-surface-600 dark:text-surface-300">
                     Runs safety rules assert over direct Firestore boundaries.
                   </span>
                   <div className="flex gap-2">
@@ -531,14 +531,14 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                     <Key className="w-6 h-6" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                       3. Bit-Level Role Access Encryption
                     </h2>
                     <p className="text-xs text-surface-500 leading-relaxed mt-1">
@@ -559,15 +559,15 @@ export const FeatureVerificationPage: React.FC = () => {
                         <button
                           key={p.bit}
                           onClick={() => toggleBit(p.value)}
-                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
+                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 dark:hover:bg-surface-900 border-surface-200 dark:border-surface-700'}`}
                         >
                           <span className="text-[10px] font-mono font-bold text-primary-600 mb-1">
                             BIT {p.bit} (0x{p.value.toString(16).toUpperCase().padStart(2, '0')})
                           </span>
-                          <span className="text-xs font-bold text-surface-900 truncate">
+                          <span className="text-xs font-bold text-surface-900 dark:text-surface-50 truncate">
                             {p.name}
                           </span>
-                          <span className="text-[9px] text-surface-600 leading-tight block mt-1 line-clamp-1">
+                          <span className="text-[9px] text-surface-600 dark:text-surface-300 leading-tight block mt-1 line-clamp-1">
                             {p.desc}
                           </span>
                         </button>
@@ -599,7 +599,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
+                <div className="flex justify-end gap-2 border-t border-surface-100 dark:border-surface-800 pt-4">
                   <button 
                     onClick={handleCompileRole}
                     className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
@@ -618,33 +618,33 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                     <UserCheck className="w-6 h-6" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                       4. Secure Zero-Trust Impersonation auditing
                     </h2>
-                    <p className="text-xs text-surface-600 leading-relaxed mt-1">
+                    <p className="text-xs text-surface-600 dark:text-surface-300 leading-relaxed mt-1">
                       Verify that administrator access to other team member's workspace is strictly logged and audited cryptographically by security function triggers.
                     </p>
                   </div>
                 </div>
 
                 {auditLogs.length > 0 && (
-                  <div className="border border-surface-200 rounded-xl overflow-hidden divide-y divide-surface-100 text-xs">
+                  <div className="border border-surface-200 dark:border-surface-700 rounded-xl overflow-hidden divide-y divide-surface-100 dark:divide-surface-800 text-xs">
                     {auditLogs.map((log, i) => (
-                      <div key={log.id || `audit-log-${i}`} className="p-4 bg-surface-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
+                      <div key={log.id || `audit-log-${i}`} className="p-4 bg-surface-50/50 dark:bg-surface-900/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-primary-600 font-bold">{log.adminEmail}</span>
                             <ChevronRight className="w-3.5 h-3.5 text-surface-400" />
-                            <span className="text-surface-700 font-extrabold">{log.targetEmail}</span>
+                            <span className="text-surface-700 dark:text-surface-200 font-extrabold">{log.targetEmail}</span>
                           </div>
-                          <span className="text-[10px] text-surface-600 block mt-1">Action: &quot;{log.action}&quot; ({log.time})</span>
+                          <span className="text-[10px] text-surface-600 dark:text-surface-300 block mt-1">Action: &quot;{log.action}&quot; ({log.time})</span>
                         </div>
                         <span className="bg-emerald-50 text-emerald-700 py-1 px-2.5 rounded-full border border-emerald-200 text-[10px] font-bold self-start sm:self-center">
                           {log.status}
@@ -654,11 +654,11 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
+                <div className="flex justify-end gap-2 border-t border-surface-100 dark:border-surface-800 pt-4">
                   <button 
                     onClick={runImpersonationAudit}
                     disabled={isAuditing}
-                    className="bg-surface-50 border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
+                    className="bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-600 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 dark:hover:bg-surface-900 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700 dark:text-surface-200"
                   >
                     {isAuditing ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -678,14 +678,14 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                     <Compass className="w-6 h-6" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                       5. Automated OSINT AI verification & Overrides
                     </h2>
                     <p className="text-xs text-surface-500 leading-relaxed mt-1">
@@ -695,7 +695,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 <div className="space-y-3">
-                  <label htmlFor="osint-query-input" className="text-[10px] uppercase tracking-wider font-bold text-surface-600 block">
+                  <label htmlFor="osint-query-input" className="text-[10px] uppercase tracking-wider font-bold text-surface-600 dark:text-surface-300 block">
                     RAW COORDINATES NARRATIVE OR POINT STRING
                   </label>
                   <textarea
@@ -704,7 +704,7 @@ export const FeatureVerificationPage: React.FC = () => {
                     value={osintQuery}
                     onChange={(e) => setOsintQuery(e.target.value)}
                     rows={2}
-                    className="w-full text-xs font-mono p-3 border border-surface-200 bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
+                    className="w-full text-xs font-mono p-3 border border-surface-200 dark:border-surface-700 bg-surface-50/50 dark:bg-surface-900/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900 dark:text-surface-50"
                   />
                 </div>
 
@@ -775,7 +775,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-6"
+                className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-sm p-6 space-y-6"
               >
                 <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
                   <div className="flex gap-3">
@@ -783,7 +783,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       <TrendingUp className="w-6 h-6" />
                     </div>
                     <div>
-                      <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                      <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                         6. Predictive Analytics & Temporal Charting
                       </h2>
                       <p className="text-xs text-surface-500 leading-relaxed mt-1">
@@ -809,7 +809,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 {/* CHART INJECTIONS */}
-                <div className="h-64 border border-surface-200 bg-surface-900/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
+                <div className="h-64 border border-surface-200 dark:border-surface-700 bg-surface-900/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
                   <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
                     <LineChart data={PREDICTIVE_SURVEYS} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.6} />
@@ -845,10 +845,10 @@ export const FeatureVerificationPage: React.FC = () => {
                   </ResponsiveContainer>
                 </div>
 
-                <div className="bg-surface-50 rounded-xl p-4 border border-surface-200 text-xs text-surface-600 flex gap-3">
+                <div className="bg-surface-50 dark:bg-surface-900 rounded-xl p-4 border border-surface-200 dark:border-surface-700 text-xs text-surface-600 dark:text-surface-300 flex gap-3">
                   <Info className="w-5 h-5 text-primary-500 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold text-surface-900 leading-none mb-1">Decadal Prediction (2020 - 2030)</p>
+                    <p className="font-bold text-surface-900 dark:text-surface-50 leading-none mb-1">Decadal Prediction (2020 - 2030)</p>
                     <p className="leading-relaxed">Forecasting utilizes a spatial auto-regressive (SAR) framework calculating localized Capetonian property appreciation rate variables offset by municipal planning pipelines.</p>
                   </div>
                 </div>
@@ -863,14 +863,14 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                     <Layers className="w-6 h-6" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                       7. Collaborate With Tenant Sovereignty
                     </h2>
                     <p className="text-xs text-surface-500 leading-relaxed mt-1">
@@ -889,14 +889,14 @@ export const FeatureVerificationPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <p className="text-[10px] uppercase font-bold tracking-wider text-surface-600 mt-4 block">
+                  <p className="text-[10px] uppercase font-bold tracking-wider text-surface-600 dark:text-surface-300 mt-4 block">
                     ORGANIZATION SYNC FEED
                   </p>
-                  <div className="border border-surface-200 divide-y divide-surface-100 rounded-xl bg-surface-50 text-xs">
+                  <div className="border border-surface-200 dark:border-surface-700 divide-y divide-surface-100 dark:divide-surface-800 rounded-xl bg-surface-50 dark:bg-surface-900 text-xs">
                     {collabFeed.map((feed, i) => (
                       <div key={`collab-feed-${feed}-${i}`} className="p-3 flex items-center justify-between font-mono">
-                        <span className="text-surface-700 font-medium">{feed}</span>
-                        <span className="text-[10px] bg-surface-100 text-surface-500 px-2 py-0.5 rounded-full font-bold uppercase shrink-0">
+                        <span className="text-surface-700 dark:text-surface-200 font-medium">{feed}</span>
+                        <span className="text-[10px] bg-surface-100 dark:bg-surface-800 text-surface-500 px-2 py-0.5 rounded-full font-bold uppercase shrink-0">
                           SYNCED
                         </span>
                       </div>
@@ -904,7 +904,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
+                <div className="flex justify-end gap-2 border-t border-surface-100 dark:border-surface-800 pt-4">
                   <button 
                     onClick={() => {
                       setCollabFeed(prev => [
@@ -928,13 +928,13 @@ export const FeatureVerificationPage: React.FC = () => {
         <div className="lg:col-span-4 space-y-8">
           
           {/* Subsystem State Checklist */}
-          <div className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4">
+          <div className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-sm p-6 space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-widest text-surface-500 flex items-center justify-between">
               State Synchronisation
               <Activity className="w-4 h-4 text-primary-500" />
             </h3>
             
-            <p className="text-xs text-surface-600 leading-relaxed">
+            <p className="text-xs text-surface-600 dark:text-surface-300 leading-relaxed">
               Seamlessly save drawing layers, custom geometries, annotations, and layer preferences locally and in Firestore.
             </p>
 
@@ -942,11 +942,11 @@ export const FeatureVerificationPage: React.FC = () => {
               {Object.keys(checklist).map(key => {
                 const status = checklist[key];
                 return (
-                  <div key={key} className="flex items-center justify-between p-3 bg-surface-50 border border-surface-200/60 rounded-xl">
-                    <span className="text-surface-600 capitalize text-[11px] font-bold">
+                  <div key={key} className="flex items-center justify-between p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200/60 dark:border-surface-700/60 rounded-xl">
+                    <span className="text-surface-600 dark:text-surface-300 capitalize text-[11px] font-bold">
                       {key.replace(/_/g, ' ')}
                     </span>
-                    <span className={`text-[10px] font-bold uppercase tracking-widest ${status === 'success' ? 'text-emerald-700' : 'text-surface-600'}`}>
+                    <span className={`text-[10px] font-bold uppercase tracking-widest ${status === 'success' ? 'text-emerald-700' : 'text-surface-600 dark:text-surface-300'}`}>
                       {status === 'success' ? '● Sync Match' : status === 'pending' ? 'Syncing...' : '● Standby'}
                     </span>
                   </div>

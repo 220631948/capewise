@@ -140,7 +140,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
       {eeLayers.map(layer => (
         <div
           key={layer.id}
-          className="p-5 rounded-xl border border-surface-800 bg-surface-50/60 dark:bg-surface-100/60 flex flex-col justify-between"
+          className="p-5 rounded-xl border border-surface-800 bg-surface-50/60 dark:bg-surface-900/60 flex flex-col justify-between"
         >
           <div>
             <div className="flex items-start justify-between gap-2 mb-2">

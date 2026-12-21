@@ -131,11 +131,11 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
   return (
     <div className={cn("space-y-4", className)}>
       <div className="flex items-center justify-between px-1">
-         <h4 className="text-xs font-bold text-surface-900 uppercase tracking-widest flex items-center gap-2">
+         <h4 className="text-xs font-bold text-surface-900 dark:text-surface-50 uppercase tracking-widest flex items-center gap-2">
             <MapPin className="w-4 h-4 text-primary-500" />
             Nearby Amenities
          </h4>
-         <div className="text-[10px] font-bold text-surface-400 bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
+         <div className="text-[10px] font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700">
             {radius}M Radius
          </div>
       </div>
@@ -182,7 +182,7 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <h5 className="text-xs font-bold text-surface-900 truncate tracking-tight">{place.displayName?.text || place.name}</h5>
+                        <h5 className="text-xs font-bold text-surface-900 dark:text-surface-50 truncate tracking-tight">{place.displayName?.text || place.name}</h5>
                         {place.rating && (
                           <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 border border-amber-100 text-[10px] font-bold">
                              <Star className="h-3 w-3" aria-hidden="true" />
@@ -192,7 +192,7 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
                       </div>
                       <p className="text-[10px] text-surface-500 truncate mt-0.5">{place.formattedAddress}</p>
                       <div className="flex items-center gap-2 mt-1.5">
-                         <span className="text-[9px] font-bold uppercase tracking-widest text-surface-400 px-1.5 py-0.5 bg-surface-100 rounded leading-none">
+                         <span className="text-[9px] font-bold uppercase tracking-widest text-surface-400 px-1.5 py-0.5 bg-surface-100 dark:bg-surface-800 rounded leading-none">
                             {mainType.replace(/_/g, ' ')}
                          </span>
                       </div>

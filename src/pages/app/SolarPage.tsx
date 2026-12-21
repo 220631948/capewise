@@ -34,25 +34,25 @@ export function SolarPage() {
   return (
     <main
       role="main"
-      className="min-h-screen w-full bg-surface-50 text-surface-900 p-4 sm:p-6 lg:p-8 transition-colors"
+      className="min-h-screen w-full bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 p-4 sm:p-6 lg:p-8 transition-colors"
       aria-label="Solar Insights Layer"
     >
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Page Header */}
-        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-surface-200">
+        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-surface-200 dark:border-surface-700">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-600">
                 <Sun className="h-5 w-5" aria-hidden="true" />
               </span>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">
                 Solar Insights Layer
               </h1>
-              <Badge variant="outline" className="text-xs bg-surface-100 text-surface-700 border-surface-200">
+              <Badge variant="outline" className="text-xs bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 border-surface-200 dark:border-surface-700">
                 FEAT-SOL-001
               </Badge>
             </div>
-            <p className="text-sm text-surface-600">
+            <p className="text-sm text-surface-600 dark:text-surface-300">
               Tiered solar intelligence: public screening, authenticated site capture,
               and professional feasibility workbench with provenance-badged figures.
             </p>
@@ -73,7 +73,7 @@ export function SolarPage() {
 
         {/* Three-Tab Layout */}
         <Tabs defaultValue="screen" className="w-full">
-          <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
+          <TabsList className="grid w-full grid-cols-3 bg-surface-50 dark:bg-surface-900 rounded-xl p-1 border border-surface-200 dark:border-surface-700">
             <TabsTrigger value="screen" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
                 <span className="h-3 w-3 rounded-full bg-amber-500 text-white flex items-center justify-center text-[10px]">S</span>
@@ -97,7 +97,7 @@ export function SolarPage() {
           <TabsContent value="screen" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm text-surface-900 font-bold">Solar Screening — Free, Public, No Login</CardTitle>
+                <CardTitle className="text-sm text-surface-900 dark:text-surface-50 font-bold">Solar Screening — Free, Public, No Login</CardTitle>
                 <CardDescription className="text-[10px] text-surface-500">
                   Suburb heatmap + parcel opportunity scores from pre-computed nightly tiles.
                   Zero live PVGIS calls for anonymous users. Zero Google Solar API dependency.
@@ -112,7 +112,7 @@ export function SolarPage() {
           <TabsContent value="sites" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm text-surface-900 font-bold">Solar Sites — Authenticated Roof Capture</CardTitle>
+                <CardTitle className="text-sm text-surface-900 dark:text-surface-50 font-bold">Solar Sites — Authenticated Roof Capture</CardTitle>
                 <CardDescription className="text-[10px] text-surface-500">
                   Tenant-scoped site creation, rooftop polygon editor (desktop) and
                   photo-to-polygon flow (mobile). USER_AUTHORED provenance per D-10.
@@ -126,7 +126,7 @@ export function SolarPage() {
 
           <TabsContent value="insights" className="mt-4">
             <Suspense fallback={
-              <Card className="bg-surface-100 border-surface-200 shadow-sm">
+              <Card className="bg-surface-100 dark:bg-surface-800 border-surface-200 dark:border-surface-700 shadow-sm">
                 <CardContent className="p-8 flex flex-col items-center justify-center text-surface-500 text-sm">
                   <div className="h-6 w-6 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-2" />
                   <span>Loading Insights workbench…</span>
@@ -135,7 +135,7 @@ export function SolarPage() {
             }>
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm text-surface-900 font-bold">Insights Workbench — Paid Tier</CardTitle>
+                  <CardTitle className="text-sm text-surface-900 dark:text-surface-50 font-bold">Insights Workbench — Paid Tier</CardTitle>
                   <CardDescription className="text-[10px] text-surface-500">
                     Rooftop layout optimizer, structural screening, electrical single-line,
                     3D massing + seasonal shading, trends dashboard, two-branch CoCT/Eskom

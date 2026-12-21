@@ -182,7 +182,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
   );
 
   return (
-    <div id="auth-sql-mismatch-panel" className="p-5 rounded-xl bg-surface-50 border border-surface-200 shadow-md space-y-5">
+    <div id="auth-sql-mismatch-panel" className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 shadow-md space-y-5">
       {/* Panel Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-surface-900">
         <div className="space-y-1">

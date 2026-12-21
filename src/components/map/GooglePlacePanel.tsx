@@ -75,11 +75,11 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
     if (loading) {
         return (
             <div className="p-6 space-y-6 animate-pulse">
-                <div className="h-8 bg-surface-200 rounded w-3/4" />
-                <div className="h-4 bg-surface-200 rounded w-1/2" />
+                <div className="h-8 bg-surface-200 dark:bg-surface-700 rounded w-3/4" />
+                <div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/2" />
                 <div className="space-y-3 pt-4">
-                    <div className="h-20 bg-surface-100 rounded" />
-                    <div className="h-20 bg-surface-100 rounded" />
+                    <div className="h-20 bg-surface-100 dark:bg-surface-800 rounded" />
+                    <div className="h-20 bg-surface-100 dark:bg-surface-800 rounded" />
                 </div>
             </div>
         );
@@ -93,7 +93,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
     const editorial = place.editorialSummary?.text;
 
     return (
-        <div className="h-full overflow-y-auto bg-surface-50">
+        <div className="h-full overflow-y-auto bg-surface-50 dark:bg-surface-900">
             {/* Header / Hero */}
             <div className="relative h-48 bg-surface-900 overflow-hidden">
                 {place.photos && place.photos.length > 0 ? (
@@ -104,7 +104,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                         onError={(e) => (e.currentTarget.style.display = 'none')}
                     />
                 ) : (
-                    <div className="w-full h-full flex items-center justify-center text-surface-700">
+                    <div className="w-full h-full flex items-center justify-center text-surface-700 dark:text-surface-200">
                         <MapPin className="w-16 h-16 opacity-20" />
                     </div>
                 )}
@@ -128,20 +128,20 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
             <div className="p-6 space-y-8">
                 {/* Quick Info Grid */}
                 <div className="grid grid-cols-2 gap-4">
-                    <div className="bg-surface-50 p-4 rounded-xl border border-surface-200">
+                    <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700">
                         <div className="text-xs font-bold text-surface-400 uppercase tracking-wider mb-2 flex items-center gap-2">
                             <Star className="w-3 h-3 text-amber-500 fill-amber-500" /> Rating
                         </div>
                         <div className="flex items-center gap-2">
-                            <span className="text-2xl font-bold text-surface-900">{place.rating || 'N/A'}</span>
+                            <span className="text-2xl font-bold text-surface-900 dark:text-surface-50">{place.rating || 'N/A'}</span>
                             <span className="text-xs text-surface-500">({place.userRatingCount || 0} reviews)</span>
                         </div>
                     </div>
-                    <div className="bg-surface-50 p-4 rounded-xl border border-surface-200">
+                    <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700">
                         <div className="text-xs font-bold text-surface-400 uppercase tracking-wider mb-2 flex items-center gap-2">
                             <Accessibility className="w-3 h-3 text-primary-500" /> Access
                         </div>
-                        <div className="text-sm font-semibold text-surface-900 truncate">
+                        <div className="text-sm font-semibold text-surface-900 dark:text-surface-50 truncate">
                             {place.accessibilityOptions?.wheelchairAccessibleEntrance ? 'Accessible' : 'Restricted'}
                         </div>
                     </div>
@@ -150,10 +150,10 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                 {/* Editorial Summary */}
                 {editorial && (
                     <section>
-                        <h3 className="text-sm font-bold text-surface-900 mb-2 flex items-center gap-2 uppercase tracking-tight">
+                        <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 mb-2 flex items-center gap-2 uppercase tracking-tight">
                             <Info className="w-4 h-4 text-primary-500" /> Analyst Brief
                         </h3>
-                        <p className="text-sm text-surface-600 leading-relaxed italic">
+                        <p className="text-sm text-surface-600 dark:text-surface-300 leading-relaxed italic">
                             "{editorial}"
                         </p>
                     </section>
@@ -168,7 +168,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                     </CardHeader>
                     <CardContent className="space-y-4">
                         <div className="space-y-1">
-                            <div className="flex justify-between text-xs font-medium text-surface-700">
+                            <div className="flex justify-between text-xs font-medium text-surface-700 dark:text-surface-200">
                                 <span>Neighborhood Synergy</span>
                                 <span>85%</span>
                             </div>
@@ -184,20 +184,20 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                 {/* Detailed Attributes */}
                 <div className="space-y-4 pt-2">
                     {place.nationalPhoneNumber && (
-                        <div className="flex items-center gap-3 text-sm text-surface-600">
+                        <div className="flex items-center gap-3 text-sm text-surface-600 dark:text-surface-300">
                             <Phone className="w-4 h-4 text-surface-400" />
                             <span>{place.nationalPhoneNumber}</span>
                         </div>
                     )}
                     {place.websiteUri && (
-                        <div className="flex items-center gap-3 text-sm text-surface-600">
+                        <div className="flex items-center gap-3 text-sm text-surface-600 dark:text-surface-300">
                             <Globe className="w-4 h-4 text-surface-400" />
                             <a href={place.websiteUri} target="_blank" rel="noreferrer" className="text-primary-600 hover:underline flex items-center gap-1">
                                 Official Website <ExternalLink className="w-3 h-3" />
                             </a>
                         </div>
                     )}
-                    <div className="flex items-start gap-3 text-sm text-surface-600">
+                    <div className="flex items-start gap-3 text-sm text-surface-600 dark:text-surface-300">
                         <Clock className="w-4 h-4 text-surface-400 mt-0.5" />
                         <div>
                             <span className={place.businessStatus === 'OPERATIONAL' ? 'text-emerald-600 font-medium' : 'text-red-500'}>
@@ -208,7 +208,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                     </div>
                 </div>
 
-                <div className="pt-6 border-t border-surface-100">
+                <div className="pt-6 border-t border-surface-100 dark:border-surface-800">
                    <Button variant="outline" className="w-full text-xs" onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.formattedAddress)}&query_place_id=${placeId}`)}>
                        View in Native Google Maps
                    </Button>

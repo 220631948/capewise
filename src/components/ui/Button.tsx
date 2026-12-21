@@ -102,15 +102,15 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className = "", variant = "primary", size = "default", asChild = false, loading = false, children, disabled, ...props }, ref) => {
-    const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]";
+    const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 dark:focus-visible:ring-offset-surface-900 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]";
     
     const variants = {
-      primary: "bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 shadow-md transition-colors",
-      secondary: "bg-surface-100 text-surface-900 hover:bg-surface-200 border border-surface-200 transition-colors",
-      ghost: "text-surface-700 hover:bg-surface-100 hover:text-surface-900 transition-colors",
-      outline: "border border-surface-200 bg-transparent hover:bg-surface-100 text-surface-700 hover:text-surface-900 transition-colors",
-      default: "bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 shadow-md",
-      destructive: "bg-state-error text-surface-50 hover:bg-state-error/90 shadow-sm",
+      primary: "bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-900 dark:hover:bg-primary-400 shadow-md transition-colors",
+      secondary: "bg-surface-100 text-surface-900 hover:bg-surface-200 border border-surface-500 dark:bg-surface-800 dark:text-surface-50 dark:hover:bg-surface-700 dark:border-surface-500 transition-colors",
+      ghost: "text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-200 dark:hover:bg-surface-800 dark:hover:text-surface-50 transition-colors",
+      outline: "border border-surface-500 bg-transparent hover:bg-surface-100 text-surface-700 hover:text-surface-900 dark:border-surface-500 dark:text-surface-200 dark:hover:bg-surface-800 dark:hover:text-surface-50 transition-colors",
+      default: "bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-900 dark:hover:bg-primary-400 shadow-md",
+      destructive: "bg-state-error text-surface-50 dark:text-surface-900 hover:bg-state-error/90 shadow-sm",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",
     };
     

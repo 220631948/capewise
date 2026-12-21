@@ -109,7 +109,7 @@ export const AIComparisonSummary = ({ items }: { items: CompareItem[] }) => {
        )}
 
        {insight && !loading && (
-         <div className="prose prose-sm prose-indigo max-w-none text-primary-800 bg-surface-50 p-4 rounded border border-primary-100 shadow-sm mt-3">
+         <div className="prose prose-sm prose-indigo max-w-none text-primary-800 bg-surface-50 dark:bg-surface-900 p-4 rounded border border-primary-100 shadow-sm mt-3">
            {insight}
          </div>
        )}

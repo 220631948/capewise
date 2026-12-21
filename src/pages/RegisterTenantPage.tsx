@@ -133,7 +133,7 @@ export const RegisterTenantPage: React.FC = () => {
             Please create an account or sign in to establish your organization's spatial workspace.
           </p>
           <div className="flex flex-col gap-3">
-            <Button asChild className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
+            <Button asChild className="w-full font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
               <Link to="/sign-up">Create Account</Link>
             </Button>
             <Button variant="ghost" asChild className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800">
@@ -206,7 +206,7 @@ export const RegisterTenantPage: React.FC = () => {
             <button
               type="submit"
               disabled={isSubmitting || !tenantName.trim()}
-              className="w-full bg-primary-600 flex items-center justify-center hover:bg-primary-500 text-white min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white dark:bg-primary-500 dark:text-surface-900 dark:hover:bg-primary-400 flex items-center justify-center min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer"
             >
               {isSubmitting ? (
                 <Loader2 className="w-5 h-5 animate-spin" />

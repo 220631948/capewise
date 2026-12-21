@@ -47,12 +47,12 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 
 export const AreaIndexPage = () => {
   return (
-    <div className="flex flex-col h-full bg-surface-50">
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+    <div className="flex flex-col h-full bg-surface-50 dark:bg-surface-900">
+      <header className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-50 tracking-tight flex items-center gap-2">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 Areas & Precincts
                 <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
@@ -74,7 +74,7 @@ export const AreaIndexPage = () => {
             status="Placeholder shell: verified precinct/suburb datasets are pending integration, so this index shows no live areas. Use the map workspace (live parcels, zoning, buffers) until area sources land."
           />
 
-           <div className="bg-surface-50 p-4 border border-surface-200 rounded-lg shadow-sm flex items-center gap-4">
+           <div className="bg-surface-50 dark:bg-surface-900 p-4 border border-surface-200 dark:border-surface-700 rounded-lg shadow-sm flex items-center gap-4">
              <div className="relative flex-1">
                <div className="text-sm text-surface-500 py-2">Use Omni-Search (Cmd+K) to find areas</div>
              </div>
@@ -83,9 +83,9 @@ export const AreaIndexPage = () => {
              </Button>
           </div>
 
-          <div className="border-2 border-dashed border-surface-300 rounded-xl p-12 flex flex-col items-center justify-center text-center bg-surface-50 min-h-[400px]">
+          <div className="border-2 border-dashed border-surface-300 dark:border-surface-600 rounded-xl p-12 flex flex-col items-center justify-center text-center bg-surface-50 dark:bg-surface-900 min-h-[400px]">
             <MapIcon className="w-16 h-16 text-surface-300 mb-6" />
-            <h2 className="text-xl font-semibold text-surface-900 mb-2">No area datasets connected yet.</h2>
+            <h2 className="text-xl font-semibold text-surface-900 dark:text-surface-50 mb-2">No area datasets connected yet.</h2>
             <p className="text-surface-500 max-w-md">
                Area intelligence will appear here once verified sources are connected. Use the map to explore regions currently.
             </p>

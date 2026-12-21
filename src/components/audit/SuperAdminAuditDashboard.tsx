@@ -195,7 +195,7 @@ export const SuperAdminAuditDashboard = () => {
             </div>
           ) : logs.length === 0 ? (
             <div className="text-center py-10 bg-surface-800/20 border-b border-surface-800">
-              <Globe className="w-6 h-6 text-surface-600 mx-auto mb-2" />
+              <Globe className="w-6 h-6 text-surface-600 dark:text-surface-300 mx-auto mb-2" />
               <p className="text-sm font-medium text-surface-400">Platform is quiet.</p>
             </div>
           ) : (

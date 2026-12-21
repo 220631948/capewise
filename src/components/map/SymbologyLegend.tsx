@@ -171,7 +171,7 @@ export const SymbologyLegend: React.FC<SymbologyLegendProps> = ({ activeLayers, 
                 <div key={`${descriptor.id}-${item.index}`} className="flex items-center gap-2">
                   <span
                     aria-hidden="true"
-                    className="inline-block h-3 w-3 shrink-0 rounded-sm border border-surface-300/60"
+                    className="inline-block h-3 w-3 shrink-0 rounded-sm border border-surface-300/60 dark:border-surface-600/60"
                     style={{ backgroundColor: item.colour }}
                   />
                   <span className="text-[10px] font-mono text-surface-600 dark:text-surface-400 truncate">

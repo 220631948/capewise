@@ -52,19 +52,19 @@ export const ConnectionDashboard: React.FC = () => {
    const { services, checkAllServices } = useConnectionHealth();
 
    return (
-      <div className="bg-surface-50 border border-surface-200 rounded-lg shadow-sm overflow-hidden mb-8">
-         <div className="bg-surface-50 border-b border-surface-200 p-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-surface-900 flex items-center gap-2">
-               <Activity className="h-4 w-4 text-surface-500" />
+      <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg shadow-sm overflow-hidden mb-8">
+         <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 p-4 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
+               <Activity className="h-4 w-4 text-surface-500 dark:text-surface-400" />
                Live System Diagnostics
             </h2>
-            <Button variant="outline" size="sm" onClick={checkAllServices} className="h-8 text-xs dark:text-surface-700">
+            <Button variant="outline" size="sm" onClick={checkAllServices} className="h-8 text-xs">
                <RefreshCw className="h-3 w-3 mr-1.5" /> Retry Connections
             </Button>
          </div>
-         <div className="divide-y divide-surface-100">
+         <div className="divide-y divide-surface-100 dark:divide-surface-800">
             {services.map(service => (
-               <div key={service.id} className="p-4 flex items-center justify-between hover:bg-surface-50 transition-colors">
+               <div key={service.id} className="p-4 flex items-center justify-between hover:bg-surface-100 dark:hover:bg-surface-800/60 transition-colors">
                   <div className="flex items-center gap-4">
                      {service.status === 'operational' ? (
                         <CheckCircle2 className="h-5 w-5 text-emerald-500" />
@@ -74,10 +74,10 @@ export const ConnectionDashboard: React.FC = () => {
                         <RefreshCw className="h-5 w-5 text-amber-500 animate-spin" />
                      )}
                      <div>
-                        <p className="text-sm font-medium text-surface-900">
+                        <p className="text-sm font-medium text-surface-900 dark:text-surface-50">
                            {service.name}
                         </p>
-                        <p className="text-xs text-surface-500 font-mono mt-0.5 truncate max-w-[280px] sm:max-w-md">
+                        <p className="text-xs text-surface-500 dark:text-surface-400 font-mono mt-0.5 truncate max-w-[280px] sm:max-w-md">
                            {service.endpoint}
                         </p>
                      </div>
@@ -85,14 +85,14 @@ export const ConnectionDashboard: React.FC = () => {
                   <div className="text-right flex flex-col items-end gap-1">
                      <span className={cn(
                         "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full inline-flex",
-                        service.status === 'operational' ? "bg-emerald-100 text-emerald-700" :
-                        service.status === 'offline' ? "bg-rose-100 text-rose-700" :
-                        "bg-amber-100 text-amber-700"
+                        service.status === 'operational' ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" :
+                        service.status === 'offline' ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300" :
+                        "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
                      )}>
                         {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
                      </span>
                      {service.lastChecked && (
-                        <span className="text-[10px] text-surface-600 flex items-center gap-1">
+                        <span className="text-[10px] text-surface-600 dark:text-surface-300 flex items-center gap-1">
                            <Clock className="h-3 w-3" />
                            {service.lastChecked.toLocaleTimeString()}
                         </span>

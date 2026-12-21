@@ -245,7 +245,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                 className={cn("px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   filters.locations.includes(c)
                     ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30" 
-                    : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:border-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
+                    : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:border-surface-300 dark:hover:border-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                 )}
               >
                 {c}
@@ -270,7 +270,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                   type="checkbox"
                   checked={filters.propertyTypes.includes(t)}
                   onChange={() => toggleArrayItem(filters.propertyTypes, t, 'propertyTypes')}
-                  className="w-4 h-4 text-primary-600 border-surface-300 rounded focus:ring-primary-500 cursor-pointer accent-primary-500"
+                  className="w-4 h-4 text-primary-600 border-surface-300 dark:border-surface-600 rounded focus:ring-primary-500 cursor-pointer accent-primary-500"
                 />
                 <span className="text-xs font-medium text-surface-700 dark:text-surface-300 group-hover:text-surface-900 dark:group-hover:text-surface-100">{t}</span>
               </label>

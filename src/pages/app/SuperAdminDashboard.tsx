@@ -127,7 +127,7 @@ export const SuperAdminDashboard: React.FC = () => {
             onClick={fetchLogs}
             title="Refresh Analytics: reload recent API diagnostics telemetry"
             aria-label="Refresh Analytics: reload recent API diagnostics telemetry"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh Analytics</span>
@@ -247,7 +247,7 @@ export const SuperAdminDashboard: React.FC = () => {
                           <td className="py-3 px-3 font-mono text-surface-600 dark:text-surface-400">
                             {Math.round(log.latency)}ms
                           </td>
-                          <td className="py-3 px-3 text-right text-[11px] text-surface-400 dark:text-surface-600 font-mono">
+                          <td className="py-3 px-3 text-right text-[11px] text-surface-400 dark:text-surface-400 font-mono">
                             {new Date(log.timestamp).toLocaleTimeString()}
                           </td>
                         </tr>

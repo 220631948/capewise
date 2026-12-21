@@ -125,10 +125,10 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[450px] bg-surface-50 rounded-[2rem] border-none shadow-2xl p-0 overflow-hidden">
+      <DialogContent className="sm:max-w-[450px] bg-surface-50 dark:bg-surface-900 rounded-[2rem] border-none shadow-2xl p-0 overflow-hidden">
         <div className="p-8 space-y-6">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-3 text-2xl font-bold tracking-tight text-surface-900">
+            <DialogTitle className="flex items-center gap-3 text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">
               <div className="w-10 h-10 bg-primary-50 rounded-xl flex items-center justify-center">
                 <Palette className="w-5 h-5 text-primary-600" />
               </div>
@@ -144,7 +144,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                 name="drawingTitle"
                 value={title} 
                 onChange={(e) => setTitle(e.target.value)}
-                className="h-12 text-sm bg-surface-50 border-surface-100 rounded-xl"
+                className="h-12 text-sm bg-surface-50 dark:bg-surface-900 border-surface-100 dark:border-surface-800 rounded-xl"
                 placeholder="Give your drawing a name..."
                 aria-label="Drawing Title"
               />
@@ -159,7 +159,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   value={projectId || ''} 
                   onChange={(e) => setProjectId(e.target.value || null)}
                   aria-label="Associate with Project"
-                  className="w-full h-12 px-4 text-sm bg-surface-50 border border-surface-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-medium appearance-none"
+                  className="w-full h-12 px-4 text-sm bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-medium appearance-none"
                 >
                   <option value="">No Project (Loose Drawing)</option>
                   <option value="new">+ Create New Project...</option>
@@ -181,7 +181,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                       placeholder="New Project Title"
                       value={newProjectTitle}
                       onChange={(e) => setNewProjectTitle(e.target.value)}
-                      className="h-11 bg-surface-50 border-surface-200"
+                      className="h-11 bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700"
                       aria-label="New Project Title"
                     />
                   </motion.div>
@@ -198,7 +198,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                     name="drawingImageUrl"
                     value={imageUrl} 
                     onChange={(e) => setImageUrl(e.target.value)}
-                    className="h-12 text-sm bg-surface-50 border-surface-100 rounded-xl pl-11"
+                    className="h-12 text-sm bg-surface-50 dark:bg-surface-900 border-surface-100 dark:border-surface-800 rounded-xl pl-11"
                     placeholder="https://example.com/image.jpg"
                     aria-label="Image Annotation URL"
                   />
@@ -221,7 +221,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   variant="outline"
                   disabled={isUploadingImage}
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-12 w-12 p-0 flex items-center justify-center rounded-xl border-surface-200"
+                  className="h-12 w-12 p-0 flex items-center justify-center rounded-xl border-surface-200 dark:border-surface-700"
                   aria-label="Upload photo"
                 >
                   {isUploadingImage ? (
@@ -254,7 +254,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                        value={style.strokeColor}
                        onChange={(e) => handleChange('strokeColor', e.target.value)}
                        aria-label="Stroke Color Hex Code"
-                       className="h-10 text-[10px] font-mono bg-surface-50"
+                       className="h-10 text-[10px] font-mono bg-surface-50 dark:bg-surface-900"
                      />
                   </div>
                 </div>
@@ -269,7 +269,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                     value={style.strokeWidth} 
                     onChange={(e) => handleChange('strokeWidth', parseInt(e.target.value))}
                     aria-label="Stroke Width"
-                    className="h-10 text-sm bg-surface-50"
+                    className="h-10 text-sm bg-surface-50 dark:bg-surface-900"
                   />
                 </div>
               </div>
@@ -293,7 +293,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                        value={style.fillColor}
                        onChange={(e) => handleChange('fillColor', e.target.value)}
                        aria-label="Fill Color Hex Code"
-                       className="h-10 text-[10px] font-mono bg-surface-50"
+                       className="h-10 text-[10px] font-mono bg-surface-50 dark:bg-surface-900"
                      />
                   </div>
                 </div>
@@ -309,7 +309,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                     value={style.fillOpacity} 
                     onChange={(e) => handleChange('fillOpacity', parseFloat(e.target.value))}
                     aria-label="Fill Opacity"
-                    className="h-10 text-sm bg-surface-50"
+                    className="h-10 text-sm bg-surface-50 dark:bg-surface-900"
                   />
                 </div>
               </div>
@@ -317,8 +317,8 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
           </div>
         </div>
 
-        <div className="p-8 bg-surface-50 flex justify-end gap-3 rounded-b-[2rem]">
-          <Button variant="ghost" onClick={onClose} className="h-12 px-6 rounded-xl text-surface-500 font-bold hover:bg-surface-100">Cancel</Button>
+        <div className="p-8 bg-surface-50 dark:bg-surface-900 flex justify-end gap-3 rounded-b-[2rem]">
+          <Button variant="ghost" onClick={onClose} className="h-12 px-6 rounded-xl text-surface-500 font-bold hover:bg-surface-100 dark:hover:bg-surface-800">Cancel</Button>
           <Button 
             onClick={handleSave} 
             disabled={isCreatingProject}

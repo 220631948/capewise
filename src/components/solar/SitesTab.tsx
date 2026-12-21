@@ -75,7 +75,7 @@ export const MobileCaptureDialog: React.FC<MobileCaptureDialogProps> = ({ open, 
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/80 backdrop-blur-sm">
-      <div className="bg-surface-100 text-surface-900 rounded-xl p-6 max-w-sm w-full shadow-2xl flex flex-col gap-4">
+      <div className="bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-50 rounded-xl p-6 max-w-sm w-full shadow-2xl flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <CardTitle className="text-lg">Capture Rooftop (Mobile)</CardTitle>
           <Button variant="outline" size="sm" onClick={onClose}>
@@ -83,16 +83,16 @@ export const MobileCaptureDialog: React.FC<MobileCaptureDialogProps> = ({ open, 
           </Button>
         </div>
         <div className="space-y-3">
-          <p className="text-sm text-surface-600">
+          <p className="text-sm text-surface-600 dark:text-surface-300">
             Take a photo of the rooftop, place 4–8 vertices on the roof outline,
             and confirm. GPS coordinates are captured automatically. Result writes
-            <span className="font-semibold text-surface-900">USER_AUTHORED</span> provenance.
+            <span className="font-semibold text-surface-900 dark:text-surface-50">USER_AUTHORED</span> provenance.
           </p>
           <div className="flex items-center gap-2">
             <Camera className="h-5 w-5 text-amber-500" />
-            <span className="text-sm font-medium text-surface-800">Tap camera to capture roof photo</span>
+            <span className="text-sm font-medium text-surface-800 dark:text-surface-100">Tap camera to capture roof photo</span>
           </div>
-          <div className="h-32 bg-surface-200 rounded-lg border border-surface-300 flex items-center justify-center text-surface-500 text-xs">
+          <div className="h-32 bg-surface-200 dark:bg-surface-700 rounded-lg border border-surface-300 dark:border-surface-600 flex items-center justify-center text-surface-500 text-xs">
             Photo preview (vertex overlay not yet available)
           </div>
           <div className="flex gap-2">
@@ -123,29 +123,29 @@ export const SitesTab: React.FC = () => {
   return (
     <div className="flex flex-col gap-6 h-full">
       {/* Site Header */}
-      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-surface-200">
+      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-surface-200 dark:border-surface-700">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-600">
               <Sun className="h-5 w-5" aria-hidden="true" />
             </span>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">
               Solar Sites & Rooftop Digitizer
             </h1>
             <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-700 border-amber-300">
               PBI-046 · Authenticated
             </Badge>
           </div>
-          <p className="text-sm text-surface-600">
+          <p className="text-sm text-surface-600 dark:text-surface-300">
             Authenticated site creation, rooftop polygon capture, and metric area projection in UTM Zone 34S.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-100 border border-surface-200 text-xs font-medium text-surface-700">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-xs font-medium text-surface-700 dark:text-surface-200">
             <Layers className="h-4 w-4 text-primary-600" aria-hidden="true" />
             <span>CRS:</span>
-            <span className="font-semibold text-surface-900">{selectedSite.primaryCrs}</span>
+            <span className="font-semibold text-surface-900 dark:text-surface-50">{selectedSite.primaryCrs}</span>
             <span className="text-[10px] text-surface-500">(UTM Zone 34S)</span>
           </div>
 
@@ -166,14 +166,14 @@ export const SitesTab: React.FC = () => {
 
       {/* Site Metadata */}
       <section>
-        <Card className="bg-surface-100 border-surface-200 shadow-sm">
+        <Card className="bg-surface-100 dark:bg-surface-800 border-surface-200 dark:border-surface-700 shadow-sm">
           <CardHeader className="pb-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <CardTitle className="text-lg text-surface-900 font-bold">
+                <CardTitle className="text-lg text-surface-900 dark:text-surface-50 font-bold">
                   {selectedSite.name}
                 </CardTitle>
-                <CardDescription className="text-xs text-surface-600 flex items-center gap-2 mt-1">
+                <CardDescription className="text-xs text-surface-600 dark:text-surface-300 flex items-center gap-2 mt-1">
                   <span className="flex items-center gap-1">
                     <MapPinIcon className="h-3.5 w-3.5 text-surface-500" aria-hidden="true" />
                     {selectedSite.address || 'Address Unspecified'}
@@ -184,7 +184,7 @@ export const SitesTab: React.FC = () => {
               </div>
               <div className="text-right">
                 <div className="text-xs text-surface-500">Cumulative Roof Area</div>
-                <div className="text-xl font-extrabold text-surface-900">
+                <div className="text-xl font-extrabold text-surface-900 dark:text-surface-50">
                   {selectedSite.totalRoofAreaM2.toLocaleString()} m²
                 </div>
               </div>
@@ -197,10 +197,10 @@ export const SitesTab: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-0">
         <aside className="lg:col-span-1 space-y-3 min-h-0 flex flex-col">
           <div className="flex items-center justify-between shrink-0">
-            <h2 className="text-sm font-semibold text-surface-800 uppercase tracking-wider">
+            <h2 className="text-sm font-semibold text-surface-800 dark:text-surface-100 uppercase tracking-wider">
               Roof Planes ({selectedSite.roofCaptures.length})
             </h2>
-            <Button size="sm" variant="outline" className="h-7 text-xs gap-1 border-surface-300" onClick={() => setMobileCaptureOpen(true)}>
+            <Button size="sm" variant="outline" className="h-7 text-xs gap-1 border-surface-300 dark:border-surface-600" onClick={() => setMobileCaptureOpen(true)}>
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               Add Plane
             </Button>
@@ -216,17 +216,17 @@ export const SitesTab: React.FC = () => {
                   onClick={() => setActiveRoofId(capture.id)}
                   className={`w-full text-left p-3 rounded-lg border transition-all ${
                     isSelected
-                      ? 'bg-surface-100 border-primary-500 shadow-sm ring-1 ring-primary-500'
-                      : 'bg-surface-100 border-surface-200 hover:border-surface-300'
+                      ? 'bg-surface-100 dark:bg-surface-800 border-primary-500 shadow-sm ring-1 ring-primary-500'
+                      : 'bg-surface-100 dark:bg-surface-800 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-surface-900">{capture.name}</span>
-                    <Badge variant="outline" className="text-[10px] bg-surface-200 text-surface-700">
+                    <span className="text-sm font-medium text-surface-900 dark:text-surface-50">{capture.name}</span>
+                    <Badge variant="outline" className="text-[10px] bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-200">
                       {capture.crs}
                     </Badge>
                   </div>
-                  <div className="mt-2 flex items-center justify-between text-xs text-surface-600">
+                  <div className="mt-2 flex items-center justify-between text-xs text-surface-600 dark:text-surface-300">
                     <span>Area: {capture.estimatedAreaM2} m²</span>
                     <span>Pitch: {capture.pitchDegrees}°</span>
                   </div>
@@ -239,11 +239,11 @@ export const SitesTab: React.FC = () => {
         {/* Capture Details */}
         <section className="lg:col-span-2 space-y-4 min-h-0 flex flex-col" aria-labelledby="capture-details-heading">
           {activeRoof ? (
-            <Card className="bg-surface-100 border-surface-200 shadow-sm flex-1 min-h-0">
+            <Card className="bg-surface-100 dark:bg-surface-800 border-surface-200 dark:border-surface-700 shadow-sm flex-1 min-h-0">
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <div>
-                    <CardTitle id="capture-details-heading" className="text-base text-surface-900">
+                    <CardTitle id="capture-details-heading" className="text-base text-surface-900 dark:text-surface-50">
                       {activeRoof.name}
                     </CardTitle>
                     <CardDescription className="text-xs text-surface-500">
@@ -258,42 +258,42 @@ export const SitesTab: React.FC = () => {
               <CardContent className="space-y-5 flex-1 min-h-0 overflow-y-auto">
                 {/* Metric Diagnostics Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
-                  <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
+                  <div className="p-3 rounded-lg bg-surface-200/60 dark:bg-surface-700/60 border border-surface-200 dark:border-surface-700">
                     <div className="text-[11px] text-surface-500 flex items-center gap-1">
                       <Maximize2 className="h-3 w-3" />
                       Area (Metric)
                     </div>
-                    <div className="text-base font-bold text-surface-900 mt-1">
+                    <div className="text-base font-bold text-surface-900 dark:text-surface-50 mt-1">
                       {activeRoof.estimatedAreaM2} m²
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
+                  <div className="p-3 rounded-lg bg-surface-200/60 dark:bg-surface-700/60 border border-surface-200 dark:border-surface-700">
                     <div className="text-[11px] text-surface-500 flex items-center gap-1">
                       <Sun className="h-3 w-3" />
                       Pitch Angle
                     </div>
-                    <div className="text-base font-bold text-surface-900 mt-1">
+                    <div className="text-base font-bold text-surface-900 dark:text-surface-50 mt-1">
                       {activeRoof.pitchDegrees}°
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
+                  <div className="p-3 rounded-lg bg-surface-200/60 dark:bg-surface-700/60 border border-surface-200 dark:border-surface-700">
                     <div className="text-[11px] text-surface-500 flex items-center gap-1">
                       <Compass className="h-3 w-3" />
                       Azimuth
                     </div>
-                    <div className="text-base font-bold text-surface-900 mt-1">
+                    <div className="text-base font-bold text-surface-900 dark:text-surface-50 mt-1">
                       {activeRoof.azimuthDegrees}° ({activeRoof.azimuthDegrees === 0 ? 'North' : 'Angled'})
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
+                  <div className="p-3 rounded-lg bg-surface-200/60 dark:bg-surface-700/60 border border-surface-200 dark:border-surface-700">
                     <div className="text-[11px] text-surface-500 flex items-center gap-1">
                       <FileBadge className="h-3 w-3" />
                       Linear Rings
                     </div>
-                    <div className="text-base font-bold text-surface-900 mt-1">
+                    <div className="text-base font-bold text-surface-900 dark:text-surface-50 mt-1">
                       {activeRoof.coordinates.length} Ring(s)
                     </div>
                   </div>
@@ -317,7 +317,7 @@ export const SitesTab: React.FC = () => {
               </CardContent>
             </Card>
           ) : (
-            <div className="p-8 flex flex-col items-center justify-center bg-surface-100 rounded-lg border border-surface-200 text-surface-500 text-sm flex-1">
+            <div className="p-8 flex flex-col items-center justify-center bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700 text-surface-500 text-sm flex-1">
               No rooftop capture selected.
             </div>
           )}

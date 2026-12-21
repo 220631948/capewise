@@ -146,7 +146,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[var(--z-dialog,100)] animate-in fade-in duration-200">
-      <div className="bg-surface-50 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-surface-900 border-none relative overflow-hidden">
+      <div className="bg-surface-50 dark:bg-surface-900 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-surface-900 dark:text-surface-50 border-none relative overflow-hidden">
         <div className="flex items-start justify-between mb-1">
           <h2 className="text-xl font-bold tracking-tight">Add Map Layer</h2>
           <Button
@@ -154,19 +154,19 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             size="icon"
             onClick={onClose}
             aria-label="Close Add Layer Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2 -mt-2"
+            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 dark:hover:text-surface-50 -mr-2 -mt-2"
           >
             <X className="h-4 w-4" />
           </Button>
         </div>
         <p className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">Import data via URL or upload a GeoJSON file.</p>
         
-        <div role="tablist" aria-label="Add layer methods" className="flex bg-surface-100 p-1 rounded-xl mb-6">
+        <div role="tablist" aria-label="Add layer methods" className="flex bg-surface-100 dark:bg-surface-800 p-1 rounded-xl mb-6">
           <button 
             type="button"
             role="tab"
             aria-selected={tab === 'url'}
-            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'url' ? "bg-surface-50 shadow-sm text-surface-900" : "text-surface-500 hover:text-surface-700")}
+            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'url' ? "bg-surface-50 dark:bg-surface-900 shadow-sm text-surface-900 dark:text-surface-50" : "text-surface-500 hover:text-surface-700 dark:hover:text-surface-200")}
             onClick={() => setTab('url')}
           >
             <LinkIcon aria-hidden="true" className="w-3.5 h-3.5" /> Web Link
@@ -175,7 +175,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             type="button"
             role="tab"
             aria-selected={tab === 'upload'}
-            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'upload' ? "bg-surface-50 shadow-sm text-surface-900" : "text-surface-500 hover:text-surface-700")}
+            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'upload' ? "bg-surface-50 dark:bg-surface-900 shadow-sm text-surface-900 dark:text-surface-50" : "text-surface-500 hover:text-surface-700 dark:hover:text-surface-200")}
             onClick={() => setTab('upload')}
           >
             <FolderUp aria-hidden="true" className="w-3.5 h-3.5" /> Upload File
@@ -190,7 +190,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  value={label} 
                  onChange={e => setLabel(e.target.value)}
                  placeholder="e.g. Cadastre Overlay"
-                 className="h-10 bg-surface-50 border-surface-100 text-xs rounded-lg"
+                 className="h-10 bg-surface-50 dark:bg-surface-900 border-surface-100 dark:border-surface-800 text-xs rounded-lg"
                />
             </div>
 
@@ -200,7 +200,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  value={url} 
                  onChange={e => setUrl(e.target.value)}
                  placeholder="https://example.com/data.geojson"
-                 className="h-10 bg-surface-50 border-surface-100 font-mono text-[10px] rounded-lg"
+                 className="h-10 bg-surface-50 dark:bg-surface-900 border-surface-100 dark:border-surface-800 font-mono text-[10px] rounded-lg"
                />
             </div>
             
@@ -321,7 +321,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         )}
         
         <div className="mt-6 flex justify-center">
-          <Button variant="ghost" onClick={onClose} className="h-9 text-surface-400 font-bold hover:text-surface-900 hover:bg-transparent text-[10px]">Close</Button>
+          <Button variant="ghost" onClick={onClose} className="h-9 text-surface-400 font-bold hover:text-surface-900 dark:hover:text-surface-50 hover:bg-transparent text-[10px]">Close</Button>
         </div>
       </div>
     </div>

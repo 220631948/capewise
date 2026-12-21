@@ -148,7 +148,7 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
                type="number"
                value={customMeters}
                onChange={e => setCustomMeters(Number(e.target.value))}
-               className="w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
              />
            </div>
         ) : (
@@ -158,7 +158,7 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
                type="number"
                value={minutes}
                onChange={e => setMinutes(Number(e.target.value))}
-               className="w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
              />
            </div>
         )}

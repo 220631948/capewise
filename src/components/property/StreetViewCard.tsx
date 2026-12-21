@@ -65,12 +65,12 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
   };
 
   return (
-    <div className={cn("group relative overflow-hidden rounded-xl border border-surface-200 bg-surface-50 shadow-sm transition-all hover:shadow-md", className)}>
+    <div className={cn("group relative overflow-hidden rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 shadow-sm transition-all hover:shadow-md", className)}>
       <div
         role="button"
         tabIndex={0}
         aria-label="Activate interactive street view"
-        className="relative aspect-[3/2] w-full bg-surface-200 cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="relative aspect-[3/2] w-full bg-surface-200 dark:bg-surface-700 cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         onClick={() => setIsInteractive(true)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -129,7 +129,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between opacity-0 transition-all translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 text-white z-10 p-2">
                  <button 
                    onClick={(e) => { e.stopPropagation(); handleOpenGoogleMaps(); }}
-                   className="rounded-full bg-surface-50/90 p-1.5 text-surface-900 transition-colors hover:bg-surface-50 focus:outline-none"
+                   className="rounded-full bg-surface-50/90 dark:bg-surface-900/90 p-1.5 text-surface-900 dark:text-surface-50 transition-colors hover:bg-surface-50 dark:hover:bg-surface-900 focus:outline-none"
                    title="Open in Google Maps"
                  >
                    <ExternalLink className="h-3.5 w-3.5" />
@@ -139,10 +139,10 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         )}
       </div>
       
-      <div className="flex items-center justify-between border-t border-surface-200 bg-surface-50 p-3 z-30 relative">
+      <div className="flex items-center justify-between border-t border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-3 z-30 relative">
         <div className="flex flex-col">
           <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Context Source</span>
-          <span className="text-xs font-semibold text-surface-900">Google Maps Street View</span>
+          <span className="text-xs font-semibold text-surface-900 dark:text-surface-50">Google Maps Street View</span>
         </div>
       </div>
     </div>

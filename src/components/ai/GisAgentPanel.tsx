@@ -198,25 +198,25 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
   }, [reports]);
 
   return (
-    <div className={cn("flex flex-col h-full bg-surface-50 border-l border-surface-200 z-30 shadow-2xl", className)}>
-      <div className="p-4 border-b border-surface-100 flex items-center justify-between bg-surface-50">
+    <div className={cn("flex flex-col h-full bg-surface-50 dark:bg-surface-900 border-l border-surface-200 dark:border-surface-700 z-30 shadow-2xl", className)}>
+      <div className="p-4 border-b border-surface-100 dark:border-surface-800 flex items-center justify-between bg-surface-50 dark:bg-surface-900">
         <div className="flex items-center gap-2">
           <Bot className="w-5 h-5 text-primary-600" />
-          <h2 className="text-sm font-bold text-surface-900">GIS Agent Studio</h2>
+          <h2 className="text-sm font-bold text-surface-900 dark:text-surface-50">GIS Agent Studio</h2>
         </div>
         <Button variant="ghost" size="sm" onClick={onClose} className="h-6 w-6 p-0 text-surface-400">
           <X className="w-4 h-4" />
         </Button>
       </div>
 
-      <div className="p-4 space-y-4 border-b border-surface-100">
+      <div className="p-4 space-y-4 border-b border-surface-100 dark:border-surface-800">
         <div className="space-y-2">
           <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400">Strategic Query</label>
           <textarea 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="e.g. Highlight Cape Town Station and perform a 500m buffer suitability analysis..."
-            className="w-full text-xs p-3 rounded-lg border border-surface-200 focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
+            className="w-full text-xs p-3 rounded-lg border border-surface-200 dark:border-surface-700 focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
           />
         </div>
 
@@ -228,7 +228,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                 onClick={() => setPhase(p)}
                 className={cn(
                   "min-h-[44px] min-w-[44px] rounded flex items-center justify-center text-xs font-bold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                  phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300"
+                  phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-surface-500 hover:border-surface-300 dark:hover:border-surface-600"
                 )}
               >
                 P{p}
@@ -242,7 +242,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-surface-50/50">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-surface-50/50 dark:bg-surface-900/50">
         <h3 className="text-[10px] font-bold uppercase tracking-widest text-surface-400 mb-2">Process History</h3>
         
         {reports.length === 0 ? (
@@ -254,7 +254,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
           </div>
         ) : (
           reports.map(report => (
-            <Card key={report.id} className="p-3 border-surface-200 shadow-sm hover:shadow-md transition-shadow">
+            <Card key={report.id} className="p-3 border-surface-200 dark:border-surface-700 shadow-sm hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between mb-2">
                 <Badge variant={
                   report.status === 'complete' ? 'success' : 
@@ -265,7 +265,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                 <span className="text-[11px] font-mono text-surface-400 font-medium">Phase {report.phase} • {report.id.slice(0, 8)}</span>
               </div>
               
-              <p className="text-xs font-semibold text-surface-900 mb-2 line-clamp-2">{report.query}</p>
+              <p className="text-xs font-semibold text-surface-900 dark:text-surface-50 mb-2 line-clamp-2">{report.query}</p>
               
               {report.status === 'complete' && report.result && (
                 <div className="mt-3 p-3 bg-emerald-50 rounded border border-emerald-100 space-y-3">

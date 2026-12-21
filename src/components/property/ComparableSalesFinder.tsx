@@ -547,7 +547,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
   if (error || !parcel || !isValidLocation) {
     return (
       <div className="bg-surface-900 border border-surface-800 rounded-lg p-5 text-center text-surface-400">
-        <Info className="w-8 h-8 mx-auto text-surface-600 mb-2" />
+        <Info className="w-8 h-8 mx-auto text-surface-600 dark:text-surface-300 mb-2" />
         <p className="text-xs">Select or load an active parcel boundary from the map viewport to trigger spatial comparable analysis.</p>
       </div>
     );
@@ -607,7 +607,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
           )}
           {!isSearchingCadastre && comparablesData?.top10.length === 0 && (
             <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
-              <Info className="w-6 h-6 text-surface-600" />
+              <Info className="w-6 h-6 text-surface-600 dark:text-surface-300" />
               <p className="text-xs font-semibold text-surface-300">No comparable sales found within current filters.</p>
               <p className="text-[10px] text-surface-500">Adjust the zoning match, area variance, or valuation variance controls above.</p>
             </div>
@@ -632,7 +632,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
                     <span className="text-[9px] text-surface-500 font-medium truncate">({comp.address.split(',')[0]})</span>
                   </div>
                   <p className="text-[10px] text-surface-400 flex items-center gap-1.5">
-                    <MapPin className="w-3 h-3 text-surface-600 shrink-0" aria-hidden="true" />
+                    <MapPin className="w-3 h-3 text-surface-600 dark:text-surface-300 shrink-0" aria-hidden="true" />
                     <span className="truncate">{comp.address}</span>
                   </p>
                   
@@ -686,9 +686,9 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
               <div className="mt-3 pt-2 border-t border-surface-800/80 flex items-center justify-between text-[9px] text-surface-500 font-mono flex-wrap gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span>Size: {comp.features.areaDeltaPercent > 0 ? `+${comp.features.areaDeltaPercent}%` : `${comp.features.areaDeltaPercent}%`}</span>
-                  <span className="text-surface-700">•</span>
+                  <span className="text-surface-700 dark:text-surface-200">•</span>
                   <span>Value delta: {comp.features.valVariancePercent}%</span>
-                  <span className="text-surface-700">•</span>
+                  <span className="text-surface-700 dark:text-surface-200">•</span>
                   <span className="flex items-center gap-1">
                     <span>Deeds Price:</span>
                     <ConfidenceBadge 

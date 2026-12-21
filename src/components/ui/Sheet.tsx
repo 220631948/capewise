@@ -102,7 +102,7 @@ export const SheetContent = React.forwardRef<
           <IconButton
             icon={X}
             label="Close panel"
-            className="absolute right-4 top-4 data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800 data-[state=open]:text-surface-500"
+            className="absolute right-4 top-4 data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800 data-[state=open]:text-surface-500 dark:data-[state=open]:text-surface-300"
           />
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>

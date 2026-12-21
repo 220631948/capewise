@@ -119,14 +119,14 @@ export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({
   const percentage = Math.round((score / 12) * 100);
 
   return (
-    <div className={cn("bg-surface-50 border border-surface-200 rounded-xl shadow-sm p-5", className)}>
-      <div className="flex items-center justify-between mb-4 pb-4 border-b border-surface-100">
+    <div className={cn("bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl shadow-sm p-5", className)}>
+      <div className="flex items-center justify-between mb-4 pb-4 border-b border-surface-100 dark:border-surface-800">
         <div className="flex items-center gap-2">
           <div className="p-2 bg-primary-50 text-primary-600 rounded-lg">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-bold text-surface-900">Agentic GIS Diagnostic</h3>
+            <h3 className="font-bold text-surface-900 dark:text-surface-50">Agentic GIS Diagnostic</h3>
             <p className="text-xs text-surface-500">12 Characteristics of a Great Map</p>
           </div>
         </div>

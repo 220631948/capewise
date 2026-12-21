@@ -70,9 +70,9 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
   };
 
   return (
-    <div className="flex flex-col h-full bg-surface-50">
-      <div className="flex items-center justify-between p-4 border-b border-surface-200">
-        <div className="flex items-center gap-2 text-surface-900">
+    <div className="flex flex-col h-full bg-surface-50 dark:bg-surface-900">
+      <div className="flex items-center justify-between p-4 border-b border-surface-200 dark:border-surface-700">
+        <div className="flex items-center gap-2 text-surface-900 dark:text-surface-50">
           <Users className="w-5 h-5" />
           <h2 className="font-bold">Collaboration</h2>
         </div>
@@ -81,7 +81,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
             type="button"
             onClick={onClose}
             aria-label="Close collaboration panel"
-            className="p-1 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
+            className="p-1 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -93,7 +93,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
           <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-3">
             <Video className="w-6 h-6 text-blue-600" />
           </div>
-          <h3 className="font-bold text-surface-900 mb-1">Google Meet Integration</h3>
+          <h3 className="font-bold text-surface-900 dark:text-surface-50 mb-1">Google Meet Integration</h3>
           <p className="text-xs text-surface-500 mb-4 px-2">
             Start a virtual spatial review session. Invite colleagues to securely view and annotate this exact urban area.
           </p>
@@ -118,13 +118,13 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
             </Button>
           ) : (
             <div className="space-y-3">
-              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 flex justify-between items-center text-sm">
-                <span className="text-surface-700 font-mono turncate overflow-hidden">{meetingUrl}</span>
+              <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg p-3 flex justify-between items-center text-sm">
+                <span className="text-surface-700 dark:text-surface-200 font-mono turncate overflow-hidden">{meetingUrl}</span>
                 <button 
                   type="button"
                   onClick={copyLink}
                   aria-label={copied ? "Meeting link copied to clipboard" : "Copy meeting link to clipboard"}
-                  className="p-1.5 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
+                  className="p-1.5 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
                   title="Copy link"
                 >
                   {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
@@ -151,7 +151,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
 
         <div>
            <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 mb-3 ml-1">Team Workspace</h4>
-           <div className="bg-surface-50 border border-surface-100 rounded-lg p-3 text-center">
+           <div className="bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 rounded-lg p-3 text-center">
              <LinkIcon className="w-5 h-5 text-surface-400 mx-auto mb-2" />
              <p className="text-xs text-surface-500">
                Live map synchronization is disabled in standard view. Click to initiate a shared multiplayer canvas.

@@ -47,8 +47,8 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
 
   if (!data || !data.ok) {
     return (
-      <div className={`p-4 rounded-xl border border-surface-200 bg-surface-50 text-surface-700 ${className}`}>
-        <div className="flex items-center gap-2 text-surface-600 font-medium text-sm">
+      <div className={`p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-700 dark:text-surface-200 ${className}`}>
+        <div className="flex items-center gap-2 text-surface-600 dark:text-surface-300 font-medium text-sm">
           <Info className="w-4 h-4 text-surface-500" />
           <span>{data?.message || 'Select at least two adjacent parcels to compute consolidation yield uplift.'}</span>
         </div>
@@ -60,15 +60,15 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
 
   return (
     <div
-      className={`rounded-xl border border-surface-200 bg-surface-50 p-5 shadow-sm text-surface-900 transition-all ${className}`}
+      className={`rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-5 shadow-sm text-surface-900 dark:text-surface-50 transition-all ${className}`}
       data-testid="consolidation-yield-card"
     >
       {/* Header & Status Badges */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-surface-100">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-surface-100 dark:border-surface-800">
         <div>
           <div className="flex items-center gap-2">
             <Scale className="w-5 h-5 text-emerald-600" />
-            <h3 className="font-semibold text-base text-surface-900">Consolidation Yield Uplift</h3>
+            <h3 className="font-semibold text-base text-surface-900 dark:text-surface-50">Consolidation Yield Uplift</h3>
           </div>
           <p className="text-xs text-surface-500 mt-0.5">
             {data.totalParcels} Cadastral Parcels · {consolidated.consolidatedAreaSqm.toLocaleString()} m² Consolidated Extent
@@ -99,13 +99,13 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
       {/* Primary Lift Telemetry Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 my-4">
         {/* Bulk Lift */}
-        <div className="p-3.5 rounded-lg bg-surface-50 border border-surface-200/60">
+        <div className="p-3.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200/60 dark:border-surface-700/60">
           <div className="flex items-center justify-between text-xs text-surface-500">
             <span>Permissible GFA</span>
             <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-lg font-bold text-surface-900">
+            <span className="text-lg font-bold text-surface-900 dark:text-surface-50">
               {consolidated.permissibleGfaSqm.toLocaleString()}
             </span>
             <span className="text-xs text-surface-500">m²</span>
@@ -116,13 +116,13 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
         </div>
 
         {/* Footprint Expansion */}
-        <div className="p-3.5 rounded-lg bg-surface-50 border border-surface-200/60">
+        <div className="p-3.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200/60 dark:border-surface-700/60">
           <div className="flex items-center justify-between text-xs text-surface-500">
             <span>Setbacks Dissolved</span>
             <Maximize2 className="w-3.5 h-3.5 text-blue-600" />
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-lg font-bold text-surface-900">
+            <span className="text-lg font-bold text-surface-900 dark:text-surface-50">
               {consolidated.internalSetbackDissolvedMeters.toFixed(1)}
             </span>
             <span className="text-xs text-surface-500">m</span>
@@ -133,13 +133,13 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
         </div>
 
         {/* Dwelling Units */}
-        <div className="p-3.5 rounded-lg bg-surface-50 border border-surface-200/60 col-span-2 sm:col-span-1">
+        <div className="p-3.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200/60 dark:border-surface-700/60 col-span-2 sm:col-span-1">
           <div className="flex items-center justify-between text-xs text-surface-500">
             <span>Max Dwelling Units</span>
             <Building className="w-3.5 h-3.5 text-purple-600" />
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-lg font-bold text-surface-900">
+            <span className="text-lg font-bold text-surface-900 dark:text-surface-50">
               {consolidated.maxDwellingUnits}
             </span>
             <span className="text-xs text-surface-500">units</span>
@@ -151,14 +151,14 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
       </div>
 
       {/* Zoning Headroom Gauge */}
-      <div className="mb-4 p-3.5 rounded-lg bg-surface-50 border border-surface-200/60">
+      <div className="mb-4 p-3.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200/60 dark:border-surface-700/60">
         <div className="flex justify-between items-center text-xs mb-1.5">
-          <span className="font-medium text-surface-700">Unutilized Zoning Headroom</span>
-          <span className="font-semibold text-surface-900">
+          <span className="font-medium text-surface-700 dark:text-surface-200">Unutilized Zoning Headroom</span>
+          <span className="font-semibold text-surface-900 dark:text-surface-50">
             {lift.unutilizedHeadroomSqm.toLocaleString()} m² ({lift.unutilizedHeadroomPercent}%)
           </span>
         </div>
-        <div className="w-full bg-surface-200 rounded-full h-2 overflow-hidden">
+        <div className="w-full bg-surface-200 dark:bg-surface-700 rounded-full h-2 overflow-hidden">
           <div
             className="bg-emerald-600 h-2 rounded-full transition-all duration-500"
             style={{ width: `${Math.min(100, Math.max(0, lift.unutilizedHeadroomPercent))}%` }}
@@ -187,18 +187,18 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
 
       {/* Development Charges Statutory Notice */}
       {developmentCharges.applicable && (
-        <div className="mb-4 p-3 rounded-lg bg-surface-50 border border-surface-200 text-xs text-surface-700">
-          <div className="flex items-center gap-1.5 font-semibold text-surface-900 mb-1">
+        <div className="mb-4 p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs text-surface-700 dark:text-surface-200">
+          <div className="flex items-center gap-1.5 font-semibold text-surface-900 dark:text-surface-50 mb-1">
             <Info className="w-3.5 h-3.5 text-blue-600" />
             <span>Development Charges Notice (MPBL Item 139)</span>
           </div>
-          <p className="text-surface-600 text-[11px] leading-relaxed">
+          <p className="text-surface-600 dark:text-surface-300 text-[11px] leading-relaxed">
             Statutory civil engineering contributions will be assessed on the net increase of{' '}
-            <strong className="text-surface-900 font-semibold">
+            <strong className="text-surface-900 dark:text-surface-50 font-semibold">
               +{developmentCharges.assessmentBasis.netAdditionalGfaSqm} m² GFA
             </strong>{' '}
             and{' '}
-            <strong className="text-surface-900 font-semibold">
+            <strong className="text-surface-900 dark:text-surface-50 font-semibold">
               +{developmentCharges.assessmentBasis.netAdditionalDwellingUnits} dwelling units
             </strong>.
           </p>
@@ -207,11 +207,11 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
 
       {/* 1,000m² Rezoning Opportunity Ladder */}
       {rezoningLadder && rezoningLadder.length > 0 && (
-        <div className="border border-surface-200 rounded-lg overflow-hidden">
+        <div className="border border-surface-200 dark:border-surface-700 rounded-lg overflow-hidden">
           <button
             type="button"
             onClick={() => setLadderExpanded(!ladderExpanded)}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-50 hover:bg-surface-100 text-left text-xs font-semibold text-surface-900 transition-colors"
+            className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-50 dark:bg-surface-900 hover:bg-surface-100 dark:hover:bg-surface-800 text-left text-xs font-semibold text-surface-900 dark:text-surface-50 transition-colors"
           >
             <div className="flex items-center gap-2">
               <span>Rezoning Opportunity Ladder (1,000m² Threshold)</span>
@@ -229,13 +229,13 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
           </button>
 
           {ladderExpanded && (
-            <div className="p-3 bg-surface-100 divide-y divide-surface-200">
+            <div className="p-3 bg-surface-100 dark:bg-surface-800 divide-y divide-surface-200 dark:divide-surface-700">
               {rezoningLadder.map((opt) => (
                 <div key={opt.zoneCode} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-xs text-surface-900">{opt.zoneCode}</span>
-                      <span className="text-xs text-surface-600">— {opt.zoneTitle}</span>
+                      <span className="font-bold text-xs text-surface-900 dark:text-surface-50">{opt.zoneCode}</span>
+                      <span className="text-xs text-surface-600 dark:text-surface-300">— {opt.zoneTitle}</span>
                     </div>
                     <div className="text-[11px] text-surface-500 mt-0.5">
                       Height: {opt.maxHeightMeters}m · Floor Factor: {opt.typicalFloorFactor} · {opt.requiredApplicationType}

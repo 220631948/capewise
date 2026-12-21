@@ -255,7 +255,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               className={cn(
                 "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
                 selectedYear === yr
-                  ? "bg-cyan-500 text-surface-900 font-bold shadow-sm"
+                  ? "bg-cyan-500 text-surface-900 dark:text-surface-50 font-bold shadow-sm"
                   : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40"
               )}
             >
@@ -363,7 +363,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
 
       {/* South Africa POPIA Privacy Shield */}
       <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal select-none">
-        <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
+        <ShieldAlert className="w-4 h-4 text-surface-600 dark:text-surface-300 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership structures are fully scrubbed in alignment with Section 18 of the South African Protection of Personal Information Act. Rates estimates are strictly advisory, computed on typical municipal tariff schedules for standard utility footprints in CCT. Consumption variables may affect billing.
         </p>

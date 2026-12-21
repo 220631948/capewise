@@ -381,7 +381,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                       </td>
                       <td className="py-4 px-4 text-surface-700 dark:text-surface-300">
                         <div className="flex items-center gap-1.5">
-                          <Building className="w-3.5 h-3.5 text-surface-400 dark:text-surface-600 shrink-0" />
+                          <Building className="w-3.5 h-3.5 text-surface-400 dark:text-surface-400 shrink-0" />
                           <span className="font-medium text-xs truncate max-w-[200px]" title={user.tenantName || user.tenantId}>
                             {user.tenantName || user.tenantId || 'Standalone Workspace'}
                           </span>
@@ -449,7 +449,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
                           {/* Impersonate Button */}
                           {isSelf ? (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600 font-mono">Self</span>
+                            <span className="text-[10px] text-surface-400 dark:text-surface-400 font-mono">Self</span>
                           ) : isImpEligible ? (
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
@@ -462,7 +462,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                               <span>{impingUid === user.id ? 'Loading...' : 'Impersonate'}</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600" title="SuperAdmins can impersonate Tenant Admins cleanly">
+                            <span className="text-[10px] text-surface-400 dark:text-surface-400" title="SuperAdmins can impersonate Tenant Admins cleanly">
                               Restricted
                             </span>
                           )}

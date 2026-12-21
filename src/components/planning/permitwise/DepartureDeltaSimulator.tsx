@@ -530,7 +530,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 type="checkbox"
                 checked={simHeritage}
                 onChange={(e) => setSimHeritage(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                className="rounded border-surface-300 dark:border-surface-600 text-primary-500 focus-ring"
               />
               Grade 1/2 Heritage Site
             </label>
@@ -540,7 +540,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 type="checkbox"
                 checked={simCoastal}
                 onChange={(e) => setSimCoastal(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                className="rounded border-surface-300 dark:border-surface-600 text-primary-500 focus-ring"
               />
               Coastal Hazard Setback
             </label>
@@ -550,7 +550,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 type="checkbox"
                 checked={simFlood}
                 onChange={(e) => setSimFlood(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                className="rounded border-surface-300 dark:border-surface-600 text-primary-500 focus-ring"
               />
               1:100yr Floodline Corridor
             </label>
@@ -560,7 +560,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 type="checkbox"
                 checked={simRoad}
                 onChange={(e) => setSimRoad(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                className="rounded border-surface-300 dark:border-surface-600 text-primary-500 focus-ring"
               />
               Transport Road Reserve
             </label>

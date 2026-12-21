@@ -51,10 +51,10 @@ export const AccessibilityScoreCard: React.FC<AccessibilityScoreCardProps> = ({
   if (!location) return null;
 
   return (
-    <Card className="p-4 border-surface-200">
+    <Card className="p-4 border-surface-200 dark:border-surface-700">
       <div className="flex items-center gap-2 mb-3">
         <Accessibility className="w-4 h-4 text-emerald-500" />
-        <h4 className="text-sm font-semibold text-surface-900">Accessibility Score</h4>
+        <h4 className="text-sm font-semibold text-surface-900 dark:text-surface-50">Accessibility Score</h4>
       </div>
       
       {loading ? (
@@ -63,7 +63,7 @@ export const AccessibilityScoreCard: React.FC<AccessibilityScoreCardProps> = ({
         </div>
       ) : (
         <div className="flex flex-col">
-          <div className="text-3xl font-bold text-surface-900 mb-1">
+          <div className="text-3xl font-bold text-surface-900 dark:text-surface-50 mb-1">
             {score !== undefined ? score : '--'} <span className="text-sm font-normal text-surface-500">/ 100</span>
           </div>
           <p className="text-xs text-surface-500">

@@ -249,7 +249,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
 
       {/* Mini-map Body */}
       {isOpen && (
-        <div className="flex-1 relative bg-surface-100">
+        <div className="flex-1 relative bg-surface-100 dark:bg-surface-800">
           <Map
             id="overview-mini-canvas"
             latitude={mainViewState.latitude}

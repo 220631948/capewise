@@ -147,7 +147,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
   return (
     <div 
       ref={ref} 
-      className="bg-surface-50 text-surface-900 p-10 max-w-[800px] mx-auto print:p-8 print:max-w-full font-sans"
+      className="bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 p-10 max-w-[800px] mx-auto print:p-8 print:max-w-full font-sans"
       id="printable-property-report"
     >
       {/* Report Summary Cover Header */}
@@ -169,32 +169,32 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
       {/* SECTION 1: CADASTRAL OVERVIEW */}
       <div className="mb-6">
-        <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
+        <h2 className="text-lg font-bold text-surface-800 dark:text-surface-100 border-b border-surface-200 dark:border-surface-700 pb-1 mb-3">
           1. Property Cadastral Overview
         </h2>
-        <div className="grid grid-cols-2 gap-4 bg-surface-50 p-4 rounded-lg border border-surface-200">
+        <div className="grid grid-cols-2 gap-4 bg-surface-50 dark:bg-surface-900 p-4 rounded-lg border border-surface-200 dark:border-surface-700">
           <div>
             <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Property Reference</p>
-            <p className="text-sm font-semibold text-surface-800">ERF {erfNumber} ({allotmentArea})</p>
+            <p className="text-sm font-semibold text-surface-800 dark:text-surface-100">ERF {erfNumber} ({allotmentArea})</p>
           </div>
           <div>
             <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Zoning Classification</p>
-            <p className="text-sm font-semibold text-surface-800">{zoningCode}</p>
+            <p className="text-sm font-semibold text-surface-800 dark:text-surface-100">{zoningCode}</p>
           </div>
           <div>
             <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Estimated Area</p>
-            <p className="text-sm font-semibold text-surface-800">{areaSqm !== null ? `${areaSqm.toFixed(1)} sqm` : UNKNOWN_LABEL}</p>
+            <p className="text-sm font-semibold text-surface-800 dark:text-surface-100">{areaSqm !== null ? `${areaSqm.toFixed(1)} sqm` : UNKNOWN_LABEL}</p>
           </div>
           <div>
             <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Coordinates (Lng/Lat)</p>
-            <p className="text-sm font-mono text-surface-800">{lngLat[0].toFixed(5)}, {lngLat[1].toFixed(5)}</p>
+            <p className="text-sm font-mono text-surface-800 dark:text-surface-100">{lngLat[0].toFixed(5)}, {lngLat[1].toFixed(5)}</p>
           </div>
         </div>
       </div>
 
       {/* SECTION 2: VALUATION PROFILE with forced page break inside print settings */}
       <div className="mb-6 mt-12 print:mt-0" style={{ pageBreakBefore: 'always' }}>
-        <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
+        <h2 className="text-lg font-bold text-surface-800 dark:text-surface-100 border-b border-surface-200 dark:border-surface-700 pb-1 mb-3">
           2. Valuation Profile & Decadal Trajectory
         </h2>
         
@@ -217,27 +217,27 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
           </div>
         </div>
 
-        <div className="border border-surface-200 rounded-lg overflow-hidden animate-in fade-in">
+        <div className="border border-surface-200 dark:border-surface-700 rounded-lg overflow-hidden animate-in fade-in">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-surface-100 text-surface-700 font-bold border-b border-surface-200">
-                <th className="p-2 border-r border-surface-200">Year</th>
-                <th className="p-2 border-r border-surface-200">Historical / Estimated Value</th>
+              <tr className="bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 font-bold border-b border-surface-200 dark:border-surface-700">
+                <th className="p-2 border-r border-surface-200 dark:border-surface-700">Year</th>
+                <th className="p-2 border-r border-surface-200 dark:border-surface-700">Historical / Estimated Value</th>
                 <th className="p-2">Market Comp Momentum</th>
               </tr>
             </thead>
             <tbody>
               {hasHistory ? historicalTrends.map((t) => (
-                <tr key={t.year} className="hover:bg-surface-50 border-b border-surface-100 last:border-b-0">
-                  <td className="p-2 font-semibold border-r border-surface-200 text-surface-600">{t.year}</td>
-                  <td className="p-2 font-mono border-r border-surface-200">{formatCurrency(t.value)}</td>
+                <tr key={t.year} className="hover:bg-surface-50 dark:hover:bg-surface-900 border-b border-surface-100 dark:border-surface-800 last:border-b-0">
+                  <td className="p-2 font-semibold border-r border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300">{t.year}</td>
+                  <td className="p-2 font-mono border-r border-surface-200 dark:border-surface-700">{formatCurrency(t.value)}</td>
                   <td className="p-2 text-surface-500 italic">
                     {t.estimated ? 'Estimated back-calculation (official anchor)' : 'On record'}
                   </td>
                 </tr>
               )) : (
                 <tr>
-                  <td className="p-2 font-semibold text-surface-600" colSpan={3}>
+                  <td className="p-2 font-semibold text-surface-600 dark:text-surface-300" colSpan={3}>
                     {UNKNOWN_LABEL}: no official valuation history on record.
                   </td>
                 </tr>
@@ -247,7 +247,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
         </div>
 
         {/* Dynamic Valuation Trend Momentum Chart */}
-        <div className="mt-5 bg-surface-50 p-4 rounded-lg border border-surface-200 print:break-inside-avoid">
+        <div className="mt-5 bg-surface-50 dark:bg-surface-900 p-4 rounded-lg border border-surface-200 dark:border-surface-700 print:break-inside-avoid">
           <p className="text-[10px] text-surface-500 font-bold uppercase tracking-wider mb-3">6-Year Valuation Momentum Chart</p>
           {hasHistory ? (
           <div className="w-full flex justify-center items-center">
@@ -280,7 +280,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
       {/* SECTION 3: ENVIRONMENTAL RISK with forced page break inside print settings */}
       <div className="mb-6 mt-12 print:mt-0" style={{ pageBreakBefore: 'always' }}>
-        <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
+        <h2 className="text-lg font-bold text-surface-800 dark:text-surface-100 border-b border-surface-200 dark:border-surface-700 pb-1 mb-3">
           3. Environmental Risk & Coastal Profile
         </h2>
         <div className="grid grid-cols-2 gap-4">
@@ -288,7 +288,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
             riskTrend === 'High' 
               ? 'bg-rose-50 border-rose-200 text-rose-800' 
               : riskTrend === 'unknown'
-              ? 'bg-surface-50 border-surface-200 text-surface-600'
+              ? 'bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300'
               : riskTrend === 'Moderate'
               ? 'bg-amber-50 border-amber-200 text-amber-800'
               : 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -310,11 +310,11 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
             </div>
           </div>
 
-          <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg flex gap-3">
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-4 rounded-lg flex gap-3">
             <CheckCircle className="w-5 h-5 shrink-0 text-emerald-600 mt-0.5" />
             <div>
-              <p className="text-xs font-bold text-surface-800 uppercase">Coastal Sea-Level & Climate Compliance</p>
-              <p className="text-xs text-surface-600 mt-1">
+              <p className="text-xs font-bold text-surface-800 dark:text-surface-100 uppercase">Coastal Sea-Level & Climate Compliance</p>
+              <p className="text-xs text-surface-600 dark:text-surface-300 mt-1">
                 {distanceToCoastKm !== null ? (
                   <>Proximal seaside boundary: <strong>{distanceToCoastKm} km</strong> from sea line (measured).</>
                 ) : (
@@ -328,24 +328,24 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
       {/* SECTION 4: UDZ TAX POSITION (ADVISORY) */}
       <div className="mb-6 mt-12 print:mt-0" style={{ pageBreakBefore: 'always' }}>
-        <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
+        <h2 className="text-lg font-bold text-surface-800 dark:text-surface-100 border-b border-surface-200 dark:border-surface-700 pb-1 mb-3">
           4. UDZ Tax Position (Advisory)
         </h2>
         <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-3">
           ILLUSTRATIVE — not tax advice
         </p>
 
-        <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
-          <p className="text-xs font-bold text-surface-800 uppercase mb-1">SARS Section 13quad eligibility</p>
+        <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-4 rounded-lg mb-4">
+          <p className="text-xs font-bold text-surface-800 dark:text-surface-100 uppercase mb-1">SARS Section 13quad eligibility</p>
           {!taxSection.coordValid || !taxSection.eligibility ? (
-            <p className="text-xs text-surface-600 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for UDZ assessment.</p>
+            <p className="text-xs text-surface-600 dark:text-surface-300 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for UDZ assessment.</p>
           ) : taxSection.eligibility.isEligible ? (
-            <p className="text-xs text-surface-600 mt-1">
+            <p className="text-xs text-surface-600 dark:text-surface-300 mt-1">
               Inside UDZ: <strong>{taxSection.eligibility.zoneName}</strong> — Section 13quad
               accelerated allowances may apply (advisory only; confirm with a registered tax practitioner).
             </p>
           ) : (
-            <p className="text-xs text-surface-600 mt-1">
+            <p className="text-xs text-surface-600 dark:text-surface-300 mt-1">
               Outside UDZ — nearest zone <strong>{taxSection.eligibility.nearestZoneName}</strong>,
               approx <strong>{(taxSection.eligibility.distanceMeters / 1000).toFixed(1)} km</strong> away.
             </p>
@@ -353,21 +353,21 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
         </div>
 
         <div className="grid grid-cols-3 gap-4 mb-4">
-          <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg p-3 text-center">
             <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative capex (refurb)</p>
-            <p className="text-lg font-bold text-surface-800 mt-1">
+            <p className="text-lg font-bold text-surface-800 dark:text-surface-100 mt-1">
               {taxSection.illustration ? formatCurrency(taxSection.illustration.totalQualifyingCapexZar) : UNKNOWN_LABEL}
             </p>
           </div>
-          <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg p-3 text-center">
             <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative 5-yr tax saving</p>
-            <p className="text-lg font-bold text-surface-800 mt-1">
+            <p className="text-lg font-bold text-surface-800 dark:text-surface-100 mt-1">
               {taxSection.illustration ? formatCurrency(taxSection.illustration.totalTaxSavingsZar) : UNKNOWN_LABEL}
             </p>
           </div>
-          <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg p-3 text-center">
             <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative NPV of saving</p>
-            <p className="text-lg font-bold text-surface-800 mt-1">
+            <p className="text-lg font-bold text-surface-800 dark:text-surface-100 mt-1">
               {taxSection.illustration ? formatCurrency(taxSection.illustration.npvTaxSavingsZar) : UNKNOWN_LABEL}
             </p>
           </div>
@@ -378,7 +378,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
         <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3">
           <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
-          <p className="text-xs font-semibold text-surface-800">
+          <p className="text-xs font-semibold text-surface-800 dark:text-surface-100">
             UDZ boundaries in this report are INDICATIVE approximations — verify against
             Government Gazette No. 26860 before any filing.
           </p>
@@ -387,7 +387,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
       {/* SECTION 5: STATUTORY DEVELOPMENT RIGHTS & HERITAGE CLEARANCE (ADVISORY) */}
       <div className="mb-6 mt-12 print:mt-0" style={{ pageBreakBefore: 'always' }}>
-        <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
+        <h2 className="text-lg font-bold text-surface-800 dark:text-surface-100 border-b border-surface-200 dark:border-surface-700 pb-1 mb-3">
           5. Statutory Development Rights & Heritage Clearance (Advisory)
         </h2>
         <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-3">
@@ -395,23 +395,23 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
         </p>
 
         {/* 5.1 Heritage Protection Overlay Zone (HPOZ) & Section 34 NHRA Screener */}
-        <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4 space-y-3">
+        <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-4 rounded-lg mb-4 space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-bold text-surface-800 uppercase flex items-center gap-1.5">
+            <p className="text-xs font-bold text-surface-800 dark:text-surface-100 uppercase flex items-center gap-1.5">
               <Landmark className="w-3.5 h-3.5 text-primary-600" />
               Heritage Protection Overlay Clearance (NHRA Act 25 of 1999)
             </p>
             {planningSection.heritage && (
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded font-semibold uppercase border border-surface-300 bg-surface-100 text-surface-700">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded font-semibold uppercase border border-surface-300 dark:border-surface-600 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200">
                 {planningSection.heritage.verdict}
               </span>
             )}
           </div>
 
           {!planningSection.coordValid || !planningSection.heritage ? (
-            <p className="text-xs text-surface-600 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for heritage assessment.</p>
+            <p className="text-xs text-surface-600 dark:text-surface-300 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for heritage assessment.</p>
           ) : planningSection.heritage.verdict === 'INSIDE_MAPPED_HPOZ' || planningSection.heritage.status === 'inside' ? (
-            <div className="text-xs text-surface-700 space-y-1">
+            <div className="text-xs text-surface-700 dark:text-surface-200 space-y-1">
               <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
                 <Landmark className="w-4 h-4 text-amber-600" />
                 <span>Inside Promulgated HPOZ: <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade}, {planningSection.heritage.protectionTier} Heritage Protection)</span>
@@ -426,7 +426,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
               )}
             </div>
           ) : planningSection.heritage.verdict === 'WITHIN_50M_BUFFER' || planningSection.heritage.status === 'buffer_50m' ? (
-            <div className="text-xs text-surface-700 space-y-1">
+            <div className="text-xs text-surface-700 dark:text-surface-200 space-y-1">
               <div className="flex items-center gap-1.5 font-semibold text-blue-800 dark:text-blue-300">
                 <Landmark className="w-4 h-4 text-blue-600" />
                 <span>Adjacent to Promulgated HPOZ: Within 50m of <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade})</span>
@@ -436,9 +436,9 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
               </p>
             </div>
           ) : (
-            <div className="text-xs text-surface-700 space-y-1">
+            <div className="text-xs text-surface-700 dark:text-surface-200 space-y-1">
               <div className="flex items-center gap-1.5 font-semibold text-surface-800 dark:text-surface-200">
-                <ShieldCheck className="w-4 h-4 text-surface-600" />
+                <ShieldCheck className="w-4 h-4 text-surface-600 dark:text-surface-300" />
                 <span>Outside Mapped HPOZ Extent — No mapped heritage overlay restrictions on record.</span>
               </div>
               <p className="text-[11px] text-surface-500 italic">
@@ -449,9 +449,9 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
           {/* Section 34 NHRA Structure Age & Demolition Screener */}
           {planningSection.heritage?.section34 && (
-            <div className="mt-2 pt-2 border-t border-surface-200 text-xs">
+            <div className="mt-2 pt-2 border-t border-surface-200 dark:border-surface-700 text-xs">
               <div className="flex items-center justify-between mb-1">
-                <span className="font-bold text-surface-800 uppercase text-[10px] flex items-center gap-1">
+                <span className="font-bold text-surface-800 dark:text-surface-100 uppercase text-[10px] flex items-center gap-1">
                   <Info className="w-3 h-3 text-primary-500" />
                   Section 34 NHRA 60-Year Structure Screener
                 </span>
@@ -460,7 +460,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
                   {planningSection.heritage.section34.yearBuilt ? ` (Year: ${planningSection.heritage.section34.yearBuilt})` : ''}
                 </span>
               </div>
-              <p className="text-[11px] leading-relaxed text-surface-600">
+              <p className="text-[11px] leading-relaxed text-surface-600 dark:text-surface-300">
                 {planningSection.heritage.section34.advisoryNotice}
               </p>
             </div>
@@ -471,25 +471,25 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
         {planningSection.developmentRights && (
           <>
             <div className="grid grid-cols-3 gap-4 mb-4">
-              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+              <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-surface-500 font-bold uppercase">Zoning Classification</p>
-                <p className="text-base font-bold text-surface-800 mt-1">
+                <p className="text-base font-bold text-surface-800 dark:text-surface-100 mt-1">
                   {planningSection.developmentRights.zoningCode}
                 </p>
                 <p className="text-[10px] text-surface-500">{planningSection.developmentRights.zoningCategory}</p>
               </div>
-              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+              <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-surface-500 font-bold uppercase">Site Coverage Ceiling</p>
-                <p className="text-base font-bold text-surface-800 mt-1">
+                <p className="text-base font-bold text-surface-800 dark:text-surface-100 mt-1">
                   {planningSection.developmentRights.coveragePct}%
                 </p>
                 <p className="text-[10px] text-surface-500">
                   Max {planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²
                 </p>
               </div>
-              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+              <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-surface-500 font-bold uppercase">Max Permissible Bulk</p>
-                <p className="text-base font-bold text-surface-800 mt-1">
+                <p className="text-base font-bold text-surface-800 dark:text-surface-100 mt-1">
                   {planningSection.developmentRights.maxGfaSqm.toLocaleString()} m²
                 </p>
                 <p className="text-[10px] text-surface-500">Gross Floor Area (GFA)</p>
@@ -498,12 +498,12 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
             {/* Residential Secondary Dwelling Feasibility */}
             {planningSection.developmentRights.secondaryDwelling && (
-              <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
-                <p className="text-xs font-bold text-surface-800 uppercase mb-2">
+              <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-4 rounded-lg mb-4">
+                <p className="text-xs font-bold text-surface-800 dark:text-surface-100 uppercase mb-2">
                   Secondary Dwelling Feasibility (MPBL §35 "Granny Flat" Rights)
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
-                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                  <div className="p-2 rounded bg-surface-100/70 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
                     <span className="text-[10px] text-surface-500 block">Status</span>
                     <span className="font-bold text-emerald-700 dark:text-emerald-400">
                       {planningSection.developmentRights.secondaryDwelling.permitted
@@ -511,21 +511,21 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
                         : 'Consent Required'}
                     </span>
                   </div>
-                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                  <div className="p-2 rounded bg-surface-100/70 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
                     <span className="text-[10px] text-surface-500 block">Max Floor Space</span>
-                    <span className="font-bold text-surface-800">
+                    <span className="font-bold text-surface-800 dark:text-surface-100">
                       {planningSection.developmentRights.secondaryDwelling.maxFootprintSqm} m²
                     </span>
                   </div>
-                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                  <div className="p-2 rounded bg-surface-100/70 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
                     <span className="text-[10px] text-surface-500 block">Height Limit</span>
-                    <span className="font-bold text-surface-800">
+                    <span className="font-bold text-surface-800 dark:text-surface-100">
                       {planningSection.developmentRights.secondaryDwelling.maxHeightRoofM}m
                     </span>
                   </div>
-                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                  <div className="p-2 rounded bg-surface-100/70 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
                     <span className="text-[10px] text-surface-500 block">Parking Required</span>
-                    <span className="font-bold text-surface-800">
+                    <span className="font-bold text-surface-800 dark:text-surface-100">
                       {planningSection.developmentRights.parkingStandard.secondaryDwellingBays} bay(s)
                     </span>
                   </div>
@@ -538,55 +538,55 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
             {/* Commercial Bulk Details */}
             {planningSection.developmentRights.commercialBulk && (
-              <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
-                <p className="text-xs font-bold text-surface-800 uppercase mb-2">
+              <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-4 rounded-lg mb-4">
+                <p className="text-xs font-bold text-surface-800 dark:text-surface-100 uppercase mb-2">
                   Commercial Bulk & Land Use Rights
                 </p>
                 <div className="grid grid-cols-3 gap-2 text-xs mb-3">
-                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                  <div className="p-2 rounded bg-surface-100/70 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
                     <span className="text-[10px] text-surface-500 block">Floor Factor</span>
-                    <span className="font-bold text-surface-800">
+                    <span className="font-bold text-surface-800 dark:text-surface-100">
                       FAR {planningSection.developmentRights.commercialBulk.floorFactor.toFixed(1)}
                     </span>
                   </div>
-                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                  <div className="p-2 rounded bg-surface-100/70 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
                     <span className="text-[10px] text-surface-500 block">Max Height</span>
-                    <span className="font-bold text-surface-800">
+                    <span className="font-bold text-surface-800 dark:text-surface-100">
                       {planningSection.developmentRights.commercialBulk.maxHeightM}m
                     </span>
                   </div>
-                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                  <div className="p-2 rounded bg-surface-100/70 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
                     <span className="text-[10px] text-surface-500 block">Max GFA</span>
-                    <span className="font-bold text-surface-800">
+                    <span className="font-bold text-surface-800 dark:text-surface-100">
                       {planningSection.developmentRights.commercialBulk.maxPermissibleGfaSqm.toLocaleString()} m²
                     </span>
                   </div>
                 </div>
-                <p className="text-[10px] text-surface-600">
+                <p className="text-[10px] text-surface-600 dark:text-surface-300">
                   <strong>Permitted uses:</strong> {planningSection.developmentRights.commercialBulk.primaryUses.join(', ')}
                 </p>
               </div>
             )}
 
             {/* Boundary Setbacks */}
-            <div className="bg-surface-50 border border-surface-200 p-3 rounded-lg mb-4">
+            <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-3 rounded-lg mb-4">
               <p className="text-[10px] text-surface-500 font-bold uppercase mb-2">Statutory Building Line Setbacks</p>
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
                 <div>
                   <span className="text-[10px] text-surface-500 block">Street Boundary</span>
-                  <span className="font-bold font-mono text-surface-800">
+                  <span className="font-bold font-mono text-surface-800 dark:text-surface-100">
                     {planningSection.developmentRights.setbacks.streetSetbackM.toFixed(1)}m
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-surface-500 block">Common Boundary</span>
-                  <span className="font-bold font-mono text-surface-800">
+                  <span className="font-bold font-mono text-surface-800 dark:text-surface-100">
                     {planningSection.developmentRights.setbacks.commonSetbackM.toFixed(1)}m
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-surface-500 block">Rear Boundary</span>
-                  <span className="font-bold font-mono text-surface-800">
+                  <span className="font-bold font-mono text-surface-800 dark:text-surface-100">
                     {planningSection.developmentRights.setbacks.rearSetbackM.toFixed(1)}m
                   </span>
                 </div>
@@ -598,14 +598,14 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
         {/* Advisory Disclaimer Notice */}
         <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3">
           <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
-          <p className="text-xs font-semibold text-surface-800">
+          <p className="text-xs font-semibold text-surface-800 dark:text-surface-100">
             Development rights are governed by the City of Cape Town Development Management Scheme (DMS 2015). Confirm all rights, zoning certificates, and setbacks with the City of Cape Town before submitting building plans or financial commitments.
           </p>
         </div>
       </div>
 
       {/* Caveat & Verification Footer */}
-      <div className="border-t border-surface-200 mt-8 pt-4 flex gap-2 text-[10px] text-surface-400">
+      <div className="border-t border-surface-200 dark:border-surface-700 mt-8 pt-4 flex gap-2 text-[10px] text-surface-400">
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-surface-400" />
         <p className="leading-tight">
           <strong>CONFIDENTIALITY & CAVEAT NOTE:</strong> This automated urban spatial synthesis is generated on behalf of the registered tenant using the Cape Town Spatial Analytics and Registry indexes. The underlying indicators are aggregated from multiple authoritative and OSINT open sources. While coordinates and spatial geometries are cross-verified, on-site physical appraisal remains recommended for definitive commercial use. Figures appear only where official records exist; unknown fields are shown as unknown rather than estimated.

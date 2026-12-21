@@ -101,7 +101,7 @@ export interface DossierTierComparisonTableProps {
 
 const renderCellValue = (value: boolean | string, tierLabel: string) => {
   if (typeof value === 'string') {
-    return <span className="font-mono font-bold text-surface-900">{value}</span>;
+    return <span className="font-mono font-bold text-surface-900 dark:text-surface-50">{value}</span>;
   }
   if (value) {
     return (
@@ -132,7 +132,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
     <section
       aria-label="Dossier tiers and Sea Point sample preview"
       className={cn(
-        'rounded-xl border border-surface-200 bg-surface-50 space-y-3',
+        'rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 space-y-3',
         isCompact ? 'p-3' : 'p-4',
         className
       )}
@@ -145,14 +145,14 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
             'w-full min-h-[44px] rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
             isSelected
               ? 'border-primary-500 bg-primary-500/10'
-              : 'border-surface-300 bg-surface-100 hover:border-primary-500/60'
+              : 'border-surface-300 dark:border-surface-600 bg-surface-100 dark:bg-surface-800 hover:border-primary-500/60'
           );
 
           const inner = (
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-bold text-surface-900">{tier.title}</p>
-                <p className="text-[11px] text-surface-600 mt-0.5">{tier.summary}</p>
+                <p className="text-xs font-bold text-surface-900 dark:text-surface-50">{tier.title}</p>
+                <p className="text-[11px] text-surface-600 dark:text-surface-300 mt-0.5">{tier.summary}</p>
                 <p className="text-[10px] font-medium text-primary-700 dark:text-primary-300 mt-1">
                   {tier.statutoryBasis}
                 </p>
@@ -186,14 +186,14 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
       </div>
 
       {/* Side-by-side Feature Comparison Matrix */}
-      <div className="overflow-x-auto rounded-lg border border-surface-200">
+      <div className="overflow-x-auto rounded-lg border border-surface-200 dark:border-surface-700">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
-            <tr className="bg-surface-100 border-b border-surface-200">
-              <th scope="col" className="py-2 px-2.5 font-semibold text-surface-700">
+            <tr className="bg-surface-100 dark:bg-surface-800 border-b border-surface-200 dark:border-surface-700">
+              <th scope="col" className="py-2 px-2.5 font-semibold text-surface-700 dark:text-surface-200">
                 Included capability
               </th>
-              <th scope="col" className="py-2 px-2.5 text-center font-bold text-surface-900">
+              <th scope="col" className="py-2 px-2.5 text-center font-bold text-surface-900 dark:text-surface-50">
                 Tier 1 (R199)
               </th>
               <th scope="col" className="py-2 px-2.5 text-center font-bold text-primary-600 dark:text-primary-400">
@@ -201,10 +201,10 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-surface-200 bg-surface-50">
+          <tbody className="divide-y divide-surface-200 dark:divide-surface-700 bg-surface-50 dark:bg-surface-900">
             {COMPARISON_ROWS.map((row) => (
               <tr key={row.label}>
-                <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-700">
+                <th scope="row" className="py-1.5 px-2.5 font-medium text-surface-700 dark:text-surface-200">
                   {row.label}
                 </th>
                 <td className="py-1.5 px-2.5 text-center">
@@ -232,7 +232,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
         </a>
       </div>
 
-      <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-surface-600">
+      <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-surface-600 dark:text-surface-300">
         <Shield className="h-3.5 w-3.5 shrink-0 mt-0.5 text-surface-500" aria-hidden="true" />
         <span>{getPopiaWarrantyNotice()}</span>
       </p>

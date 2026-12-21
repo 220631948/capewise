@@ -275,11 +275,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-[440px] p-0 gap-0 overflow-hidden">
         {/* Header */}
-        <DialogHeader className="p-5 border-b border-surface-100 bg-surface-50">
+        <DialogHeader className="p-5 border-b border-surface-100 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
           <DialogTitle className="flex items-center gap-2.5">
             <Download className="h-5 w-5 text-emerald-600" />
             <div>
-              <span className="font-bold text-surface-900 text-sm">Spatial Data Export</span>
+              <span className="font-bold text-surface-900 dark:text-surface-50 text-sm">Spatial Data Export</span>
               <span className="block text-[10px] text-surface-500 font-normal">CapeWise GIS intelligence package generator</span>
             </div>
           </DialogTitle>
@@ -306,8 +306,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
                   exportScope === 'drawings'
-                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-emerald-400"
+                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 dark:text-surface-50 shadow-sm"
+                    : "border-surface-200 dark:border-surface-700 hover:border-emerald-400"
                 )}
               >
                 <Layers className="h-5 w-5 text-surface-400" />
@@ -322,8 +322,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
                   exportScope === 'selected-parcel'
-                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-emerald-400"
+                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 dark:text-surface-50 shadow-sm"
+                    : "border-surface-200 dark:border-surface-700 hover:border-emerald-400"
                 )}
               >
                 <MapPin className="h-5 w-5 text-surface-400" />
@@ -340,8 +340,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
                   exportScope === 'active-layers'
-                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
-                    : "border-surface-200 hover:border-emerald-400"
+                    ? "border-emerald-600 bg-emerald-50/20 text-surface-900 dark:text-surface-50 shadow-sm"
+                    : "border-surface-200 dark:border-surface-700 hover:border-emerald-400"
                 )}
               >
                 <Layers className="h-5 w-5 text-surface-400" />
@@ -363,7 +363,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                   "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
                   exportFormat === 'geojson'
                     ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
-                    : "border-surface-200 hover:border-emerald-400 text-surface-500"
+                    : "border-surface-200 dark:border-surface-700 hover:border-emerald-400 text-surface-500"
                 )}
               >
                 <FileJson className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -376,7 +376,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                   "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
                   exportFormat === 'kml'
                     ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
-                    : "border-surface-200 hover:border-emerald-400 text-surface-500"
+                    : "border-surface-200 dark:border-surface-700 hover:border-emerald-400 text-surface-500"
                 )}
               >
                 <FileCode className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -389,7 +389,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                   "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
                   exportFormat === 'csv'
                     ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
-                    : "border-surface-200 hover:border-emerald-400 text-surface-500"
+                    : "border-surface-200 dark:border-surface-700 hover:border-emerald-400 text-surface-500"
                 )}
               >
                 <FileSpreadsheet className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -398,7 +398,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             </div>
           </div>
 
-          <div className="bg-surface-50 border border-surface-100 p-3.5 rounded-2xl flex gap-2.5 items-start">
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 p-3.5 rounded-2xl flex gap-2.5 items-start">
             <Info className="h-3.5 w-3.5 text-surface-400 shrink-0 mt-0.5" />
             <p className="text-[9px] text-surface-500 leading-normal">
               Exports run client-side to preserve corporate spatial secrecy. Values conform precisely to <strong>WGS84 (EPSG:4326)</strong> coordinate projection specifications.
@@ -407,12 +407,12 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         </div>
 
         {/* Footer */}
-        <DialogFooter className="p-5 border-t border-surface-100 bg-surface-50">
+        <DialogFooter className="p-5 border-t border-surface-100 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
           <Button variant="outline" className="flex-1 text-[11px]" onClick={onClose}>
             Cancel
           </Button>
           <Button
-            className="flex-1 bg-state-success hover:bg-state-success/90 text-surface-50 font-bold text-[11px]"
+            className="flex-1 bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 font-bold text-[11px]"
             onClick={handleStartExport}
             disabled={isExporting}
           >

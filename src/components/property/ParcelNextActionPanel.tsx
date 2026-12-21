@@ -135,7 +135,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
               <Link
                 key={d.id}
                 to="/app/deals"
-                className="flex items-center justify-between rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800/60"
+                className="flex items-center justify-between rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 hover:bg-surface-100 dark:hover:bg-surface-800 dark:border-surface-700 dark:bg-surface-800/60"
               >
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-bold text-surface-900 dark:text-surface-100">{d.projectName}</span>

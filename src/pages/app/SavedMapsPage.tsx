@@ -93,14 +93,14 @@ export const SavedMapsPage = () => {
     <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900">Saved Maps</h1>
-          <p className="text-surface-600">Your private map views, layer configurations, and Town Planning filters.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">Saved Maps</h1>
+          <p className="text-surface-600 dark:text-surface-300">Your private map views, layer configurations, and Town Planning filters.</p>
         </div>
       </div>
 
       <DataStatusBanner variant="warning" className="max-w-xl" />
 
-      <div className="flex bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative max-w-xl">
+      <div className="flex bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm relative max-w-xl">
          <label htmlFor="saved-maps-filter-input" className="sr-only">Filter maps</label>
          <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
          <input 
@@ -111,7 +111,7 @@ export const SavedMapsPage = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter maps..."
             aria-label="Filter maps"
-            className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
+            className="w-full pl-9 pr-4 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
          />
       </div>
 
@@ -132,30 +132,30 @@ export const SavedMapsPage = () => {
       ) : (
          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredMaps.map((map) => (
-               <div key={map.id} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+               <div key={map.id} className="group bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
                   <div className="flex justify-between items-start">
                      <div className="flex items-center gap-2">
                         <LayoutDashboard className="h-4 w-4 text-surface-400 shrink-0" />
-                        <h2 className="font-semibold text-surface-900 group-hover:text-blue-600 transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
+                        <h2 className="font-semibold text-surface-900 dark:text-surface-50 group-hover:text-blue-600 transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
                      </div>
                   </div>
                   
-                  <p className="text-sm text-surface-600 line-clamp-2 min-h-[40px]">
+                  <p className="text-sm text-surface-600 dark:text-surface-300 line-clamp-2 min-h-[40px]">
                      {map.description || 'No description.'}
                   </p>
 
                   <div className="text-xs text-surface-500 flex items-center gap-2">
-                     <span className="font-mono text-[10px] bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
+                     <span className="font-mono text-[10px] bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700">
                         Z: {Math.round(map.viewport.zoom)}
                      </span>
-                     <span className="font-mono text-[10px] bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
+                     <span className="font-mono text-[10px] bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700">
                         {map.visibleLayers.length} Layers
                      </span>
                   </div>
                   
-                  <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 pt-3 mt-auto">
+                  <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 dark:border-surface-800 pt-3 mt-auto">
                      {map.projectId ? (
-                        <Link to={`/app/projects/${map.projectId}`} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
+                        <Link to={`/app/projects/${map.projectId}`} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 dark:hover:text-surface-50 transition-colors">
                            <FolderKanban className="h-3.5 w-3.5" />
                            View Project
                         </Link>

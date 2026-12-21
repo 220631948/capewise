@@ -247,20 +247,20 @@ export const StatutoryBlockerSection: React.FC<StatutoryBlockerSectionProps> = (
   if (state.kind === 'loading') {
     return (
       <div
-        className="rounded-xl border border-surface-200 bg-surface-50 p-4 space-y-2.5"
+        className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 space-y-2.5"
         aria-busy="true"
         aria-live="polite"
         data-testid="statutory-blocker-loading"
       >
-        <div className="flex items-center gap-2 text-xs font-semibold text-surface-700">
+        <div className="flex items-center gap-2 text-xs font-semibold text-surface-700 dark:text-surface-200">
           <ShieldAlert className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
           <span>Screening statutory blocker gates…</span>
         </div>
-        <div className="h-3.5 w-2/5 rounded bg-surface-200 animate-pulse" />
-        <div className="h-3 w-4/5 rounded bg-surface-200 animate-pulse" />
-        <div className="h-3 w-3/5 rounded bg-surface-200 animate-pulse" />
+        <div className="h-3.5 w-2/5 rounded bg-surface-200 dark:bg-surface-700 animate-pulse" />
+        <div className="h-3 w-4/5 rounded bg-surface-200 dark:bg-surface-700 animate-pulse" />
+        <div className="h-3 w-3/5 rounded bg-surface-200 dark:bg-surface-700 animate-pulse" />
         {state.slow && (
-          <p className="text-xs text-surface-600 pt-1">
+          <p className="text-xs text-surface-600 dark:text-surface-300 pt-1">
             Statutory blocker evaluation is taking longer than expected — still working…
           </p>
         )}
@@ -271,16 +271,16 @@ export const StatutoryBlockerSection: React.FC<StatutoryBlockerSectionProps> = (
   if (state.kind === 'unauthorized') {
     return (
       <div
-        className="rounded-xl border border-surface-200 bg-surface-50 p-4 space-y-3"
+        className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 space-y-3"
         data-testid="statutory-blocker-unauthorized"
       >
         <div className="flex items-start gap-3">
-          <Lock className="mt-0.5 h-4 w-4 text-surface-600 shrink-0" aria-hidden="true" />
+          <Lock className="mt-0.5 h-4 w-4 text-surface-600 dark:text-surface-300 shrink-0" aria-hidden="true" />
           <div className="space-y-1">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-50">
               Statutory Blocker Screening
             </h4>
-            <p className="text-xs text-surface-700 leading-relaxed">
+            <p className="text-xs text-surface-700 dark:text-surface-200 leading-relaxed">
               {state.message}
             </p>
           </div>
@@ -315,11 +315,11 @@ export const StatutoryBlockerSection: React.FC<StatutoryBlockerSectionProps> = (
   if (state.kind === 'forbidden') {
     return (
       <div
-        className="rounded-xl border border-surface-200 bg-surface-50 p-4 flex items-start gap-3"
+        className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 flex items-start gap-3"
         data-testid="statutory-blocker-forbidden"
       >
-        <Lock className="mt-0.5 h-4 w-4 text-surface-600 shrink-0" aria-hidden="true" />
-        <p className="text-xs text-surface-700 leading-relaxed">{state.message}</p>
+        <Lock className="mt-0.5 h-4 w-4 text-surface-600 dark:text-surface-300 shrink-0" aria-hidden="true" />
+        <p className="text-xs text-surface-700 dark:text-surface-200 leading-relaxed">{state.message}</p>
       </div>
     );
   }
@@ -327,12 +327,12 @@ export const StatutoryBlockerSection: React.FC<StatutoryBlockerSectionProps> = (
   if (state.kind === 'offline') {
     return (
       <div
-        className="rounded-xl border border-surface-200 bg-surface-50 p-4 space-y-3"
+        className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 space-y-3"
         data-testid="statutory-blocker-offline"
       >
         <div className="flex items-start gap-3">
-          <WifiOff className="mt-0.5 h-4 w-4 text-surface-600 shrink-0" aria-hidden="true" />
-          <p className="text-xs text-surface-700 leading-relaxed">
+          <WifiOff className="mt-0.5 h-4 w-4 text-surface-600 dark:text-surface-300 shrink-0" aria-hidden="true" />
+          <p className="text-xs text-surface-700 dark:text-surface-200 leading-relaxed">
             You appear to be offline. Statutory blocker screening requires an active connection.
           </p>
         </div>
@@ -353,7 +353,7 @@ export const StatutoryBlockerSection: React.FC<StatutoryBlockerSectionProps> = (
   if (state.kind === 'error') {
     return (
       <div
-        className="rounded-xl border border-state-error/40 bg-surface-50 p-4 space-y-3"
+        className="rounded-xl border border-state-error/40 bg-surface-50 dark:bg-surface-900 p-4 space-y-3"
         role="alert"
         data-testid="statutory-blocker-error"
       >
@@ -379,7 +379,7 @@ export const StatutoryBlockerSection: React.FC<StatutoryBlockerSectionProps> = (
   return (
     <div className="space-y-2" data-testid="statutory-blocker-ready">
       <div className="flex items-center justify-between gap-2 px-0.5">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300">
           Statutory Blocker Screening
         </span>
         <Button

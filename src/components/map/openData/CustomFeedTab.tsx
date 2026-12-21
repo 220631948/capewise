@@ -80,7 +80,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
   return (
     <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
 <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
-  <div className="p-4 rounded-xl border border-surface-800 bg-surface-50/60 dark:bg-surface-100/60 max-w-3xl space-y-4">
+  <div className="p-4 rounded-xl border border-surface-800 bg-surface-50/60 dark:bg-surface-900/60 max-w-3xl space-y-4">
     <div>
       <h3 className="text-sm font-bold text-white font-display flex items-center gap-2">
         <FileCode className="w-4 h-4 text-primary-400" />

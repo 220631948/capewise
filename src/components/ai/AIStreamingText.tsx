@@ -98,7 +98,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
   if (!streamGenerator && !text) return null;
 
   return (
-    <div className={cn("markdown-body text-sm text-surface-700 leading-relaxed", className)}>
+    <div className={cn("markdown-body text-sm text-surface-700 dark:text-surface-200 leading-relaxed", className)}>
       <ReactMarkdown
         components={{
           h1: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
@@ -113,7 +113,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
         </div>
       )}
       {!isStreaming && text && (
-         <div className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600">
+         <div className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600 dark:text-surface-300">
            <Sparkles className="w-3 h-3" />
            <span>AI-generated insight based on available data</span>
          </div>

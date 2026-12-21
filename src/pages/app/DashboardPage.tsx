@@ -91,7 +91,7 @@ export const DashboardPage: React.FC = () => {
   }
 
   return (
-    <div className="h-full bg-surface-50 overflow-y-auto">
+    <div className="h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto">
       <TriPanelDashboard 
         projects={projects}
         onCreateProject={() => setIsModalOpen(true)}
@@ -109,7 +109,7 @@ export const DashboardPage: React.FC = () => {
 
           <form onSubmit={handleCreate} className="space-y-4 text-xs">
             <div>
-              <label className="block text-surface-700 font-medium mb-1">
+              <label className="block text-surface-700 dark:text-surface-200 font-medium mb-1">
                 Project Title
               </label>
               <input 
@@ -119,7 +119,7 @@ export const DashboardPage: React.FC = () => {
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
-                className="w-full px-3 py-2 bg-surface-100 border border-surface-300 rounded-lg text-surface-900 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
+                className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-600 rounded-lg text-surface-900 dark:text-surface-50 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
               />
             </div>
 
@@ -127,7 +127,7 @@ export const DashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-300 text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-300 dark:border-surface-600 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 Cancel
               </button>

@@ -380,11 +380,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
       {/* Modal panel */}
       <div
-        className="relative w-full max-w-2xl max-h-[90vh] mx-4 flex flex-col overflow-hidden bg-surface-100 border border-surface-300 rounded-xl shadow-2xl"
+        className="relative w-full max-w-2xl max-h-[90vh] mx-4 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-600 rounded-xl shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-surface-200">
-          <h2 className="text-lg font-semibold text-surface-900">
+        <div className="flex items-center justify-between p-4 border-b border-surface-200 dark:border-surface-700">
+          <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50">
             Commercial Checkout
           </h2>
           <Button
@@ -431,7 +431,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {/* State: Ambiguous erf (multiple suburbs) */}
           {state === 'ambiguous' && ambiguousSuburbs.length > 0 && (
             <div className="space-y-4">
-              <p className="text-sm text-surface-900">
+              <p className="text-sm text-surface-900 dark:text-surface-50">
                 Multiple suburbs match erf <strong>{erfNumber}</strong>. Please select one:
               </p>
               <div className="flex flex-wrap gap-2">
@@ -461,13 +461,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {(state === 'idle' || state === 'lookup' || state === 'session') && (
             <div className="space-y-4">
               {/* Erf info */}
-              <div className="flex items-center space-x-3 p-3 bg-surface-50 rounded-lg border border-surface-200">
-                <Building2 className="w-5 h-5 text-surface-900 shrink-0" />
+              <div className="flex items-center space-x-3 p-3 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700">
+                <Building2 className="w-5 h-5 text-surface-900 dark:text-surface-50 shrink-0" />
                 <div>
-                  <p className="text-xs text-surface-900/70">ERF Number</p>
-                  <p className="text-sm font-medium text-surface-900">{erfNumber}</p>
+                  <p className="text-xs text-surface-900/70 dark:text-surface-50/70">ERF Number</p>
+                  <p className="text-sm font-medium text-surface-900 dark:text-surface-50">{erfNumber}</p>
                 </div>
-                <p className="text-xs text-surface-900/70">{selectedSuburb}</p>
+                <p className="text-xs text-surface-900/70 dark:text-surface-50/70">{selectedSuburb}</p>
               </div>
 
               {/* Interactive tier comparison matrix + selector */}
@@ -484,7 +484,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   id="checkout-acknowledge"
                   checked={acknowledged}
                   onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-surface-300 rounded focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-surface-300 dark:border-surface-600 rounded focus-visible:ring-2 focus-visible:ring-primary-500"
                   aria-label="I acknowledge that zone boundaries are indicative, this is not tax advice, and I will verify against the official cadastre and a registered tax practitioner"
                 />
                 <label
@@ -517,7 +517,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   aria-invalid={buyerEmail.length > 0 && !buyerEmailValid ? true : undefined}
                   aria-describedby="checkout-buyer-email-help"
                   placeholder="you@example.com"
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                  className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                 />
                 <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
                   The payment provider sends your receipt here, and your download link is valid for 24 hours.
@@ -544,12 +544,12 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               </Button>
 
               {session && (
-                <div className="p-3 bg-surface-50 rounded-lg border border-surface-200">
-                  <p className="text-xs text-surface-900/70">Checkout Session</p>
-                  <p className="text-sm font-medium text-surface-900">
+                <div className="p-3 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700">
+                  <p className="text-xs text-surface-900/70 dark:text-surface-50/70">Checkout Session</p>
+                  <p className="text-sm font-medium text-surface-900 dark:text-surface-50">
                     {session.sessionId} • R{session.amountZar}
                   </p>
-                  <p className="text-xs text-surface-900/60">
+                  <p className="text-xs text-surface-900/60 dark:text-surface-50/60">
                     Redirecting to payment provider for {DOSSIER_TIERS[session.profile].shortLabel}…
                   </p>
                 </div>
@@ -571,11 +571,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               </div>
 
               <div className="space-y-2">
-                <p className="text-xs text-surface-900/70">Seal ID</p>
-                <p className="text-sm font-mono text-surface-900 break-all">
+                <p className="text-xs text-surface-900/70 dark:text-surface-50/70">Seal ID</p>
+                <p className="text-sm font-mono text-surface-900 dark:text-surface-50 break-all">
                   {entitlement.sealId}
                 </p>
-                <p className="text-xs text-surface-900/70">Short Code</p>
+                <p className="text-xs text-surface-900/70 dark:text-surface-50/70">Short Code</p>
                 <p className="text-sm font-mono text-primary-600 dark:text-primary-400 font-bold break-all">
                   {entitlement.shortCode}
                 </p>
@@ -584,7 +584,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <Button
                 onClick={handleDownload}
                 disabled={isLoading}
-                className="w-full min-h-[44px] bg-state-success hover:bg-state-success/90 text-surface-50 disabled:opacity-50"
+                className="w-full min-h-[44px] bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 disabled:opacity-50"
               >
                 {isLoading ? (
                   <Download className="w-4 h-4 mr-2 animate-spin" />
@@ -594,7 +594,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 Download Sealed Dossier PDF
               </Button>
 
-              <p className="text-xs text-surface-900/60">
+              <p className="text-xs text-surface-900/60 dark:text-surface-50/60">
                 Entitlement token valid for 24 hours. Share this seal code to verify:
                 <span className="font-mono">{entitlement.shortCode}</span>
               </p>
@@ -605,7 +605,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {state === 'downloading' && (
             <div className="flex flex-col items-center justify-center py-8">
               <RefreshCw className="w-8 h-8 text-primary-600 animate-spin" />
-              <p className="mt-2 text-sm text-surface-900/70">Preparing your dossier…</p>
+              <p className="mt-2 text-sm text-surface-900/70 dark:text-surface-50/70">Preparing your dossier…</p>
             </div>
           )}
 
@@ -613,10 +613,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {state === 'success' && (
             <div className="flex flex-col items-center justify-center py-8 text-center">
               <ShieldCheck className="w-10 h-10 text-state-success" />
-              <h3 className="mt-2 text-sm font-semibold text-surface-900">
+              <h3 className="mt-2 text-sm font-semibold text-surface-900 dark:text-surface-50">
                 Dossier Downloaded
               </h3>
-              <p className="text-xs text-surface-900/60">
+              <p className="text-xs text-surface-900/60 dark:text-surface-50/60">
                 Your sealed feasibility dossier has been saved to your downloads.
               </p>
               <Button variant="outline" onClick={handleClose}>
@@ -627,8 +627,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-surface-200 bg-surface-50">
-          <p className="text-xs text-surface-900/50">
+        <div className="p-4 border-t border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900">
+          <p className="text-xs text-surface-900/50 dark:text-surface-50/50">
             Payments processed through secure gateway. Entitlement tokens expire after 24 hours.
           </p>
         </div>

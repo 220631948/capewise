@@ -108,7 +108,7 @@ export const AnnotationsPage = () => {
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full relative">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50 mb-1 flex items-center gap-2">
             <MessageSquare className="h-6 w-6 text-surface-400" />
             My Annotations
           </h1>
@@ -131,10 +131,10 @@ export const AnnotationsPage = () => {
              onChange={(e) => setSearchQuery(e.target.value)}
              placeholder="Search notes by subject, content, or project..."
              aria-label="Search notes by subject, content, or project"
-             className="w-full pl-10 pr-4 py-3 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
+             className="w-full pl-10 pr-4 py-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
           />
         </div>
-        <div className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none">
+        <div className="flex items-center gap-1.5 p-1 bg-surface-100 dark:bg-surface-800 rounded-xl border border-surface-200 dark:border-surface-700 overflow-x-auto max-w-full scrollbar-none">
           {['all', 'drawing', 'map', 'saved-map'].map((type) => (
             <button
               key={type}
@@ -142,8 +142,8 @@ export const AnnotationsPage = () => {
               className={cn(
                 "px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
                 filterType === type 
-                  ? "bg-surface-50 text-surface-900 shadow-sm ring-1 ring-surface-200" 
-                  : "text-surface-500 hover:text-surface-700"
+                  ? "bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 shadow-sm ring-1 ring-surface-200" 
+                  : "text-surface-500 hover:text-surface-700 dark:hover:text-surface-200"
               )}
             >
               {type.replace('-', ' ')}
@@ -164,12 +164,12 @@ export const AnnotationsPage = () => {
         />
       ) : filteredAnnotations.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
-           <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
+           <div className="h-16 w-16 bg-surface-50 dark:bg-surface-900 rounded-full flex items-center justify-center mb-4 border border-surface-100 dark:border-surface-800">
               <Search className="h-8 w-8 text-surface-300" />
            </div>
-           <h3 className="text-lg font-semibold text-surface-900">No matching notes</h3>
+           <h3 className="text-lg font-semibold text-surface-900 dark:text-surface-50">No matching notes</h3>
            <p className="text-surface-500 max-w-xs mt-1">Try refining your search terms or clearing filters.</p>
-           <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-surface-900 font-bold uppercase tracking-widest text-[10px]">
+           <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-surface-900 dark:text-surface-50 font-bold uppercase tracking-widest text-[10px]">
               Clear all filters
            </Button>
         </div>

@@ -44,7 +44,7 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({ visible, onClose, metr
   if (!visible) return null;
   return (
     <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 w-full max-w-md">
-      <Card className="p-5 border border-surface-200 shadow-xl">
+      <Card className="p-5 border border-surface-200 dark:border-surface-700 shadow-xl">
         <div className="flex items-center justify-between mb-4">
           <CardTitle className="text-lg">Parcel Opportunity Score</CardTitle>
           <Button variant="outline" size="sm" onClick={onClose}>
@@ -52,21 +52,21 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({ visible, onClose, metr
           </Button>
         </div>
         <div className="grid grid-cols-2 gap-4">
-          <div className="p-3 bg-surface-100 rounded-lg border border-surface-200">
+          <div className="p-3 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700">
             <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Opportunity Score</div>
-            <div className="text-2xl font-bold text-surface-900">84 / 100</div>
+            <div className="text-2xl font-bold text-surface-900 dark:text-surface-50">84 / 100</div>
           </div>
-          <div className="p-3 bg-surface-100 rounded-lg border border-surface-200">
+          <div className="p-3 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700">
             <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Est. Roof Area</div>
-            <div className="text-2xl font-bold text-surface-900">245 m²</div>
+            <div className="text-2xl font-bold text-surface-900 dark:text-surface-50">245 m²</div>
           </div>
         </div>
-        <div className="mt-4 p-3 bg-surface-50 rounded-lg border border-surface-200">
+        <div className="mt-4 p-3 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700">
           <div className="flex justify-between mb-1 text-xs text-surface-500 uppercase tracking-wider font-bold">
             <span>Metric</span>
             <span>{METRIC_CONFIG[metric].label}</span>
           </div>
-          <div className="text-lg font-bold text-surface-900">4.2 {METRIC_CONFIG[metric].unit}</div>
+          <div className="text-lg font-bold text-surface-900 dark:text-surface-50">4.2 {METRIC_CONFIG[metric].unit}</div>
         </div>
         <div className="mt-4 flex items-center gap-2 text-xs">
           <ProvenanceBadge status="SOURCE-BACKED" citation="CoCT Open Data Portal · PVGIS TMY v6" />
@@ -88,10 +88,10 @@ export const ScreenTab: React.FC = () => {
   return (
     <div className="flex flex-col gap-4 h-full">
       {/* Header / Controls */}
-      <div className="flex items-center justify-between gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
+      <div className="flex items-center justify-between gap-4 bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm">
         <div className="flex items-center gap-2">
           <Sun className="h-4 w-4 text-amber-500" />
-          <span className="text-sm font-semibold text-surface-800 uppercase tracking-wider">Solar Screening</span>
+          <span className="text-sm font-semibold text-surface-800 dark:text-surface-100 uppercase tracking-wider">Solar Screening</span>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-surface-500 font-medium">Colour map by:</span>
@@ -102,26 +102,26 @@ export const ScreenTab: React.FC = () => {
                 variant={metric === key ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => setMetric(key as ScreeningMetric)}
-                className={`flex items-center gap-2 text-xs ${metric === key ? 'bg-primary-600 text-white border-primary-600' : 'bg-surface-100 border-surface-200 text-surface-700 hover:bg-surface-200'}`}
+                className={`flex items-center gap-2 text-xs ${metric === key ? 'bg-primary-600 text-white border-primary-600' : 'bg-surface-100 dark:bg-surface-800 border-surface-200 dark:border-surface-700 text-surface-700 dark:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700'}`}
               >
                 <cfg.icon className="h-3 w-3" />
                 {cfg.label}
               </Button>
             ))}
           </div>
-          <Badge variant="outline" className="text-xs bg-surface-100 text-surface-500 border-surface-200">
+          <Badge variant="outline" className="text-xs bg-surface-100 dark:bg-surface-800 text-surface-500 border-surface-200 dark:border-surface-700">
             Pre-computed tiles · Updated nightly
           </Badge>
         </div>
       </div>
 
       {/* Map Area */}
-      <div className="flex-1 relative bg-surface-100 border border-surface-200 rounded-xl overflow-hidden">
+      <div className="flex-1 relative bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-xl overflow-hidden">
         {tileLoading ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+          <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-900">
             <div className="flex flex-col items-center gap-2 animate-pulse">
-              <div className="h-8 w-24 bg-surface-200 rounded" />
-              <div className="h-4 w-16 bg-surface-200 rounded" />
+              <div className="h-8 w-24 bg-surface-200 dark:bg-surface-700 rounded" />
+              <div className="h-4 w-16 bg-surface-200 dark:bg-surface-700 rounded" />
               <span className="text-xs text-surface-500">Loading solar tiles…</span>
             </div>
           </div>
@@ -132,17 +132,17 @@ export const ScreenTab: React.FC = () => {
               <div className="absolute inset-0 opacity-10 bg-[repeating-linear-gradient(0deg,#cbd5e1_0px,#cbd5e1_2px,#e2e8f0_2px,#e2e8f0_4px)]" />
             </div>
             <div className="absolute bottom-4 right-4 z-10 flex flex-col gap-2 pointer-events-none">
-              <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold bg-surface-50/80 px-2 py-1 rounded border border-surface-200/50 backdrop-blur-sm">
+              <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold bg-surface-50/80 dark:bg-surface-900/80 px-2 py-1 rounded border border-surface-200/50 dark:border-surface-700/50 backdrop-blur-sm">
                 Cape Town Screening Layer
               </div>
-              <div className="text-[9px] text-surface-400 bg-surface-50/80 px-2 py-1 rounded border border-surface-200/50 backdrop-blur-sm">
+              <div className="text-[9px] text-surface-400 bg-surface-50/80 dark:bg-surface-900/80 px-2 py-1 rounded border border-surface-200/50 dark:border-surface-700/50 backdrop-blur-sm">
                 ROI · Capacity · Payback · CO₂
               </div>
             </div>
             {/* Status pill for tile load */}
             {tileLoading && (
-              <div className="absolute bottom-4 left-4 z-10 px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg shadow-sm text-xs text-surface-500 flex items-center gap-2">
-                <div className="h-3 w-3 bg-surface-200 rounded-full animate-pulse" />
+              <div className="absolute bottom-4 left-4 z-10 px-3 py-1.5 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg shadow-sm text-xs text-surface-500 flex items-center gap-2">
+                <div className="h-3 w-3 bg-surface-200 dark:bg-surface-700 rounded-full animate-pulse" />
                 Loading tiles from CDN…
               </div>
             )}

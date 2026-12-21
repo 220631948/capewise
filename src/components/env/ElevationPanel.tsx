@@ -90,9 +90,9 @@ export const ElevationPanel: React.FC<ElevationPanelProps> = ({ center }) => {
 
   if (loading) {
      return (
-       <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none animate-pulse">
-          <div className="h-4 w-24 bg-surface-200 rounded mb-2" />
-          <div className="h-6 w-full bg-surface-200 rounded" />
+       <Card className="p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 shadow-none animate-pulse">
+          <div className="h-4 w-24 bg-surface-200 dark:bg-surface-700 rounded mb-2" />
+          <div className="h-6 w-full bg-surface-200 dark:bg-surface-700 rounded" />
        </Card>
      );
   }
@@ -118,7 +118,7 @@ export const ElevationPanel: React.FC<ElevationPanelProps> = ({ center }) => {
            <span className="text-sm font-semibold">Elevation</span>
        </div>
        <div className="text-right">
-           <span className="text-lg font-bold text-surface-900">{data.elevation.toFixed(1)} m</span>
+           <span className="text-lg font-bold text-surface-900 dark:text-surface-50">{data.elevation.toFixed(1)} m</span>
            <div className="text-[9px] uppercase font-bold text-primary-600">Google Maps API</div>
        </div>
     </Card>

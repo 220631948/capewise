@@ -139,7 +139,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
       role="region"
       aria-label="Active Map Layer Provenance and Statutory Attributions"
     >
-      <div className="bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200/60 dark:border-surface-300/60 rounded-lg shadow-xl overflow-hidden max-w-xl text-xs text-surface-900">
+      <div className="bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/60 dark:border-surface-700/60 rounded-lg shadow-xl overflow-hidden max-w-xl text-xs text-surface-900 dark:text-surface-50">
         {/* Compact Header Bar */}
         <div className="flex items-center justify-between px-3 py-1.5 gap-2 border-b border-surface-800">
           <div className="flex items-center gap-2 min-w-0">
@@ -230,7 +230,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.15 }}
-              className="border-t border-surface-200 dark:border-surface-300 p-3 bg-surface-50/60 dark:bg-surface-100/60 space-y-2.5"
+              className="border-t border-surface-200 dark:border-surface-700 p-3 bg-surface-50/60 dark:bg-surface-900/60 space-y-2.5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -254,16 +254,16 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-[10px] bg-surface-100/60 p-2 rounded border border-surface-200">
+              <div className="grid grid-cols-2 gap-2 text-[10px] bg-surface-100/60 dark:bg-surface-800/60 p-2 rounded border border-surface-200 dark:border-surface-700">
                 <div>
-                  <span className="text-surface-600 block">Licensing Policy:</span>
-                  <span className="text-surface-900 font-medium truncate block">
+                  <span className="text-surface-600 dark:text-surface-300 block">Licensing Policy:</span>
+                  <span className="text-surface-900 dark:text-surface-50 font-medium truncate block">
                     {selectedLayer.license || 'City of Cape Town Open Data Policy'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-surface-600 block">Coordinate Reference System:</span>
-                  <span className="text-surface-900 font-mono">EPSG:4326 (WGS84)</span>
+                  <span className="text-surface-600 dark:text-surface-300 block">Coordinate Reference System:</span>
+                  <span className="text-surface-900 dark:text-surface-50 font-mono">EPSG:4326 (WGS84)</span>
                 </div>
               </div>
 

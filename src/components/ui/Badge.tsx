@@ -55,7 +55,7 @@ export function Badge({ className, variant = 'default', children, ...props }: Ba
         "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
         {
           "border-transparent bg-surface-900 dark:bg-surface-800 text-surface-50 hover:bg-surface-900/80 dark:hover:bg-surface-700": variant === 'default',
-          "border-transparent bg-surface-200/90 dark:bg-surface-800 text-surface-900 dark:text-surface-100 font-semibold hover:bg-surface-200": variant === 'secondary',
+          "border-transparent bg-surface-200/90 dark:bg-surface-800 text-surface-900 dark:text-surface-100 font-semibold hover:bg-surface-200 dark:hover:bg-surface-700": variant === 'secondary',
           "border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 font-medium": variant === 'outline',
           "border-transparent bg-state-error/15 text-state-error dark:text-state-error hover:bg-state-error/20": variant === 'destructive',
           "border-transparent bg-state-success/15 text-state-success dark:text-state-success hover:bg-state-success/20": variant === 'success',

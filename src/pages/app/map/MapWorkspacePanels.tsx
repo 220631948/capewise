@@ -374,7 +374,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               <span className="min-w-0 leading-tight">Advanced GIS Filters</span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
-              <span className="font-mono text-[11px] tracking-normal text-surface-500">
+              <span className="font-mono text-[11px] tracking-normal text-surface-500 dark:text-surface-400">
                 Cadastre
               </span>
               <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.filters && "rotate-180")} />
@@ -723,7 +723,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                           setEditingNote(anno);
                           setShowAnnotationEditor(true);
                         }}
-                        className="w-full text-left py-2 px-3 min-h-[44px] flex items-center rounded-xl text-xs text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer border border-transparent hover:border-surface-200/70 dark:border-surface-700/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="w-full text-left py-2 px-3 min-h-[44px] flex items-center rounded-xl text-xs text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer border border-transparent hover:border-surface-200/70 dark:hover:border-surface-700/70 dark:border-surface-700/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         {anno.title || "Untitled note"}
                       </button>

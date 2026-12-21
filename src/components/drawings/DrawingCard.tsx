@@ -76,11 +76,11 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
       : MapPin;
 
   return (
-    <Card className="group hover:border-surface-300 transition-all overflow-hidden border-surface-200">
+    <Card className="group hover:border-surface-300 dark:hover:border-surface-600 transition-all overflow-hidden border-surface-200 dark:border-surface-700">
       <CardContent className="p-0 flex flex-col h-full">
         {/* Swatch/Icon Area */}
         <div 
-          className="h-24 flex items-center justify-center bg-surface-50 relative border-b border-surface-100"
+          className="h-24 flex items-center justify-center bg-surface-50 dark:bg-surface-900 relative border-b border-surface-100 dark:border-surface-800"
           style={{ backgroundColor: drawing.style.fillColor + '22' }}
         >
           <Icon 
@@ -91,7 +91,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
             }} 
           />
           <div className="absolute top-2 right-2">
-             <div className="px-1.5 py-0.5 rounded bg-surface-50/80 border border-surface-200 text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 text-surface-500">
+             <div className="px-1.5 py-0.5 rounded bg-surface-50/80 dark:bg-surface-900/80 border border-surface-200 dark:border-surface-700 text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 text-surface-500">
                 <Lock className="h-2 w-2" /> {drawing.privacy}
              </div>
           </div>
@@ -99,7 +99,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
 
         <div className="p-4 flex-1 flex flex-col">
           <div className="mb-3">
-             <h3 className="font-semibold text-surface-900 leading-tight truncate mb-1" title={drawing.title}>
+             <h3 className="font-semibold text-surface-900 dark:text-surface-50 leading-tight truncate mb-1" title={drawing.title}>
                {drawing.title || 'Untitled Drawing'}
              </h3>
              <div className="flex items-center gap-2 text-[10px] text-surface-400 font-medium">
@@ -131,7 +131,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              )}
           </div>
 
-          <div className="mt-auto flex items-center gap-2 pt-3 border-t border-surface-100">
+          <div className="mt-auto flex items-center gap-2 pt-3 border-t border-surface-100 dark:border-surface-800">
              <Button 
                variant="outline" 
                size="sm" 
@@ -143,7 +143,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              <Button 
                variant="ghost" 
                size="icon" 
-               className="h-8 w-8 text-surface-400 hover:text-surface-900 hover:bg-surface-100"
+               className="h-8 w-8 text-surface-400 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800"
                onClick={() => onEdit(drawing)}
                aria-label={`Edit ${drawing.title || 'drawing'}`}
                title="Edit drawing"

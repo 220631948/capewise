@@ -159,42 +159,42 @@ export const DataStatusDashboard: React.FC = () => {
 
   return (
     <>
-      <div className="flex-1 overflow-y-auto bg-surface-50 p-6">
+      <div className="flex-1 overflow-y-auto bg-surface-50 dark:bg-surface-900 p-6">
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Source Health Dashboard</h1>
+              <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-50 tracking-tight">Source Health Dashboard</h1>
               <p className="text-surface-500 mt-1">Diagnostics Lab — curated source manifest with live fetch where connected.</p>
               {/* TRACK R7 copy-only: manifest below is a curated static sample, not live telemetry. Live parcel fetches run on parcel dossiers. */}
               <p className="mt-2 max-w-2xl rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
                 <strong>DEMO manifest — static sample.</strong> Source list and validation logs below illustrate integration states; they are not live monitoring output. Live cadastre fetches run on-demand from parcel dossiers.
               </p>
             </div>
-            <button className="flex items-center gap-2 bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-50">
+            <button className="flex items-center gap-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-surface-700 dark:text-surface-200 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-50 dark:hover:bg-surface-900">
               <RefreshCw className="h-4 w-4" /> Run Validations
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
+            <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Active Live Sources</span>
                <div className="text-3xl font-bold text-emerald-600 flex items-center gap-2">
                  {activeLiveSources} <CheckCircle2 className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-amber-200 flex flex-col gap-1 shadow-sm bg-amber-50">
+            <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-amber-200 flex flex-col gap-1 shadow-sm bg-amber-50">
                <span className="text-amber-800 text-sm font-medium">Degraded Sources</span>
                <div className="text-3xl font-bold text-amber-600 flex items-center gap-2">
                  {degradedSources} <AlertTriangle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-rose-200 flex flex-col gap-1 shadow-sm bg-rose-50">
+            <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-rose-200 flex flex-col gap-1 shadow-sm bg-rose-50">
                <span className="text-rose-800 text-sm font-medium">Failed Sources</span>
                <div className="text-3xl font-bold text-rose-600 flex items-center gap-2">
                  {failedSources} <AlertCircle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
+            <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Pending Integrations</span>
                <div className="text-3xl font-bold text-surface-400 flex items-center gap-2">
                  {pendingSources} <Clock className="h-6 w-6" />
@@ -202,19 +202,19 @@ export const DataStatusDashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
-            <div className="px-5 py-4 border-b border-surface-200 bg-surface-50">
-               <h3 className="font-semibold text-surface-900">Configured Sources & Integrations</h3>
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl overflow-hidden shadow-sm">
+            <div className="px-5 py-4 border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900">
+               <h3 className="font-semibold text-surface-900 dark:text-surface-50">Configured Sources & Integrations</h3>
             </div>
-            <div className="divide-y divide-surface-200">
+            <div className="divide-y divide-surface-200 dark:divide-surface-700">
               {SOURCES.map(source => (
                 <div key={source.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                    <div className="flex items-start gap-3">
                      <Database className="h-5 w-5 text-surface-400 mt-0.5" />
                      <div>
-                       <h4 className="font-semibold text-surface-900">{source.name}</h4>
+                       <h4 className="font-semibold text-surface-900 dark:text-surface-50">{source.name}</h4>
                        <div className="flex items-center gap-2 text-xs mt-1">
-                         <span className="bg-surface-100 text-surface-600 px-1.5 py-0.5 rounded capitalize">{source.type}</span>
+                         <span className="bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 px-1.5 py-0.5 rounded capitalize">{source.type}</span>
                          <span className="text-surface-500">ID: {source.id}</span>
                        </div>
                      </div>
@@ -223,7 +223,7 @@ export const DataStatusDashboard: React.FC = () => {
                    <div className="flex items-center gap-8 text-sm">
                      <div className="hidden md:block text-right">
                        <span className="block text-surface-500 text-xs">Last Validated</span>
-                       <span className="font-medium text-surface-900">{source.lastValidation !== 'N/A' ? new Date(source.lastValidation).toLocaleString() : 'N/A'}</span>
+                       <span className="font-medium text-surface-900 dark:text-surface-50">{source.lastValidation !== 'N/A' ? new Date(source.lastValidation).toLocaleString() : 'N/A'}</span>
                      </div>
                      <div className="min-w-[120px]">
                        {source.status === 'healthy' && (
@@ -237,7 +237,7 @@ export const DataStatusDashboard: React.FC = () => {
                          </span>
                        )}
                        {source.status === 'unavailable' && (
-                         <span className="inline-flex items-center gap-1.5 text-surface-600 bg-surface-100 px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                         <span className="inline-flex items-center gap-1.5 text-surface-600 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
                            <Clock className="h-3.5 w-3.5" /> Unavailable
                          </span>
                        )}
@@ -248,14 +248,14 @@ export const DataStatusDashboard: React.FC = () => {
             </div>
           </div>
           
-          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
-             <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
-                <h3 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h3>
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl overflow-hidden shadow-sm">
+             <div className="px-5 py-4 border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
+                <h3 className="font-semibold text-surface-900 dark:text-surface-50">Background Processing (Cloud Functions)</h3>
                 <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
-                   <h4 className="text-sm font-bold text-surface-900">Vector Tile Pipeline</h4>
+                   <h4 className="text-sm font-bold text-surface-900 dark:text-surface-50">Vector Tile Pipeline</h4>
                    <p className="text-xs text-surface-500 leading-relaxed">
                       Recompute the vector tile cache if base cadastral data or imported geometries have changed significantly. This process runs as a background job.
                    </p>
@@ -286,13 +286,13 @@ export const DataStatusDashboard: React.FC = () => {
                      <RefreshCw className="h-3.5 w-3.5" /> Recompute wcgp_cadastre tiles
                    </button>
                 </div>
-                <div className="space-y-3 border-l border-surface-100 md:pl-6">
-                   <h4 className="text-sm font-bold text-surface-900">GeoJSON Import Queue</h4>
+                <div className="space-y-3 border-l border-surface-100 dark:border-surface-800 md:pl-6">
+                   <h4 className="text-sm font-bold text-surface-900 dark:text-surface-50">GeoJSON Import Queue</h4>
                    <p className="text-xs text-surface-500 leading-relaxed">
                       Automatically process pending file uploads. Validates geometry, checks CRS compatibility (EPSG:4326), and indexes attributes for search.
                    </p>
                    <div className="flex items-center gap-3">
-                      <div className="flex-1 h-2 bg-surface-100 rounded-full overflow-hidden">
+                      <div className="flex-1 h-2 bg-surface-100 dark:bg-surface-800 rounded-full overflow-hidden">
                          <div className="h-full bg-emerald-500 w-[100%]" />
                       </div>
                       <span className="text-[10px] font-bold text-emerald-600">IDLE</span>
@@ -302,14 +302,14 @@ export const DataStatusDashboard: React.FC = () => {
              </div>
           </div>
 
-          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
-             <div className="px-5 py-4 border-b border-surface-200 bg-surface-50">
-                <h3 className="font-semibold text-surface-900">Recent Validation Logs</h3>
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl overflow-hidden shadow-sm">
+             <div className="px-5 py-4 border-b border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900">
+                <h3 className="font-semibold text-surface-900 dark:text-surface-50">Recent Validation Logs</h3>
              </div>
              <div className="p-0">
                <table className="w-full text-sm text-left tabular-nums">
                   <caption className="sr-only">Data source validation log with timestamp, source, validation type, result and message.</caption>
-                  <thead className="bg-surface-50 text-surface-500 text-xs uppercase font-semibold">
+                  <thead className="bg-surface-50 dark:bg-surface-900 text-surface-500 text-xs uppercase font-semibold">
                     <tr>
                       <th scope="col" className="px-5 py-3">Timestamp</th>
                       <th scope="col" className="px-5 py-3">Source</th>
@@ -318,21 +318,21 @@ export const DataStatusDashboard: React.FC = () => {
                       <th scope="col" className="px-5 py-3">Message</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-surface-100">
+                  <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
                     {/* Removed openaerialmap error log */}
-                    <tr className="hover:bg-surface-50">
+                    <tr className="hover:bg-surface-50 dark:hover:bg-surface-900">
                       <td className="px-5 py-3 whitespace-nowrap text-surface-500">{new Date().toLocaleString()}</td>
-                      <td className="px-5 py-3 font-medium text-surface-900">cct_land_parcels</td>
-                      <td className="px-5 py-3 text-surface-600">Fetch Success</td>
+                      <td className="px-5 py-3 font-medium text-surface-900 dark:text-surface-50">cct_land_parcels</td>
+                      <td className="px-5 py-3 text-surface-600 dark:text-surface-300">Fetch Success</td>
                       <td className="px-5 py-3"><span className="text-emerald-600 font-medium">Verified</span></td>
-                      <td className="px-5 py-3 text-surface-600 truncate max-w-sm">REST API replied with valid GeoJSON schema.</td>
+                      <td className="px-5 py-3 text-surface-600 dark:text-surface-300 truncate max-w-sm">REST API replied with valid GeoJSON schema.</td>
                     </tr>
-                    <tr className="hover:bg-surface-50">
+                    <tr className="hover:bg-surface-50 dark:hover:bg-surface-900">
                       <td className="px-5 py-3 whitespace-nowrap text-surface-500">{new Date(Date.now() - 300000).toLocaleString()}</td>
-                      <td className="px-5 py-3 font-medium text-surface-900">osm_geofabrik_sa</td>
-                      <td className="px-5 py-3 text-surface-600">Geometry Check</td>
+                      <td className="px-5 py-3 font-medium text-surface-900 dark:text-surface-50">osm_geofabrik_sa</td>
+                      <td className="px-5 py-3 text-surface-600 dark:text-surface-300">Geometry Check</td>
                       <td className="px-5 py-3"><span className="text-amber-600 font-medium">Warning</span></td>
-                      <td className="px-5 py-3 text-surface-600 truncate max-w-sm">Polygons missing expected metadata keys.</td>
+                      <td className="px-5 py-3 text-surface-600 dark:text-surface-300 truncate max-w-sm">Polygons missing expected metadata keys.</td>
                     </tr>
                   </tbody>
                </table>

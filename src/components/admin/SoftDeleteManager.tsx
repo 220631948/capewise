@@ -209,7 +209,7 @@ export const SoftDeleteManager = () => {
 
         {deletedEntities.length === 0 ? (
           <div className="text-center py-10 bg-surface-800/20 rounded-xl border border-dashed border-surface-700/50">
-            <UserX className="w-8 h-8 text-surface-600 mx-auto mb-3" />
+            <UserX className="w-8 h-8 text-surface-600 dark:text-surface-300 mx-auto mb-3" />
             <p className="text-sm font-medium text-surface-400">No deleted entities detected in retention window</p>
           </div>
         ) : (

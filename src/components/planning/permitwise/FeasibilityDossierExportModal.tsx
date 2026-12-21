@@ -315,7 +315,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             type="button"
             onClick={onClose}
             aria-label="Close export modal"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-700 hover:bg-surface-200 transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -324,19 +324,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-surface-700 dark:text-surface-300">
           {/* Dual-Profile Segmented Selector */}
-          <div className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200">
+          <div className="flex rounded-xl bg-surface-200/60 dark:bg-surface-700/60 p-1 border border-surface-200 dark:border-surface-700">
             <button
               type="button"
               onClick={() => setSelectedProfile('TIER_1_FACTUAL')}
               className={cn(
                 'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
                 selectedProfile === 'TIER_1_FACTUAL'
-                  ? 'bg-surface-50 text-surface-900 shadow-sm border border-surface-200'
-                  : 'text-surface-600 hover:text-surface-900'
+                  ? 'bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 shadow-sm border border-surface-200 dark:border-surface-700'
+                  : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50'
               )}
             >
               <span className="block font-bold">{DOSSIER_TIERS.TIER_1_FACTUAL.title}</span>
-              <span className="text-[10px] text-surface-600 font-normal">
+              <span className="text-[10px] text-surface-600 dark:text-surface-300 font-normal">
                 {DOSSIER_TIERS.TIER_1_FACTUAL.shortLabel} · Public Records & Rates (Act 36 of 2002 Safe Harbor)
               </span>
             </button>
@@ -346,12 +346,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               className={cn(
                 'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
                 selectedProfile === 'TIER_2_FEASIBILITY'
-                  ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm border border-surface-200'
-                  : 'text-surface-600 hover:text-surface-900'
+                  ? 'bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-sm border border-surface-200 dark:border-surface-700'
+                  : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50'
               )}
             >
               <span className="block font-bold">{DOSSIER_TIERS.TIER_2_FEASIBILITY.title}</span>
-              <span className="text-[10px] text-surface-600 font-normal">
+              <span className="text-[10px] text-surface-600 dark:text-surface-300 font-normal">
                 {DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel} · 3D Massing, Departures & Scoring
               </span>
             </button>
@@ -360,7 +360,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
           {isGenerating || !dossier ? (
             <div className="py-12 text-center space-y-3">
               <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" />
-              <p className="text-xs text-surface-600">
+              <p className="text-xs text-surface-600 dark:text-surface-300">
                 Compiling {DOSSIER_TIERS[selectedProfile].shortLabel} records…
               </p>
             </div>
@@ -399,22 +399,22 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       </span>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 dark:text-surface-900 shadow-xs">
                     UNLOCKED
                   </span>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl bg-surface-100 border border-surface-200 space-y-2">
+                <div className="p-3.5 rounded-xl bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 space-y-2">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-state-success text-surface-50 flex items-center justify-center shrink-0 shadow-xs">
+                      <div className="w-8 h-8 rounded-lg bg-state-success text-surface-50 dark:text-surface-900 flex items-center justify-center shrink-0 shadow-xs">
                         <Lock className="w-4 h-4" />
                       </div>
                       <div>
-                        <span className="text-xs font-bold text-surface-900">
+                        <span className="text-xs font-bold text-surface-900 dark:text-surface-50">
                           {DOSSIER_TIERS[selectedProfile].title}
                         </span>
-                        <p className="text-[10px] text-surface-600">
+                        <p className="text-[10px] text-surface-600 dark:text-surface-300">
                           {DOSSIER_TIERS[selectedProfile].summary} Includes 24h access.
                         </p>
                       </div>
@@ -436,16 +436,16 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               )}
 
               {/* Dossier Header Card */}
-              <div className="p-4 rounded-xl border border-surface-200 bg-surface-100 space-y-2">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 space-y-2">
                 <div className="flex justify-between items-start">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600">
                       CapeWise Property Intelligence
                     </span>
-                    <h2 className="text-lg font-black text-surface-900 mt-0.5">
+                    <h2 className="text-lg font-black text-surface-900 dark:text-surface-50 mt-0.5">
                       ERF {dossier.property.erfNumber} • {dossier.property.suburb}
                     </h2>
-                    <p className="text-[11px] text-surface-600 font-mono">
+                    <p className="text-[11px] text-surface-600 dark:text-surface-300 font-mono">
                       SG26: {dossier.property.sg26Code} · Extent: {dossier.property.extentM2.toLocaleString()} m²
                     </p>
                     <p className="text-[10px] text-surface-500 font-mono mt-0.5">
@@ -743,7 +743,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3.5 border-t border-surface-200 flex flex-wrap items-center justify-between gap-2 bg-surface-100">
+        <div className="px-6 py-3.5 border-t border-surface-200 dark:border-surface-700 flex flex-wrap items-center justify-between gap-2 bg-surface-100 dark:bg-surface-800">
           <Button variant="ghost" size="sm" onClick={onClose} className="min-h-[44px] text-xs">
             Close
           </Button>
@@ -753,7 +753,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               href={SAMPLE_SEA_POINT_PDF_HREF}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-semibold text-surface-700 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 px-3 py-2 text-xs font-semibold text-surface-700 dark:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
               <span>View Sample PDF (Sea Point Example)</span>
@@ -782,7 +782,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   }
                 }}
                 disabled={isGenerating || !dossier || isCheckingOut}
-                className="min-h-[44px] text-xs flex items-center gap-1.5 bg-state-success hover:bg-state-success/90 text-surface-50 font-bold cursor-pointer"
+                className="min-h-[44px] text-xs flex items-center gap-1.5 bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 font-bold cursor-pointer"
               >
                 {isCheckingOut ? (
                   <>

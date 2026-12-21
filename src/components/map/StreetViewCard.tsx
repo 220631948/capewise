@@ -144,7 +144,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
       tabIndex={available ? 0 : undefined}
       aria-label={available ? "Expand Street View preview" : "Street View preview"}
       className={cn(
-        "relative group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
+        "relative group overflow-hidden rounded-xl bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 aspect-video cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
         className
       )}
       onClick={() => { if (available) setExpanded(true); }}
@@ -161,7 +161,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-surface-50/80 backdrop-blur-sm"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-sm"
           >
             <Loader2 className="w-6 h-6 animate-spin text-primary-500 mb-2" />
             <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">Scanning Frontage</span>
@@ -171,10 +171,10 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
       {!available && !loading ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-          <div className="w-12 h-12 rounded-full bg-surface-200 flex items-center justify-center mb-3">
+          <div className="w-12 h-12 rounded-full bg-surface-200 dark:bg-surface-700 flex items-center justify-center mb-3">
              <Camera className="w-6 h-6 text-surface-400" />
           </div>
-          <h4 className="text-sm font-bold text-surface-900 mb-1">Street View Unavailable</h4>
+          <h4 className="text-sm font-bold text-surface-900 dark:text-surface-50 mb-1">Street View Unavailable</h4>
           <p className="text-xs text-surface-500">No panoramic data collected for this exact coordinate.</p>
         </div>
       ) : available && src ? (

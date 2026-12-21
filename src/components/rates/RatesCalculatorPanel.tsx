@@ -298,13 +298,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
 
   const cardShellClass = isEditorial
     ? 'rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6'
-    : 'rounded-xl border border-surface-200 bg-surface-100/70 text-surface-900 p-4 sm:p-5';
+    : 'rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/70 dark:bg-surface-800/70 text-surface-900 dark:text-surface-50 p-4 sm:p-5';
 
-  const subtleTextClass = isEditorial ? 'text-surface-300' : 'text-surface-600';
-  const headingTextClass = isEditorial ? 'text-surface-50' : 'text-surface-900';
+  const subtleTextClass = isEditorial ? 'text-surface-300' : 'text-surface-600 dark:text-surface-300';
+  const headingTextClass = isEditorial ? 'text-surface-50' : 'text-surface-900 dark:text-surface-50';
   const inputSurfaceClass = isEditorial
     ? 'bg-surface-800 border-surface-700 text-surface-50 placeholder:text-surface-400'
-    : 'bg-surface-50 border-surface-300 text-surface-900 placeholder:text-surface-500';
+    : 'bg-surface-50 dark:bg-surface-900 border-surface-300 dark:border-surface-600 text-surface-900 dark:text-surface-50 placeholder:text-surface-500';
 
   return (
     <section aria-label="City of Cape Town FY2026/27 Rates Calculator" className="space-y-5">
@@ -505,7 +505,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                       ? 'border-primary-500 bg-primary-500/15 text-primary-500'
                       : isEditorial
                       ? 'border-surface-700 bg-surface-800/70 text-surface-200 hover:border-surface-600'
-                      : 'border-surface-300 bg-surface-50 text-surface-800 hover:border-surface-400'
+                      : 'border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 text-surface-800 dark:text-surface-100 hover:border-surface-400'
                   }`}
                 >
                   <span className="text-xs font-semibold">{opt.label}</span>
@@ -629,7 +629,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-surface-300 px-4 py-2 text-xs font-medium hover:bg-surface-200/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-surface-300 dark:border-surface-600 px-4 py-2 text-xs font-medium hover:bg-surface-200/60 dark:hover:bg-surface-700/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Close Calculator
                 </button>

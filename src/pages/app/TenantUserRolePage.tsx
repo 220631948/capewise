@@ -149,7 +149,7 @@ export const TenantUserRolePage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/team')}
-          className="flex items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
+          className="flex items-center text-sm text-surface-500 hover:text-surface-900 dark:hover:text-surface-50 transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Team
@@ -159,7 +159,7 @@ export const TenantUserRolePage: React.FC = () => {
             <User className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-3xl font-bold text-surface-900">{user?.fullName || 'Unnamed User'}</h1>
+            <h1 className="text-3xl font-bold text-surface-900 dark:text-surface-50">{user?.fullName || 'Unnamed User'}</h1>
             <p className="text-surface-500">{user?.email}</p>
           </div>
         </div>
@@ -173,9 +173,9 @@ export const TenantUserRolePage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-1 space-y-6">
-          <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
-            <div className="bg-surface-50 px-6 py-4 border-b border-surface-200">
-              <h3 className="font-bold text-surface-900 text-sm">Assign Role</h3>
+          <div className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 overflow-hidden shadow-sm">
+            <div className="bg-surface-50 dark:bg-surface-900 px-6 py-4 border-b border-surface-200 dark:border-surface-700">
+              <h3 className="font-bold text-surface-900 dark:text-surface-50 text-sm">Assign Role</h3>
               <p className="text-xs text-surface-500 mt-1">Select the user's primary role</p>
             </div>
             <div className="p-4 space-y-2 max-h-[500px] overflow-y-auto">
@@ -187,11 +187,11 @@ export const TenantUserRolePage: React.FC = () => {
                     w-full text-left p-3 rounded-lg border transition-all
                     ${selectedRole === role.id
                       ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600' 
-                      : 'border-surface-200 hover:bg-surface-50 hover:border-surface-300'}
+                      : 'border-surface-200 dark:border-surface-700 hover:bg-surface-50 dark:hover:bg-surface-900 hover:border-surface-300 dark:hover:border-surface-600'}
                   `}
                 >
                   <div className="flex justify-between items-center">
-                    <span className={`text-sm font-bold ${selectedRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}>{role.name}</span>
+                    <span className={`text-sm font-bold ${selectedRole === role.id ? 'text-primary-900' : 'text-surface-900 dark:text-surface-50'}`}>{role.name}</span>
                     {(selectedRole === role.id) && <Check className="w-4 h-4 text-primary-600" />}
                   </div>
                   <p className={`text-xs mt-1 ${selectedRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}>{role.description}</p>
@@ -202,10 +202,10 @@ export const TenantUserRolePage: React.FC = () => {
         </div>
 
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
-            <div className="px-6 py-4 border-b border-surface-200 flex justify-between items-center bg-surface-50">
+          <div className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 overflow-hidden shadow-sm">
+            <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-700 flex justify-between items-center bg-surface-50 dark:bg-surface-900">
               <div>
-                <h3 className="font-bold text-surface-900 text-sm flex items-center gap-2">
+                <h3 className="font-bold text-surface-900 dark:text-surface-50 text-sm flex items-center gap-2">
                   <Shield className="w-4 h-4 text-primary-600" />
                   Effective Permissions
                 </h3>
@@ -226,13 +226,13 @@ export const TenantUserRolePage: React.FC = () => {
                   This role has no explicit permissions assigned.
                 </div>
               ) : (
-                <div className="divide-y divide-surface-100">
+                <div className="divide-y divide-surface-100 dark:divide-surface-800">
                   {activeRoleConfig.permissions.map(perm => (
                     <div key={perm} className="p-4 px-6 flex items-center gap-3">
                       <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
                         <Check className="w-3.5 h-3.5" />
                       </div>
-                      <code className="text-xs font-mono text-surface-700 bg-surface-100 px-2 py-1 rounded">
+                      <code className="text-xs font-mono text-surface-700 dark:text-surface-200 bg-surface-100 dark:bg-surface-800 px-2 py-1 rounded">
                         {perm}
                       </code>
                     </div>
@@ -243,10 +243,10 @@ export const TenantUserRolePage: React.FC = () => {
           </div>
 
           {/* Granular CRUD Overrides Matrix */}
-          <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
-            <div className="px-6 py-4 border-b border-surface-200 flex justify-between items-center bg-surface-50">
+          <div className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 overflow-hidden shadow-sm">
+            <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-700 flex justify-between items-center bg-surface-50 dark:bg-surface-900">
               <div>
-                <h3 className="font-bold text-surface-900 text-sm flex items-center gap-2">
+                <h3 className="font-bold text-surface-900 dark:text-surface-50 text-sm flex items-center gap-2">
                   <Shield className="w-4 h-4 text-primary-600 text-primary-600" />
                   Granular CRUD Overrides Matrix
                 </h3>
@@ -260,7 +260,7 @@ export const TenantUserRolePage: React.FC = () => {
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
+                    <tr className="border-b border-surface-100 dark:border-surface-800 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
                       <th className="py-2.5 px-4 font-semibold">Authoritative Dataset</th>
                       <th className="py-2.5 px-4 text-center font-semibold text-emerald-600">Create</th>
                       <th className="py-2.5 px-4 text-center font-semibold text-primary-600">Read</th>
@@ -268,7 +268,7 @@ export const TenantUserRolePage: React.FC = () => {
                       <th className="py-2.5 px-4 text-center font-semibold text-rose-600">Delete</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-surface-100">
+                  <tbody className="divide-y divide-surface-100 dark:divide-surface-800">
                     {[
                       { id: 'parcels', label: 'Land Parcels Registry' },
                       { id: 'val_bands', label: 'Valuation Tariff Bands' },
@@ -276,8 +276,8 @@ export const TenantUserRolePage: React.FC = () => {
                       { id: 'leads', label: 'Commercial Real-Estate Leads' }
                     ].map((dataset) => {
                       return (
-                        <tr key={dataset.id} className="hover:bg-surface-50 hover:bg-surface-50/50">
-                          <td className="py-3.5 px-4 text-xs font-semibold text-surface-800">
+                        <tr key={dataset.id} className="hover:bg-surface-50 dark:hover:bg-surface-900 hover:bg-surface-50/50">
+                          <td className="py-3.5 px-4 text-xs font-semibold text-surface-800 dark:text-surface-100">
                             {dataset.label}
                             <code className="text-[9px] font-mono text-surface-400 block mt-0.5 font-normal">
                               registry:{dataset.id}
@@ -315,9 +315,9 @@ export const TenantUserRolePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm p-6 flex justify-between items-center">
+          <div className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 overflow-hidden shadow-sm p-6 flex justify-between items-center">
             <div>
-              <p className="text-sm font-bold text-surface-900">Save changes</p>
+              <p className="text-sm font-bold text-surface-900 dark:text-surface-50">Save changes</p>
               <p className="text-xs text-surface-500 mt-1">Changes are applied immediately.</p>
             </div>
             <div className="flex gap-3">

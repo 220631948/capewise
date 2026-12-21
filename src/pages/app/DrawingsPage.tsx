@@ -135,18 +135,18 @@ export const DrawingsPage = () => {
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50 mb-1 flex items-center gap-2">
             <Pencil className="h-6 w-6 text-surface-400" />
             My Drawings
           </h1>
-          <p className="text-surface-600">Manage your custom spatial shapes, boundaries, and annotations.</p>
+          <p className="text-surface-600 dark:text-surface-300">Manage your custom spatial shapes, boundaries, and annotations.</p>
         </div>
         <Button onClick={() => navigate('/app/map')} className="bg-surface-900 border-surface-900 text-white hover:bg-surface-800 h-10 px-6 font-semibold">
            <MapIcon className="h-4 w-4 mr-2" /> Open Map Workspace
         </Button>
       </div>
 
-      <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative mb-8">
+      <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-700 shadow-sm relative mb-8">
         <label htmlFor="drawings-search-input" className="sr-only">Search drawings by title or type</label>
         <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
         <input 
@@ -157,7 +157,7 @@ export const DrawingsPage = () => {
            onChange={(e) => setSearchQuery(e.target.value)}
            placeholder="Search drawings by title or type..."
            aria-label="Search drawings by title or type"
-           className="w-full pl-10 pr-4 py-2.5 bg-surface-50 border border-surface-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 transition-all"
+           className="w-full pl-10 pr-4 py-2.5 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 transition-all"
         />
       </div>
 
@@ -173,11 +173,11 @@ export const DrawingsPage = () => {
         />
       ) : filteredDrawings.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
-           <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
+           <div className="h-16 w-16 bg-surface-50 dark:bg-surface-900 rounded-full flex items-center justify-center mb-4 border border-surface-100 dark:border-surface-800">
               <Search className="h-8 w-8 text-surface-300" />
            </div>
-           <h2 className="text-lg font-semibold text-surface-900">No matching drawings</h2>
-           <p className="text-surface-600 max-w-xs mt-1">Try refining your search terms or filters.</p>
+           <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50">No matching drawings</h2>
+           <p className="text-surface-600 dark:text-surface-300 max-w-xs mt-1">Try refining your search terms or filters.</p>
         </div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>

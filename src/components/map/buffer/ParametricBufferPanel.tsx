@@ -198,7 +198,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 'flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer',
                 isPicking
                   ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                  : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200',
+                  : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
@@ -313,7 +313,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             className={cn(
               'inline-flex items-center justify-center rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors',
               canClear
-                ? 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 cursor-pointer'
+                ? 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 cursor-pointer'
                 : 'border-transparent bg-surface-100 text-surface-400 dark:bg-surface-800 cursor-not-allowed',
               'min-h-[44px] min-w-[88px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
             )}

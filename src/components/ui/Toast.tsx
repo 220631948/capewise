@@ -73,10 +73,10 @@ const toastVariants = cva(
     variants: {
       variant: {
         default: "border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
-        success: "border-state-success/40 bg-surface-50 text-surface-900",
-        destructive: "border-state-error/40 bg-surface-50 text-surface-900",
-        warning: "border-state-warning/40 bg-surface-50 text-surface-900",
-        info: "border-state-info/40 bg-surface-50 text-surface-900",
+        success: "border-state-success/40 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
+        destructive: "border-state-error/40 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
+        warning: "border-state-warning/40 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
+        info: "border-state-info/40 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
       },
     },
     defaultVariants: {

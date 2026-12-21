@@ -92,12 +92,12 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
   const TargetIcon = getTargetIcon();
 
   return (
-    <Card className="hover:border-surface-300 transition-all border-surface-200">
+    <Card className="hover:border-surface-300 dark:hover:border-surface-600 transition-all border-surface-200 dark:border-surface-700">
       <CardContent className="p-4 flex flex-col h-full">
         <div className="flex items-start justify-between mb-3 gap-3">
           <div className="flex-1 min-w-0">
              <div className="flex items-center gap-2 mb-1.5">
-                <div className="p-1 px-1.5 rounded bg-surface-100 border border-surface-200 text-[9px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
+                <div className="p-1 px-1.5 rounded bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-[9px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                    <TargetIcon className="h-2 w-2" /> {annotation.targetType.replace('-', ' ')}
                 </div>
                 <span className="text-[10px] text-surface-400 font-medium flex items-center gap-1">
@@ -105,19 +105,19 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                    {annotation.updatedAt?.toMillis ? format(annotation.updatedAt.toMillis(), 'MMM d, yyyy') : 'Recently'}
                 </span>
              </div>
-             <h3 className="font-semibold text-surface-900 leading-tight truncate">
+             <h3 className="font-semibold text-surface-900 dark:text-surface-50 leading-tight truncate">
                {annotation.title}
              </h3>
           </div>
         </div>
 
         {annotation.imageUrl && (
-          <div className="mb-3 rounded overflow-hidden border border-surface-200">
+          <div className="mb-3 rounded overflow-hidden border border-surface-200 dark:border-surface-700">
             <img src={annotation.imageUrl} alt={annotation.title} className="w-full h-32 object-cover" />
           </div>
         )}
 
-        <p className="text-xs text-surface-600 line-clamp-3 mb-4 leading-relaxed flex-1">
+        <p className="text-xs text-surface-600 dark:text-surface-300 line-clamp-3 mb-4 leading-relaxed flex-1">
           {annotation.body}
         </p>
 
@@ -134,7 +134,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                 Verified: {annotation.sourceRefs.length} Source{annotation.sourceRefs.length !== 1 ? 's' : ''}
              </div>
            ) : (
-             <div className="text-[9px] text-surface-400 font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-surface-200 bg-surface-50 rounded">
+             <div className="text-[9px] text-surface-400 font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 rounded">
                 Metadata: Not Available
              </div>
            )}
@@ -142,7 +142,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
            {/* If a mock restricted state is needed, we could check for specific keywords in title, but let's just render the available state. */}
         </div>
 
-        <div className="flex items-center gap-2 pt-3 border-t border-surface-100">
+        <div className="flex items-center gap-2 pt-3 border-t border-surface-100 dark:border-surface-800">
            <Button 
              variant="outline" 
              size="sm" 

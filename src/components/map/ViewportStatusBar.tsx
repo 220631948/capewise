@@ -78,10 +78,10 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
   }, [lat, lng]);
 
   return (
-    <div className={cn("h-8 bg-surface-100 border-t border-surface-200 flex items-center px-4 justify-between text-[11px] font-medium text-surface-700 font-mono tracking-tight shrink-0 z-[var(--z-controls,20)]", className)}>
+    <div className={cn("h-8 bg-surface-100 dark:bg-surface-800 border-t border-surface-200 dark:border-surface-700 flex items-center px-4 justify-between text-[11px] font-medium text-surface-700 dark:text-surface-200 font-mono tracking-tight shrink-0 z-[var(--z-controls,20)]", className)}>
       <div className="flex items-center gap-3 sm:gap-4">
         <span className="flex items-center gap-1.5" title="Current Zoom Level">
-          <Navigation className="h-3 w-3 text-surface-600 shrink-0" />
+          <Navigation className="h-3 w-3 text-surface-600 dark:text-surface-300 shrink-0" />
           z{zoom.toFixed(1)}
         </span>
         <button
@@ -89,7 +89,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
           onClick={handleCopyCoordinates}
           aria-label={copied ? "Coordinates copied to clipboard" : `Copy center coordinates ${lat.toFixed(4)}, ${lng.toFixed(4)} to clipboard`}
           title={copied ? "Copied to clipboard" : "Click to copy EPSG:4326 coordinates"}
-          className="flex items-center gap-1.5 min-h-[24px] px-1.5 py-0.5 rounded hover:bg-surface-200 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] group"
+          className="flex items-center gap-1.5 min-h-[24px] px-1.5 py-0.5 rounded hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-surface-900 dark:hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] group"
         >
           {copied ? (
             <>
@@ -98,17 +98,17 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
             </>
           ) : (
             <>
-              <Crosshair className="h-3 w-3 text-surface-600 shrink-0 group-hover:text-surface-900 transition-colors" />
+              <Crosshair className="h-3 w-3 text-surface-600 dark:text-surface-300 shrink-0 group-hover:text-surface-900 dark:group-hover:text-surface-50 transition-colors" />
               <span>{lat.toFixed(4)}, {lng.toFixed(4)}</span>
-              <Copy className="h-2.5 w-2.5 text-surface-600 opacity-60 group-hover:opacity-100 shrink-0 transition-opacity" />
+              <Copy className="h-2.5 w-2.5 text-surface-600 dark:text-surface-300 opacity-60 group-hover:opacity-100 shrink-0 transition-opacity" />
             </>
           )}
         </button>
       </div>
       
-      <div className="flex items-center gap-4 text-surface-600">
-        <span className="hidden sm:inline-block border-l border-surface-200 pl-4">EPSG:4326 (WGS84)</span>
-        <span className="hidden md:inline-block border-l border-surface-200 pl-4 font-sans text-[11px] font-medium text-surface-700">Cape Town Urban Property Intelligence</span>
+      <div className="flex items-center gap-4 text-surface-600 dark:text-surface-300">
+        <span className="hidden sm:inline-block border-l border-surface-200 dark:border-surface-700 pl-4">EPSG:4326 (WGS84)</span>
+        <span className="hidden md:inline-block border-l border-surface-200 dark:border-surface-700 pl-4 font-sans text-[11px] font-medium text-surface-700 dark:text-surface-200">Cape Town Urban Property Intelligence</span>
       </div>
     </div>
   );

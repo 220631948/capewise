@@ -193,11 +193,11 @@ export const AppLayout = () => {
 
   if (!isAuthReady) {
     return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 font-sans">
         <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
           <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
           <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">CAPEWISE</h2>
-          <p className="text-xs text-surface-500 font-mono tracking-wide leading-relaxed">
+          <p className="text-xs text-surface-500 dark:text-surface-400 font-mono tracking-wide leading-relaxed">
             Synchronizing secure tenant credentials & spatial gates...
           </p>
         </div>
@@ -222,7 +222,7 @@ export const AppLayout = () => {
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300 transition-colors duration-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 font-sans selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300 transition-colors duration-200">
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -260,13 +260,13 @@ export const AppLayout = () => {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 210 }}
-              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
+              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-900 flex flex-col h-full border-r border-surface-200 dark:border-surface-800"
             >
-              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
+              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-800 shrink-0">
                 <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">CAPEWISE PORTAL</span>
                 <button 
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200"
+                  className="p-1 px-2 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 rounded border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800"
                   aria-label="Close mobile sidebar"
                 >
                   <X className="w-4 h-4" />
@@ -292,7 +292,7 @@ export const AppLayout = () => {
           <div
             role="alert"
             aria-live="assertive"
-            className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error"
+            className="bg-state-error text-surface-50 dark:text-surface-900 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error"
           >
             <WifiOff className="w-3.5 h-3.5 mr-2" aria-hidden="true" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
@@ -319,7 +319,7 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-2 px-3 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
+          "flex-shrink-0 border-b border-surface-200 dark:border-surface-800 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md text-surface-900 dark:text-surface-50 items-center justify-between gap-2 px-3 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
           showFullscreenElements
             ? "hidden"
             : "flex h-14 sm:h-16"
@@ -333,14 +333,14 @@ export const AppLayout = () => {
             <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-5 w-5" />
             </div>
-            <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0 hidden sm:inline">CapeWise GIS</span>
+            <span className="font-display font-bold text-surface-900 dark:text-surface-50 tracking-tight text-sm shrink-0 hidden sm:inline">CapeWise GIS</span>
           </Link>
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
           <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
             <button 
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Open portal navigation"
             >
               <Menu className="h-5 w-5" />
@@ -374,12 +374,12 @@ export const AppLayout = () => {
                       variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
                     });
                   }}
-              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="hidden lg:flex items-center gap-2 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 border border-surface-200 dark:border-surface-700 rounded-full py-1 px-3 text-meta font-mono text-surface-600 dark:text-surface-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Click to re-ping gateways"
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
               <span>{connectionStatusLabel}</span>
-              <span className="text-surface-600" aria-hidden="true">|</span>
+              <span className="text-surface-600 dark:text-surface-400" aria-hidden="true">|</span>
               <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </button>
 
@@ -389,10 +389,10 @@ export const AppLayout = () => {
               className={cn(
               "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               !isOnline 
-                ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
+                ? "bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100 dark:hover:bg-rose-950"
                 : isAnyOffline
-                  ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                  ? "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100 dark:hover:bg-amber-950"
+                  : "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-950"
             )}
               onClick={() => {
                     checkAllServices();
@@ -433,13 +433,13 @@ export const AppLayout = () => {
             <button
               type="button"
               onClick={() => navigate('/app/watchlists')}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 hover:text-surface-900 p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 p-2.5 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 hover:bg-surface-100 dark:hover:bg-surface-700 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
               title="Watchlist alerts"
               aria-label={`Watchlist alerts${unreadCount>0?` — ${unreadCount} unread`:''}`}
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-50 animate-pulse" />
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-50 dark:border-surface-900 animate-pulse" />
               )}
             </button>
 
@@ -455,10 +455,10 @@ export const AppLayout = () => {
                     <img
                       src={user.photoURL}
                       alt={user.displayName || 'User profile'}
-                      className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
+                      className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-700 object-cover shadow-sm hover:border-surface-300 dark:hover:border-surface-600 transition-colors"
                     />
                   ) : (
-                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-800 dark:text-emerald-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-emerald-800 dark:text-emerald-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 dark:hover:border-surface-600 transition-colors uppercase">
                       {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                     </span>
                   )}
@@ -492,14 +492,14 @@ export const AppLayout = () => {
         </header>
 
         {/* Dynamic Outlet Route Layout rendering */}
-        <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
+        <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 dark:bg-surface-900 text-surface-900 dark:text-surface-50 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <ApiErrorBanner />
             <Suspense fallback={
-              <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+              <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-900">
                 <div className="flex flex-col items-center gap-3">
                   <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                  <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+                  <span className="text-xs font-mono text-surface-500 dark:text-surface-400">Retrieving spatial workspace...</span>
                 </div>
               </div>
             }>

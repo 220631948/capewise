@@ -169,7 +169,7 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
                   properties: feature,
                 });
               }}
-              className="h-8 text-xs bg-state-success hover:bg-state-success/90 text-surface-50 font-semibold flex items-center gap-1.5 cursor-pointer font-mono"
+              className="h-8 text-xs bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 font-semibold flex items-center gap-1.5 cursor-pointer font-mono"
             >
               <FileDown className="w-3.5 h-3.5" /> Export PDF Summary
             </Button>

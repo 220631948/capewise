@@ -81,19 +81,19 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
 
   if (loading) {
     return (
-      <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none animate-pulse">
-        <div className="h-4 w-36 bg-surface-200 rounded mb-4" />
-        <div className="h-10 w-full bg-surface-200 rounded" />
+      <Card className="p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 shadow-none animate-pulse">
+        <div className="h-4 w-36 bg-surface-200 dark:bg-surface-700 rounded mb-4" />
+        <div className="h-10 w-full bg-surface-200 dark:bg-surface-700 rounded" />
       </Card>
     );
   }
   if (error) {
     return (
-      <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
+      <Card className="p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 shadow-none">
         <div className="flex items-center gap-2 text-surface-500 mb-1">
           <Wind className="h-4 w-4" />
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Air Quality</h4>
-          <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">Tier-1 · unavailable</span>
+          <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 dark:bg-surface-700/60 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700">Tier-1 · unavailable</span>
         </div>
         <p className="text-xs text-surface-600 dark:text-surface-400 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{error}</p>
         <p className="mt-1 text-[10px] text-surface-500">Source: Open-Meteo air-quality via server proxy. No values invented.</p>
@@ -107,7 +107,7 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
     ['O3', c.o3], ['SO2', c.so2], ['CO', c.co],
   ] as Array<[string, number | null]>;
   return (
-    <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
+    <Card className="p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 shadow-none">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2 text-surface-500">
           <Wind className="h-4 w-4" />

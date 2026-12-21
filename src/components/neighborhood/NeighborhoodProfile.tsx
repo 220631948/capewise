@@ -259,7 +259,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               type="checkbox"
               checked={isFixtureMode}
               onChange={e => setIsFixtureMode(e.target.checked)}
-              className="rounded border-surface-300 text-primary-500 focus:ring-primary-500 w-3.5 h-3.5"
+              className="rounded border-surface-300 dark:border-surface-600 text-primary-500 focus:ring-primary-500 w-3.5 h-3.5"
             />
             <span>Fixture Mode</span>
           </label>
@@ -281,7 +281,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                   selectedRadius === rad
                     ? 'border-primary-500 bg-primary-500 text-white shadow-sm'
-                    : 'border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:border-surface-300'
+                    : 'border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:border-surface-300 dark:hover:border-surface-600'
                 }`}
               >
                 {rad >= 1000 ? `${rad / 1000} km` : `${rad} m`}
@@ -377,7 +377,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
                     ? 'bg-primary-500 text-white border-primary-500'
-                    : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                    : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
                 }`}
               >
                 All Categories ({profileResult.totalAmenitiesCount})
@@ -390,7 +390,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category
                       ? 'bg-primary-500 text-white border-primary-500'
-                      : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                      : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
                   }`}
                 >
                   {cat.label} ({cat.count})

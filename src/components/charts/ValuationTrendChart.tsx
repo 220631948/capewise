@@ -89,7 +89,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
     return `R ${value}`;
   };
 
-  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
+  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 dark:bg-surface-800 rounded-md"></div>;
 
   return (
     <div className={cn("w-full flex flex-col", className)}>

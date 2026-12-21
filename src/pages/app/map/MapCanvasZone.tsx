@@ -185,15 +185,15 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
       ) : (
         <div className="w-full h-full relative">
           {!webglAvailable ? (
-            <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-10 text-surface-900">
-              <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
+            <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-900 p-6 z-10 text-surface-900 dark:text-surface-50">
+              <div className="text-center max-w-md bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-8 rounded-2xl shadow-2xl">
                 <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
                   <AlertTriangle className="h-5 w-5" />
                 </div>
-                <h3 className="text-sm font-bold text-surface-900 mb-2">
+                <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 mb-2">
                   WebGL Graphics Acceleration Required
                 </h3>
-                <p className="text-[11px] text-surface-600 mb-6 leading-relaxed">
+                <p className="text-[11px] text-surface-600 dark:text-surface-300 mb-6 leading-relaxed">
                   CapeWise GIS maps require WebGL. Your current browser or
                   sandbox does not have hardware acceleration enabled.
                 </p>
@@ -211,7 +211,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
               }}
             >
               {!canMountMap ? (
-                <div className="w-full h-full relative bg-surface-100 dark:bg-surface-200 flex items-center justify-center">
+                <div className="w-full h-full relative bg-surface-100 dark:bg-surface-800 flex items-center justify-center">
                   <div className="flex flex-col items-center gap-3">
                     <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     <span className="text-xs font-mono text-surface-500">
@@ -316,11 +316,11 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                   <div className="relative flex items-center justify-center">
                     <div className="absolute w-8 h-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
                     <div className="absolute h-8 w-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
-                    <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-rose-500 bg-surface-50/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
+                    <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-rose-500 bg-surface-50/50 dark:bg-surface-900/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
 
                     <div
                       className={cn(
-                        "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[opacity,transform,filter] duration-300 ease-in-out origin-top",
+                        "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-900/95 border border-surface-200/80 dark:border-surface-700/80 text-surface-900 dark:text-surface-50 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[opacity,transform,filter] duration-300 ease-in-out origin-top",
                         isMapMoving
                           ? "opacity-20 scale-95 blur-[0.5px]"
                           : "opacity-100 scale-100",
@@ -330,15 +330,15 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                         <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">
                           Lat:
                         </span>
-                        <span className="font-bold text-surface-900 tracking-tight">
+                        <span className="font-bold text-surface-900 dark:text-surface-50 tracking-tight">
                           {viewState.latitude.toFixed(6)}°
                         </span>
                       </div>
-                      <div className="flex items-center gap-1 border-t border-surface-200/80 dark:border-surface-300/80 pt-0.5 mt-0.5 w-full justify-center">
+                      <div className="flex items-center gap-1 border-t border-surface-200/80 dark:border-surface-700/80 pt-0.5 mt-0.5 w-full justify-center">
                         <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">
                           Lng:
                         </span>
-                        <span className="font-bold text-surface-900 tracking-tight">
+                        <span className="font-bold text-surface-900 dark:text-surface-50 tracking-tight">
                           {viewState.longitude.toFixed(6)}°
                         </span>
                       </div>

@@ -365,7 +365,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
           aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
-          className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-teal-400 flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
+          className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-teal-400 flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-700 hover:border-surface-200 dark:hover:border-surface-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
           title={activeTenant.name}
         >
           {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-emerald-400" /> : <Building2 className="w-5 h-5 text-teal-400" />}
@@ -417,7 +417,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             type="button"
             onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
             disabled={isSwitching !== null}
-            className="self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-100 dark:bg-surface-200 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+            className="self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-100 dark:bg-surface-800 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isSwitching === switchError.tenantId
               ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -428,7 +428,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       )}
 
       <div className="flex flex-col gap-1 mb-1 px-1">
-        <span className="text-[10px] uppercase font-bold tracking-widest text-surface-600 block font-mono">
+        <span className="text-[10px] uppercase font-bold tracking-widest text-surface-600 dark:text-surface-300 block font-mono">
           Municipal Boundary
         </span>
       </div>
@@ -441,7 +441,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         className={cn(
-          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
+          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-800/80 border-surface-200 dark:border-surface-700 text-left text-xs text-surface-900 dark:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800 hover:border-surface-200 dark:hover:border-surface-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
           isSwitching ? "opacity-70 cursor-not-allowed" : ""
         )}
       >
@@ -456,15 +456,15 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             )}
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="font-bold truncate text-surface-900 group-hover:text-surface-900 transition-colors text-xs leading-tight">
+            <span className="font-bold truncate text-surface-900 dark:text-surface-50 group-hover:text-surface-900 dark:group-hover:text-surface-50 transition-colors text-xs leading-tight">
               {activeTenant.name}
             </span>
-            <span className="text-[9px] text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
+            <span className="text-[9px] text-surface-600 dark:text-surface-300 font-mono truncate leading-none mt-1 uppercase tracking-wider">
               {isSuperAdmin ? 'Global Root Control' : `ID: ${activeTenant.id.substring(0, 15)}`}
             </span>
           </div>
         </div>
-        <ChevronDown className={cn("w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0", isOpen ? "rotate-180" : "")} />
+        <ChevronDown className={cn("w-4 h-4 text-surface-500 group-hover:text-surface-900 dark:group-hover:text-surface-50 transition-transform shrink-0", isOpen ? "rotate-180" : "")} />
       </button>
 
       <AnimatePresence>
@@ -482,12 +482,12 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
               transition={{ duration: 0.12 }}
               role="listbox"
               aria-label="Available municipal workspaces"
-              className="absolute left-0 right-0 bottom-full mb-2 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.85)] z-50 overflow-hidden p-1 max-h-72 overflow-y-auto"
+              className="absolute left-0 right-0 bottom-full mb-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.85)] z-50 overflow-hidden p-1 max-h-72 overflow-y-auto"
             >
               {/* Dynamic Categories */}
               {isSuperAdmin && fetchedTenants.length > 0 ? (
                 <>
-                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-[9px] text-rose-400 font-bold tracking-wider uppercase font-mono">
+                  <div className="p-2 border-b border-surface-200 dark:border-surface-700 flex items-center gap-1.5 text-[9px] text-rose-400 font-bold tracking-wider uppercase font-mono">
                     <Shield className="w-3.5 h-3.5" />
                     Platform Tenants (SuperAdmin Only)
                   </div>
@@ -505,11 +505,11 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                             "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             isCur 
                               ? "bg-rose-500/10 border-rose-500/20 font-medium" 
-                              : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
+                              : "hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50 text-surface-600 dark:text-surface-300"
                           )}
                         >
                           <div className="flex flex-col min-w-0">
-                            <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
+                            <span className="truncate pr-4 text-xs font-semibold text-surface-900 dark:text-surface-50 group-hover:text-surface-900 dark:group-hover:text-surface-50">{ten.name}</span>
                             <span className="text-[9px] text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
                           </div>
                           {isCur && <Check className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
@@ -520,7 +520,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                 </>
               ) : null}
 
-              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-[9px] text-teal-400 font-bold tracking-wider uppercase font-mono mt-1">
+              <div className="p-2 border-b border-surface-200 dark:border-surface-700 flex items-center gap-1.5 text-[9px] text-teal-400 font-bold tracking-wider uppercase font-mono mt-1">
                 <UserCheck className="w-3.5 h-3.5" />
                 My Assigned Sub-Workspaces
               </div>
@@ -538,11 +538,11 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                         "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         isCur 
                           ? "bg-teal-500/10 border-teal-500/15 font-medium" 
-                          : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
+                          : "hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50 text-surface-600 dark:text-surface-300"
                       )}
                     >
                       <div className="flex flex-col min-w-0">
-                        <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
+                        <span className="truncate pr-4 text-xs font-semibold text-surface-900 dark:text-surface-50 group-hover:text-surface-900 dark:group-hover:text-surface-50">{ten.name}</span>
                         <span className="text-[9px] text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
                       </div>
                       {isCur && <Check className="w-3.5 h-3.5 text-teal-400 shrink-0" />}

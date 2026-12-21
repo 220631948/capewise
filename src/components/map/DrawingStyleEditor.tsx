@@ -154,13 +154,13 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
   };
 
   return (
-    <Card className="w-80 max-w-[calc(100vw-2rem)] shadow-2xl border-none bg-surface-50 rounded-2xl overflow-hidden">
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-5 bg-surface-50">
-        <CardTitle className="text-sm font-bold flex items-center gap-2 text-surface-900">
+    <Card className="w-80 max-w-[calc(100vw-2rem)] shadow-2xl border-none bg-surface-50 dark:bg-surface-900 rounded-2xl overflow-hidden">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-5 bg-surface-50 dark:bg-surface-900">
+        <CardTitle className="text-sm font-bold flex items-center gap-2 text-surface-900 dark:text-surface-50">
           <Palette className="h-4 w-4 text-primary-500" />
           Drawing Properties
         </CardTitle>
-        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-colors">
+        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-lg text-surface-400 hover:text-surface-900 dark:hover:text-surface-50 transition-colors">
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </CardHeader>
@@ -170,7 +170,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
           <Input 
             value={title} 
             onChange={(e) => onTitleChange(e.target.value)}
-            className="h-10 text-sm bg-surface-50 border-surface-100 rounded-lg"
+            className="h-10 text-sm bg-surface-50 dark:bg-surface-900 border-surface-100 dark:border-surface-800 rounded-lg"
             placeholder="Drawing name"
           />
         </div>
@@ -183,7 +183,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             <select
               value={projectId || ''}
               onChange={(e) => handleProjectSelect(e.target.value)}
-              className="w-full h-10 px-3 bg-surface-50 border border-surface-100 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
+              className="w-full h-10 px-3 bg-surface-50 dark:bg-surface-900 border border-surface-100 dark:border-surface-800 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
             >
               <option value="">No Project</option>
               <option value="new">+ Create New Project...</option>
@@ -198,7 +198,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                   value={newProjectTitle}
                   onChange={(e) => setNewProjectTitle(e.target.value)}
                   placeholder="New Title"
-                  className="h-9 text-xs bg-surface-50 border-primary-100 flex-1"
+                  className="h-9 text-xs bg-surface-50 dark:bg-surface-900 border-primary-100 flex-1"
                 />
                 <Button 
                   onClick={handleCreateProject}
@@ -221,7 +221,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             <Input 
               value={imageUrl || ''} 
               onChange={(e) => onImageUrlChange(e.target.value || null)}
-              className="h-10 text-[10px] bg-surface-50 border-surface-100 rounded-lg flex-1"
+              className="h-10 text-[10px] bg-surface-50 dark:bg-surface-900 border-surface-100 dark:border-surface-800 rounded-lg flex-1"
               placeholder="URL or upload"
             />
             <input
@@ -236,7 +236,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               variant="outline"
               disabled={isUploadingImage}
               onClick={() => fileInputRef.current?.click()}
-              className="h-10 w-10 p-0 flex items-center justify-center rounded-lg border-surface-200"
+              className="h-10 w-10 p-0 flex items-center justify-center rounded-lg border-surface-200 dark:border-surface-700"
             >
               {isUploadingImage ? (
                 <Loader2 className="w-4 h-4 text-primary-600 animate-spin" />
@@ -260,7 +260,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                <Input 
                  value={localStroke}
                  onChange={(e) => handleStrokeInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-surface-50"
+                 className="h-9 text-[10px] font-mono px-2 bg-surface-50 dark:bg-surface-900"
                  maxLength={7}
                />
             </div>
@@ -273,7 +273,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               max="15"
               value={style.strokeWidth} 
               onChange={(e) => handleChange('strokeWidth', parseInt(e.target.value))}
-              className="h-9 text-xs bg-surface-50"
+              className="h-9 text-xs bg-surface-50 dark:bg-surface-900"
             />
           </div>
         </div>
@@ -291,7 +291,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                <Input 
                  value={localFill}
                  onChange={(e) => handleFillInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-surface-50"
+                 className="h-9 text-[10px] font-mono px-2 bg-surface-50 dark:bg-surface-900"
                  maxLength={7}
                />
             </div>
@@ -305,7 +305,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               max="1"
               value={style.fillOpacity} 
               onChange={(e) => handleChange('fillOpacity', parseFloat(e.target.value))}
-              className="h-9 text-xs bg-surface-50"
+              className="h-9 text-xs bg-surface-50 dark:bg-surface-900"
             />
           </div>
         </div>
@@ -319,7 +319,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               fillOpacity: 0.2,
               strokeWidth: 2
             })} 
-            className="flex-1 h-11 text-xs font-bold text-surface-500 hover:bg-surface-50 rounded-xl"
+            className="flex-1 h-11 text-xs font-bold text-surface-500 hover:bg-surface-50 dark:hover:bg-surface-900 rounded-xl"
           >
             Reset
           </Button>

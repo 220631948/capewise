@@ -110,8 +110,8 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
   return (
     <div data-overlay-id="spatial-command-bar" className="w-full flex flex-col gap-2">
       <div className={cn(
-        "relative z-30 shadow-2xl rounded-full overflow-hidden border bg-surface-50/90 backdrop-blur-xl w-full max-w-2xl mx-auto flex items-center p-1.5 transition-all focus-within:ring-2 focus-within:ring-primary-500/50", 
-        error ? "border-rose-300 ring-rose-100" : "border-surface-200/50",
+        "relative z-30 shadow-2xl rounded-full overflow-hidden border bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-xl w-full max-w-2xl mx-auto flex items-center p-1.5 transition-all focus-within:ring-2 focus-within:ring-primary-500/50", 
+        error ? "border-rose-300 ring-rose-100" : "border-surface-200/50 dark:border-surface-700/50",
         shake && "animate-shake",
         className
       )}>
@@ -124,7 +124,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
              value={query}
              onChange={(e) => { setQuery(e.target.value); setError(null); }}
              placeholder="e.g. Show me commercial properties under R 5,000,000 in Cape Town..."
-             className="border-0 bg-transparent shadow-none focus-visible:ring-0 text-surface-900 flex-1 px-1 h-10 w-full placeholder:text-surface-400"
+             className="border-0 bg-transparent shadow-none focus-visible:ring-0 text-surface-900 dark:text-surface-50 flex-1 px-1 h-10 w-full placeholder:text-surface-400"
              disabled={isProcessing}
            />
            <Button 
@@ -168,7 +168,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
               "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-all focus:outline-none",
               maskToProject 
                 ? "bg-primary-50 border-primary-200 text-primary-700 font-bold hover:bg-primary-100" 
-                : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-50"
+                : "bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-900"
             )}
           >
             <Target className={cn("w-3.5 h-3.5", maskToProject ? "text-primary-600 animate-pulse" : "text-surface-400")} />

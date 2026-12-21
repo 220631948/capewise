@@ -85,7 +85,7 @@ export const ApiErrorBanner: React.FC = () => {
             size="sm"
             variant="ghost"
             onClick={dismiss}
-            className="text-xs text-surface-500 hover:text-surface-700"
+            className="text-xs text-surface-500 hover:text-surface-700 dark:hover:text-surface-200"
           >
             <X className="h-3 w-3" aria-hidden="true" />
           </Button>
@@ -109,7 +109,7 @@ export const ApiErrorBanner: React.FC = () => {
           </p>
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
-          <Button size="sm" variant="ghost" onClick={dismiss} className="text-xs text-surface-500 hover:text-surface-700">
+          <Button size="sm" variant="ghost" onClick={dismiss} className="text-xs text-surface-500 hover:text-surface-700 dark:hover:text-surface-200">
             <X className="h-3 w-3" aria-hidden="true" />
           </Button>
         </div>
@@ -147,7 +147,7 @@ export const ApiErrorBanner: React.FC = () => {
           size="sm"
           variant="ghost"
           onClick={dismiss}
-          className="text-xs text-surface-500 hover:text-surface-700"
+          className="text-xs text-surface-500 hover:text-surface-700 dark:hover:text-surface-200"
         >
           <X className="h-3 w-3" aria-hidden="true" />
         </Button>

@@ -136,7 +136,7 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
         className={`
           relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent 
           transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-600 focus:ring-offset-2
-          ${checked ? 'bg-primary-600 bg-primary-600' : 'bg-surface-200'}
+          ${checked ? 'bg-primary-600' : 'bg-surface-200 dark:bg-surface-700'}
           ${loading ? 'opacity-60 cursor-not-allowed' : ''}
         `}
         id={`toggle-${userId}-${datasetId}-${permissionType}`}

@@ -254,19 +254,19 @@ export const ImportPage = () => {
   const validCount = jobResult ? jobResult.rowCount - jobResult.errorRows.length : 0;
 
   return (
-    <div className="flex-1 overflow-auto bg-surface-50 z-0 p-8 h-full">
+    <div className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-900 z-0 p-8 h-full">
       <div className="max-w-3xl mx-auto space-y-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50 flex items-center gap-2">
             <BarChart3 className="h-6 w-6 text-primary-500" /> CSV Import
           </h1>
-          <p className="text-sm text-surface-600 mt-1">
+          <p className="text-sm text-surface-600 dark:text-surface-300 mt-1">
             Import parcel/property records from CSV. Valid rows are written to your tenant&apos;s
             imported-geojson layer; invalid rows are reported per-row.
           </p>
         </div>
 
-        <Card className="p-6 border border-surface-200 shadow-sm">
+        <Card className="p-6 border border-surface-200 dark:border-surface-700 shadow-sm">
           <div className="space-y-4">
             <div>
               <label className="text-xs font-semibold text-surface-500 uppercase tracking-wider block mb-2">
@@ -284,15 +284,15 @@ export const ImportPage = () => {
             </div>
 
             {file && (
-              <div className="pt-4 border-t border-surface-200">
+              <div className="pt-4 border-t border-surface-200 dark:border-surface-700">
                 <div className="flex justify-between items-center mb-2">
-                  <span className="text-sm text-surface-600">{file.name}</span>
+                  <span className="text-sm text-surface-600 dark:text-surface-300">{file.name}</span>
                   <Badge variant="outline">{rows.length} rows parsed</Badge>
                 </div>
-                <div className="overflow-x-auto max-h-48 border border-surface-200 rounded bg-surface-50 text-xs">
+                <div className="overflow-x-auto max-h-48 border border-surface-200 dark:border-surface-700 rounded bg-surface-50 dark:bg-surface-900 text-xs">
                   <table className="w-full text-left">
                     <thead>
-                      <tr className="border-b border-surface-300">
+                      <tr className="border-b border-surface-300 dark:border-surface-600">
                         {headers.map((h) => (
                           <th key={h} className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">
                             {h}
@@ -302,7 +302,7 @@ export const ImportPage = () => {
                     </thead>
                     <tbody>
                       {rows.slice(0, 10).map((row, i) => (
-                        <tr key={i} className="border-b border-surface-100 hover:bg-surface-100/50">
+                        <tr key={i} className="border-b border-surface-100 dark:border-surface-800 hover:bg-surface-100/50 dark:hover:bg-surface-800/50">
                           {headers.map((h) => (
                             <td key={h} className="px-2 py-1 truncate max-w-32">
                               {String(row[h] ?? '').slice(0, 28)}
@@ -352,9 +352,9 @@ export const ImportPage = () => {
         </Card>
 
         {jobId && (
-          <Card className="p-6 border border-surface-200 shadow-sm">
+          <Card className="p-6 border border-surface-200 dark:border-surface-700 shadow-sm">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
                 <Loader2 className={cn('h-5 w-5', status === 'polling' && 'animate-spin')} />
                 Import Job
               </h2>
@@ -364,15 +364,15 @@ export const ImportPage = () => {
             </div>
             {jobResult && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-                <div className="bg-surface-50 p-4 rounded border border-surface-200">
+                <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded border border-surface-200 dark:border-surface-700">
                   <div className="text-surface-500 text-xs uppercase font-semibold">Rows</div>
                   <div className="text-2xl font-semibold">{jobResult.rowCount}</div>
                 </div>
-                <div className="bg-surface-50 p-4 rounded border border-surface-200">
+                <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded border border-surface-200 dark:border-surface-700">
                   <div className="text-surface-500 text-xs uppercase font-semibold">Processed</div>
                   <div className="text-2xl font-semibold text-emerald-600">{jobResult.processedRows}</div>
                 </div>
-                <div className="bg-surface-50 p-4 rounded border border-surface-200">
+                <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded border border-surface-200 dark:border-surface-700">
                   <div className="text-surface-500 text-xs uppercase font-semibold">Errors</div>
                   <div className="text-2xl font-semibold text-rose-600">{jobResult.errorRows.length}</div>
                 </div>
@@ -380,9 +380,9 @@ export const ImportPage = () => {
             )}
             {jobResult?.errorRows.length > 0 && (
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-xs border border-surface-200 rounded bg-surface-50">
+                <table className="w-full text-left text-xs border border-surface-200 dark:border-surface-700 rounded bg-surface-50 dark:bg-surface-900">
                   <thead>
-                    <tr className="border-b border-surface-300 bg-surface-100">
+                    <tr className="border-b border-surface-300 dark:border-surface-600 bg-surface-100 dark:bg-surface-800">
                       <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">Row</th>
                       <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">Field</th>
                       <th className="px-2 py-1 font-medium text-surface-500 uppercase tracking-wider">Reason</th>
@@ -390,9 +390,9 @@ export const ImportPage = () => {
                   </thead>
                   <tbody>
                     {jobResult.errorRows.map((e) => (
-                      <tr key={`${e.row}-${e.field}`} className="border-b border-surface-100">
-                        <td className="px-2 py-1 text-surface-600">#{e.row}</td>
-                        <td className="px-2 py-1 text-surface-600">{e.field ?? '—'}</td>
+                      <tr key={`${e.row}-${e.field}`} className="border-b border-surface-100 dark:border-surface-800">
+                        <td className="px-2 py-1 text-surface-600 dark:text-surface-300">#{e.row}</td>
+                        <td className="px-2 py-1 text-surface-600 dark:text-surface-300">{e.field ?? '—'}</td>
                         <td className="px-2 py-1 text-rose-600">{e.reason}</td>
                       </tr>
                     ))}
@@ -401,7 +401,7 @@ export const ImportPage = () => {
               </div>
             )}
             {jobResult?.resultLayerId && (
-              <div className="mt-4 flex items-center gap-2 text-sm text-surface-600">
+              <div className="mt-4 flex items-center gap-2 text-sm text-surface-600 dark:text-surface-300">
                 <CheckCircle className="h-4 w-4 text-emerald-500" />
                 <span>Persisted as imported layer: <span className="font-mono">{jobResult.resultLayerId}</span></span>
               </div>

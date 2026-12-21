@@ -123,7 +123,7 @@ export function ConfirmDialog({
           </AlertDialogCancel>
           <AlertDialogAction
             disabled={isLoading}
-            className={variant === "destructive" ? "bg-state-error text-surface-50 hover:bg-state-error/90" : undefined}
+            className={variant === "destructive" ? "bg-state-error text-surface-50 dark:text-surface-900 hover:bg-state-error/90" : undefined}
             onClick={(e) => {
               if (isLoading) {
                 e.preventDefault();

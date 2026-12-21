@@ -95,16 +95,16 @@ export const TenantAddUserPage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/team')}
-          className="flex items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
+          className="flex items-center text-sm text-surface-500 hover:text-surface-900 dark:hover:text-surface-50 transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Team
         </button>
-        <h1 className="text-3xl font-bold text-surface-900 mb-2">Invite New User</h1>
+        <h1 className="text-3xl font-bold text-surface-900 dark:text-surface-50 mb-2">Invite New User</h1>
         <p className="text-surface-500">Add a new member to your organization.</p>
       </div>
 
-      <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
+      <div className="bg-surface-50 dark:bg-surface-900 rounded-2xl border border-surface-200 dark:border-surface-700 overflow-hidden shadow-sm">
         <form onSubmit={handleInvite} className="p-6 space-y-6">
           {error && (
             <div className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200">
@@ -114,7 +114,7 @@ export const TenantAddUserPage: React.FC = () => {
           
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-surface-700 mb-1">Email address</label>
+              <label className="block text-sm font-medium text-surface-700 dark:text-surface-200 mb-1">Email address</label>
               <div className="relative">
                 <Mail className="w-5 h-5 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
@@ -132,14 +132,14 @@ export const TenantAddUserPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-surface-700 mb-2">Initial Role</label>
+              <label className="block text-sm font-medium text-surface-700 dark:text-surface-200 mb-2">Initial Role</label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {roles.map(role => (
                   <label
                     key={role.id}
                     className={`
                       relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus:outline-none 
-                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
+                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 hover:bg-surface-50 dark:hover:bg-surface-900'}
                     `}
                   >
                     <input
@@ -151,7 +151,7 @@ export const TenantAddUserPage: React.FC = () => {
                       onChange={() => setInviteRole(role.id)}
                     />
                     <div className="flex flex-col">
-                      <span className={`block text-sm font-medium ${inviteRole === role.id ? 'text-primary-900' : 'text-surface-900'}`}>
+                      <span className={`block text-sm font-medium ${inviteRole === role.id ? 'text-primary-900' : 'text-surface-900 dark:text-surface-50'}`}>
                         {role.name}
                       </span>
                       <span className={`mt-1 flex items-center text-xs ${inviteRole === role.id ? 'text-primary-700' : 'text-surface-500'}`}>
@@ -169,7 +169,7 @@ export const TenantAddUserPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-surface-50 -mx-6 -mb-6 p-6 mt-8 flex justify-end gap-3 border-t border-surface-200">
+          <div className="bg-surface-50 dark:bg-surface-900 -mx-6 -mb-6 p-6 mt-8 flex justify-end gap-3 border-t border-surface-200 dark:border-surface-700">
             <Button type="button" variant="outline" onClick={() => navigate('/app/team')}>
               Cancel
             </Button>

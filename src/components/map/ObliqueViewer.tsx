@@ -76,23 +76,23 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
   return (
     <div
       className={cn(
-        'w-full flex flex-col gap-3 p-4 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-xl shadow-sm text-surface-900',
+        'w-full flex flex-col gap-3 p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl shadow-sm text-surface-900 dark:text-surface-50',
         className
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-300 pb-2.5">
+      <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-700 pb-2.5">
         <div className="flex items-center gap-2">
           <Camera className="w-5 h-5 text-primary-600" />
           <h4 className="font-semibold text-sm">Oblique Aerial & Visual Inspection</h4>
         </div>
-        <div className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-lg text-xs">
+        <div className="flex items-center gap-1 bg-surface-200 dark:bg-surface-700 p-0.5 rounded-lg text-xs">
           <button
             type="button"
             onClick={() => setImageryMode('oblique')}
             className={cn(
               'px-2.5 py-1 min-h-[36px] rounded-md font-medium transition-colors',
-              imageryMode === 'oblique' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600'
+              imageryMode === 'oblique' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600 dark:text-surface-300'
             )}
           >
             Oblique 45°
@@ -102,7 +102,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
             onClick={() => setImageryMode('street')}
             className={cn(
               'px-2.5 py-1 min-h-[36px] rounded-md font-medium transition-colors',
-              imageryMode === 'street' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600'
+              imageryMode === 'street' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600 dark:text-surface-300'
             )}
           >
             Street View
@@ -112,7 +112,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
             onClick={() => setImageryMode('aerial')}
             className={cn(
               'px-2.5 py-1 min-h-[36px] rounded-md font-medium transition-colors',
-              imageryMode === 'aerial' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600'
+              imageryMode === 'aerial' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600 dark:text-surface-300'
             )}
           >
             Nadir Aerial
@@ -121,7 +121,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
       </div>
 
       {/* Viewport Frame */}
-      <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-surface-50 dark:bg-surface-100 flex items-center justify-center border border-surface-200 dark:border-surface-300">
+      <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-surface-50 dark:bg-surface-900 flex items-center justify-center border border-surface-200 dark:border-surface-700">
         {!hasError ? (
           <div className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center">
             {/* Visual simulation representation with fallback indicator */}

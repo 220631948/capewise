@@ -326,7 +326,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
 
       {/* POPIA Privacy Notification Shield */}
       <div className="p-3 bg-surface-900/45 border border-surface-900 rounded-lg flex items-start gap-2 text-[10px] text-surface-500 leading-normal select-none">
-        <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
+        <ShieldAlert className="w-4 h-4 text-surface-600 dark:text-surface-300 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership ledger indicators are fully scrubbed under Section 18 of the South African Protection of Personal Information Act. Estimates are strictly advisory and reflect standardized CoCT spatial planning tariffs. Actual charges depend on functional consumption and sub-metering configurations.
         </p>

@@ -150,7 +150,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
           onFocus={() => { if (searchTerm.length > 2) setIsOpen(true); }}
           placeholder={placeholder}
           aria-label={placeholder || "Search location"}
-          className="w-full h-10 pl-9 pr-10 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all shadow-sm"
+          className="w-full h-10 pl-9 pr-10 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg text-sm text-surface-900 dark:text-surface-50 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all shadow-sm"
         />
         {isLoading && (
           <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary-500 animate-spin" />
@@ -159,7 +159,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
           <button 
             onClick={() => setSearchTerm('')}
             aria-label="Clear search"
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-surface-600 focus:outline-none"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-surface-600 dark:hover:text-surface-300 focus:outline-none"
           >
             <X className="w-4 h-4" />
           </button>
@@ -167,7 +167,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
       </div>
 
       {isOpen && suggestions.length > 0 && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-surface-50 border border-surface-200 rounded-lg shadow-lg z-50 max-h-60 overflow-y-auto overflow-x-hidden">
+        <div className="absolute top-full left-0 right-0 mt-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg shadow-lg z-50 max-h-60 overflow-y-auto overflow-x-hidden">
           <ul className="py-1">
             {suggestions.map((suggestion, idx) => {
               const mainText = suggestion.placePrediction?.structuredFormat?.mainText?.text || '';
@@ -181,7 +181,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                 <li
                   key={idx}
                   onClick={() => handleSelect(suggestion)}
-                  className="px-4 py-2.5 hover:bg-surface-100 cursor-pointer flex items-start gap-3 transition-colors border-b border-surface-100 last:border-b-0"
+                  className="px-4 py-2.5 hover:bg-surface-100 dark:hover:bg-surface-800 cursor-pointer flex items-start gap-3 transition-colors border-b border-surface-100 dark:border-surface-800 last:border-b-0"
                   role="button"
                 >
                   <div className="mt-0.5 shrink-0 bg-primary-50 p-1.5 rounded text-primary-600">
@@ -189,13 +189,13 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                   </div>
                   <div className="flex flex-col min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-sm font-medium text-surface-900 truncate">
+                      <span className="text-sm font-medium text-surface-900 dark:text-surface-50 truncate">
                         {mainText}
                       </span>
                       {rawZoning && (
                         <span
                           aria-label={`Zoning: ${rawZoning}`}
-                          className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-200 text-surface-800 border border-surface-300 shrink-0"
+                          className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-700 text-surface-800 dark:text-surface-100 border border-surface-300 dark:border-surface-600 shrink-0"
                         >
                           {rawZoning}
                         </span>
@@ -203,7 +203,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                       {sg26Code && (
                         <span
                           aria-label={`Surveyor-General Key: ${sg26Code}`}
-                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[140px]"
+                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 dark:bg-surface-700/80 text-surface-700 dark:text-surface-200 border border-surface-300 dark:border-surface-600 shrink-0 truncate max-w-[140px]"
                           title={`Surveyor-General Key: ${sg26Code}`}
                         >
                           SG: {sg26Code.substring(0, 12)}…

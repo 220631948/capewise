@@ -177,17 +177,17 @@ export const ComparePage = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-surface-50 overflow-hidden">
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+    <div className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-hidden">
+      <header className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 shrink-0">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-               <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700">
+               <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700 dark:text-surface-200">
                  <ArrowLeft className="w-4 h-4 mr-2" /> Back
                </Button>
                <div>
-                  <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
-                  <p className="text-xs text-surface-600">Comparing {compareItems.length} of 4 items</p>
+                  <h1 className="text-xl font-bold text-surface-900 dark:text-surface-50 tracking-tight">Compare Targets</h1>
+                  <p className="text-xs text-surface-600 dark:text-surface-300">Comparing {compareItems.length} of 4 items</p>
                </div>
             </div>
             {compareItems.length > 0 && (
@@ -283,7 +283,7 @@ export const ComparePage = () => {
                       )}
                     </section>
                   ) : (
-                    <p role="status" className="rounded-lg border border-dashed border-surface-300 p-3 text-xs text-surface-500">
+                    <p role="status" className="rounded-lg border border-dashed border-surface-300 dark:border-surface-600 p-3 text-xs text-surface-500">
                       Add at least 2 items to enable weighted scenario ranking.
                     </p>
                   )}
@@ -312,7 +312,7 @@ export const ComparePage = () => {
                  
                  {/* Add more column */}
                  {compareItems.length < MAX_COMPARE_ITEMS && (
-                    <div className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer" onClick={() => navigate('/app/map')}>
+                    <div className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 dark:hover:text-surface-200 hover:border-surface-300 dark:hover:border-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer" onClick={() => navigate('/app/map')}>
                        <Plus className="w-8 h-8 mb-2 text-surface-400" />
                        <span className="font-medium text-sm">Add Item</span>
                     </div>
@@ -327,7 +327,7 @@ export const ComparePage = () => {
 };
 
 const SectionLabel = ({ icon, label }: { icon: React.ReactElement, label: string }) => (
-  <div className="flex items-center gap-2 text-surface-900 font-semibold h-[200px] opacity-80 pt-4 px-2 select-none border-b border-transparent">
+  <div className="flex items-center gap-2 text-surface-900 dark:text-surface-50 font-semibold h-[200px] opacity-80 pt-4 px-2 select-none border-b border-transparent">
      {React.cloneElement(icon, { className: 'w-5 h-5 text-surface-400' } as React.SVGProps<SVGSVGElement>)}
      {label}
   </div>

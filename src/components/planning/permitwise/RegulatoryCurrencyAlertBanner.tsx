@@ -65,25 +65,25 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
   if (report.supersededBySealId) {
     return (
       <div
-        className={`rounded-xl border border-surface-300 bg-surface-50 p-4 shadow-sm text-surface-900 ${className}`}
+        className={`rounded-xl border border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-900 p-4 shadow-sm text-surface-900 dark:text-surface-50 ${className}`}
         data-testid="regulatory-currency-superseded"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-surface-200 text-surface-700 shrink-0 mt-0.5">
+            <div className="p-2 rounded-lg bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-200 shrink-0 mt-0.5">
               <Clock className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-sm text-surface-900">Historical Superseded Baseline</span>
-                <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-surface-200 text-surface-700">
+                <span className="font-semibold text-sm text-surface-900 dark:text-surface-50">Historical Superseded Baseline</span>
+                <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-200">
                   SUPERSEDED
                 </span>
               </div>
-              <p className="text-xs text-surface-600 mt-1 leading-relaxed">
+              <p className="text-xs text-surface-600 dark:text-surface-300 mt-1 leading-relaxed">
                 This feasibility assessment was sealed under scheme version{' '}
-                <strong className="text-surface-800">{report.assessedSchemeVersion}</strong> and has been superseded
-                by newer report <strong className="text-surface-800">{report.supersededBySealId}</strong>.
+                <strong className="text-surface-800 dark:text-surface-100">{report.assessedSchemeVersion}</strong> and has been superseded
+                by newer report <strong className="text-surface-800 dark:text-surface-100">{report.supersededBySealId}</strong>.
               </p>
             </div>
           </div>
@@ -92,10 +92,10 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
             <button
               type="button"
               onClick={() => onViewSupersedingReport(report.supersededBySealId!)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-50 border border-surface-300 hover:bg-surface-100 text-surface-900 text-xs font-semibold shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-900 dark:text-surface-50 text-xs font-semibold shadow-sm transition-colors"
             >
               <span>View Latest Report</span>
-              <ExternalLink className="w-3.5 h-3.5 text-surface-600" />
+              <ExternalLink className="w-3.5 h-3.5 text-surface-600 dark:text-surface-300" />
             </button>
           )}
         </div>
@@ -134,7 +134,7 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
   // Case 3: Amendment Detected (Needs Reassessment)
   return (
     <div
-      className={`rounded-xl border border-amber-300 bg-amber-50/60 p-4 shadow-sm text-surface-900 ${className}`}
+      className={`rounded-xl border border-amber-300 bg-amber-50/60 p-4 shadow-sm text-surface-900 dark:text-surface-50 ${className}`}
       data-testid="regulatory-currency-amended"
     >
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

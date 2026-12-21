@@ -310,7 +310,7 @@ export const TenantsPage: React.FC = () => {
                     </td>
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-surface-400 dark:text-surface-600" />
+                        <Mail className="w-3.5 h-3.5 text-surface-400 dark:text-surface-400" />
                         <span className="text-surface-700 dark:text-surface-300 font-medium">{tenant.adminEmail}</span>
                       </div>
                     </td>

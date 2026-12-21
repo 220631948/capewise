@@ -133,7 +133,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
   return (
     <div
       className={cn(
-        "bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-300 rounded-2xl p-2 shadow-xl pointer-events-auto flex flex-col gap-1.5",
+        "bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-700 rounded-2xl p-2 shadow-xl pointer-events-auto flex flex-col gap-1.5",
         className
       )}
     >
@@ -156,7 +156,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
             "flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer",
             isEnabled
               ? "bg-primary-50/60 dark:bg-primary-900/20 border-primary-500/30 text-primary-700 dark:text-primary-300 font-semibold"
-              : "border-transparent text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900"
+              : "border-transparent text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50"
           )}
           aria-pressed={isEnabled}
           title={isEnabled ? "Hide cadastral parcels" : "Show cadastral parcels"}
@@ -175,7 +175,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
               "w-8 h-8 rounded-lg flex items-center justify-center transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer",
               isEnabled
                 ? "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
-                : "border-transparent text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200"
+                : "border-transparent text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800"
             )}
             title={isEnabled ? "Hide cadastral parcels" : "Show cadastral parcels"}
             aria-label={isEnabled ? "Hide cadastral parcels" : "Show cadastral parcels"}
@@ -187,7 +187,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
 
       {/* Controls (only when enabled and configured) */}
       {isEnabled && isConfigured && (
-        <div className="flex flex-col gap-1.5 pt-1 border-t border-surface-200 dark:border-surface-300">
+        <div className="flex flex-col gap-1.5 pt-1 border-t border-surface-200 dark:border-surface-700">
           {/* Opacity */}
           <div className="flex items-center gap-2">
             <Layers className="w-3 h-3 text-surface-500 shrink-0" />

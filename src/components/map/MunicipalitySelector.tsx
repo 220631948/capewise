@@ -82,8 +82,8 @@ export const MunicipalitySelector: React.FC = () => {
     <div className="relative w-full text-sm" ref={containerRef}>
       <div
         className={cn(
-          "flex items-center justify-between w-full px-3 py-2 bg-surface-50 border rounded-md cursor-pointer hover:bg-surface-50 transition-colors shadow-sm",
-          isOpen ? "border-rose-400 ring-2 ring-rose-100" : "border-surface-200"
+          "flex items-center justify-between w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border rounded-md cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-900 transition-colors shadow-sm",
+          isOpen ? "border-rose-400 ring-2 ring-rose-100" : "border-surface-200 dark:border-surface-700"
         )}
         onClick={() => setIsOpen(!isOpen)}
         onKeyDown={(e) => {
@@ -94,7 +94,7 @@ export const MunicipalitySelector: React.FC = () => {
         aria-haspopup="listbox"
         aria-expanded={isOpen}
       >
-        <div className="flex items-center gap-2 truncate text-surface-700">
+        <div className="flex items-center gap-2 truncate text-surface-700 dark:text-surface-200">
           <MapPin className="w-4 h-4 text-surface-400" />
           <span className="truncate font-medium">
             {selectedMunicipality || "All Municipalities..."}
@@ -108,7 +108,7 @@ export const MunicipalitySelector: React.FC = () => {
                 e.stopPropagation();
                 clearMunicipality();
               }}
-              className="p-1 hover:bg-surface-200 rounded-full transition-colors text-surface-400 hover:text-surface-700"
+              className="p-1 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full transition-colors text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
               title="Clear Filter"
               aria-label="Clear municipality filter"
             >
@@ -125,8 +125,8 @@ export const MunicipalitySelector: React.FC = () => {
       </div>
 
       {isOpen && (
-        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-          <div className="flex items-center px-2 border-b border-surface-100 bg-surface-50">
+        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+          <div className="flex items-center px-2 border-b border-surface-100 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
             <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
             <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>
             <input
@@ -135,7 +135,7 @@ export const MunicipalitySelector: React.FC = () => {
               type="text"
               aria-label="Search municipality"
               placeholder="Search municipality"
-              className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-surface-400"
+              className="w-full py-2 bg-transparent outline-none text-surface-700 dark:text-surface-200 text-sm placeholder:text-surface-400"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               autoFocus
@@ -160,7 +160,7 @@ export const MunicipalitySelector: React.FC = () => {
                   role="option"
                   aria-selected={selectedMunicipality === muni}
                   className={cn(
-                    "flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 transition-colors text-surface-700",
+                    "flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors text-surface-700 dark:text-surface-200",
                     selectedMunicipality === muni && "bg-rose-50 text-rose-700 font-medium"
                   )}
                   onClick={() => {

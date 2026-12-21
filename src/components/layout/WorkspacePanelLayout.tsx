@@ -836,13 +836,13 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // SSR / Pre-mount fallback skeleton to eliminate layout shift and hydration mismatches
   if (!isMounted) {
     return (
-      <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 select-none', className)}>
+      <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900 select-none', className)}>
         {leftPanelContent ? (
-          <div className="hidden lg:flex w-80 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
+          <div className="hidden lg:flex w-80 h-full bg-surface-50 dark:bg-surface-900 border-r border-surface-200 dark:border-surface-700 shrink-0" />
         ) : (
           <>
             <div className="hidden lg:flex w-64 h-full bg-surface-900 border-r border-surface-900 shrink-0" />
-            <div className="hidden lg:flex w-72 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
+            <div className="hidden lg:flex w-72 h-full bg-surface-50 dark:bg-surface-900 border-r border-surface-200 dark:border-surface-700 shrink-0" />
           </>
         )}
         <div className="flex-1 h-full bg-surface-100 dark:bg-surface-900" />
@@ -854,7 +854,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Avoids horizontal resizers; renders fixed slide-over sheets with backdrop overlays
   if (!isDesktop) {
     return (
-      <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50', className)}>
+      <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900', className)}>
         {/* Primary Map Viewport Canvas */}
         <div data-panel-id="map-viewport" className="flex-1 relative h-full w-full overflow-hidden">
           {mapViewportContent}
@@ -1080,7 +1080,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   return (
     <div
       className={cn(
-        'relative flex h-full w-full overflow-hidden bg-surface-50',
+        'relative flex h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900',
         isDraggingHandle && 'select-none',
         className
       )}

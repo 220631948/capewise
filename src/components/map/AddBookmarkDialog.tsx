@@ -140,10 +140,10 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
         className="absolute inset-0 bg-surface-900/40 backdrop-blur-sm focus:outline-none"
         onClick={onClose}
       />
-      <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-[var(--z-status,10)] animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-surface-50 dark:bg-surface-900 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-[var(--z-status,10)] animate-in fade-in zoom-in-95 duration-200">
         
-        <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
-          <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 dark:border-surface-700 shrink-0">
+          <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 flex items-center gap-2">
              <Bookmark className="h-5 w-5 text-rose-500" />
              Save Bookmark
           </h2>
@@ -152,7 +152,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
             size="icon"
             onClick={onClose}
             aria-label="Close Save Bookmark Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2"
+            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 dark:hover:text-surface-50 -mr-2"
           >
             <X className="h-5 w-5" />
           </Button>
@@ -186,34 +186,34 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
           )}
 
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Bookmark Label <span className="text-red-500">*</span></label>
+            <label className="text-sm font-medium text-surface-900 dark:text-surface-50">Bookmark Label <span className="text-red-500">*</span></label>
             <input
               type="text"
               required
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="e.g. Interesting parcel, central business district"
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50"
+              className="w-full px-3 py-2 border border-surface-200 dark:border-surface-700 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50 dark:bg-surface-900"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Notes (Optional)</label>
+            <label className="text-sm font-medium text-surface-900 dark:text-surface-50">Notes (Optional)</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Add your analysis or context"
               rows={3}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50 resize-none"
+              className="w-full px-3 py-2 border border-surface-200 dark:border-surface-700 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50 dark:bg-surface-900 resize-none"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Add to Project (Optional)</label>
+            <label className="text-sm font-medium text-surface-900 dark:text-surface-50">Add to Project (Optional)</label>
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50"
+              className="w-full px-3 py-2 border border-surface-200 dark:border-surface-700 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50 dark:bg-surface-900"
             >
               <option value="">-- No Project --</option>
               {projects.map((p) => (

@@ -65,14 +65,14 @@ interface BaseMapToggleProps {
 const BASEMAP_META: Record<UnifiedBaseStyle, { label: string; icon: React.ComponentType<any>; style: string }> = {
   satellite: { label: 'Satellite', icon: Globe, style: 'bg-surface-900 text-surface-100 border-surface-700' },
   hybrid: { label: 'Hybrid', icon: Layers, style: 'bg-primary-900 text-surface-100 border-primary-700' },
-  roadmap: { label: 'Street', icon: Map, style: 'bg-surface-100 text-surface-900 border-surface-200' },
-  terrain: { label: 'Terrain', icon: Layers, style: 'bg-surface-100 text-surface-700 border-surface-300' },
+  roadmap: { label: 'Street', icon: Map, style: 'bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-50 border-surface-200 dark:border-surface-700' },
+  terrain: { label: 'Terrain', icon: Layers, style: 'bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 border-surface-300 dark:border-surface-600' },
   dark: { label: 'Dark', icon: Layers, style: 'bg-surface-800 text-surface-100 border-surface-700' },
-  streets: { label: 'Streets', icon: Map, style: 'bg-surface-100 text-surface-900 border-surface-200' },
-  light: { label: 'Light', icon: Map, style: 'bg-surface-50 text-surface-900 border-surface-200' },
-  topo: { label: 'Topo', icon: Layers, style: 'bg-surface-100 text-surface-800 border-surface-300' },
+  streets: { label: 'Streets', icon: Map, style: 'bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-50 border-surface-200 dark:border-surface-700' },
+  light: { label: 'Light', icon: Map, style: 'bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 border-surface-200 dark:border-surface-700' },
+  topo: { label: 'Topo', icon: Layers, style: 'bg-surface-100 dark:bg-surface-800 text-surface-800 dark:text-surface-100 border-surface-300 dark:border-surface-600' },
   'esri-dark': { label: 'Esri Dark', icon: Layers, style: 'bg-surface-800 text-primary-300 border-primary-700/60' },
-  'esri-topo': { label: 'Esri Topo', icon: Layers, style: 'bg-surface-100 text-surface-800 border-surface-300' },
+  'esri-topo': { label: 'Esri Topo', icon: Layers, style: 'bg-surface-100 dark:bg-surface-800 text-surface-800 dark:text-surface-100 border-surface-300 dark:border-surface-600' },
   'esri-imagery': { label: 'Esri Imagery', icon: Globe, style: 'bg-surface-900 text-surface-100 border-surface-700' },
 };
 

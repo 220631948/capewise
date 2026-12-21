@@ -163,8 +163,8 @@ export const SuburbIndexPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50">
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50 dark:bg-surface-900">
+      <header className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -173,7 +173,7 @@ export const SuburbIndexPage: React.FC = () => {
                 <span className="w-4 h-4 mx-1">/</span>
                 <span>Suburb Comparison</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-50 tracking-tight flex items-center gap-2">
                 Suburb Comparison Dashboard
               </h1>
             </div>

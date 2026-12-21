@@ -111,12 +111,12 @@ export const AmenitiesSummary: React.FC<AmenitiesSummaryProps> = ({ location }) 
                if (place.primaryType?.includes('store') || place.primaryType?.includes('shop')) Icon = ShoppingBag;
                
                return (
-                 <div key={place.id || idx} className="flex items-start gap-3 bg-surface-50 border border-surface-200 p-2.5 rounded-lg shadow-sm">
+                 <div key={place.id || idx} className="flex items-start gap-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-2.5 rounded-lg shadow-sm">
                     <div className="bg-primary-50 p-2 rounded text-primary-600 shrink-0">
                        <Icon className="w-4 h-4" />
                     </div>
                     <div className="flex flex-col min-w-0">
-                       <span className="text-xs font-semibold text-surface-900 truncate">{place.displayName?.text || place.name}</span>
+                       <span className="text-xs font-semibold text-surface-900 dark:text-surface-50 truncate">{place.displayName?.text || place.name}</span>
                        <span className="text-[11px] text-surface-500 truncate mt-0.5 capitalize">{place.primaryType?.replace(/_/g, ' ')}</span>
                     </div>
                  </div>
@@ -126,7 +126,7 @@ export const AmenitiesSummary: React.FC<AmenitiesSummaryProps> = ({ location }) 
        )}
        
        {!loading && !error && amenities.length === 0 && (
-         <div className="text-center py-4 bg-surface-50 rounded-lg border border-surface-200 text-xs text-surface-500">
+         <div className="text-center py-4 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-700 text-xs text-surface-500">
            No prominent amenities found within 1km.
          </div>
        )}

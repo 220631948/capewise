@@ -80,7 +80,7 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
     return list;
   }, [currentValue, growthRate]);
 
-  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
+  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 dark:bg-surface-800 rounded-md ${className}`}></div>;
 
   const formatCurrency = (value: number) => 
     new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value);
@@ -108,8 +108,8 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
               if (active && payload && payload.length) {
                 const item = payload[0].payload as ForecastPoint;
                 return (
-                  <div className="bg-surface-50 border border-surface-200 p-2 shadow-xl rounded-lg text-[10px]">
-                    <p className="font-bold text-surface-900 mb-1">{item.year} {item.type === 'projected' ? '(Est.)' : ''}</p>
+                  <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-2 shadow-xl rounded-lg text-[10px]">
+                    <p className="font-bold text-surface-900 dark:text-surface-50 mb-1">{item.year} {item.type === 'projected' ? '(Est.)' : ''}</p>
                     <p className="text-primary-600 font-mono font-bold leading-none">{formatCurrency(item.value)}</p>
                   </div>
                 );

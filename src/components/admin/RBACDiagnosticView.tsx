@@ -203,7 +203,7 @@ export const RBACDiagnosticView: React.FC = () => {
                         {new Date(session.timestamp).toLocaleTimeString()}
                       </td>
                       <td className="py-3 px-3 text-right">
-                        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase border bg-surface-100 text-surface-600 border-surface-200">
+                        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase border bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700">
                           Logged
                         </span>
                       </td>

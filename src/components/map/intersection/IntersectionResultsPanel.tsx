@@ -172,7 +172,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             type="button"
             onClick={onClear}
             aria-label="Clear intersection results"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-800"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-surface-400 hover:bg-surface-100 hover:text-surface-700 dark:hover:text-surface-200 dark:hover:bg-surface-800"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -182,7 +182,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
       <div className="max-h-[50vh] flex-1 overflow-y-auto p-4">
         {isAnalyzing && (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-            <span className="h-8 w-8 animate-spin rounded-full border-2 border-surface-200 border-t-primary-500" aria-hidden />
+            <span className="h-8 w-8 animate-spin rounded-full border-2 border-surface-200 dark:border-surface-700 border-t-primary-500" aria-hidden />
             <p className="text-sm font-medium text-surface-700 dark:text-surface-200">Analyzing spatial intersection…</p>
             <p className="max-w-[260px] text-xs leading-relaxed text-surface-500">Checking point vs polygon vs line geometries with true predicates.</p>
           </div>

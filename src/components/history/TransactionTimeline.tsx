@@ -92,11 +92,11 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
     };
   }, [serializedTx]);
 
-  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
+  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 dark:bg-surface-800 rounded-md"></div>;
 
   if (!transactions || transactions.length === 0) {
     return (
-      <div className={cn("text-xs text-surface-500 py-4 text-center border-t border-surface-200 border-dashed", className)}>
+      <div className={cn("text-xs text-surface-500 py-4 text-center border-t border-surface-200 dark:border-surface-700 border-dashed", className)}>
         No transaction history available
       </div>
     );
@@ -104,7 +104,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
 
   if (data.length === 0) {
     return (
-      <div className={cn("text-xs text-surface-500 py-4 text-center border-t border-surface-200 border-dashed", className)}>
+      <div className={cn("text-xs text-surface-500 py-4 text-center border-t border-surface-200 dark:border-surface-700 border-dashed", className)}>
         No valid transaction history available
       </div>
     );
@@ -114,7 +114,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
     if (active && payload && payload.length) {
       const point = payload[0].payload;
       return (
-        <div className="bg-surface-50 p-2 border border-surface-200 shadow-md rounded text-xs">
+        <div className="bg-surface-50 dark:bg-surface-900 p-2 border border-surface-200 dark:border-surface-700 shadow-md rounded text-xs">
           <p className="font-bold">{point.date}</p>
           <p className="font-semibold text-emerald-600">R {point.price.toLocaleString()}</p>
           <p className="text-surface-500 mt-1">{point.type}</p>

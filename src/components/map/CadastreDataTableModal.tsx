@@ -688,12 +688,12 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
       aria-modal="false"
       aria-labelledby="cadastre-spreadsheet-title"
       className={cn(
-        'absolute inset-x-0 bottom-0 z-[var(--z-controls,20)] flex flex-col overflow-hidden rounded-t-2xl border-t border-surface-200 dark:border-surface-300 shadow-[0_-12px_40px_rgba(0,0,0,0.28)] transition-[height] duration-300',
+        'absolute inset-x-0 bottom-0 z-[var(--z-controls,20)] flex flex-col overflow-hidden rounded-t-2xl border-t border-surface-200 dark:border-surface-700 shadow-[0_-12px_40px_rgba(0,0,0,0.28)] transition-[height] duration-300',
         isFullScreen ? 'h-[calc(100%-4rem)]' : 'h-[52vh] max-h-[560px]'
       )}
     >
-      <div className="flex flex-1 min-h-0 flex-col bg-surface-50 dark:bg-surface-100">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-surface-200 dark:border-surface-300 bg-surface-50/90 dark:bg-surface-100/90 shrink-0">
+      <div className="flex flex-1 min-h-0 flex-col bg-surface-50 dark:bg-surface-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-surface-200 dark:border-surface-700 bg-surface-50/90 dark:bg-surface-900/90 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2.5 rounded-xl bg-primary-500/10 border border-primary-500/30 text-primary-400 shrink-0"><FileSpreadsheet className="h-5 w-5" aria-hidden /></div>
             <div className="min-w-0">
@@ -785,7 +785,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             </div>
           </div>
           {showPerColumnFilters && (
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-xl border border-surface-200 dark:border-surface-300 bg-surface-50 dark:bg-surface-100 p-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-3">
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Erf contains<input value={perColumnFilters.erfNumber} onChange={e=>setPerColumnFilters(v=>({...v,erfNumber:e.target.value}))} placeholder="e.g. 1029" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Suburb/Address<input value={perColumnFilters.suburb} onChange={e=>setPerColumnFilters(v=>({...v,suburb:e.target.value}))} placeholder="e.g. Retreat" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Zoning<input value={perColumnFilters.zoningCode} onChange={e=>setPerColumnFilters(v=>({...v,zoningCode:e.target.value}))} placeholder="e.g. SR1" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
@@ -826,7 +826,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
           </div>
         )}
 
-        <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-100 scrollbar-thin" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
+        <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-900 scrollbar-thin" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
           <div className="min-w-[1200px] p-2">
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <table className="w-full text-left border-collapse text-xs">
@@ -871,7 +871,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                 ) : error ? (
                   <tr><td colSpan={orderedVisibleColumns.length + 2} className="py-16 text-center"><AlertTriangle className="h-8 w-8 mx-auto mb-2 text-amber-400" aria-hidden /><p className="font-semibold text-surface-300">Failed to load parcels</p><p className="text-xs text-surface-500 mt-1 max-w-md mx-auto">{error}</p><button type="button" onClick={()=>window.location.reload()} className="mt-3 rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surface-700 min-h-[44px]">Retry</button></td></tr>
                 ) : sortedData.length===0 ? (
-                  <tr><td colSpan={orderedVisibleColumns.length + 2} className="py-16 text-center text-surface-400"><Building2 className="h-8 w-8 mx-auto mb-2 text-surface-600 opacity-50" aria-hidden /><p className="font-semibold text-surface-300">No cadastral parcels matched your filter criteria.</p><p className="text-xs text-surface-500 mt-1">Try clearing search, toggling selected-only, or changing zoning/category filters. Global search debounced 250ms.</p><div className="mt-3 flex justify-center gap-2"><button type="button" onClick={()=>{setSearchInput(''); setDebouncedSearch(''); clearPerColumnFilters(); setSelectedZoningCategory('ALL'); setShowSelectedOnly(false);}} className="rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surface-700 min-h-[44px]">Clear all filters</button></div></td></tr>
+                  <tr><td colSpan={orderedVisibleColumns.length + 2} className="py-16 text-center text-surface-400"><Building2 className="h-8 w-8 mx-auto mb-2 text-surface-600 dark:text-surface-300 opacity-50" aria-hidden /><p className="font-semibold text-surface-300">No cadastral parcels matched your filter criteria.</p><p className="text-xs text-surface-500 mt-1">Try clearing search, toggling selected-only, or changing zoning/category filters. Global search debounced 250ms.</p><div className="mt-3 flex justify-center gap-2"><button type="button" onClick={()=>{setSearchInput(''); setDebouncedSearch(''); clearPerColumnFilters(); setSelectedZoningCategory('ALL'); setShowSelectedOnly(false);}} className="rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surface-700 min-h-[44px]">Clear all filters</button></div></td></tr>
                 ) : (
                   <>
                     {rowVirtualizer.getVirtualItems().length > 0 && rowVirtualizer.getVirtualItems()[0].start > 0 && (
@@ -891,7 +891,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                       const { lng, lat } = getLngLat(parcel.center);
                       const isFocused = focusedRowIdx===index;
                       return (
-                        <tr key={parcel.id} id={`cadastre-row-${parcel.id}`} tabIndex={0} role="row" aria-selected={isChecked} onClick={()=>{setSelectedRowId(parcel.id); setFocusedRowIdx(index); lastSelectedIdxRef.current=index;}} onKeyDown={e=>handleRowKeyDown(e, parcel, index)} onDoubleClick={()=>{ onSelectParcel?.(parcel); window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel}));}} className={cn('transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset', isChecked ? 'bg-primary-500/15 border-l-2 border-primary-500' : isSelected || isFocused ? 'bg-surface-100 dark:bg-surface-200 border-l-2 border-surface-200 dark:border-surface-300' : 'bg-surface-50 dark:bg-surface-100 hover:bg-surface-50/80 dark:hover:bg-surface-100/80')}>
+                        <tr key={parcel.id} id={`cadastre-row-${parcel.id}`} tabIndex={0} role="row" aria-selected={isChecked} onClick={()=>{setSelectedRowId(parcel.id); setFocusedRowIdx(index); lastSelectedIdxRef.current=index;}} onKeyDown={e=>handleRowKeyDown(e, parcel, index)} onDoubleClick={()=>{ onSelectParcel?.(parcel); window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel}));}} className={cn('transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset', isChecked ? 'bg-primary-500/15 border-l-2 border-primary-500' : isSelected || isFocused ? 'bg-surface-100 dark:bg-surface-800 border-l-2 border-surface-200 dark:border-surface-700' : 'bg-surface-50 dark:bg-surface-900 hover:bg-surface-50/80 dark:hover:bg-surface-800/80')}>
                           <td className="py-2.5 px-2 text-center sticky left-0 z-[var(--z-status,10)] bg-inherit border-r border-surface-800" onClick={e=> handleToggleSelectRow(parcel.id, index, e as unknown as React.MouseEvent)}>
                             <button type="button" aria-label={`Select ERF ${parcel.erfNumber}`} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]">{isChecked ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}</button>
                           </td>

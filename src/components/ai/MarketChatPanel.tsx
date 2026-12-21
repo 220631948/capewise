@@ -136,8 +136,8 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
   };
 
   return (
-    <Card className="flex flex-col w-full h-full shadow-2xl border-surface-200 overflow-hidden bg-surface-50">
-      <CardHeader className="flex flex-row items-center justify-between p-3 border-b border-surface-200 bg-primary-50">
+    <Card className="flex flex-col w-full h-full shadow-2xl border-surface-200 dark:border-surface-700 overflow-hidden bg-surface-50 dark:bg-surface-900">
+      <CardHeader className="flex flex-row items-center justify-between p-3 border-b border-surface-200 dark:border-surface-700 bg-primary-50">
         <div className="flex items-center gap-2">
           <Bot className="h-5 w-5 text-primary-600" />
           <CardTitle className="text-sm font-semibold text-primary-900">Market Analyst AI</CardTitle>
@@ -171,7 +171,7 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
           {messages.map(msg => (
             <div key={msg.id} className={cn("flex flex-col max-w-[85%]", msg.role === 'user' ? "ml-auto items-end" : "mr-auto items-start")}>
               <div className={cn("px-3 py-2 rounded-2xl text-sm", 
-                msg.role === 'user' ? "bg-primary-600 text-white rounded-br-none" : "bg-surface-100 text-surface-900 rounded-bl-none"
+                msg.role === 'user' ? "bg-primary-600 text-white rounded-br-none" : "bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-50 rounded-bl-none"
               )}>
                 {msg.role === 'ai' ? (
                   <div className="markdown-body text-xs prose prose-sm prose-p:my-1 prose-headings:my-1">
@@ -193,13 +193,13 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
           <div ref={messagesEndRef} />
         </div>
         
-        <form onSubmit={handleSend} className="p-3 border-t border-surface-200 bg-surface-50 flex gap-2">
+        <form onSubmit={handleSend} className="p-3 border-t border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 flex gap-2">
           <Input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about local trends..."
             aria-label="Ask market analyst about local trends"
-            className="flex-1 bg-surface-50 text-sm h-9"
+            className="flex-1 bg-surface-50 dark:bg-surface-900 text-sm h-9"
             disabled={isTyping}
           />
           <Button

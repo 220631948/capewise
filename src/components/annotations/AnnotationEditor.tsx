@@ -143,15 +143,15 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
   };
 
   return (
-    <Card className="w-80 shadow-2xl border-surface-200">
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 border-b border-surface-100 bg-surface-50">
+    <Card className="w-80 shadow-2xl border-surface-200 dark:border-surface-700">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 border-b border-surface-100 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-rose-500" />
           <CardTitle className="text-sm font-semibold">
             {initialTitle ? 'Edit Annotation' : 'New Annotation'}
           </CardTitle>
         </div>
-        <button onClick={onClose} aria-label="Close annotation editor" className="text-surface-400 hover:text-surface-900 transition-colors">
+        <button onClick={onClose} aria-label="Close annotation editor" className="text-surface-400 hover:text-surface-900 dark:hover:text-surface-50 transition-colors">
           <X className="h-4 w-4" />
         </button>
       </CardHeader>
@@ -170,7 +170,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
 
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <label htmlFor="annotation-subject-input" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Subject</label>
+            <label htmlFor="annotation-subject-input" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-200">Subject</label>
             <Input 
               id="annotation-subject-input"
               name="annotationSubject"
@@ -184,7 +184,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="annotation-details-textarea" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Details</label>
+            <label htmlFor="annotation-details-textarea" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-200">Details</label>
             <Textarea 
               id="annotation-details-textarea"
               name="annotationDetails"
@@ -196,8 +196,8 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             />
           </div>
 
-          <div className="space-y-1.5 border-t border-surface-100 pt-3">
-            <label htmlFor="annotation-image-url-input" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center justify-between">
+          <div className="space-y-1.5 border-t border-surface-100 dark:border-surface-800 pt-3">
+            <label htmlFor="annotation-image-url-input" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-200 flex items-center justify-between">
               <span className="flex items-center gap-1"><ImageIcon className="w-3 h-3" /> Image Attachment</span>
             </label>
             <div className="flex items-center gap-2">
@@ -239,7 +239,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
               </Button>
             </div>
             {imageUrl && (
-               <div className="w-full h-24 rounded-md border border-surface-200 overflow-hidden mt-2 relative group bg-surface-50">
+               <div className="w-full h-24 rounded-md border border-surface-200 dark:border-surface-700 overflow-hidden mt-2 relative group bg-surface-50 dark:bg-surface-900">
                  <img src={imageUrl} alt="preview" className="w-full h-full object-cover" onError={() => setImageUrl('')}/>
                  <button 
                    onClick={() => setImageUrl('')}
@@ -253,7 +253,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="annotation-project-select" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center gap-1">
+            <label htmlFor="annotation-project-select" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-200 flex items-center gap-1">
               <Building2 className="h-2.5 w-2.5" /> Link Project (Optional)
             </label>
             <select
@@ -262,7 +262,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               aria-label="Link Project"
-              className="w-full h-8 px-2 bg-surface-50 border border-surface-200 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
+              className="w-full h-8 px-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
             >
               <option value="">None</option>
               {projects.map(p => (
@@ -271,8 +271,8 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             </select>
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-surface-100">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Display Style</label>
+          <div className="space-y-2 pt-2 border-t border-surface-100 dark:border-surface-800">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-200">Display Style</label>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label htmlFor="annotation-stroke-color" className="text-[9px] text-surface-500 font-bold uppercase">Stroke</label>

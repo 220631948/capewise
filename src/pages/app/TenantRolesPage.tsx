@@ -109,7 +109,7 @@ export const TenantRolesPage: React.FC = () => {
     const isAnalysis = perm.includes('analysis') || perm.includes('verify') || perm.includes('osint');
     const isAdmin = perm.includes('user') || perm.includes('billing') || perm.includes('setting');
 
-    let categoryColor = "bg-surface-50 text-surface-700 border-surface-200";
+    let categoryColor = "bg-surface-50 dark:bg-surface-900 text-surface-700 dark:text-surface-200 border-surface-200 dark:border-surface-700";
     if (isMap) categoryColor = "bg-sky-50 text-sky-700 border-sky-100";
     if (isAnalysis) categoryColor = "bg-emerald-50 text-emerald-700 border-emerald-100";
     if (isAdmin) categoryColor = "bg-violet-50 text-violet-700 border-violet-100";
@@ -137,18 +137,18 @@ export const TenantRolesPage: React.FC = () => {
   return (
     <div id="roles-container" className="p-8 max-w-6xl mx-auto space-y-8 font-sans">
       {/* Page Header Section */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-100 pb-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-100 dark:border-surface-800 pb-6">
         <div className="space-y-1">
-          <h1 className="text-3xl font-extrabold text-surface-900 tracking-tight font-display flex items-center gap-2">
+          <h1 className="text-3xl font-extrabold text-surface-900 dark:text-surface-50 tracking-tight font-display flex items-center gap-2">
             <Shield className="w-8 h-8 text-primary-600 text-primary-600" />
             Roles & Custom Permissions
           </h1>
           <p className="text-surface-500 text-sm">
             Control data segregation, GIS layers isolation levels, and team capabilities.
           </p>
-          <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-100 text-surface-800 text-xs border border-surface-200">
+          <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-100 dark:bg-surface-800 text-surface-800 dark:text-surface-100 text-xs border border-surface-200 dark:border-surface-700">
             <span className="font-semibold">Current Session Active Role:</span>
-            <span className="font-mono bg-surface-50 px-1.5 py-0.5 rounded border border-surface-300 font-bold uppercase text-[10px] text-primary-700">
+            <span className="font-mono bg-surface-50 dark:bg-surface-900 px-1.5 py-0.5 rounded border border-surface-300 dark:border-surface-600 font-bold uppercase text-[10px] text-primary-700">
               {profile?.role || 'user'}
             </span>
             {isSuperAdmin && <span className="text-[10px] bg-red-100 text-red-800 px-1 border border-red-200 rounded uppercase font-extrabold ml-1">Admin Override</span>}
@@ -172,7 +172,7 @@ export const TenantRolesPage: React.FC = () => {
           {roles.map(role => (
             <div 
               key={role.id} 
-              className="bg-surface-50 p-6 rounded-2xl border border-surface-200 shadow-xs hover:shadow-md transition-shadow group relative overflow-hidden flex flex-col justify-between"
+              className="bg-surface-50 dark:bg-surface-900 p-6 rounded-2xl border border-surface-200 dark:border-surface-700 shadow-xs hover:shadow-md transition-shadow group relative overflow-hidden flex flex-col justify-between"
             >
               {/* Decorative background element for system roles */}
               {role.isSystem && (
@@ -185,8 +185,8 @@ export const TenantRolesPage: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-lg font-bold text-surface-900 capitalize tracking-tight">{role.name}</h2>
-                      <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-surface-100 text-surface-600 font-mono">
+                      <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 capitalize tracking-tight">{role.name}</h2>
+                      <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 font-mono">
                          {getUserCount(role.id)} assigned
                       </span>
                       {role.isSystem && (
@@ -219,7 +219,7 @@ export const TenantRolesPage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="pt-4 border-t border-surface-100">
+                <div className="pt-4 border-t border-surface-100 dark:border-surface-800">
                   <h3 className="text-[10px] font-bold uppercase tracking-widest text-surface-400 mb-3 font-mono">
                      Assigned Capabilities & Scopes
                   </h3>
@@ -247,7 +247,7 @@ export const TenantRolesPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="bg-surface-50 border border-surface-200 p-6 rounded-2xl space-y-4">
+          <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-6 rounded-2xl space-y-4">
             <h2 className="text-xs font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1.5">
               <Settings className="w-3.5 h-3.5" />
               Usage Instructions
@@ -255,13 +255,13 @@ export const TenantRolesPage: React.FC = () => {
             <div className="space-y-4">
               <div className="flex gap-3">
                 <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">1</div>
-                <p className="text-[11px] text-surface-600 leading-normal">
+                <p className="text-[11px] text-surface-600 dark:text-surface-300 leading-normal">
                   <strong>Standard Analysts</strong> should be assigned the general analysis and spatial draw permissions.
                 </p>
               </div>
               <div className="flex gap-3">
                 <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">2</div>
-                <p className="text-[11px] text-surface-600 leading-normal">
+                <p className="text-[11px] text-surface-600 dark:text-surface-300 leading-normal">
                   Avoid giving <strong>Viewer</strong> accounts import and write privileges to safeguard original CoCT statutory valuation registries.
                 </p>
               </div>

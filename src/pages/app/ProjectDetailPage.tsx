@@ -313,7 +313,7 @@ export const ProjectDetailPage: React.FC = () => {
                                        <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded">
                                           <BookmarkIcon className="h-3 w-3" /> Saved bookmark
                                        </div>
-                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900">View</Button>
+                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900 dark:hover:text-surface-50">View</Button>
                                     </div>
                                  </Card>
                               ))}
@@ -341,7 +341,7 @@ export const ProjectDetailPage: React.FC = () => {
                         ) : (
                            <div className="grid gap-3">
                               {drawings.map(d => (
-                                 <Card key={d.id} className="p-3 flex items-center justify-between hover:border-surface-300 transition-all">
+                                 <Card key={d.id} className="p-3 flex items-center justify-between hover:border-surface-300 dark:hover:border-surface-600 transition-all">
                                     <div className="flex items-center gap-3">
                                        <div className="p-2 bg-surface-50 dark:bg-surface-800 rounded border border-surface-100 dark:border-surface-700">
                                           <Pencil className="h-4 w-4 text-surface-400" />
@@ -414,7 +414,7 @@ export const ProjectDetailPage: React.FC = () => {
                         ) : (
                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                               {rawEvidence.map(item => (
-                                 <div key={item.id} className="group relative aspect-square rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 bg-surface-100 shadow-xs transition-all hover:shadow-md">
+                                 <div key={item.id} className="group relative aspect-square rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 shadow-xs transition-all hover:shadow-md">
                                     <img 
                                       src={item.url} 
                                       alt={item.caption} 

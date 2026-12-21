@@ -108,16 +108,16 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
   };
 
   return (
-    <div className={cn("bg-surface-50 rounded-xl border border-surface-200 shadow-xl overflow-hidden flex flex-col focus:outline-none", className)}>
-      <div className="p-4 border-b border-surface-100 bg-surface-50 flex items-center justify-between">
-        <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
+    <div className={cn("bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-700 shadow-xl overflow-hidden flex flex-col focus:outline-none", className)}>
+      <div className="p-4 border-b border-surface-100 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
+        <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
           <Filter className="w-4 h-4 text-primary-500" />
           Spatial Query Builder
         </h3>
-        <Button variant="ghost" size="sm" onClick={onClose} className="h-7 text-[10px] font-bold uppercase tracking-wider text-surface-400 hover:text-surface-900">
+        <Button variant="ghost" size="sm" onClick={onClose} className="h-7 text-[10px] font-bold uppercase tracking-wider text-surface-400 hover:text-surface-900 dark:hover:text-surface-50">
           Close
         </Button>
-        <Button variant="ghost" size="sm" onClick={resetFilters} className="h-7 text-[10px] font-bold uppercase tracking-wider text-surface-400 hover:text-surface-900">
+        <Button variant="ghost" size="sm" onClick={resetFilters} className="h-7 text-[10px] font-bold uppercase tracking-wider text-surface-400 hover:text-surface-900 dark:hover:text-surface-50">
           Reset
         </Button>
       </div>
@@ -153,7 +153,7 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
                   "px-2.5 py-1 rounded-full text-[10px] font-bold transition-[color,background-color,border-color,opacity,transform] border",
                   filters.zoning?.includes(zone)
                     ? "bg-primary-500 text-white border-primary-600 shadow-sm"
-                    : "bg-surface-50 text-surface-600 border-surface-200 hover:border-surface-300"
+                    : "bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600"
                 )}
               >
                 {zone}
@@ -168,7 +168,7 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
             <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 flex items-center gap-1.5">
               <CircleDollarSign className="w-3 h-3" /> Max Price (ZAR)
             </label>
-            <span className="text-[10px] font-mono text-surface-600">
+            <span className="text-[10px] font-mono text-surface-600 dark:text-surface-300">
               R {(filters.priceRange?.[1] || 0) / 1000000}M
             </span>
           </div>
@@ -178,7 +178,7 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
             min={0} 
             max={50000000} 
             step={1000000}
-            className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+            className="w-full h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500"
             value={filters.priceRange?.[1] || 50000000}
             onChange={(e) => setFilters(prev => ({ ...prev, priceRange: [0, parseInt(e.target.value)] }))}
           />
@@ -190,7 +190,7 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
             <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 flex items-center gap-1.5">
               <ChevronRight className="w-3 h-3" /> Max Site Area (m²)
             </label>
-            <span className="text-[10px] font-mono text-surface-600">
+            <span className="text-[10px] font-mono text-surface-600 dark:text-surface-300">
               {(filters.areaRange?.[1] || 100000)} m²
             </span>
           </div>
@@ -200,14 +200,14 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
             min={0} 
             max={100000} 
             step={500}
-            className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+            className="w-full h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500"
             value={filters.areaRange?.[1] || 100000}
             onChange={(e) => setFilters(prev => ({ ...prev, areaRange: [0, parseInt(e.target.value)] }))}
           />
         </div>
       </div>
 
-      <div className="p-4 border-t border-surface-100 bg-surface-50">
+      <div className="p-4 border-t border-surface-100 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
         <Button onClick={handleApply} className="w-full gap-2">
           Apply Filters
           <ChevronRight className="w-4 h-4" />

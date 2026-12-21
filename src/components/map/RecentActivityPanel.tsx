@@ -174,7 +174,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         onClick={() => setIsOpen(true)}
         style={style}
         className={cn(
-          "flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-50 dark:hover:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-surface-900 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
+          "flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-900/90 hover:bg-surface-50 dark:hover:bg-surface-800 border border-surface-200/80 dark:border-surface-700/80 text-xs font-semibold text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
           className ? className : "absolute bottom-1 left-44 z-[var(--z-dock,40)]"
         )}
         title="View Recent Map Interaction History"
@@ -191,12 +191,12 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       style={style}
       className={cn(
         // max-w cap: fixed w-80 panel must not overflow 320px viewports.
-        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md animate-fade-in pointer-events-auto",
+        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-900/95 border border-surface-200/80 dark:border-surface-700/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 dark:text-surface-300 backdrop-blur-md animate-fade-in pointer-events-auto",
         className ? className : "absolute bottom-10 left-44 z-[var(--z-drawer,50)]"
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-surface-200 dark:border-surface-300 shrink-0">
+      <div className="flex items-center justify-between pb-2.5 border-b border-surface-200 dark:border-surface-700 shrink-0">
         <div className="flex items-center gap-1.5 font-bold tracking-tight text-white">
           <Clock className="w-4 h-4 text-primary-400" />
           <h4 className="text-sm font-mono">Recent Interactions</h4>
@@ -226,7 +226,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       <div className="flex-1 overflow-y-auto pt-2.5 space-y-2 pr-0.5 custom-scrollbar">
         {activities.length === 0 ? (
           <div className="text-center py-10 text-surface-500 italic flex flex-col items-center justify-center gap-2">
-            <Clock className="w-8 h-8 text-surface-800" />
+            <Clock className="w-8 h-8 text-surface-800 dark:text-surface-100" />
             <span>Telemetry ledger empty. Browse the GIS Map viewport to log active interactions.</span>
           </div>
         ) : (
@@ -237,7 +237,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                 onClick={() => onRestoreActivity(act)}
                 className="group p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 transition-[color,background-color,border-color,opacity,transform] text-[11px]"
               >
-                <div className="mt-0.5 p-1 rounded-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 shadow-inner">
+                <div className="mt-0.5 p-1 rounded-md bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 shadow-inner">
                   {getActivityIcon(act.type)}
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5">
@@ -268,7 +268,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                     </p>
                   )}
                 </div>
-                <Navigation className="w-3.5 h-3.5 text-surface-600 group-hover:text-primary-400 shrink-0 self-center transition-colors" />
+                <Navigation className="w-3.5 h-3.5 text-surface-600 dark:text-surface-300 group-hover:text-primary-400 shrink-0 self-center transition-colors" />
               </div>
             ))}
           </div>

@@ -170,7 +170,7 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
   }, [references, user, lastHash, result]);
 
   return (
-    <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
+    <Card className="p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 shadow-none">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2 text-surface-500">
           <Sparkles className="h-4 w-4 text-primary-500" />
@@ -207,9 +207,9 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
 
       {loading && (
         <div className="space-y-2 animate-pulse" aria-live="polite" aria-label="Generating AI area summary">
-          <div className="h-3 w-full bg-surface-200 rounded" />
-          <div className="h-3 w-5/6 bg-surface-200 rounded" />
-          <div className="h-3 w-4/6 bg-surface-200 rounded" />
+          <div className="h-3 w-full bg-surface-200 dark:bg-surface-700 rounded" />
+          <div className="h-3 w-5/6 bg-surface-200 dark:bg-surface-700 rounded" />
+          <div className="h-3 w-4/6 bg-surface-200 dark:bg-surface-700 rounded" />
         </div>
       )}
 
@@ -252,7 +252,7 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
               <h5 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">
                 Unavailable
               </h5>
-              <ul className="text-xs text-surface-600 list-disc pl-4">
+              <ul className="text-xs text-surface-600 dark:text-surface-300 list-disc pl-4">
                 {result.unavailable.map((u: string) => (
                   <li key={u}>{u}</li>
                 ))}

@@ -518,7 +518,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                           <div key={i} className="flex items-center gap-2 text-[11px] text-surface-600 dark:text-surface-400">
                             <div
                               className={cn(
-                                "w-3 h-3 shrink-0 border border-surface-900/10 dark:border-surface-100/15 rounded-sm",
+                                "w-3 h-3 shrink-0 border border-surface-900/10 dark:border-surface-800/15 rounded-sm",
                                 !isHex && c.color
                               )}
                               style={

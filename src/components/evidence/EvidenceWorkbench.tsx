@@ -243,7 +243,7 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
               </h3>
               <button 
                 onClick={() => setIsModalOpen(false)}
-                className="text-surface-400 hover:text-surface-600 text-sm"
+                className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-300 text-sm"
               >
                 ✕
               </button>

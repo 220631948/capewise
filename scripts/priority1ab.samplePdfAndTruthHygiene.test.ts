@@ -359,7 +359,7 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
     assert.strictEqual(unknownFormatted.labelText, 'Unknown / Not Assessed');
     assert.strictEqual(unknownFormatted.scoreText, 'Unknown / Not Assessed');
     assert.ok(unknownFormatted.badgeClass.includes('bg-surface-100'));
-    assert.ok(!unknownFormatted.badgeClass.includes('dark:bg-surface-800'));
+    assert.ok(unknownFormatted.badgeClass.includes('dark:bg-surface-800'));
 
     const risk = calculatePropertyRisk(false, 800, true, []);
     const html = renderToStaticMarkup(

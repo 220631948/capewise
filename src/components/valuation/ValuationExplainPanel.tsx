@@ -334,7 +334,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           <code className="font-mono text-xs font-semibold leading-relaxed text-primary-800 dark:text-primary-200">
             monthlyPropertyRatesZar = (taxableValuation × rateFactor) / 12
           </code>
-          <button type="button" onClick={handleCopyFormula} aria-label="Copy CoCT formula" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary-500/20 bg-surface-50 text-primary-700 hover:bg-surface-100 dark:bg-surface-800 dark:text-primary-300">
+          <button type="button" onClick={handleCopyFormula} aria-label="Copy CoCT formula" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary-500/20 bg-surface-50 text-primary-700 hover:bg-surface-100 dark:hover:bg-surface-800 dark:bg-surface-800 dark:text-primary-300">
             {copiedFormula ? <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
           </button>
         </div>

@@ -56,7 +56,7 @@ const Table = React.forwardRef<HTMLTableElement, React.ComponentPropsWithoutRef<
 Table.displayName = "Table";
 
 const TableHeader = React.forwardRef<HTMLTableSectionElement, React.ComponentPropsWithoutRef<"thead">>(
-  ({ className, ...props }, ref) => <thead ref={ref} className={cn("[&_tr]:border-b border-surface-200", className)} {...props} />
+  ({ className, ...props }, ref) => <thead ref={ref} className={cn("[&_tr]:border-b border-surface-200 dark:border-surface-800", className)} {...props} />
 );
 TableHeader.displayName = "TableHeader";
 
@@ -67,21 +67,21 @@ TableBody.displayName = "TableBody";
 
 const TableFooter = React.forwardRef<HTMLTableSectionElement, React.ComponentPropsWithoutRef<"tfoot">>(
   ({ className, ...props }, ref) => (
-    <tfoot ref={ref} className={cn("border-t border-surface-200 bg-surface-50 font-medium text-surface-900", className)} {...props} />
+    <tfoot ref={ref} className={cn("border-t border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 font-medium text-surface-900 dark:text-surface-50", className)} {...props} />
   )
 );
 TableFooter.displayName = "TableFooter";
 
 const TableRow = React.forwardRef<HTMLTableRowElement, React.ComponentPropsWithoutRef<"tr">>(
   ({ className, ...props }, ref) => (
-    <tr ref={ref} className={cn("border-b border-surface-200 transition-colors hover:bg-surface-100 data-[state=selected]:bg-surface-100 focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus-ring", className)} {...props} />
+    <tr ref={ref} className={cn("border-b border-surface-200 dark:border-surface-800 transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 data-[state=selected]:bg-surface-100 dark:data-[state=selected]:bg-surface-800 focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus-ring", className)} {...props} />
   )
 );
 TableRow.displayName = "TableRow";
 
 const TableHead = React.forwardRef<HTMLTableCellElement, React.ComponentPropsWithoutRef<"th">>(
   ({ className, ...props }, ref) => (
-    <th ref={ref} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-600 [&:has([role=checkbox])]:pr-0", className)} {...props} />
+    <th ref={ref} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-600 dark:text-surface-300 [&:has([role=checkbox])]:pr-0", className)} {...props} />
   )
 );
 TableHead.displayName = "TableHead";
@@ -92,7 +92,7 @@ const TableCell = React.forwardRef<HTMLTableCellElement, React.ComponentPropsWit
 TableCell.displayName = "TableCell";
 
 const TableCaption = React.forwardRef<HTMLTableCaptionElement, React.ComponentPropsWithoutRef<"caption">>(
-  ({ className, ...props }, ref) => <caption ref={ref} className={cn("mt-4 text-sm text-surface-600", className)} {...props} />
+  ({ className, ...props }, ref) => <caption ref={ref} className={cn("mt-4 text-sm text-surface-600 dark:text-surface-300", className)} {...props} />
 );
 TableCaption.displayName = "TableCaption";
 
