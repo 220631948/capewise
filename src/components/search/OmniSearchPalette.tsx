@@ -119,6 +119,7 @@ import { useErfSearch } from '@/hooks/useErfSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
+import { IconButton } from '@/components/ui/IconButton';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -1218,22 +1219,25 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               </span>
                             </div>
                           </div>
-                          <button
+                          <IconButton
                             type="button"
+                            size="sm"
+                            variant="ghost"
+                            icon={isActive ? Eye : EyeOff}
+                            label={isActive ? `Disable ${layer.name} layer` : `Enable ${layer.name} layer`}
+                            title={isActive ? "Disable Layer" : "Enable Layer"}
+                            aria-pressed={isActive}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleLayerItem(layer.id);
                             }}
                             className={cn(
-                              "p-1 rounded-md text-xs font-bold transition-colors shrink-0 ml-2",
+                              "shrink-0 ml-2",
                               isActive
                                 ? "text-state-success bg-state-success-bg"
                                 : "text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
                             )}
-                            title={isActive ? "Disable Layer" : "Enable Layer"}
-                          >
-                            {isActive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                          </button>
+                          />
                         </div>
                       );
                     })}

@@ -45,6 +45,7 @@
 import React from 'react';
 import { AlertTriangle, ShieldAlert, X } from 'lucide-react';
 import { Button } from './Button';
+import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
 
 export const ApiErrorBanner: React.FC = () => {
@@ -85,15 +86,15 @@ export const ApiErrorBanner: React.FC = () => {
           >
             Sign in
           </Button>
-          <Button
+          <IconButton
+            type="button"
             size="sm"
             variant="ghost"
+            icon={X}
+            label="Dismiss session expired alert"
             onClick={dismiss}
-            aria-label="Dismiss session expired banner"
-            className="min-h-[44px] min-w-[44px] text-xs text-surface-600 hover:text-surface-900"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </Button>
+            className="text-surface-500 hover:text-surface-700"
+          />
         </div>
       </div>
     );
@@ -116,15 +117,15 @@ export const ApiErrorBanner: React.FC = () => {
           </div>
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
-          <Button
+          <IconButton
+            type="button"
             size="sm"
             variant="ghost"
+            icon={X}
+            label="Dismiss authorization error alert"
             onClick={dismiss}
-            aria-label="Dismiss authorization error banner"
-            className="min-h-[44px] min-w-[44px] text-xs text-surface-600 hover:text-surface-900"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </Button>
+            className="text-surface-500 hover:text-surface-700"
+          />
         </div>
       </div>
     );
@@ -158,15 +159,15 @@ export const ApiErrorBanner: React.FC = () => {
         >
           Retry
         </Button>
-        <Button
+        <IconButton
+          type="button"
           size="sm"
           variant="ghost"
+          icon={X}
+          label="Dismiss partial data error alert"
           onClick={dismiss}
-          aria-label="Dismiss partial failure banner"
-          className="min-h-[44px] min-w-[44px] text-xs text-surface-600 hover:text-surface-900"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </Button>
+          className="text-surface-500 hover:text-surface-700"
+        />
       </div>
     </div>
   );

@@ -43,6 +43,7 @@ import React, { useMemo } from 'react';
 import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { cn } from '../../lib/utils';
 import { ValuationTrend } from '../../types/history';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 export interface ValuationTrendChartProps {
   data: ValuationTrend[];
@@ -94,7 +95,20 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
 
   return (
     <div className={cn("w-full flex flex-col", className)}>
-      <div className="h-[220px] min-h-[220px] w-full">
+      <AccessibleChartContainer
+        label="Property valuation trend area chart"
+        summary={`Average ${formatCurrency(stats.avg)}, median ${formatCurrency(stats.median)} across ${chartData.length} valuation periods.`}
+        tableData={{
+          caption: 'Property valuation trend history',
+          headers: ['Year', 'Valuation', 'Source'],
+          rows: chartData.map((point) => [
+            point.year,
+            formatCurrency(point.value),
+            point.source ?? 'Recorded',
+          ]),
+        }}
+        className="h-[220px] min-h-[220px] w-full"
+      >
         <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 320, height: 220 }}>
           <AreaChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
             <defs>
@@ -128,7 +142,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
             />
           </AreaChart>
         </ResponsiveContainer>
-      </div>
+      </AccessibleChartContainer>
       <div className="flex items-center gap-4 text-[10px] text-surface-500 mt-2 px-1">
         <span>Avg: {formatCurrency(stats.avg)}</span>
         <span>Median: {formatCurrency(stats.median)}</span>
