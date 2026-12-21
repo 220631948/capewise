@@ -120,6 +120,7 @@ export class CommunityMappingService {
     {
       id: 'sub-retreat-crossing-01',
       tenantId: 'capewise-default',
+      projectId: null,
       category: 'dangerous_pedestrian_crossing',
       title: 'Dangerous Pedestrian Crossing near Retreat Station',
       description: 'Lack of signalized pedestrian crossing on Retreat Road causes severe hazards during morning school hours.',
@@ -133,6 +134,7 @@ export class CommunityMappingService {
     {
       id: 'sub-cafda-park-02',
       tenantId: 'capewise-default',
+      projectId: null,
       category: 'desired_park_recreation',
       title: 'Upgrade Cafda Village Play Park with Lighting',
       description: 'Request for high-mast solar lighting and green playground equipment to make park usable after sunset.',
@@ -146,6 +148,7 @@ export class CommunityMappingService {
     {
       id: 'sub-retreat-drain-03',
       tenantId: 'capewise-default',
+      projectId: null,
       category: 'flooding_drainage_issue',
       title: 'Stormwater Culvert Choke on 5th Avenue',
       description: 'Storm drain gets blocked by sand and garden refuse after moderate rain, causing road flooding.',

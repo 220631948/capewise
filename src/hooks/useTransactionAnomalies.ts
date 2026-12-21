@@ -51,11 +51,13 @@ export function useTransactionAnomalies({
   localComparableMedianPrice,
   disabled
 }: UseTransactionAnomaliesProps): TransactionAnomalyResult | null {
+  const transactionHistoryKey = JSON.stringify(transactionHistory || []);
   return useMemo(() => {
     if (disabled) return null;
-    return detectTransactionAnomalies(transactionHistory || [], localComparableMedianPrice);
+    const parsedHistory = JSON.parse(transactionHistoryKey);
+    return detectTransactionAnomalies(parsedHistory, localComparableMedianPrice);
   }, [
-    JSON.stringify(transactionHistory), // Use stringify for array deep compare on primitive properties
+    transactionHistoryKey,
     localComparableMedianPrice,
     disabled
   ]);

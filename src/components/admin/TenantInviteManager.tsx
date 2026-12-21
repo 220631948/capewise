@@ -272,8 +272,8 @@ export const TenantInviteManager: React.FC = () => {
       </div>
 
       {errorMessage && (
-        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+        <div className="p-3 rounded-lg bg-state-error-bg border border-state-error-border text-state-error text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-state-error" />
           <span>{errorMessage}</span>
         </div>
       )}
@@ -442,9 +442,9 @@ export const TenantInviteManager: React.FC = () => {
                       <td className="px-4 py-3">
                         <span className={cn(
                           "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
-                          inv.role === 'super_admin' ? "bg-rose-100 text-rose-800" :
-                          inv.role === 'tenant_admin' ? "bg-amber-100 text-amber-800" :
-                          "bg-blue-100 text-blue-800"
+                          inv.role === 'super_admin' ? "bg-state-error-bg text-state-error" :
+                          inv.role === 'tenant_admin' ? "bg-state-warning-bg text-state-warning" :
+                          "bg-primary-100 text-primary-800"
                         )}>
                           {inv.role.replace('_', ' ')}
                         </span>
@@ -468,11 +468,11 @@ export const TenantInviteManager: React.FC = () => {
                       </td>
                       <td className="px-4 py-3">
                         {isActive ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-2 py-0.5 rounded-full border border-state-success-border">
                             Active
                           </span>
                         ) : isRevoked ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-state-error bg-state-error-bg px-2 py-0.5 rounded-full border border-state-error-border">
                             Revoked
                           </span>
                         ) : isExpired ? (
@@ -480,7 +480,7 @@ export const TenantInviteManager: React.FC = () => {
                             Expired
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-state-warning bg-state-warning-bg px-2 py-0.5 rounded-full border border-state-warning-border">
                             Exhausted
                           </span>
                         )}
@@ -494,7 +494,7 @@ export const TenantInviteManager: React.FC = () => {
                             className="p-1.5 rounded-md hover:bg-surface-200 text-surface-600 transition-colors cursor-pointer"
                           >
                             {copiedCode === inv.code ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              <Check className="w-3.5 h-3.5 text-state-success" />
                             ) : (
                               <Copy className="w-3.5 h-3.5" />
                             )}
@@ -506,7 +506,7 @@ export const TenantInviteManager: React.FC = () => {
                               onClick={() => handleRevoke(inv.code)}
                               disabled={revokingCode === inv.code}
                               title="Revoke invitation"
-                              className="p-1.5 rounded-md hover:bg-rose-100 text-rose-600 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-md hover:bg-state-error/15 text-state-error transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

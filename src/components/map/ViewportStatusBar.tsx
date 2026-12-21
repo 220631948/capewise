@@ -93,8 +93,8 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Copied</span>
+              <Check className="h-3 w-3 text-state-success shrink-0" />
+              <span className="text-state-success font-semibold">Copied</span>
             </>
           ) : (
             <>

@@ -113,26 +113,32 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
     });
   }, [controller]);
 
+  const featureX = feature?.lngLat?.x;
+  const featureY = feature?.lngLat?.y;
+
   // Sync position before paint when using the legacy feature prop or when a
   // parcel first appears from the controller.
   useLayoutEffect(() => {
-    const point = controller ? controller.getPositionSnapshot() : feature?.lngLat ?? null;
+    const point = controller
+      ? controller.getPositionSnapshot()
+      : featureX !== undefined && featureY !== undefined
+      ? { x: featureX, y: featureY }
+      : null;
     if (point) {
       applyWrapperTransform(wrapperRef.current, point);
     }
-  }, [controller, subscribedParcel, feature?.lngLat?.x, feature?.lngLat?.y]);
-
-  const activeProperties = controller
-    ? subscribedParcel?.properties ?? null
-    : feature
-    ? (feature.properties || {})
-    : null;
+  }, [controller, subscribedParcel, featureX, featureY]);
 
   const isVisible = controller ? subscribedParcel !== null : feature !== null;
 
   // Compute display fields and statutory CoCT rates only when parcel content
   // or the selected record changes.
   const metrics = useMemo(() => {
+    const activeProperties = controller
+      ? subscribedParcel?.properties ?? null
+      : feature
+      ? (feature.properties || {})
+      : null;
     if (!activeProperties) return null;
     const props = activeProperties as Record<string, any>;
     const erfNum = record?.erfNumber || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Parcel';
@@ -166,7 +172,7 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
       monthlyRatesZar,
       isLowLyingCatchment,
     };
-  }, [activeProperties, record]);
+  }, [controller, subscribedParcel, feature, record]);
 
   const initialPoint = controller ? controller.getPositionSnapshot() : feature?.lngLat ?? null;
   const initialTransform = initialPoint
@@ -199,19 +205,19 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
                 <Building className="w-3.5 h-3.5" />
                 <span className="tabular-nums font-mono text-xs font-semibold">Erf {metrics.erfNum}</span>
               </div>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-state-success/20 text-state-success border border-state-success/30">
                 GV2025 Roll
               </span>
             </div>
 
             {/* Low-Lying Catchment Alert */}
             {metrics.isLowLyingCatchment && (
-              <div className="flex items-center justify-between px-2 py-1 rounded bg-cyan-950/80 border border-cyan-700/60 text-[10px] font-bold text-cyan-300">
+              <div className="flex items-center justify-between px-2 py-1 rounded bg-primary-950/80 border border-primary-700/60 text-[10px] font-bold text-primary-300">
                 <span className="flex items-center gap-1">
-                  <Waves className="w-3 h-3 text-cyan-400 shrink-0" />
+                  <Waves className="w-3 h-3 text-primary-400 shrink-0" />
                   Catchment Basin
                 </span>
-                <span className="font-mono text-[9px] text-cyan-200">Shallow Water Table</span>
+                <span className="font-mono text-[9px] text-primary-200">Shallow Water Table</span>
               </div>
             )}
 
@@ -222,7 +228,7 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
                 <span className="truncate">{metrics.suburb}</span>
               </div>
               <div className="flex items-center gap-1.5 text-xs">
-                <Tag className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <Tag className="w-3.5 h-3.5 text-state-error shrink-0" />
                 <span className="truncate text-surface-600 dark:text-surface-300 tabular-nums font-mono text-xs">{metrics.zoning}</span>
               </div>
             </div>
@@ -231,13 +237,13 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
             <div className="grid grid-cols-2 gap-1.5 pt-1 text-xs">
               <div className="p-2 rounded-xl bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/60">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Market Val</div>
-                <div className="tabular-nums font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
                   {metrics.valuation >= 1000000 ? `R ${(metrics.valuation / 1000000).toFixed(2)}M` : `R ${(metrics.valuation / 1000).toFixed(0)}k`}
                 </div>
               </div>
               <div className="p-2 rounded-xl bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/60">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Est. Rates</div>
-                <div className="tabular-nums font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">R {metrics.monthlyRatesZar.toLocaleString()} / mo</div>
+                <div className="tabular-nums font-mono text-xs font-semibold text-state-warning">R {metrics.monthlyRatesZar.toLocaleString()} / mo</div>
               </div>
             </div>
 
