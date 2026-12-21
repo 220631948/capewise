@@ -39,6 +39,9 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Guarded watchlist deletion with destructive ConfirmDialog and
+ *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
+ *     uncancelled pending deletes on unmount.
  *   - 2026-11-06: Added alertsEnabled toggle per watchlist; optimistic create
  *     / toggle / delete with rollback and destructive toasts on failure.
  *   - Map navigation passes queryErfNumber in router state
@@ -50,23 +53,90 @@
  *     destructive (variant: 'destructive') so a failed mutation is obvious.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { Bell, Search, Plus, Trash2, Activity, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ToastAction } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 
-export const WatchlistsPage = () => {
-  const { watchlists, matchLogs, isLoading, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = useWatchlists();
+const UNDO_DELETE_DELAY_MS = 5000;
+
+interface PendingDeleteEntry {
+  timer: ReturnType<typeof setTimeout>;
+  item: { id: string; name: string };
+  dismissToast: () => void;
+}
+
+export interface WatchlistsPageProps {
+  watchlistsHook?: typeof useWatchlists;
+  deleteDelayMs?: number;
+}
+
+export const WatchlistsPage = ({
+  watchlistsHook = useWatchlists,
+  deleteDelayMs = UNDO_DELETE_DELAY_MS,
+}: WatchlistsPageProps = {}) => {
+  const { watchlists, matchLogs, isLoading, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = watchlistsHook();
   const { toast } = useToast();
   const [isCreating, setIsCreating] = useState(false);
   const [newWatchlist, setNewWatchlist] = useState({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
+  const pendingTimersRef = useRef<Map<string, PendingDeleteEntry>>(new Map());
+  const deleteWatchlistRef = useRef(deleteWatchlist);
+  const isMountedRef = useRef(true);
   const navigate = useNavigate();
+
+  deleteWatchlistRef.current = deleteWatchlist;
+
+  const commitDelete = async (wl: { id: string; name: string }) => {
+    try {
+      await deleteWatchlistRef.current(wl.id);
+      if (isMountedRef.current) {
+        setPendingDeleteIds((prev) => {
+          if (!prev.has(wl.id)) return prev;
+          const next = new Set(prev);
+          next.delete(wl.id);
+          return next;
+        });
+      }
+    } catch (err: unknown) {
+      if (isMountedRef.current) {
+        setPendingDeleteIds((prev) => {
+          if (!prev.has(wl.id)) return prev;
+          const next = new Set(prev);
+          next.delete(wl.id);
+          return next;
+        });
+      }
+      const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
+      toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
+    }
+  };
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const timers = pendingTimersRef.current;
+    return () => {
+      isMountedRef.current = false;
+      timers.forEach((entry, id) => {
+        clearTimeout(entry.timer);
+        timers.delete(id);
+        entry.dismissToast();
+        void deleteWatchlistRef.current(id).catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
+          toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
+        });
+      });
+    };
+  }, [toast]);
 
   const handleCreate = async () => {
     if (!newWatchlist.name) return;
@@ -101,15 +171,57 @@ export const WatchlistsPage = () => {
     navigate('/app/map', { state: { queryErfNumber: erfNumber } });
   };
 
-  const handleDelete = async (wl: { id: string; name: string }) => {
-    try {
-      await deleteWatchlist(wl.id);
-      toast({ title: 'Watchlist deleted', description: `"${wl.name}" has been removed.` });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
-      toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
-    }
+  const handleUndoDelete = (id: string) => {
+    const entry = pendingTimersRef.current.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pendingTimersRef.current.delete(id);
+    setPendingDeleteIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    entry.dismissToast();
   };
+
+  const handleConfirmDelete = (wl: { id: string; name: string }) => {
+    const existing = pendingTimersRef.current.get(wl.id);
+    if (existing) {
+      clearTimeout(existing.timer);
+      existing.dismissToast();
+      pendingTimersRef.current.delete(wl.id);
+    }
+
+    setPendingDeleteIds((prev) => {
+      const next = new Set(prev);
+      next.add(wl.id);
+      return next;
+    });
+
+    const toastHandle = toast({
+      title: 'Watchlist deleted',
+      description: `"${wl.name}" has been removed.`,
+      duration: deleteDelayMs,
+      action: (
+        <ToastAction altText="Undo watchlist deletion" onClick={() => handleUndoDelete(wl.id)}>
+          Undo
+        </ToastAction>
+      ),
+    });
+
+    const timer = setTimeout(() => {
+      pendingTimersRef.current.delete(wl.id);
+      void commitDelete(wl);
+    }, deleteDelayMs);
+
+    pendingTimersRef.current.set(wl.id, {
+      timer,
+      item: wl,
+      dismissToast: toastHandle.dismiss,
+    });
+  };
+
+  const visibleWatchlists = watchlists.filter((wl) => !pendingDeleteIds.has(wl.id));
 
   if (isLoading) {
     return (
@@ -213,14 +325,14 @@ export const WatchlistsPage = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="space-y-6">
              <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Your Watchlists</h2>
-             {watchlists.length === 0 ? (
+             {visibleWatchlists.length === 0 ? (
                <div className="text-center py-8 bg-surface-50 border border-surface-200 rounded-lg">
                   <Bell className="h-8 w-8 text-surface-300 mx-auto mb-2" />
                   <p className="text-sm text-surface-500">No watchlists configured yet.</p>
                </div>
              ) : (
                <div className="space-y-4">
-                 {watchlists.map(wl => (
+                 {visibleWatchlists.map(wl => (
                    <div key={wl.id} className="p-4 bg-surface-50 border border-surface-200 rounded-lg shadow-sm space-y-2">
                      <div className="flex justify-between items-start">
                        <div className="flex items-center gap-2">
@@ -238,7 +350,7 @@ export const WatchlistsPage = () => {
                            {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
                          </button>
                          <button 
-                           onClick={() => handleDelete(wl)} 
+                           onClick={() => setPendingDelete({ id: wl.id, name: wl.name })} 
                            aria-label={`Delete watchlist ${wl.name}`}
                            className="text-surface-400 hover:text-state-error transition-colors cursor-pointer"
                          >
@@ -297,6 +409,27 @@ export const WatchlistsPage = () => {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title="Delete Watchlist"
+        description={
+          pendingDelete
+            ? `Are you sure you want to delete "${pendingDelete.name}"? You will have 5 seconds to undo.`
+            : 'Are you sure you want to delete this watchlist?'
+        }
+        confirmText="Delete"
+        cancelText="Cancel"
+        variant="destructive"
+        onConfirm={() => {
+          if (pendingDelete) {
+            handleConfirmDelete(pendingDelete);
+          }
+        }}
+      />
     </div>
   );
 };
