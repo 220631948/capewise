@@ -73,6 +73,7 @@ import {
 } from 'lucide-react';
 import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 
@@ -162,14 +163,17 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               <ShieldCheck className="w-3 h-3 text-state-success" />
               <span className="hidden sm:inline font-medium">Provenance</span>
             </button>
-            <button
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="p-1 rounded hover:bg-surface-800 text-surface-300 hover:text-surface-100 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring"
+            <IconButton
+              type="button"
+              size="sm"
+              variant="ghost"
+              icon={isExpanded ? ChevronDown : ChevronUp}
+              label={isExpanded ? 'Collapse attribution details' : 'Expand attribution details'}
               title={isExpanded ? 'Collapse attribution details' : 'Expand attribution details'}
               aria-expanded={isExpanded}
-            >
-              {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-            </button>
+              onClick={() => setIsExpanded(!isExpanded)}
+              className="hover:bg-surface-800 text-surface-300 hover:text-surface-100"
+            />
           </div>
         </div>
 

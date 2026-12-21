@@ -52,6 +52,7 @@ import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { useProfile } from '@/contexts/useProfile';
 import { Loader2, ServerCrash, Terminal, Globe, Calendar, Activity } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 // Since Recharts is requested typically via recharts library context
 import { BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, Cell } from 'recharts';
@@ -121,18 +122,28 @@ export const SuperAdminAuditDashboard = () => {
                  <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
                </div>
              ) : chartData.length > 0 ? (
-               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-                 <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                   <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748B' }} tickLine={false} axisLine={false} />
-                   <YAxis tick={{ fontSize: 10, fill: '#64748B' }} tickLine={false} axisLine={false} />
-                   <RechartsTooltip cursor={{ fill: '#1E293B' }} contentStyle={{ backgroundColor: '#0F172A', border: '1px solid #1E293B', borderRadius: '8px', fontSize: '12px', color: '#fff' }} />
-                   <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                     {chartData.map((entry, index) => (
-                       <Cell key={`cell-${index}`} fill={entry.name.includes('delete') || entry.name.includes('quota') ? '#ef4444' : '#6366f1'} />
-                     ))}
-                   </Bar>
-                 </BarChart>
-               </ResponsiveContainer>
+               <AccessibleChartContainer
+                 label="Global event analytics bar chart"
+                 summary={`Cross-tenant frequency distribution across ${chartData.length} event types.`}
+                 tableData={{
+                   caption: 'Global audit event frequency distribution',
+                   headers: ['Event Type', 'Count'],
+                   rows: chartData.map((entry) => [entry.name, entry.count]),
+                 }}
+               >
+                 <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
+                   <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                     <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748B' }} tickLine={false} axisLine={false} />
+                     <YAxis tick={{ fontSize: 10, fill: '#64748B' }} tickLine={false} axisLine={false} />
+                     <RechartsTooltip cursor={{ fill: '#1E293B' }} contentStyle={{ backgroundColor: '#0F172A', border: '1px solid #1E293B', borderRadius: '8px', fontSize: '12px', color: '#fff' }} />
+                     <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                       {chartData.map((entry, index) => (
+                         <Cell key={`cell-${index}`} fill={entry.name.includes('delete') || entry.name.includes('quota') ? '#ef4444' : '#6366f1'} />
+                       ))}
+                     </Bar>
+                   </BarChart>
+                 </ResponsiveContainer>
+               </AccessibleChartContainer>
              ) : (
                 <div className="w-full h-full flex items-center justify-center text-surface-500 text-xs">
                   No chart data to display

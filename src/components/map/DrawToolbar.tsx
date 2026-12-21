@@ -64,6 +64,7 @@ import {
   Layers
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { IconButton } from '@/components/ui/IconButton';
 import { useMap } from 'react-map-gl/maplibre';
 
 export type DrawMode = 'select' | 'point' | 'line' | 'polygon' | 'square' | 'edit' | 'radius';
@@ -151,16 +152,19 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
         "bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-700 rounded-2xl shadow-xl p-1",
         className
       )}>
-        <button
+        <IconButton
+          type="button"
+          size="md"
+          variant="surface"
+          icon={PencilRuler}
+          label="Expand Draw Tools"
+          title="Expand Draw Tools"
           onClick={() => {
             setIsMinimized(false);
             window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'draw-toolbar' } }));
           }}
-          title="Expand Draw Tools"
-          className="p-3 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 rounded-xl transition-[color,background-color,border-color,opacity,transform] flex items-center justify-center cursor-pointer"
-        >
-          <PencilRuler className="w-5 h-5" />
-        </button>
+          className="rounded-xl"
+        />
       </div>
     );
   }

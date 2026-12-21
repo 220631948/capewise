@@ -53,6 +53,7 @@ import {
 import { auth } from '@/lib/firebase';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 
@@ -486,30 +487,31 @@ export const TenantInviteManager: React.FC = () => {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
+                        <div className="flex items-center justify-end gap-1">
+                          <IconButton
                             type="button"
-                            onClick={() => handleCopy(inv.code)}
+                            size="sm"
+                            variant="ghost"
+                            icon={copiedCode === inv.code ? Check : Copy}
+                            iconClassName={copiedCode === inv.code ? 'text-state-success' : undefined}
+                            label={copiedCode === inv.code ? `Copied invitation code ${inv.code}` : `Copy invitation code ${inv.code}`}
                             title="Copy invitation code"
-                            className="p-1.5 rounded-md hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 transition-colors cursor-pointer"
-                          >
-                            {copiedCode === inv.code ? (
-                              <Check className="w-3.5 h-3.5 text-state-success" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
+                            onClick={() => handleCopy(inv.code)}
+                            className="hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300"
+                          />
                           {isActive && (
-                            <button
+                            <IconButton
                               type="button"
+                              size="sm"
+                              variant="ghost"
                               data-testid="revoke-invite-btn"
+                              icon={Trash2}
+                              label={`Revoke invitation ${inv.code}`}
+                              title="Revoke invitation"
                               onClick={() => handleRevoke(inv.code)}
                               disabled={revokingCode === inv.code}
-                              title="Revoke invitation"
-                              className="p-1.5 rounded-md hover:bg-state-error/15 text-state-error transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                              className="hover:bg-state-error/15 text-state-error"
+                            />
                           )}
                         </div>
                       </td>

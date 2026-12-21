@@ -3379,21 +3379,6 @@ Your answers MUST adhere to the following rules:
     return authUser;
   }
 
-  // Helper for auto-provisioning missing essential system accounts (like 'usr-3') in SQL, Auth, and Firestore
-  async function ensureEssentialAccountsAutoProvisioned(requestedTargetUid?: string) {
-    if (!adminApp) return;
-    console.log(`[AUTO_PROVISION] Verifying essential system accounts (context targetUid: ${requestedTargetUid || 'all'})...`);
-
-    const targetList = requestedTargetUid ? [requestedTargetUid] : ['usr-3', 'usr-1', 'usr-2'];
-    for (const tUid of targetList) {
-      try {
-        await verifyOrProvisionUser(tUid);
-      } catch (err: any) {
-        console.error(`[AUTO_PROVISION] Error for '${tUid}':`, err);
-      }
-    }
-  }
-
   // ---------------------------------------------------------------------------
   // First-run bootstrap seed (OPT-IN, default OFF)
   //

@@ -58,6 +58,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { IconButton } from '@/components/ui/IconButton';
 import type { ErfRecord } from '@/hooks/useErfSearch';
 import { geminiService } from '@/services/geminiService';
 import ReactMarkdown from 'react-markdown';
@@ -199,14 +200,16 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
           </span>
         </div>
 
-        <button
+        <IconButton
           type="button"
-          onClick={handleClear}
-          className="p-1 rounded text-surface-400 hover:text-surface-900 dark:hover:text-white cursor-pointer"
+          size="sm"
+          variant="ghost"
+          icon={Trash2}
+          label="Clear chat"
           title="Clear chat"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
+          onClick={handleClear}
+          className="text-surface-400 hover:text-surface-900 dark:hover:text-surface-50"
+        />
       </div>
 
       {/* Preset Quick Prompts */}

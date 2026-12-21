@@ -46,6 +46,7 @@ import {
   Tooltip, 
   ResponsiveContainer 
 } from 'recharts';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 interface ForecastPoint {
   year: string;
@@ -85,8 +86,28 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
   const formatCurrency = (value: number) => 
     new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value);
 
+  const firstPoint = data[0];
+  const lastPoint = data[data.length - 1];
+  const chartSummary = firstPoint && lastPoint
+    ? `Values from ${firstPoint.year} (${formatCurrency(firstPoint.value)}) to ${lastPoint.year} (${formatCurrency(lastPoint.value)}).`
+    : undefined;
+
   return (
-    <div className={`h-48 w-full min-h-[192px] min-w-0 relative select-none ${className}`} style={{ width: '100%', height: '192px', minHeight: '192px' }}>
+    <AccessibleChartContainer
+      label="Property price forecast area chart"
+      summary={chartSummary}
+      tableData={{
+        caption: 'Historical and projected property price forecast',
+        headers: ['Year', 'Estimated Value', 'Series'],
+        rows: data.map((point) => [
+          point.year,
+          formatCurrency(point.value),
+          point.type === 'projected' ? 'Projected' : 'Historical',
+        ]),
+      }}
+      className={`h-48 w-full min-h-[192px] min-w-0 relative select-none ${className}`}
+      style={{ width: '100%', height: '192px', minHeight: '192px' }}
+    >
       <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 320, height: 192 }}>
         <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
           <defs>
@@ -128,6 +149,6 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
           />
         </AreaChart>
       </ResponsiveContainer>
-    </div>
+    </AccessibleChartContainer>
   );
 };

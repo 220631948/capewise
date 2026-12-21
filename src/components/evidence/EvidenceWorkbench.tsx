@@ -52,9 +52,11 @@ import {
   Calendar, 
   User, 
   Compass,
-  AlertCircle
+  AlertCircle,
+  X
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
 import { useAuth } from '@/contexts/AuthContext';
 import { VerifiedEvidenceItem, EvidenceType } from '@/types/evidence';
@@ -241,12 +243,15 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
               <h3 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-primary-500" /> Register Evidence Item
               </h3>
-              <button 
+              <IconButton
+                type="button"
+                size="sm"
+                variant="ghost"
+                icon={X}
+                label="Close register evidence modal"
                 onClick={() => setIsModalOpen(false)}
-                className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-300 text-sm"
-              >
-                ✕
-              </button>
+                className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-300"
+              />
             </div>
 
             {formError && (

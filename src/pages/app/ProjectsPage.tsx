@@ -31,6 +31,8 @@
  *     Project cards UI; project creation write; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Added one-click Cape Town starter project templates to the
+ *     zero-projects empty state when searchQuery is empty.
  *   - Project source verification count shown from project.sourceRefs
  *   - Accessibility: hierarchical h1->h2 heading order, text contrast tokens updated to text-surface-600, and aria-labels on inputs.
  *
@@ -44,8 +46,28 @@ import { Button, ErrorState } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
 import { Link, useNavigate } from 'react-router';
 
-export const ProjectsPage = () => {
-   const { projects, isLoading, error, createProject } = useProjects();
+export const STARTER_PROJECT_TEMPLATES = [
+   {
+      title: 'Sea Point Infill Feasibility',
+      subtitle: 'GR4 zoning, bulk & height checks along the Atlantic Seaboard',
+   },
+   {
+      title: 'Camps Bay Residential Comps',
+      subtitle: 'Municipal valuation benchmarks and SR1 parcel comparisons',
+   },
+   {
+      title: 'Woodstock Mixed-Use Rezoning',
+      subtitle: 'UDZ boundary, transit proximity, and development precedents',
+   },
+] as const;
+
+export interface ProjectsPageProps {
+   createProjectOverride?: (title: string) => Promise<string>;
+}
+
+export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) => {
+   const { projects, isLoading, error, createProject: hookCreateProject } = useProjects();
+   const createProject = createProjectOverride ?? hookCreateProject;
    const [searchQuery, setSearchQuery] = useState('');
    const [isCreating, setIsCreating] = useState(false);
    const [newTitle, setNewTitle] = useState('');
@@ -53,12 +75,15 @@ export const ProjectsPage = () => {
 
    const filteredProjects = projects.filter(p => p.title.toLowerCase().includes(searchQuery.toLowerCase()));
 
-   const handleCreate = async () => {
-      if (!newTitle.trim()) return;
+   const handleCreate = async (titleOverride?: string) => {
+      const targetTitle = (titleOverride ?? newTitle).trim();
+      if (!targetTitle || isCreating) return;
       setIsCreating(true);
       try {
-         const id = await createProject(newTitle.trim());
-         setNewTitle('');
+         const id = await createProject(targetTitle);
+         if (!titleOverride) {
+            setNewTitle('');
+         }
          navigate(`/app/projects/${id}`);
       } catch (err: any) {
          console.error(err);
@@ -113,7 +138,7 @@ export const ProjectsPage = () => {
                   aria-label="New project name"
                   className="w-full md:w-48 px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800 dark:text-surface-100"
                />
-               <Button onClick={handleCreate} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
+               <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
                   <Plus className="h-4 w-4 mr-2" />
                   {isCreating ? 'Creating...' : 'Create'}
                </Button>
@@ -134,8 +159,34 @@ export const ProjectsPage = () => {
                   {searchQuery ? 'No projects match your filter' : 'No projects yet'}
                </h2>
                <p className="text-surface-600 dark:text-surface-300 text-balance max-w-sm">
-                  {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks.'}
+                  {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks, or start from a Cape Town template.'}
                </p>
+               {!searchQuery && !isLoading && (
+                  <div className="mt-6 w-full max-w-2xl">
+                     <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 mb-3">
+                        Starter templates
+                     </p>
+                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+                        {STARTER_PROJECT_TEMPLATES.map((template) => (
+                           <button
+                              key={template.title}
+                              type="button"
+                              disabled={isCreating}
+                              onClick={() => handleCreate(template.title)}
+                              className="flex flex-col items-start gap-1 rounded-xl border border-surface-200 bg-surface-50 hover:bg-surface-100 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
+                           >
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                                 <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
+                                 {template.title}
+                              </span>
+                              <span className="text-xs text-surface-600 leading-snug">
+                                 {template.subtitle}
+                              </span>
+                           </button>
+                        ))}
+                     </div>
+                  </div>
+               )}
             </div>
          ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
