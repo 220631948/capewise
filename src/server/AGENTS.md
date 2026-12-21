@@ -19,7 +19,6 @@ This file governs the Express 5 HTTP server runtime, middleware, routing, and pr
 - **`server.ts`:** Single-process Express 5 application hosting `/api/*` endpoints, serving production static assets, and mounting Vite middleware in development mode.
 - **`src/server/authGuard.ts`:** Bearer token authentication middleware, Firebase ID token verification, and tenant/role extraction.
 - **`src/server/functions/`:** Server-side computational functions and helper integrations.
-- **Root-level `server/`:** Also in scope — `server/mcp/spatialServer.ts` (MCP session/tenant boundary) and `server/middleware/geometrySanitizer.ts` (EPSG:4326 bounds, Null-Island rejection). No importer of either was found at the 2026-10-28 audit. Treat them as unwired legacy: they encode real security rules but nothing enforces them until something imports them.
 - **Shared Policy:** `src/server/` inherits and strictly enforces all multi-tenant and authorization rules defined in [`../backend/AGENTS.md`](../backend/AGENTS.md).
 
 ---
@@ -69,6 +68,5 @@ npx tsx scripts/test_validate_access.ts
 
 Stop and ask before: widening the `allowedDomains` proxy allowlist or a tool's `tool.egress` set
 (one contract, two files); changing `requireAuth()`/`authGuard` composition or adding a privileged
-route; changing the SAS `users/{uid}/` prefix or any credential handling; or wiring the root-level
-`server/` modules into the request path — that converts unwired security code into live enforcement.
+route; or changing the SAS `users/{uid}/` prefix or any credential handling.
 Root `AGENTS.md` §11 owns the general approval ladder; these are only the local triggers.
