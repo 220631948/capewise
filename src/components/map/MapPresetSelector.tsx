@@ -48,7 +48,7 @@
  *   - Guard Firestore writes on auth state.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
@@ -133,7 +133,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   const userId = auth.currentUser?.uid || 'anonymous';
 
   // Load custom user map presets from Firestore
-  const loadCustomPresets = async () => {
+  const loadCustomPresets = useCallback(async () => {
     if (!auth.currentUser || !tenantId) return;
     setLoading(true);
     try {
@@ -156,7 +156,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, [tenantId, userId]);
 
   useEffect(() => {
     if (auth.currentUser && tenantId) {
@@ -164,7 +164,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
     } else {
       setCustomPresets([]);
     }
-  }, [tenantId, userId]);
+  }, [tenantId, userId, loadCustomPresets]);
 
   // Save current active layers as a custom map preset
   const handleSavePreset = async (e: React.FormEvent) => {

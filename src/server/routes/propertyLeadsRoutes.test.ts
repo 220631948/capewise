@@ -288,15 +288,16 @@ test('POST applies the original defaults for absent fields', async () => {
   try {
     const res = await post('/api/db/property-leads/PROP-1', {});
     assert.equal(res.status, 200);
-    assert.deepEqual((calls.savePropertyLead[0] as any[])[1], {
+    const expected: Record<string, unknown> = {
       userUid: 'u-100',
       userEmail: 'u-100@example.test',
       clientName: '',
       clientContact: '',
       interestLevel: 'cold',
       notes: '',
-      budgetZar: undefined,
-    });
+    };
+    expected.budgetZar = undefined;
+    assert.deepEqual((calls.savePropertyLead[0] as any[])[1], expected);
   } finally { stop(); }
 });
 

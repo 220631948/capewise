@@ -25,12 +25,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { BudgetGovernor, sanitizeCent } from '../../src/agent-core/governor/BudgetGovernor.js';
+import { BudgetGovernor } from '../../src/agent-core/governor/BudgetGovernor.js';
 import {
   CADASTRE_PARCELS_STORE,
   searchCCTParcels,
 } from '../../src/source_connectors/cctOpenDataClient.js';
-import { PropertySpatialContextService } from '../../src/services/PropertySpatialContextService.js';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
