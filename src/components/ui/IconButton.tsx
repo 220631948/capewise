@@ -49,6 +49,8 @@ import { cn } from '@/lib/utils';
 export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   /** Rendered as the sole visual content, aria-hidden — the name comes from `label`. */
   icon: React.ComponentType<{ className?: string }>;
+  /** Optional extra classes applied to the inner icon element (e.g. "animate-spin"). */
+  iconClassName?: string;
   /** Required accessible name, e.g. "Close dialog" or "Dismiss notification". */
   label: string;
   size?: 'sm' | 'md' | 'lg';
@@ -75,6 +77,7 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
   (
     {
       icon: Icon,
+      iconClassName,
       label,
       size = 'md',
       variant = 'ghost',
@@ -103,7 +106,10 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         {asChild ? (
           children
         ) : (
-          <Icon className={cn(iconSizes[size], 'pointer-events-none')} aria-hidden="true" />
+          <Icon
+            className={cn(iconSizes[size], 'pointer-events-none', iconClassName)}
+            aria-hidden="true"
+          />
         )}
       </Comp>
     );

@@ -1932,6 +1932,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     height="16"
                     fill="currentColor"
                     viewBox="0 0 16 16"
+                    aria-hidden="true"
                   >
                     <path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
                   </svg>

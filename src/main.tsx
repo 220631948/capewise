@@ -45,14 +45,15 @@
  *   - Keep the error boundary from breaking Vite HMR in development
  * ============================================================
  */
-import React, { StrictMode, ErrorInfo, ReactNode } from 'react';
+import React, { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
 import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
-import { initSentry, captureException } from './lib/sentry';
+import { initSentry } from './lib/sentry';
 import { installChunkErrorRecovery } from './lib/chunkErrorRecovery';
+import { RootErrorBoundary } from './components/layout/RootErrorBoundary';
 
 // Initialize Sentry error tracking and telemetry early
 initSentry();
@@ -91,99 +92,6 @@ window.addEventListener('error', (event) => {
   }
 });
 
-interface ErrorBoundaryProps {
-  children: ReactNode;
-}
-
-interface ErrorBoundaryState {
-  hasError: boolean;
-  error: Error | null;
-  componentStack: string | null;
-}
-
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  props!: ErrorBoundaryProps;
-  state: ErrorBoundaryState = {
-    hasError: false,
-    error: null,
-    componentStack: null,
-  };
-
-  constructor(props: ErrorBoundaryProps) {
-    super(props);
-  }
-
-  static getDerivedStateFromError(error: Error) {
-    return { hasError: true, error };
-  }
-
-  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error(
-      'ErrorBoundary caught an error: ' + (error?.stack || error?.message || String(error))
-    );
-    console.error('ErrorBoundary ComponentStack:\n' + (errorInfo?.componentStack || 'No stack'));
-    this.setState({ componentStack: errorInfo?.componentStack || null });
-    captureException(error, {
-      extra: {
-        componentStack: errorInfo?.componentStack || 'No stack',
-      },
-    });
-  }
-
-  render() {
-    if (this.state.hasError) {
-      const isChunkLoadError = this.state.error
-        ?.toString()
-        .includes('Failed to fetch dynamically imported module');
-
-      return (
-        <div
-          style={{
-            padding: '20px',
-            background: '#fee2e2',
-            color: '#991b1b',
-            zIndex: 9999,
-            position: 'relative',
-            height: '100vh',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <h1>{isChunkLoadError ? 'Network Error' : 'Something went wrong.'}</h1>
-          <p>
-            {isChunkLoadError
-              ? 'There was a problem loading the page content. Please check your connection and try again.'
-              : 'We encountered an error loading a part of the application.'}
-          </p>
-          <button
-            onClick={() => window.location.reload()}
-            style={{
-              marginTop: '20px',
-              padding: '10px 20px',
-              background: '#dc2626',
-              color: 'white',
-              borderRadius: '5px',
-              cursor: 'pointer',
-            }}
-          >
-            {isChunkLoadError ? 'Reload Page' : 'Try Again'}
-          </button>
-          <details style={{ marginTop: '20px', width: '100%', maxWidth: '600px' }}>
-            <summary>Error Details</summary>
-            <pre style={{ fontSize: '12px', overflow: 'auto' }}>{this.state.error?.toString()}</pre>
-            <pre style={{ fontSize: '10px', overflow: 'auto', maxHeight: '300px' }}>
-              {this.state.componentStack}
-            </pre>
-          </details>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
-
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then(
@@ -203,8 +111,8 @@ const rootInstance = createRoot(container);
 document.getElementById('debug-initial-load')?.remove();
 rootInstance.render(
   <StrictMode>
-    <ErrorBoundary>
+    <RootErrorBoundary>
       <App />
-    </ErrorBoundary>
+    </RootErrorBoundary>
   </StrictMode>
 );

@@ -3,11 +3,11 @@
  * FILE: src/components/map/ExportDataModal.tsx
  * PURPOSE:
  *   Modal that exports the user's drawings, parcels, and map layers to common
- *   geo formats (GeoJSON, KML, CSV). Prepares export payloads, drives the
- *   download, and confirms completion to the user.
+ *   geo and CAD formats (GeoJSON, KML, CSV, AutoCAD DXF). Prepares export
+ *   payloads, drives the download, and confirms completion to the user.
  *
  * RESPONSIBILITIES:
- *   - Select export scope (drawings / parcels / layers) and format
+ *   - Select export scope (drawings / parcels / layers), format, and DXF CRS
  *   - Serialize geometry + attributes via the geo export utility
  *   - Trigger file download and report success/failure
  *
@@ -16,8 +16,8 @@
  *
  * KEY ELEMENTS:
  *   - ExportDataModal component
- *   - utils/geoExport (GeoJSON/KML/CSV serializers)
- *   - Export scope/format selection state
+ *   - utils/geoExport (GeoJSON/KML/CSV/DXF serializers)
+ *   - Export scope/format/CRS selection state
  *   - useToast (feedback)
  *
  * DEPENDENCIES:
@@ -78,12 +78,14 @@ import {
   Info,
   CheckCircle2,
   MapPin,
+  Compass,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { Drawing } from '@/hooks/useDrawings';
 import { Annotation } from '@/hooks/useAnnotations';
-import { convertGeoJsonToCsv, convertGeoJsonToKml } from '@/utils/geoExport';
+import { convertGeoJsonToCsv, convertGeoJsonToKml, convertGeoJsonToDxf } from '@/utils/geoExport';
+import type { DxfCoordinateMode } from '@/utils/geoExport';
 import {
   Dialog,
   DialogContent,
@@ -113,7 +115,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   const [exportScope, setExportScope] = useState<'drawings' | 'selected-parcel' | 'active-layers'>(
     'drawings'
   );
-  const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv'>('geojson');
+  const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv' | 'dxf'>('geojson');
+  const [dxfCrs, setDxfCrs] = useState<DxfCoordinateMode>('lo19');
   const [isExporting, setIsExporting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const { toast } = useToast();
@@ -133,25 +136,28 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           // Compile all custom user draw designs (polygons, line, etc) or annotations
           filename = 'map_drawings_annotations';
           const features = [
-            ...drawings.map((d) => ({
-              type: 'Feature',
-              id: d.id,
-              properties: {
-                title: d.title || 'Untitled Drawing',
-                type: d.geometryType,
-                color: d.style?.fillColor || d.style?.strokeColor || '#3b82f6',
-                exportedAt: new Date().toISOString(),
-              },
-              geometry: typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry,
-            })),
-            // Null-Island guard (AGENTS.md §2): annotations without geometry are
-            // skipped — never synthesize a [0,0] fallback coordinate.
+            ...drawings
+              .filter((d) => Boolean(d.geometry))
+              .map((d) => ({
+                type: 'Feature',
+                id: d.id,
+                properties: {
+                  dxfLayer: 'DRAWINGS',
+                  title: d.title || 'Untitled Drawing',
+                  type: d.geometryType,
+                  color: d.style?.fillColor || d.style?.strokeColor || '#3b82f6',
+                  exportedAt: new Date().toISOString(),
+                },
+                geometry: typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry,
+              })),
+            // Null-Island guard: annotations without geometry are skipped — never synthesize [0,0].
             ...annotations
               .filter((a) => Boolean(a.geometry))
               .map((a) => ({
                 type: 'Feature',
                 id: a.id,
                 properties: {
+                  dxfLayer: 'ANNOTATIONS',
                   title: a.title || 'Annotation Marker',
                   text: a.body || '',
                   color: '#ec4899',
@@ -174,31 +180,46 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             return;
           }
           filename = `erf_${selectedErf.erfNumber || selectedErf.id || 'parcel'}`;
+          const resolvedGeometry =
+            selectedErf.geometry ??
+            (Array.isArray(selectedErf.coordinates) && selectedErf.coordinates.length > 0
+              ? typeof selectedErf.coordinates[0] === 'number'
+                ? { type: 'Point', coordinates: selectedErf.coordinates }
+                : { type: 'Polygon', coordinates: selectedErf.coordinates }
+              : selectedErf.center &&
+                  typeof selectedErf.center.lng === 'number' &&
+                  typeof selectedErf.center.lat === 'number'
+                ? { type: 'Point', coordinates: [selectedErf.center.lng, selectedErf.center.lat] }
+                : null);
+
           exportData = {
-            type: 'Feature',
-            id: selectedErf.id,
-            properties: {
-              erfNumber: selectedErf.erfNumber || '',
-              areaSqm: selectedErf.areaSqm || selectedErf.extent || 0,
-              suburb: selectedErf.suburb || 'Cape Town Suburb',
-              zoningCode: selectedErf.zoningCode || 'Single Residential 1',
-              municipalValuation: selectedErf.valuationZar || selectedErf.municipalValuation || 0,
-              ratesEstimateMonthly: selectedErf.ratesEstimateMonthly || 0,
-              marketValuation: selectedErf.marketValuation || 0,
-              coordinates: selectedErf.coordinates || [],
-            },
-            geometry: selectedErf.geometry || {
-              type: 'Point',
-              coordinates: selectedErf.coordinates || [18.4241, -33.9249],
-            },
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                id: selectedErf.id,
+                properties: {
+                  dxfLayer: 'ERF_BOUNDARY',
+                  erfNumber: selectedErf.erfNumber || '',
+                  sg26Code:
+                    selectedErf.sg26Code ||
+                    selectedErf.SG26_CODE ||
+                    selectedErf.properties?.SG26_CODE ||
+                    '',
+                  areaSqm: selectedErf.areaSqm || selectedErf.extent || selectedErf.extentM2 || 0,
+                  suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Suburb',
+                  zoningCode:
+                    selectedErf.zoningCode || selectedErf.zoning || 'Single Residential 1',
+                  municipalValuation:
+                    selectedErf.valuationZar || selectedErf.municipalValuation || 0,
+                  ratesEstimateMonthly: selectedErf.ratesEstimateMonthly || 0,
+                  marketValuation: selectedErf.marketValuation || 0,
+                  coordinates: selectedErf.coordinates || [],
+                },
+                geometry: resolvedGeometry,
+              },
+            ],
           };
-          // Wrap single feature in collection for compatibility
-          if (exportData.type === 'Feature') {
-            exportData = {
-              type: 'FeatureCollection',
-              features: [exportData],
-            };
-          }
         } else if (exportScope === 'active-layers') {
           filename = `active_map_layers`;
           const features: any[] = [];
@@ -209,6 +230,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               {
                 type: 'Feature',
                 properties: {
+                  dxfLayer: 'ZONING_OVERLAY',
                   layer: 'Land Use',
                   class: 'High Density Residential',
                   color: '#13a18a',
@@ -229,6 +251,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               {
                 type: 'Feature',
                 properties: {
+                  dxfLayer: 'ZONING_OVERLAY',
                   layer: 'Land Use',
                   class: 'Green Point Commercial',
                   color: '#ec4899',
@@ -252,7 +275,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             features.push(
               {
                 type: 'Feature',
-                properties: { layer: 'Infrastructure', assetClass: 'Transmission Line' },
+                properties: {
+                  dxfLayer: 'ZONING_OVERLAY',
+                  layer: 'Infrastructure',
+                  assetClass: 'Transmission Line',
+                },
                 geometry: {
                   type: 'LineString',
                   coordinates: [
@@ -265,6 +292,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               {
                 type: 'Feature',
                 properties: {
+                  dxfLayer: 'ZONING_OVERLAY',
                   layer: 'Infrastructure',
                   assetClass: 'Substation Gate',
                   name: 'Roggebaai Station',
@@ -300,6 +328,14 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           outputString = convertGeoJsonToKml(exportData);
           mimeType = 'application/vnd.google-earth.kml+xml';
           extension = 'kml';
+        } else if (exportFormat === 'dxf') {
+          outputString = convertGeoJsonToDxf(exportData, {
+            crs: dxfCrs,
+            includeLabels: true,
+            title: `CapeWise Spatial Export (${exportScope})`,
+          });
+          mimeType = 'application/dxf';
+          extension = 'dxf';
         } else {
           outputString = convertGeoJsonToCsv(exportData);
           mimeType = 'text/csv';
@@ -440,17 +476,19 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
           {/* Step 2: Format Choice */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 block">
+            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
               2. Select file format
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
+                type="button"
                 onClick={() => {
                   setExportFormat('geojson');
                   setSuccessMsg(null);
                 }}
+                aria-pressed={exportFormat === 'geojson'}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
+                  'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'geojson'
                     ? 'border-state-success bg-state-success/20 text-state-success font-bold'
                     : 'border-surface-200 hover:border-state-success text-surface-500'
@@ -461,12 +499,32 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               </button>
 
               <button
+                type="button"
+                onClick={() => {
+                  setExportFormat('dxf');
+                  setSuccessMsg(null);
+                }}
+                aria-pressed={exportFormat === 'dxf'}
+                className={cn(
+                  'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  exportFormat === 'dxf'
+                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    : 'border-surface-200 hover:border-state-success text-surface-500'
+                )}
+              >
+                <Compass className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
+                <span className="text-[10px]">AutoCAD (.dxf)</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   setExportFormat('kml');
                   setSuccessMsg(null);
                 }}
+                aria-pressed={exportFormat === 'kml'}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
+                  'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'kml'
                     ? 'border-state-success bg-state-success/20 text-state-success font-bold'
                     : 'border-surface-200 hover:border-state-success text-surface-500'
@@ -477,12 +535,14 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   setExportFormat('csv');
                   setSuccessMsg(null);
                 }}
+                aria-pressed={exportFormat === 'csv'}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
+                  'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'csv'
                     ? 'border-state-success bg-state-success/20 text-state-success font-bold'
                     : 'border-surface-200 hover:border-state-success text-surface-500'
@@ -494,11 +554,72 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             </div>
           </div>
 
+          {/* Step 3: CAD Coordinate System (DXF only) */}
+          {exportFormat === 'dxf' && (
+            <div className="space-y-2">
+              <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
+                3. CAD Coordinate System
+              </label>
+              <div
+                className="grid grid-cols-3 gap-2"
+                role="radiogroup"
+                aria-label="DXF coordinate reference system"
+              >
+                {(
+                  [
+                    { id: 'lo19', label: 'Lo19 Metres', sub: 'EPSG:2048' },
+                    { id: 'local', label: 'Local [0, 0]', sub: 'Metres origin' },
+                    { id: 'wgs84', label: 'WGS84 Deg', sub: 'EPSG:4326' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={dxfCrs === opt.id}
+                    onClick={() => {
+                      setDxfCrs(opt.id);
+                      setSuccessMsg(null);
+                    }}
+                    className={cn(
+                      'min-h-[44px] flex flex-col items-center justify-center px-2 py-2 border rounded-xl text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      dxfCrs === opt.id
+                        ? 'border-primary-600 bg-primary-500/10 text-surface-900 font-bold'
+                        : 'border-surface-200 bg-surface-50 hover:border-surface-400 text-surface-700'
+                    )}
+                  >
+                    <span className="text-[10px] font-bold leading-tight">{opt.label}</span>
+                    <span className="text-[9px] font-mono text-surface-600 mt-0.5">{opt.sub}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="bg-surface-50 border border-surface-100 p-3.5 rounded-2xl flex gap-2.5 items-start">
-            <Info className="h-3.5 w-3.5 text-surface-400 shrink-0 mt-0.5" />
-            <p className="text-[9px] text-surface-500 leading-normal">
-              Exports run client-side to preserve corporate spatial secrecy. Values conform
-              precisely to <strong>WGS84 (EPSG:4326)</strong> coordinate projection specifications.
+            <Info className="h-3.5 w-3.5 text-surface-500 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-[10px] text-surface-600 leading-normal">
+              {exportFormat === 'dxf' ? (
+                <>
+                  AutoCAD R2000 ASCII DXF runs client-side with named layers (
+                  <code>ERF_BOUNDARY</code>, <code>DRAWINGS</code>, <code>ANNOTATIONS</code>,{' '}
+                  <code>LABELS</code>, <code>ZONING_OVERLAY</code>) in{' '}
+                  <strong>
+                    {dxfCrs === 'lo19'
+                      ? 'Hartebeesthoek94 Lo19 (EPSG:2048 metres)'
+                      : dxfCrs === 'local'
+                        ? 'Local metric origin [0, 0]'
+                        : 'WGS84 (EPSG:4326 degrees)'}
+                  </strong>
+                  .
+                </>
+              ) : (
+                <>
+                  Exports run client-side to preserve corporate spatial secrecy. Values conform
+                  precisely to <strong>WGS84 (EPSG:4326)</strong> coordinate projection
+                  specifications.
+                </>
+              )}
             </p>
           </div>
         </div>

@@ -41,6 +41,7 @@
 import React, { useState } from 'react';
 import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
@@ -92,14 +93,15 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
           />
           OSINT: {layerName}
         </h2>
-        <Button
+        <IconButton
+          type="button"
           variant="ghost"
-          size="icon"
+          size="sm"
+          icon={X}
+          label={`Close OSINT ${layerName} drawer`}
           onClick={onClose}
-          className="h-8 w-8 text-surface-500 hover:text-surface-900 -mr-2"
-        >
-          <X className="h-4 w-4" />
-        </Button>
+          className="text-surface-500 hover:text-surface-900 -mr-2"
+        />
       </div>
 
       <div

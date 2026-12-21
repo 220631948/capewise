@@ -67,6 +67,7 @@ function MapShell(): React.ReactNode {
         {/* Map canvas placeholder */}
         <div
           id="map-canvas-placeholder"
+          role="region"
           className="w-full h-full relative bg-surface-100 dark:bg-surface-200"
           aria-label="Map canvas placeholder"
         >

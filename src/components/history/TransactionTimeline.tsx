@@ -51,6 +51,7 @@ import {
   CartesianGrid,
   ReferenceLine,
 } from 'recharts';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 export interface TransactionTimelineProps {
   transactions: TransactionEvent[];
@@ -155,7 +156,17 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({
         Linear timeline of transactions and price history.
       </p>
 
-      <div className="h-48 w-full" style={{ width: '100%', height: '192px', minHeight: '192px' }}>
+      <AccessibleChartContainer
+        label="Property transaction price timeline chart"
+        summary={`${data.length} recorded transactions${anomalies.length > 0 ? ` with ${anomalies.length} price volatility anomaly flagged` : ''}.`}
+        tableData={{
+          caption: 'Property transaction price history',
+          headers: ['Date', 'Price (ZAR)', 'Type'],
+          rows: data.map((point) => [point.date, `R ${point.price.toLocaleString()}`, point.type]),
+        }}
+        className="h-48 w-full"
+        style={{ width: '100%', height: '192px', minHeight: '192px' }}
+      >
         <ResponsiveContainer
           width="100%"
           height="100%"
@@ -188,7 +199,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({
             ))}
           </LineChart>
         </ResponsiveContainer>
-      </div>
+      </AccessibleChartContainer>
 
       {anomalies.length > 0 && (
         <div className="text-[10px] bg-state-error-bg text-state-error p-2 rounded -mt-2">

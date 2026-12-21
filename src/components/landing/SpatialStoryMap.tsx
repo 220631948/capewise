@@ -149,6 +149,7 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
         viewBox="0 0 800 600"
         className="w-full h-full opacity-60 pointer-events-none"
         xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
       >
         <defs>
           <radialGradient id="storyRadial" cx="50%" cy="50%" r="60%">

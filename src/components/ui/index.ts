@@ -132,6 +132,11 @@ export {
 } from './DropdownMenu';
 export { Spinner } from './Spinner';
 export { IconButton } from './IconButton';
+export { AccessibleChartContainer } from './AccessibleChartContainer';
+export type {
+  AccessibleChartContainerProps,
+  AccessibleChartTableData,
+} from './AccessibleChartContainer';
 export {
   Breadcrumb,
   BreadcrumbList,

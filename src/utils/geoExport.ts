@@ -2,37 +2,74 @@
  * ============================================================
  * FILE: src/utils/geoExport.ts
  * PURPOSE:
- *   Converts nested GeoJSON features into tabular CSV and KML export strings for
- *   use in industrial CAD/GIS software or spreadsheet editors like Excel.
+ *   Converts nested GeoJSON features into tabular CSV, KML, and AutoCAD R2000
+ *   ASCII DXF export strings for use in industrial CAD/GIS software or
+ *   spreadsheet editors like Excel.
  *
  * RESPONSIBILITIES:
  *   - Flatten GeoJSON FeatureCollections into CSV with computed lat/lng and property columns
  *   - Serialize points, lines, polygons, and multipolygons into KML Placemarks
+ *   - Serialize points, lines, polygons, and multipolygons into AutoCAD R2000 ASCII DXF
+ *     with Hartebeesthoek94 Lo19 (EPSG:2048), local metric origin [0,0], or WGS84 coordinates
+ *   - Organize DXF entities into named CAD layers and emit TEXT annotations
  *
  * ARCHITECTURE ROLE:
- *   Client-side export utility for property boundaries and drawings.
+ *   Client-side export utility for property boundaries, drawings, annotations, and overlays.
  *
  * KEY ELEMENTS:
  *   - convertGeoJsonToCsv()
  *   - convertGeoJsonToKml()
+ *   - convertGeoJsonToDxf()
+ *   - DxfCoordinateMode, DxfLayerName, DxfExportOptions
  *
  * DEPENDENCIES:
- *   - None external (pure string building)
+ *   - @/services/coordinateTransformService (wgs84ToLo19)
+ *   - @/types/domain (isNullIsland, isValidLngLat)
  *
  * DATA FLOW:
  *   Input:
- *     GeoJSON object (FeatureCollection or single Feature)
+ *     GeoJSON object (FeatureCollection or single Feature) and optional DxfExportOptions
  *   Output:
- *     CSV string or KML XML string
+ *     CSV string, KML XML string, or AutoCAD R2000 ASCII DXF string
  *
  * CHANGE NOTES:
  *   - CSV lat/lng for polygons use the first ring's first coordinate (approximate).
  *   - CSV string values are double-quoted with escaped quotes.
+ *   - DXF maps South African Lo19 Westing/Southing (y, x) to right-handed CAD
+ *     Easting/Northing (-y, -x) so parcels are not mirrored in AutoCAD/LibreCAD/QGIS.
+ *   - DXF rejects Null Island [0, 0] coordinates and skips geometry-less features.
  *
  * AI AGENT NOTES:
  *   - KML feature naming prefers properties.title / erfNumber / name, then feature id.
+ *   - DXF layer routing honours explicit properties.dxfLayer, then infers from properties.
  * ============================================================
  */
+import { wgs84ToLo19 } from '@/services/coordinateTransformService';
+import { isNullIsland, isValidLngLat } from '@/types/domain';
+
+export type DxfCoordinateMode = 'lo19' | 'local' | 'wgs84';
+
+export type DxfLayerName =
+  'ERF_BOUNDARY' | 'DRAWINGS' | 'ANNOTATIONS' | 'LABELS' | 'ZONING_OVERLAY';
+
+export interface DxfExportOptions {
+  /** Coordinate projection mode: Hartebeesthoek94 Lo19 metres (default), local metric [0,0], or WGS84 degrees. */
+  crs?: DxfCoordinateMode;
+  /** Default layer when feature properties do not indicate a specific layer. */
+  defaultLayer?: DxfLayerName;
+  /** Emit TEXT labels for erfNumber, SG26 code, area, and annotations on LABELS layer (default true). */
+  includeLabels?: boolean;
+  /** Optional title written into the DXF 999 comment header. */
+  title?: string;
+}
+
+export const DXF_LAYERS: ReadonlyArray<{ name: DxfLayerName; color: number }> = [
+  { name: 'ERF_BOUNDARY', color: 1 }, // Red
+  { name: 'DRAWINGS', color: 5 }, // Blue
+  { name: 'ANNOTATIONS', color: 6 }, // Magenta
+  { name: 'LABELS', color: 7 }, // White / Black
+  { name: 'ZONING_OVERLAY', color: 3 }, // Green
+];
 export function convertGeoJsonToCsv(geojson: any): string {
   if (!geojson || !geojson.features || geojson.features.length === 0) {
     return 'id,latitude,longitude,properties\n';
@@ -182,4 +219,505 @@ export function convertGeoJsonToKml(geojson: any): string {
   kml += `  </Document>\n`;
   kml += `</kml>\n`;
   return kml;
+}
+
+// ---------------------------------------------------------------------------
+// AutoCAD R2000 (AC1015) ASCII DXF serializer
+// ---------------------------------------------------------------------------
+
+interface CadPoint2D {
+  x: number;
+  y: number;
+}
+
+type RawGeometry =
+  | { type: 'Point'; coordinates: [number, number] }
+  | { type: 'LineString'; coordinates: [number, number][] }
+  | { type: 'Polygon'; coordinates: [number, number][][] }
+  | { type: 'MultiPolygon'; coordinates: [number, number][][][] };
+
+interface ProjectedEntity {
+  layer: DxfLayerName;
+  geometry:
+    | { type: 'Point'; point: CadPoint2D }
+    | { type: 'LineString'; points: CadPoint2D[] }
+    | { type: 'Polygon'; rings: CadPoint2D[][] }
+    | { type: 'MultiPolygon'; polygons: CadPoint2D[][][] };
+  properties: Record<string, unknown>;
+}
+
+const VALID_DXF_LAYERS = new Set<string>(DXF_LAYERS.map((l) => l.name));
+
+function sanitizeDxfText(value: string): string {
+  return value.replace(/[\r\n\t]+/g, ' ').trim();
+}
+
+function resolveDxfLayer(
+  properties: Record<string, unknown> | null | undefined,
+  defaultLayer: DxfLayerName
+): DxfLayerName {
+  if (!properties) return defaultLayer;
+  const explicit = properties.dxfLayer;
+  if (typeof explicit === 'string' && VALID_DXF_LAYERS.has(explicit)) {
+    return explicit as DxfLayerName;
+  }
+  const layerStr = String(properties.layer ?? '').toLowerCase();
+  const category = String(properties.dxfCategory ?? '').toLowerCase();
+  if (
+    category === 'zoning' ||
+    layerStr.includes('land use') ||
+    layerStr.includes('zoning') ||
+    layerStr.includes('infrastructure') ||
+    Boolean(properties.zoningOverlay)
+  ) {
+    return 'ZONING_OVERLAY';
+  }
+  if (
+    category === 'annotation' ||
+    properties.type === 'annotation' ||
+    (properties.text !== undefined && !properties.erfNumber && !properties.ERF_NO)
+  ) {
+    return 'ANNOTATIONS';
+  }
+  if (
+    category === 'drawing' ||
+    Boolean(properties.geometryType) ||
+    (Boolean(properties.title) && !properties.erfNumber && !properties.ERF_NO && !properties.layer)
+  ) {
+    return 'DRAWINGS';
+  }
+  if (
+    properties.erfNumber !== undefined ||
+    properties.ERF_NO !== undefined ||
+    properties.erfId !== undefined ||
+    properties.sg26Code !== undefined ||
+    properties.SG26_CODE !== undefined
+  ) {
+    return 'ERF_BOUNDARY';
+  }
+  return defaultLayer;
+}
+
+function validateAndProjectCoord(coord: unknown, crs: DxfCoordinateMode): CadPoint2D {
+  if (!Array.isArray(coord) || coord.length < 2) {
+    throw new Error('Malformed coordinate tuple encountered during DXF export.');
+  }
+  const lng = Number(coord[0]);
+  const lat = Number(coord[1]);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+    throw new Error(`Non-finite coordinate [${coord[0]}, ${coord[1]}] rejected for DXF export.`);
+  }
+  if (isNullIsland([lng, lat])) {
+    throw new Error('Null Island [0, 0] coordinates rejected for DXF export.');
+  }
+  if (!isValidLngLat([lng, lat])) {
+    throw new Error(`Coordinates [${lng}, ${lat}] exceed valid WGS84 bounds for DXF export.`);
+  }
+  if (crs === 'wgs84') {
+    return { x: lng, y: lat };
+  }
+  // Map South African Lo19 Westing (Y) and Southing (X) to right-handed CAD
+  // Easting (-Y) and Northing (-X) so parcels are never mirrored in AutoCAD.
+  const lo = wgs84ToLo19(lng, lat);
+  return { x: -lo.y, y: -lo.x };
+}
+
+function stripClosingDuplicate(ring: CadPoint2D[]): CadPoint2D[] {
+  if (ring.length > 2) {
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    if (Math.abs(first.x - last.x) < 1e-9 && Math.abs(first.y - last.y) < 1e-9) {
+      return ring.slice(0, -1);
+    }
+  }
+  return ring;
+}
+
+function computeRingCentroid(ring: CadPoint2D[]): CadPoint2D {
+  const pts = stripClosingDuplicate(ring);
+  if (pts.length === 0) return { x: 0, y: 0 };
+  let sumX = 0;
+  let sumY = 0;
+  for (const p of pts) {
+    sumX += p.x;
+    sumY += p.y;
+  }
+  return { x: sumX / pts.length, y: sumY / pts.length };
+}
+
+function computeRingSpan(ring: CadPoint2D[]): number {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of ring) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  if (!Number.isFinite(minX)) return 0;
+  return Math.min(maxX - minX, maxY - minY);
+}
+
+function buildFeatureLabelLines(
+  properties: Record<string, unknown>,
+  layer: DxfLayerName
+): string[] {
+  const lines: string[] = [];
+  const erf = properties.erfNumber ?? properties.ERF_NO ?? properties.erfId;
+  if (erf !== undefined && erf !== null && String(erf).trim() !== '') {
+    lines.push(`ERF ${sanitizeDxfText(String(erf))}`);
+  }
+  const sg26 = properties.sg26Code ?? properties.SG26_CODE;
+  if (typeof sg26 === 'string' && sg26.trim() !== '') {
+    lines.push(`SG: ${sanitizeDxfText(sg26)}`);
+  }
+  const areaVal = properties.areaSqm ?? properties.extentM2 ?? properties.extent;
+  if (typeof areaVal === 'number' && Number.isFinite(areaVal) && areaVal > 0) {
+    lines.push(`${Math.round(areaVal)} m2`);
+  }
+  if (lines.length === 0) {
+    const title = properties.title ?? properties.name ?? properties.class;
+    if (typeof title === 'string' && title.trim() !== '') {
+      lines.push(sanitizeDxfText(title));
+    }
+    const text = properties.text;
+    if (layer === 'ANNOTATIONS' && typeof text === 'string' && text.trim() !== '') {
+      lines.push(sanitizeDxfText(text));
+    }
+  }
+  return lines;
+}
+
+/**
+ * Serializes a GeoJSON FeatureCollection or Feature into an AutoCAD R2000 (AC1015)
+ * ASCII DXF string with named CAD layers, closed LWPOLYLINE rings, and TEXT labels.
+ */
+export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions = {}): string {
+  const crs: DxfCoordinateMode = options.crs ?? 'lo19';
+  const defaultLayer: DxfLayerName = options.defaultLayer ?? 'ERF_BOUNDARY';
+  const includeLabels = options.includeLabels ?? true;
+
+  const rawObj = geojson as
+    | {
+        type?: string;
+        features?: unknown[];
+        geometry?: unknown;
+        properties?: Record<string, unknown>;
+      }
+    | null
+    | undefined;
+  const rawFeatures: Array<{
+    geometry?: RawGeometry | null;
+    properties?: Record<string, unknown> | null;
+  }> =
+    rawObj?.type === 'FeatureCollection' && Array.isArray(rawObj.features)
+      ? (rawObj.features as Array<{
+          geometry?: RawGeometry | null;
+          properties?: Record<string, unknown> | null;
+        }>)
+      : rawObj?.type === 'Feature'
+        ? [rawObj as { geometry?: RawGeometry | null; properties?: Record<string, unknown> | null }]
+        : [];
+
+  const projected: ProjectedEntity[] = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const trackBounds = (pt: CadPoint2D): void => {
+    if (pt.x < minX) minX = pt.x;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.y < minY) minY = pt.y;
+    if (pt.y > maxY) maxY = pt.y;
+  };
+
+  for (const feat of rawFeatures) {
+    if (!feat || !feat.geometry) {
+      // Skip geometry-less records safely
+      continue;
+    }
+    const geom = feat.geometry;
+    const props = (feat.properties ?? {}) as Record<string, unknown>;
+    const layer = resolveDxfLayer(props, defaultLayer);
+
+    if (geom.type === 'Point') {
+      const point = validateAndProjectCoord(geom.coordinates, crs);
+      trackBounds(point);
+      projected.push({ layer, geometry: { type: 'Point', point }, properties: props });
+    } else if (geom.type === 'LineString') {
+      if (!Array.isArray(geom.coordinates) || geom.coordinates.length < 2) continue;
+      const points = geom.coordinates.map((c) => {
+        const pt = validateAndProjectCoord(c, crs);
+        trackBounds(pt);
+        return pt;
+      });
+      projected.push({ layer, geometry: { type: 'LineString', points }, properties: props });
+    } else if (geom.type === 'Polygon') {
+      if (!Array.isArray(geom.coordinates) || geom.coordinates.length === 0) continue;
+      const rings: CadPoint2D[][] = [];
+      for (const ring of geom.coordinates) {
+        if (!Array.isArray(ring) || ring.length < 3) continue;
+        const projRing = ring.map((c) => {
+          const pt = validateAndProjectCoord(c, crs);
+          trackBounds(pt);
+          return pt;
+        });
+        const cleanRing = stripClosingDuplicate(projRing);
+        if (cleanRing.length >= 3) rings.push(cleanRing);
+      }
+      if (rings.length > 0) {
+        projected.push({ layer, geometry: { type: 'Polygon', rings }, properties: props });
+      }
+    } else if (geom.type === 'MultiPolygon') {
+      if (!Array.isArray(geom.coordinates) || geom.coordinates.length === 0) continue;
+      const polygons: CadPoint2D[][][] = [];
+      for (const poly of geom.coordinates) {
+        if (!Array.isArray(poly) || poly.length === 0) continue;
+        const rings: CadPoint2D[][] = [];
+        for (const ring of poly) {
+          if (!Array.isArray(ring) || ring.length < 3) continue;
+          const projRing = ring.map((c) => {
+            const pt = validateAndProjectCoord(c, crs);
+            trackBounds(pt);
+            return pt;
+          });
+          const cleanRing = stripClosingDuplicate(projRing);
+          if (cleanRing.length >= 3) rings.push(cleanRing);
+        }
+        if (rings.length > 0) polygons.push(rings);
+      }
+      if (polygons.length > 0) {
+        projected.push({ layer, geometry: { type: 'MultiPolygon', polygons }, properties: props });
+      }
+    }
+  }
+
+  if (projected.length === 0 || !Number.isFinite(minX)) {
+    throw new Error('No valid spatial geometry available for DXF export.');
+  }
+
+  // Local metric origin shift to [0, 0]
+  const originX = crs === 'local' ? minX : 0;
+  const originY = crs === 'local' ? minY : 0;
+  const shiftPt = (p: CadPoint2D): CadPoint2D => ({
+    x: p.x - originX,
+    y: p.y - originY,
+  });
+
+  const extMinX = minX - originX;
+  const extMinY = minY - originY;
+  const extMaxX = maxX - originX;
+  const extMaxY = maxY - originY;
+
+  const decimals = crs === 'wgs84' ? 6 : 3;
+  const fmt = (n: number): string => {
+    const val = Math.abs(n) < 1e-12 ? 0 : n;
+    return val.toFixed(decimals);
+  };
+
+  const out: string[] = [];
+  const push = (code: number, value: string | number): void => {
+    out.push(String(code), String(value));
+  };
+
+  let handleCounter = 0x100;
+  const nextHandle = (): string => (handleCounter++).toString(16).toUpperCase();
+
+  // ── 999 Comment Header with CRS Metadata
+  push(
+    999,
+    sanitizeDxfText(options.title ?? 'CapeWise Urban Property Intelligence — CAD DXF Export')
+  );
+  if (crs === 'lo19') {
+    push(
+      999,
+      'CRS: EPSG:2048 Hartebeesthoek94 Lo19 (Metres) — CAD Easting=-Y(Westing), Northing=-X(Southing)'
+    );
+  } else if (crs === 'local') {
+    push(
+      999,
+      `CRS: Local Metric Origin [0, 0] (Metres) shifted from EPSG:2048 Lo19 CAD Origin (${originX.toFixed(3)}, ${originY.toFixed(3)})`
+    );
+  } else {
+    push(999, 'CRS: EPSG:4326 WGS84 (Decimal Degrees) — X=Longitude, Y=Latitude');
+  }
+  push(999, `ExportedAt: ${new Date().toISOString()}`);
+
+  // ── HEADER SECTION
+  push(0, 'SECTION');
+  push(2, 'HEADER');
+  push(9, '$ACADVER');
+  push(1, 'AC1015');
+  push(9, '$INSUNITS');
+  push(70, crs === 'wgs84' ? 0 : 6); // 6 = Meters, 0 = Unitless
+  push(9, '$MEASUREMENT');
+  push(70, 1); // 1 = Metric
+  push(9, '$EXTMIN');
+  push(10, fmt(extMinX));
+  push(20, fmt(extMinY));
+  push(30, fmt(0));
+  push(9, '$EXTMAX');
+  push(10, fmt(extMaxX));
+  push(20, fmt(extMaxY));
+  push(30, fmt(0));
+  push(0, 'ENDSEC');
+
+  // ── TABLES SECTION
+  push(0, 'SECTION');
+  push(2, 'TABLES');
+
+  // LTYPE table
+  push(0, 'TABLE');
+  push(2, 'LTYPE');
+  push(5, nextHandle());
+  push(100, 'AcDbSymbolTable');
+  push(70, 1);
+  push(0, 'LTYPE');
+  push(5, nextHandle());
+  push(100, 'AcDbSymbolTableRecord');
+  push(100, 'AcDbLinetypeTableRecord');
+  push(2, 'CONTINUOUS');
+  push(70, 0);
+  push(3, 'Solid line');
+  push(72, 65);
+  push(73, 0);
+  push(40, '0.0');
+  push(0, 'ENDTAB');
+
+  // LAYER table
+  push(0, 'TABLE');
+  push(2, 'LAYER');
+  push(5, nextHandle());
+  push(100, 'AcDbSymbolTable');
+  push(70, DXF_LAYERS.length);
+  for (const layerDef of DXF_LAYERS) {
+    push(0, 'LAYER');
+    push(5, nextHandle());
+    push(100, 'AcDbSymbolTableRecord');
+    push(100, 'AcDbLayerTableRecord');
+    push(2, layerDef.name);
+    push(70, 0);
+    push(62, layerDef.color);
+    push(6, 'CONTINUOUS');
+  }
+  push(0, 'ENDTAB');
+
+  // STYLE table
+  push(0, 'TABLE');
+  push(2, 'STYLE');
+  push(5, nextHandle());
+  push(100, 'AcDbSymbolTable');
+  push(70, 1);
+  push(0, 'STYLE');
+  push(5, nextHandle());
+  push(100, 'AcDbSymbolTableRecord');
+  push(100, 'AcDbTextStyleTableRecord');
+  push(2, 'STANDARD');
+  push(70, 0);
+  push(40, '0.0');
+  push(41, '1.0');
+  push(50, '0.0');
+  push(71, 0);
+  push(42, '1.5');
+  push(3, 'txt');
+  push(4, '');
+  push(0, 'ENDTAB');
+
+  push(0, 'ENDSEC');
+
+  // ── ENTITIES SECTION
+  push(0, 'SECTION');
+  push(2, 'ENTITIES');
+
+  const emitPoint = (layer: DxfLayerName, pt: CadPoint2D): void => {
+    const p = shiftPt(pt);
+    push(0, 'POINT');
+    push(5, nextHandle());
+    push(100, 'AcDbEntity');
+    push(8, layer);
+    push(100, 'AcDbPoint');
+    push(10, fmt(p.x));
+    push(20, fmt(p.y));
+    push(30, fmt(0));
+  };
+
+  const emitLwPolyline = (layer: DxfLayerName, pts: CadPoint2D[], closed: boolean): void => {
+    push(0, 'LWPOLYLINE');
+    push(5, nextHandle());
+    push(100, 'AcDbEntity');
+    push(8, layer);
+    push(100, 'AcDbPolyline');
+    push(90, pts.length);
+    push(70, closed ? 1 : 0);
+    for (const rawPt of pts) {
+      const p = shiftPt(rawPt);
+      push(10, fmt(p.x));
+      push(20, fmt(p.y));
+    }
+  };
+
+  const emitTextLines = (anchor: CadPoint2D, lines: string[], spanHint: number): void => {
+    if (!includeLabels || lines.length === 0) return;
+    const p = shiftPt(anchor);
+    const textHeight =
+      crs === 'wgs84'
+        ? 0.000015
+        : spanHint > 0
+          ? Math.max(0.8, Math.min(4.0, spanHint * 0.08))
+          : 1.5;
+    const lineSpacing = textHeight * 1.4;
+    const startY = p.y + ((lines.length - 1) * lineSpacing) / 2;
+
+    lines.forEach((line, idx) => {
+      const yPos = startY - idx * lineSpacing;
+      push(0, 'TEXT');
+      push(5, nextHandle());
+      push(100, 'AcDbEntity');
+      push(8, 'LABELS');
+      push(100, 'AcDbText');
+      push(10, fmt(p.x));
+      push(20, fmt(yPos));
+      push(30, fmt(0));
+      push(40, fmt(textHeight));
+      push(1, line);
+      push(7, 'STANDARD');
+      push(100, 'AcDbText');
+    });
+  };
+
+  for (const entity of projected) {
+    const labelLines = buildFeatureLabelLines(entity.properties, entity.layer);
+    const g = entity.geometry;
+
+    if (g.type === 'Point') {
+      emitPoint(entity.layer, g.point);
+      emitTextLines(g.point, labelLines, 0);
+    } else if (g.type === 'LineString') {
+      emitLwPolyline(entity.layer, g.points, false);
+      const mid = g.points[Math.floor(g.points.length / 2)];
+      emitTextLines(mid, labelLines, 0);
+    } else if (g.type === 'Polygon') {
+      for (const ring of g.rings) {
+        emitLwPolyline(entity.layer, ring, true);
+      }
+      const outer = g.rings[0];
+      emitTextLines(computeRingCentroid(outer), labelLines, computeRingSpan(outer));
+    } else if (g.type === 'MultiPolygon') {
+      for (const poly of g.polygons) {
+        for (const ring of poly) {
+          emitLwPolyline(entity.layer, ring, true);
+        }
+      }
+      const firstOuter = g.polygons[0][0];
+      emitTextLines(computeRingCentroid(firstOuter), labelLines, computeRingSpan(firstOuter));
+    }
+  }
+
+  push(0, 'ENDSEC');
+  push(0, 'EOF');
+
+  return `${out.join('\n')}\n`;
 }

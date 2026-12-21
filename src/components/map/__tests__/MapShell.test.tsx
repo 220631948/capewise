@@ -43,6 +43,14 @@ test('MapShell renders page title (sr-only)', () => {
 test('MapShell renders map placeholder div', () => {
   const html = renderToString(React.createElement(MapShell));
   assert.ok(html.includes('map-canvas-placeholder'), 'should render map placeholder');
+  assert.ok(
+    html.includes('id="map-canvas-placeholder" role="region"'),
+    'map-canvas-placeholder should expose role="region"'
+  );
+  assert.ok(
+    html.includes('aria-label="Map canvas placeholder"'),
+    'map-canvas-placeholder should expose aria-label'
+  );
   assert.ok(html.includes('Initializing GIS canvas'), 'should render initializing text');
 });
 

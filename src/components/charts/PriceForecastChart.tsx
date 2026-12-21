@@ -39,6 +39,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import React from 'react';
 import { AreaChart, Area, XAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 interface ForecastPoint {
   year: string;
@@ -89,8 +90,26 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({
       maximumFractionDigits: 0,
     }).format(value);
 
+  const firstPoint = data[0];
+  const lastPoint = data[data.length - 1];
+  const chartSummary =
+    firstPoint && lastPoint
+      ? `Values from ${firstPoint.year} (${formatCurrency(firstPoint.value)}) to ${lastPoint.year} (${formatCurrency(lastPoint.value)}).`
+      : undefined;
+
   return (
-    <div
+    <AccessibleChartContainer
+      label="Property price forecast area chart"
+      summary={chartSummary}
+      tableData={{
+        caption: 'Historical and projected property price forecast',
+        headers: ['Year', 'Estimated Value', 'Series'],
+        rows: data.map((point) => [
+          point.year,
+          formatCurrency(point.value),
+          point.type === 'projected' ? 'Projected' : 'Historical',
+        ]),
+      }}
       className={`h-48 w-full min-h-[192px] min-w-0 relative select-none ${className}`}
       style={{ width: '100%', height: '192px', minHeight: '192px' }}
     >
@@ -145,6 +164,6 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({
           />
         </AreaChart>
       </ResponsiveContainer>
-    </div>
+    </AccessibleChartContainer>
   );
 };

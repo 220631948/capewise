@@ -3,14 +3,14 @@
  * FILE: src/components/export/ExportChoiceDialog.tsx
  * PURPOSE:
  *   Tenant-scoped export choice dialog — lets the user explicitly pick
- *   Full dataset vs Filtered vs Selected scope and CSV / GeoJSON / PDF / JSON
+ *   Full dataset vs Filtered vs Selected scope and CSV / GeoJSON / DXF / PDF / JSON
  *   format, previewing column names, row counts and EPSG/CoCT provenance before
  *   any file is generated. Reuses cadastreExportService for predictable naming.
  *
  * RESPONSIBILITIES:
  *   - Radio scope picker (full / filtered / selected) with live counts and disabled guard
- *   - Column preview chips (clear names, ZAR + EPSG:4326 disclosure)
- *   - Format action grid (CSV, GeoJSON, PDF, JSON) requiring explicit confirm click
+ *   - Column preview chips (clear names, ZAR + EPSG:4326 / Lo19 disclosure)
+ *   - Format action grid (CSV, GeoJSON, DXF, PDF, JSON) with DXF CRS choice requiring explicit confirm click
  *   - A11y: focus trap, keyboard roving, aria-checked/radio, 44px targets, ESC close
  *   - Tenant scoping note and CoCT / EPSG invariants disclosure
  *
@@ -62,6 +62,7 @@ import {
   AlertTriangle,
   Info,
   Check,
+  Compass,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -79,14 +80,22 @@ import {
   getExportFilename,
   formatZar,
 } from '@/services/cadastreExportService';
-import type { ExportMode, ExportFormat } from '@/services/cadastreExportService';
+import type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
 
-export type { ExportMode, ExportFormat } from '@/services/cadastreExportService';
+export type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
+
+export interface ExportConfirmOptions {
+  dxfCrs?: DxfCoordinateMode;
+}
 
 export interface ExportChoiceDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: (mode: ExportMode, format: ExportFormat) => void | Promise<void>;
+  onConfirm: (
+    mode: ExportMode,
+    format: ExportFormat,
+    options?: ExportConfirmOptions
+  ) => void | Promise<void>;
   datasetLabel?: string;
   fullCount: number;
   filteredCount: number;
@@ -198,6 +207,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
 
   const initialMode: ExportMode = defaultMode ?? fallbackMode;
   const [mode, setMode] = React.useState<ExportMode>(initialMode);
+  const [dxfCrs, setDxfCrs] = React.useState<DxfCoordinateMode>('lo19');
 
   React.useEffect(() => {
     if (isOpen) setMode(initialMode);
@@ -251,7 +261,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
 
   const handleFormatClick = (fmt: ExportFormat): void => {
     if (!hasRows || isBusy) return;
-    onConfirm(mode, fmt);
+    onConfirm(mode, fmt, { dxfCrs });
   };
 
   return (
@@ -419,9 +429,14 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 WGS84, properties include erf/address/zoning/extent/valuation + isSelected.
               </li>
               <li>
+                <span className="font-semibold text-surface-700">DXF</span>: AutoCAD R2000 ASCII CAD
+                file — closed LWPOLYLINE parcel rings and TEXT labels on named CAD layers in Lo19
+                metres, Local [0, 0] metres, or WGS84 degrees.
+              </li>
+              <li>
                 <span className="font-semibold text-surface-700">PDF</span>: A4 landscape planner
-                dossier — map placeholder, parcel table (cap 180), valuation rollup, legend, DEMO
-                disclaimer.
+                dossier — live MapLibre map snapshot (or coordinate summary), parcel table (cap
+                180), valuation rollup, legend, DEMO disclaimer.
               </li>
             </ul>
           </section>
@@ -443,13 +458,45 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
 
         {/* Action footer — explicit confirm per format */}
         <div className="shrink-0 border-t border-surface-200 bg-surface-100 px-5 py-4 sm:px-6">
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-700">
-            2 — Pick format to export{' '}
-            <span className="font-normal normal-case tracking-normal text-surface-600">
-              (active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})
-            </span>
-          </h3>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700">
+              2 — Pick format to export{' '}
+              <span className="font-normal normal-case tracking-normal text-surface-600">
+                (active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})
+              </span>
+            </h3>
+            <div
+              className="flex items-center gap-1"
+              role="radiogroup"
+              aria-label="DXF coordinate reference system"
+            >
+              <span className="text-[11px] font-semibold text-surface-600 mr-1">DXF CRS:</span>
+              {(
+                [
+                  { id: 'lo19', label: 'Lo19 (m)' },
+                  { id: 'local', label: 'Local [0,0]' },
+                  { id: 'wgs84', label: 'WGS84' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={dxfCrs === opt.id}
+                  onClick={() => setDxfCrs(opt.id)}
+                  className={cn(
+                    'min-h-[44px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    dxfCrs === opt.id
+                      ? 'border-primary-600 bg-primary-500/15 text-primary-800 dark:text-primary-300'
+                      : 'border-surface-300 bg-surface-50 text-surface-700 hover:bg-surface-200'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             <Button
               type="button"
               onClick={() => handleFormatClick('csv')}
@@ -464,7 +511,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <span className="flex flex-col items-center leading-none sm:items-start">
                 <span className="text-xs font-bold">CSV</span>
                 <span className="hidden font-mono text-[9px] font-normal opacity-80 sm:inline">
-                  {exampleFilename('csv')}
+                  .csv
                 </span>
               </span>
             </Button>
@@ -480,7 +527,23 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <span className="flex flex-col items-center leading-none sm:items-start">
                 <span className="text-xs font-bold">GeoJSON</span>
                 <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">
-                  {exampleFilename('geojson')}
+                  .geojson
+                </span>
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => handleFormatClick('dxf')}
+              disabled={!hasRows || isBusy}
+              aria-label={`Export ${activeCount} records as AutoCAD DXF to ${exampleFilename('dxf')}`}
+              className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+            >
+              <Compass className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="flex flex-col items-center leading-none sm:items-start">
+                <span className="text-xs font-bold">DXF</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">
+                  .dxf
                 </span>
               </span>
             </Button>
@@ -496,7 +559,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <span className="flex flex-col items-center leading-none sm:items-start">
                 <span className="text-xs font-bold">PDF</span>
                 <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">
-                  {exampleFilename('pdf')}
+                  .pdf
                 </span>
               </span>
             </Button>
@@ -512,7 +575,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <span className="flex flex-col items-center leading-none sm:items-start">
                 <span className="text-xs font-bold">JSON</span>
                 <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">
-                  {exampleFilename('json')}
+                  .json
                 </span>
               </span>
             </Button>
@@ -522,7 +585,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               Files download as{' '}
               <span className="font-mono font-semibold text-surface-700 break-all">
                 capewise_export_{'{YYYY-MM-DD}'}
-                {mode !== 'full' ? `_${mode}` : ''}.{`{csv|geojson|pdf|json}`}
+                {mode !== 'full' ? `_${mode}` : ''}.{`{csv|geojson|dxf|pdf|json}`}
               </span>{' '}
               — predictable across sessions.
             </p>
