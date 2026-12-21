@@ -125,9 +125,9 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
   const getTypeIcon = (type: EvidenceType) => {
     switch (type) {
       case 'statutory_cadastre': return <Layers className="w-4 h-4 text-primary-500" />;
-      case 'spatial_buffer': return <Compass className="w-4 h-4 text-cyan-500" />;
-      case 'field_observation': return <MapPin className="w-4 h-4 text-emerald-500" />;
-      case 'document': return <FileText className="w-4 h-4 text-amber-500" />;
+      case 'spatial_buffer': return <Compass className="w-4 h-4 text-primary-500" />;
+      case 'field_observation': return <MapPin className="w-4 h-4 text-state-success" />;
+      case 'document': return <FileText className="w-4 h-4 text-state-warning" />;
       default: return <ShieldCheck className="w-4 h-4 text-surface-500" />;
     }
   };
@@ -185,11 +185,11 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
                     </span>
                   </div>
                   {item.verified ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-state-success bg-state-success-bg px-2 py-0.5 rounded-full border border-state-success-border">
                       <CheckCircle2 className="w-3 h-3" /> Verified
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-state-warning bg-state-warning-bg px-2 py-0.5 rounded-full border border-state-warning-border">
                       <AlertCircle className="w-3 h-3" /> Pending
                     </span>
                   )}
@@ -245,7 +245,7 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
             </div>
 
             {formError && (
-              <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
+              <div className="p-3 bg-state-error-bg border border-state-error-border rounded-lg text-xs text-state-error flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" /> {formError}
               </div>
             )}

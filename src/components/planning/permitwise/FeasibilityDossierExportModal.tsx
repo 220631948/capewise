@@ -600,7 +600,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   </div>
                 </div>
 
-                <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-700 dark:text-amber-400 flex items-start gap-1.5">
+                <div className="p-2 rounded-lg bg-state-warning/10 border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <p className="leading-tight">{dossier.municipalRates.judicialNotice}</p>
                 </div>
@@ -629,10 +629,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       className={cn(
                         'px-2 py-0.5 rounded text-[10px] font-bold',
                         dossier.departures.hardBlockersDetected
-                          ? 'bg-red-500/10 text-red-600 border border-red-500/20'
+                          ? 'bg-state-error/10 text-state-error border border-state-error/20'
                           : dossier.departures.hasDepartures
-                          ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
-                          : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                          ? 'bg-state-warning/10 text-state-warning border border-state-warning/20'
+                          : 'bg-state-success/10 text-state-success border border-state-success/20'
                       )}
                     >
                       {dossier.departures.hardBlockersDetected
@@ -648,7 +648,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               {/* 4. Cryptographic Provenance & Legal Seal */}
               <div className="p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800/50 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                  <div className="flex items-center gap-1.5 text-state-success">
                     <ShieldCheck className="w-4 h-4" />
                     <span className="text-xs font-bold">Cryptographic Integrity Seal</span>
                   </div>
@@ -657,7 +657,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     onClick={handleCopySeal}
                     className="text-[10px] font-mono text-surface-500 hover:text-surface-700 dark:hover:text-surface-300 flex items-center gap-1 cursor-pointer"
                   >
-                    {copiedSeal ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                    {copiedSeal ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                     <span>{copiedSeal ? 'Copied' : 'Copy Seal'}</span>
                   </button>
                 </div>
@@ -669,11 +669,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 {/* Ledger Registration Surface */}
                 <div className="pt-1 border-t border-surface-200 dark:border-surface-800 space-y-1.5">
                   {sealState === 'registered' && sealInfo ? (
-                    <div className="flex items-center justify-between bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 rounded-lg">
-                      <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono">
+                    <div className="flex items-center justify-between bg-state-success/10 border border-state-success/20 px-2.5 py-1.5 rounded-lg">
+                      <p className="text-[10px] text-state-success font-mono">
                         Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
                       </p>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-600 text-white">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-white">
                         ACTIVE
                       </span>
                     </div>
@@ -702,7 +702,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   ) : (
                     <div className="p-2 rounded-lg bg-surface-200/50 dark:bg-surface-800/80 border border-surface-300 dark:border-surface-700 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-[10px] text-surface-600 dark:text-surface-400">
-                        <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <AlertCircle className="w-3.5 h-3.5 text-state-warning shrink-0" />
                         <span>Sign in required to anchor seal on server ledger & export institutional PDF.</span>
                       </div>
                     </div>
@@ -739,7 +739,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               </div>
 
               {pdfError && (
-                <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-[11px] flex items-center gap-1.5">
+                <div className="p-2.5 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[11px] flex items-center gap-1.5">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{pdfError}</span>
                 </div>

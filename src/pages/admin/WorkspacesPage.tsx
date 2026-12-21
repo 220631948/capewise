@@ -181,7 +181,7 @@ export const WorkspacesPage: React.FC = () => {
   if (!canAdminister) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
-        <div className="p-4 rounded-full bg-amber-500/10 text-amber-600 mb-4">
+        <div className="p-4 rounded-full bg-state-warning/10 text-state-warning mb-4">
           <Lock className="w-10 h-10" />
         </div>
         <h1 className="text-xl font-bold text-surface-900 dark:text-surface-100 mb-2">
@@ -227,7 +227,7 @@ export const WorkspacesPage: React.FC = () => {
         <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Active Seats</span>
-            <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 block">
+            <span className="text-2xl font-bold text-state-success mt-1 block">
               {workspaces.reduce((acc, w) => acc + w.seatCount, 0)}
             </span>
           </div>
@@ -306,7 +306,7 @@ export const WorkspacesPage: React.FC = () => {
                     {ws.adminEmail}
                   </td>
                   <td className="px-4 py-3.5">
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-state-success">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Active
                     </span>
