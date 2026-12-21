@@ -63,6 +63,7 @@ import { MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -170,7 +171,13 @@ export const PublicLayout: React.FC = () => {
       </nav>
       
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col pb-8 md:pb-0">
-        <Outlet />
+        <RouteErrorBoundary
+          shellName="public-layout"
+          fallbackRoute="/"
+          fallbackRouteLabel="Return to Home"
+        >
+          <Outlet />
+        </RouteErrorBoundary>
       </main>
       
       <footer className="border-t border-surface-800 bg-surface-950 py-12 pb-24 md:pb-12">

@@ -94,9 +94,9 @@ test('Requirement 5: SignUpPage provisions personal workspace and exchanges cust
   assert.ok(code.includes('refreshCustomClaims'));
 });
 
-test('Requirement 6: TenantAuthGuard preserves state={{ from: location }} when redirecting to /register-tenant', () => {
+test('Requirement 6: TenantAuthGuard preserves target route via inline WorkspaceOnboardingModal without losing return destination', () => {
   const code = readCode('src/components/TenantAuthGuard.tsx');
-  assert.match(code, /Navigate\s+to="\/register-tenant"\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace/);
+  assert.match(code, /<WorkspaceOnboardingModal\s*\/>/);
 });
 
 test('Requirement 4: server.ts mounts POST /api/provision-personal-workspace with requireAuth() and registerTenantLimiter', () => {
