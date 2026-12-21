@@ -41,5 +41,12 @@ if ! npx tsc --noEmit; then
   exit 1
 fi
 
+# 4. Run UI Token & Contrast Ratchet Gate
+echo "🎨 [Pre-Push Gate] Running UI token & contrast ratchet check..."
+if ! npm run ui:tokens; then
+  echo "❌ [Pre-Push Gate Error] UI token ratchet gate failed! Push aborted."
+  exit 1
+fi
+
 echo "✅ [Pre-Push Gate] All pre-push checks passed cleanly."
 exit 0

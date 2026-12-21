@@ -1507,7 +1507,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </p>
           </div>
         </div>
-        <Button onClick={logout} variant="outline" className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50 py-1 px-3">
+        <Button onClick={logout} variant="outline" className="text-xs text-state-error hover:bg-state-error/10 py-1 px-3">
           Disconnect Workspace
         </Button>
       </div>
@@ -1519,7 +1519,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="sheets-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-emerald-50 rounded-lg text-emerald-600">
+              <div className="p-2.5 bg-state-success/10 rounded-lg text-state-success">
                 <FileSpreadsheet className="w-6 h-6" />
               </div>
               <Badge variant="success">Spreadsheets</Badge>
@@ -1533,22 +1533,22 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.sheets && (
-              <div className="p-2 bg-emerald-50 text-emerald-800 text-xs rounded border border-emerald-100">
+              <div className="p-2 bg-state-success/10 text-state-success text-xs rounded border border-state-success/25">
                 <p className="font-medium mb-1">Spreadsheet Formatted!</p>
-                <a href={actionSuccess.sheets.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline">
+                <a href={actionSuccess.sheets.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-success hover:underline">
                   Open Tab <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
             )}
             {actionError.sheets && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.sheets}
               </div>
             )}
             <Button 
               onClick={handleExportSheet} 
               disabled={loadingAction === 'sheets'}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs py-1.5 justify-center"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
               {loadingAction === 'sheets' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Export spreadsheet'}
             </Button>
@@ -1558,7 +1558,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 onClick={handleImportSheetValues} 
                 disabled={loadingAction === 'sheets-import'}
                 variant="outline"
-                className="w-full border-emerald-500/30 text-emerald-700 hover:bg-emerald-50 text-xs py-1.5 justify-center gap-2"
+                className="w-full border-state-success/30 text-state-success hover:bg-state-success/10 text-xs py-1.5 justify-center gap-2"
               >
                 {loadingAction === 'sheets-import' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1588,7 +1588,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="docs-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-blue-50 rounded-lg text-blue-600">
+              <div className="p-2.5 bg-state-info/10 rounded-lg text-state-info">
                 <FileText className="w-6 h-6" />
               </div>
               <Badge variant="secondary">Documents</Badge>
@@ -1602,22 +1602,22 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.docs && (
-              <div className="p-2 bg-blue-50 text-blue-800 text-xs rounded border border-blue-100">
+              <div className="p-2 bg-state-info/10 text-state-info text-xs rounded border border-state-info/25">
                 <p className="font-medium mb-1">Dossier Saved!</p>
-                <a href={actionSuccess.docs.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline">
+                <a href={actionSuccess.docs.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-info hover:underline">
                   Open Document <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
             )}
             {actionError.docs && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.docs}
               </div>
             )}
             <Button 
               onClick={handleExportDoc} 
               disabled={loadingAction === 'docs'}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs py-1.5 justify-center"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
               {loadingAction === 'docs' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Generate written document'}
             </Button>
@@ -1628,7 +1628,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="slides-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-amber-50 rounded-lg text-amber-600">
+              <div className="p-2.5 bg-state-warning/10 rounded-lg text-state-warning">
                 <Presentation className="w-6 h-6" />
               </div>
               <Badge>Presentations</Badge>
@@ -1642,22 +1642,22 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.slides && (
-              <div className="p-2 bg-amber-50 text-amber-800 text-xs rounded border border-amber-100">
+              <div className="p-2 bg-state-warning/10 text-state-warning text-xs rounded border border-state-warning/25">
                 <p className="font-medium mb-1">Slide Deck Created!</p>
-                <a href={actionSuccess.slides.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline">
+                <a href={actionSuccess.slides.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-warning hover:underline">
                   Open Presentation <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
             )}
             {actionError.slides && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.slides}
               </div>
             )}
             <Button 
               onClick={handleExportSlide} 
               disabled={loadingAction === 'slides'}
-              className="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs py-1.5 justify-center"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
               {loadingAction === 'slides' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Create Presentation Deck'}
             </Button>
@@ -1725,7 +1725,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               </div>
             )}
             {actionError.calendar && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.calendar}
               </div>
             )}
@@ -1740,13 +1740,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Meet Instant Inspection Card */}
-        <div id="meet-session-room-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-emerald-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="meet-session-room-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-emerald-50 rounded-lg text-emerald-600">
+              <div className="p-2.5 bg-state-success/10 rounded-lg text-state-success">
                 <Video className="w-6 h-6 animate-pulse" />
               </div>
-              <Badge variant="outline" className="border-emerald-200 text-emerald-700 bg-emerald-50">Google Meet</Badge>
+              <Badge variant="outline" className="border-state-success/25 text-state-success bg-state-success/10">Google Meet</Badge>
             </div>
             <div>
               <h5 className="font-semibold text-surface-900">Virtual Inspection Room</h5>
@@ -1757,25 +1757,25 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.meet && (
-              <div className="p-2 bg-emerald-50 text-emerald-800 text-xs rounded border border-emerald-100 space-y-1.5 animate-in slide-in-from-top-1">
+              <div className="p-2 bg-state-success/10 text-state-success text-xs rounded border border-state-success/25 space-y-1.5 animate-in slide-in-from-top-1">
                 <p className="font-bold">Virtual Workspace Room Created</p>
-                <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-emerald-100 rounded-lg">
-                  <span className="font-mono text-[10px] text-emerald-900 select-all font-bold">{createdMeet?.code}</span>
-                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
+                <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success/25 rounded-lg">
+                  <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
+                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-surface-50 bg-state-success hover:bg-state-success/90 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
                     Join Call <ExternalLink className="w-2.5 h-2.5" />
                   </a>
                 </div>
               </div>
             )}
             {actionError.meet && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.meet}
               </div>
             )}
             <Button 
               onClick={handleCreateInstantMeet} 
               disabled={loadingAction === 'meet'}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs py-1.5 justify-center font-bold"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center font-bold"
             >
               {loadingAction === 'meet' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Launch Live Inspection Room'}
             </Button>
@@ -1786,7 +1786,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="tasks-creation-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-violet-50 rounded-lg text-violet-600">
+              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
                 <CheckSquare className="w-6 h-6" />
               </div>
               <Badge variant="outline">Google Tasks</Badge>
@@ -1800,19 +1800,19 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.tasks && (
-              <div className="p-2 bg-violet-50 text-violet-800 text-xs rounded border border-violet-100">
+              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
                 <p className="font-medium">{actionSuccess.tasks.summary}</p>
               </div>
             )}
             {actionError.tasks && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.tasks}
               </div>
             )}
             <Button 
               onClick={handleCreateTask} 
               disabled={loadingAction === 'tasks'}
-              className="w-full bg-violet-600 hover:bg-violet-700 text-white text-xs py-1.5 justify-center"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
               {loadingAction === 'tasks' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Add Task follow-up'}
             </Button>
@@ -1823,7 +1823,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="gmail-dispatch-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-rose-50 rounded-lg text-rose-600">
+              <div className="p-2.5 bg-state-error/10 rounded-lg text-state-error">
                 <Mail className="w-6 h-6" />
               </div>
               <Badge variant="destructive">Gmail & Contacts</Badge>
@@ -1868,19 +1868,19 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.gmail && (
-              <div className="p-2 bg-rose-50 text-rose-800 text-xs rounded border border-rose-100">
+              <div className="p-2 bg-state-success/10 text-state-success text-xs rounded border border-state-success/25">
                 <p className="font-medium">{actionSuccess.gmail.summary}</p>
               </div>
             )}
             {actionError.gmail && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.gmail}
               </div>
             )}
             <Button 
               onClick={handleSendGmail} 
               disabled={loadingAction === 'gmail'}
-              className="w-full bg-rose-600 hover:bg-rose-700 text-white text-xs py-1.5 justify-center"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
               {loadingAction === 'gmail' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Dispatch Gmail Summary'}
             </Button>
@@ -1891,7 +1891,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="forms-creation-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-purple-50 rounded-lg text-purple-600">
+              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
                 <ClipboardList className="w-6 h-6" />
               </div>
               <Badge variant="outline">Google Forms</Badge>
@@ -1905,22 +1905,22 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.forms && (
-              <div className="p-2 bg-purple-50 text-purple-800 text-xs rounded border border-purple-100">
+              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
                 <p className="font-medium mb-1">Checklist Form Generated!</p>
-                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-purple-700 hover:underline">
+                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
                   Open Form Link <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
             )}
             {actionError.forms && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.forms}
               </div>
             )}
             <Button 
               onClick={handleCreateForm} 
               disabled={loadingAction === 'forms'}
-              className="w-full bg-purple-600 hover:bg-purple-700 text-white text-xs py-1.5 justify-center"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
               {loadingAction === 'forms' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Create Survey Form'}
             </Button>
@@ -1931,10 +1931,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="drive-assets-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-cyan-50 rounded-lg text-cyan-600">
+              <div className="p-2.5 bg-state-info/10 rounded-lg text-state-info">
                 <FolderOpen className="w-6 h-6" />
               </div>
-              <Badge variant="outline" className="border-cyan-200 text-cyan-700 bg-cyan-50">Google Drive</Badge>
+              <Badge variant="outline" className="border-state-info/25 text-state-info bg-state-info/10">Google Drive</Badge>
             </div>
             <div>
               <h5 className="font-semibold text-surface-900">Drive Asset Storage</h5>
@@ -1977,9 +1977,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       <div key={att.id} className="flex items-center justify-between p-1.5 bg-primary-50/40 hover:bg-primary-50 rounded border border-primary-100/50 transition-colors">
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
                           {isSheet ? (
-                            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <FileSpreadsheet className="w-3.5 h-3.5 text-state-success shrink-0" />
                           ) : isSlide ? (
-                            <Presentation className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <Presentation className="w-3.5 h-3.5 text-state-warning shrink-0" />
                           ) : (
                             <FileText className="w-3.5 h-3.5 text-primary-600 shrink-0" />
                           )}
@@ -2007,7 +2007,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               onConfirm: () => { removePickerAttachment(att.id); },
                             });
                           }}
-                          className="p-1 text-surface-400 hover:text-red-500 transition-colors shrink-0"
+                          className="p-1 text-surface-400 hover:text-state-error transition-colors shrink-0"
                           title="Unlink file reference"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -2024,7 +2024,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-2">
             {actionError.drive && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.drive}
               </div>
             )}
@@ -2033,7 +2033,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <Button 
                 onClick={handleSyncDriveAssets} 
                 disabled={loadingDrive}
-                className="flex-1 bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] py-1.5 justify-center gap-1"
+                className="flex-1 bg-primary-600 hover:bg-primary-700 text-white text-[11px] py-1.5 justify-center gap-1"
                 title="Sync connected Google Drive portfolio assets"
               >
                 {loadingDrive ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
@@ -2056,7 +2056,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 onClick={handleUploadDriveAsset} 
                 disabled={loadingAction === 'drive-upload'}
                 variant="outline"
-                className="w-full border-cyan-200 hover:bg-cyan-50 text-cyan-700 text-xs py-1.5 justify-center gap-1"
+                className="w-full border-primary-200 hover:bg-primary-50 text-primary-700 text-xs py-1.5 justify-center gap-1"
               >
                 {loadingAction === 'drive-upload' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                 Upload Appraisal Manifest
@@ -2064,7 +2064,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             
             {actionSuccess.drive && (
-              <div className="p-2 bg-emerald-50 text-emerald-800 text-[10px] rounded border border-emerald-100 font-medium">
+              <div className="p-2 bg-state-success/10 text-state-success text-[10px] rounded border border-state-success/25 font-medium">
                 {actionSuccess.drive.summary}
               </div>
             )}
@@ -2075,10 +2075,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         <div id="chat-alerts-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-blue-50 rounded-lg text-blue-600">
+              <div className="p-2.5 bg-state-info/10 rounded-lg text-state-info">
                 <MessageSquare className="w-6 h-6" />
               </div>
-              <Badge variant="outline" className="border-blue-200 text-blue-700 bg-blue-50">Google Chat</Badge>
+              <Badge variant="outline" className="border-state-info/25 text-state-info bg-state-info/10">Google Chat</Badge>
             </div>
             <div>
               <h5 className="font-semibold text-surface-900">Operational Alerts</h5>
@@ -2133,7 +2133,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-2">
             {actionError.chat && (
-              <div className="p-2 bg-red-50 text-red-700 text-xs rounded border border-red-100">
+              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
                 {actionError.chat}
               </div>
             )}
@@ -2141,14 +2141,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleSendChatMessage} 
               disabled={loadingAction === 'chat'}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs py-1.5 justify-center gap-1.5"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center gap-1.5"
             >
               {loadingAction === 'chat' ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />}
               Publish Operational Alert
             </Button>
 
             {actionSuccess.chat && (
-              <div className="p-2 bg-emerald-50 text-emerald-800 text-[10px] rounded border border-emerald-100 font-medium">
+              <div className="p-2 bg-state-success/10 text-state-success text-[10px] rounded border border-state-success/25 font-medium">
                 {actionSuccess.chat.summary}
               </div>
             )}
@@ -2160,7 +2160,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 pb-4">
             <div className="space-y-1">
               <h4 className="font-bold text-surface-900 flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                <ShieldCheck className="w-5 h-5 text-state-success" />
                 Intelligence & CRM Hub
               </h4>
               <p className="text-xs text-surface-500">
@@ -2215,7 +2215,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="Note Title" 
                       value={newNoteTitle}
                       onChange={(e) => setNewNoteTitle(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-emerald-500"
+                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
                     />
                   </div>
                   
@@ -2225,7 +2225,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={3}
                       value={newNoteContent}
                       onChange={(e) => setNewNoteContent(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-emerald-500 resize-none"
+                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 
@@ -2235,17 +2235,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <div className="flex items-center gap-1">
                       {[
                         { name: 'white', class: 'bg-surface-50 border-surface-300' },
-                        { name: 'yellow', class: 'bg-amber-100 border-amber-300' },
-                        { name: 'blue', class: 'bg-sky-100 border-sky-300' },
-                        { name: 'green', class: 'bg-emerald-100 border-emerald-300' },
-                        { name: 'rose', class: 'bg-rose-100 border-rose-300' }
+                        { name: 'yellow', class: 'bg-state-warning/20 border-state-warning/50' },
+                        { name: 'blue', class: 'bg-state-info/20 border-state-info/50' },
+                        { name: 'green', class: 'bg-state-success/20 border-state-success/50' },
+                        { name: 'rose', class: 'bg-state-error/20 border-state-error/50' }
                       ].map((colorObj) => (
                         <button
                           key={colorObj.name}
                           type="button"
                           onClick={() => setNewNoteColor(colorObj.name)}
                           className={`w-4 h-4 rounded-full border ${colorObj.class} ${
-                            newNoteColor === colorObj.name ? 'ring-2 ring-emerald-500' : ''
+                            newNoteColor === colorObj.name ? 'ring-2 ring-primary-500' : ''
                           }`}
                         />
                       ))}
@@ -2259,7 +2259,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       id="pin-note-chk"
                       checked={newNoteIsPinned}
                       onChange={(e) => setNewNoteIsPinned(e.target.checked)}
-                      className="rounded border-surface-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      className="rounded border-surface-300 text-primary-600 focus:ring-primary-500 cursor-pointer"
                     />
                     <label htmlFor="pin-note-chk" className="text-[11px] font-medium text-surface-600 cursor-pointer flex items-center gap-1">
                       <Pin className="w-3 h-3 text-surface-400" />
@@ -2267,7 +2267,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     </label>
                   </div>
 
-                  <Button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs py-1 px-3 justify-center gap-1">
+                  <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1 px-3 justify-center gap-1">
                     <Plus className="w-3.5 h-3.5" />
                     Save Note
                   </Button>
@@ -2280,8 +2280,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       Saved Briefings ({dbNotes.length})
                     </h5>
                     {user && (
-                      <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-medium flex items-center gap-1 border border-emerald-100">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span className="text-[10px] text-state-success bg-state-success/10 px-2 py-0.5 rounded-full font-medium flex items-center gap-1 border border-state-success/25">
+                        <span className="w-1.5 h-1.5 rounded-full bg-state-success animate-pulse" />
                         Live DB Synced
                       </span>
                     )}
@@ -2289,16 +2289,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
                   {isLoadingDbData ? (
                     <div className="flex items-center justify-center p-8 text-xs text-surface-400 gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-emerald-600" /> Loading property dossier...
+                      <Loader2 className="w-4 h-4 animate-spin text-primary-600" /> Loading property dossier...
                     </div>
                   ) : dbNotes.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[280px] overflow-y-auto pr-1">
                       {dbNotes.map((note) => {
                         let colorClass = 'bg-surface-50 border-surface-200';
-                        if (note.color === 'yellow') colorClass = 'bg-amber-50/80 border-amber-200 text-amber-900';
-                        if (note.color === 'blue') colorClass = 'bg-sky-50/80 border-sky-200 text-sky-900';
-                        if (note.color === 'green') colorClass = 'bg-emerald-50/80 border-emerald-200 text-emerald-900';
-                        if (note.color === 'rose') colorClass = 'bg-rose-50/80 border-rose-200 text-rose-900';
+                        if (note.color === 'yellow') colorClass = 'bg-state-warning/10 border-state-warning/30 text-surface-900';
+                        if (note.color === 'blue') colorClass = 'bg-state-info/10 border-state-info/30 text-surface-900';
+                        if (note.color === 'green') colorClass = 'bg-state-success/10 border-state-success/30 text-surface-900';
+                        if (note.color === 'rose') colorClass = 'bg-state-error/10 border-state-error/30 text-surface-900';
 
                         return (
                           <div 
@@ -2311,7 +2311,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                                   {note.title}
                                 </h6>
                                 {note.isPinned && (
-                                  <Pin className="w-3 h-3 text-red-500 fill-current shrink-0" />
+                                  <Pin className="w-3 h-3 text-state-error fill-current shrink-0" />
                                 )}
                               </div>
                               <p className="text-[11px] text-surface-700 leading-normal line-clamp-4 whitespace-pre-wrap">
@@ -2326,14 +2326,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   onClick={() => handlePushExistingNoteToKeep(note.title, note.content)}
-                                  className="p-1 hover:bg-black/5 text-surface-400 hover:text-amber-500 rounded transition-colors"
+                                  className="p-1 hover:bg-black/5 text-surface-400 hover:text-state-warning rounded transition-colors"
                                   title="Export Note to Google Keep"
                                 >
                                   <StickyNote className="w-3 h-3" />
                                 </button>
                                 <button
                                   onClick={() => handleDeleteNote(note.id)}
-                                  className="p-1 hover:bg-black/5 text-surface-400 hover:text-red-600 rounded transition-colors"
+                                  className="p-1 hover:bg-black/5 text-surface-400 hover:text-state-error rounded transition-colors"
                                   title="Delete Note"
                                 >
                                   <Trash2 className="w-3 h-3" />
@@ -2371,7 +2371,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={3}
                       value={newObservationText}
                       onChange={(e) => setNewObservationText(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-orange-500 resize-none"
+                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 
@@ -2393,7 +2393,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <span>Auto-tagging current coordinates: <strong>{parcel?.lat || 'N/A'}, {parcel?.lng || 'N/A'}</strong></span>
                   </div>
 
-                  <Button type="submit" className="w-full bg-orange-600 hover:bg-orange-700 text-white text-xs py-1 px-3 justify-center gap-1">
+                  <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1 px-3 justify-center gap-1">
                     <Plus className="w-3.5 h-3.5" />
                     Save Observation
                   </Button>
@@ -2407,16 +2407,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
                   {isLoadingDbData ? (
                     <div className="flex items-center justify-center p-8 text-xs text-surface-400 gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-orange-600" /> Querying SQL Assessment records...
+                      <Loader2 className="w-4 h-4 animate-spin text-primary-600" /> Querying SQL Assessment records...
                     </div>
                   ) : dbObservations.length > 0 ? (
                     <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                       {dbObservations.map((obs) => {
                         let riskBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-[9px]">Low Risk</Badge>;
                         if (obs.riskRating === 'medium') {
-                          riskBadge = <Badge className="bg-amber-100 text-amber-800 font-bold border border-amber-200 px-1.5 text-[9px]">Medium Risk</Badge>;
+                          riskBadge = <Badge className="bg-state-warning/15 text-state-warning font-bold border border-state-warning/30 px-1.5 text-[9px]">Medium Risk</Badge>;
                         } else if (obs.riskRating === 'high') {
-                          riskBadge = <Badge className="bg-red-50 text-red-700 font-bold border border-red-200 px-1.5 text-[9px]">High Risk</Badge>;
+                          riskBadge = <Badge className="bg-state-error/10 text-state-error font-bold border border-state-error/25 px-1.5 text-[9px]">High Risk</Badge>;
                         }
 
                         return (
@@ -2434,7 +2434,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               </span>
                               {obs.lat && obs.lng && (
                                 <span className="flex items-center gap-0.5 font-mono text-[9px]">
-                                  <MapPin className="w-2.5 h-2.5 text-orange-500 shrink-0" />
+                                  <MapPin className="w-2.5 h-2.5 text-layer-risk shrink-0" />
                                   {Number(obs.lat).toFixed(4)}, {Number(obs.lng).toFixed(4)}
                                 </span>
                               )}
@@ -2470,7 +2470,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="e.g. Redefine Properties Ltd" 
                       value={newLeadName}
                       onChange={(e) => setNewLeadName(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-blue-500"
+                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
                     />
                   </div>
 
@@ -2481,7 +2481,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="e.g. projects@redefine.co.za / +27..." 
                       value={newLeadContact}
                       onChange={(e) => setNewLeadContact(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-blue-500"
+                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
                     />
                   </div>
 
@@ -2493,7 +2493,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         placeholder="ZAR Budget" 
                         value={newLeadBudget}
                         onChange={(e) => setNewLeadBudget(e.target.value)}
-                        className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-blue-500"
+                        className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
                       />
                     </div>
                     
@@ -2518,11 +2518,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={2}
                       value={newLeadNotes}
                       onChange={(e) => setNewLeadNotes(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-blue-500 resize-none"
+                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 
-                  <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs py-1 px-3 justify-center gap-1">
+                  <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1 px-3 justify-center gap-1">
                     <Plus className="w-3.5 h-3.5" />
                     Record CRM Lead
                   </Button>
@@ -2536,16 +2536,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
                   {isLoadingDbData ? (
                     <div className="flex items-center justify-center p-8 text-xs text-surface-400 gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-blue-600" /> Pulling relational pipeline Leads...
+                      <Loader2 className="w-4 h-4 animate-spin text-primary-600" /> Pulling relational pipeline Leads...
                     </div>
                   ) : dbLeads.length > 0 ? (
                     <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                       {dbLeads.map((lead) => {
                         let interestBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-[9px]">Cold</Badge>;
                         if (lead.interestLevel === 'warm') {
-                          interestBadge = <Badge className="bg-amber-50 text-amber-800 font-bold border border-amber-200 px-1.5 text-[9px]">Warm</Badge>;
+                          interestBadge = <Badge className="bg-state-warning/15 text-state-warning font-bold border border-state-warning/30 px-1.5 text-[9px]">Warm</Badge>;
                         } else if (lead.interestLevel === 'hot') {
-                          interestBadge = <Badge className="bg-red-50 text-red-700 font-bold border border-red-200 px-1.5 text-[9px]">Hot Developer</Badge>;
+                          interestBadge = <Badge className="bg-state-error/10 text-state-error font-bold border border-state-error/25 px-1.5 text-[9px]">Hot Developer</Badge>;
                         }
 
                         return (
@@ -2560,7 +2560,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               <div className="flex items-center gap-1.5">
                                 {interestBadge}
                                 {lead.budgetZar && (
-                                  <Badge className="bg-blue-50 text-blue-800 border-blue-200 font-semibold px-2 text-[9px]">
+                                  <Badge className="bg-state-info/10 text-state-info border-state-info/25 font-semibold px-2 text-[9px]">
                                     Budget: ZAR {lead.budgetZar?.toLocaleString()}
                                   </Badge>
                                 )}

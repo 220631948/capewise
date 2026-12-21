@@ -234,9 +234,9 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       {/* Brand Header */}
       <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0 bg-surface-50/50 dark:bg-surface-100/50">
         <div className="flex items-center gap-3 overflow-hidden">
-          <div className="w-8 h-8 rounded-md bg-emerald-600 flex items-center justify-center text-white shrink-0 relative overflow-hidden group">
-            <div className="absolute inset-0 bg-gradient-to-tr from-emerald-600 to-cyan-500 opacity-80 group-hover:scale-110 transition-transform duration-300" />
-            <Building2 className="h-4.5 w-4.5 z-[var(--z-status,10)] text-emerald-50" />
+          <div className="w-8 h-8 rounded-md bg-primary-600 flex items-center justify-center text-white shrink-0 relative overflow-hidden group">
+            <div className="absolute inset-0 bg-gradient-to-tr from-primary-600 to-primary-400 opacity-80 group-hover:scale-110 transition-transform duration-300" />
+            <Building2 className="h-4.5 w-4.5 z-[var(--z-status,10)] text-white" />
           </div>
           
           <AnimatePresence initial={false}>
@@ -280,8 +280,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 <span className={cn(
                   "px-1.5 py-0.5 rounded text-[8px] tracking-wide font-semibold",
                   browseMode === 'admin' 
-                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20" 
-                    : "bg-cyan-500/10 text-cyan-800 dark:text-cyan-400 border border-cyan-500/20"
+                    ? "bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/25" 
+                    : "bg-state-info/10 text-state-info border border-state-info/25"
                 )}>
                   {browseMode === 'admin' ? 'ADMIN PANEL' : 'MAP & GIS'}
                 </span>
@@ -294,7 +294,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 isCollapsed ? "justify-center px-0 h-10 w-10 mx-auto" : "justify-center",
                 browseMode === 'admin'
                   ? "bg-surface-100 dark:bg-surface-200 hover:bg-surface-200/80 dark:hover:bg-surface-300/80 text-surface-900 border-surface-200/80 dark:border-surface-300/80 hover:text-surface-900"
-                  : "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500 shadow-emerald-950/20"
+                  : "bg-primary-600 hover:bg-primary-500 text-white border-primary-500 shadow-primary-950/20"
               )}
               title={browseMode === 'admin' ? "Browse as general user" : "Return to Admin suite"}
             >
@@ -400,19 +400,19 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                 "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
                                 isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
                                 isActive 
-                                  ? "bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-emerald-500 rounded-l-none" 
+                                  ? "bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-primary-500 rounded-l-none" 
                                   : "hover:bg-surface-100/50 dark:hover:bg-surface-200/50 text-surface-600 hover:text-surface-900"
                               )}
                               title={item.label}
                             >
                               {/* Inner soft glow */}
                               {isActive && (
-                                <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/5 to-cyan-500/5 pointer-events-none" />
+                                <div className="absolute inset-0 bg-gradient-to-r from-primary-500/10 to-primary-400/5 pointer-events-none" />
                               )}
 
                               <item.icon className={cn(
                                 "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
-                                isActive ? "text-emerald-600 dark:text-emerald-400" : "text-surface-500 group-hover:text-surface-900"
+                                isActive ? "text-primary-600 dark:text-primary-400" : "text-surface-500 group-hover:text-surface-900"
                               )} />
 
                               <AnimatePresence initial={false}>
@@ -461,7 +461,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
                   isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
                   isActive 
-                    ? "bg-surface-100 dark:bg-surface-200 text-surface-900 border-l-2 border-cyan-500 rounded-l-none"
+                    ? "bg-surface-100 dark:bg-surface-200 text-surface-900 border-l-2 border-primary-500 rounded-l-none"
                     : "hover:bg-surface-100/40 dark:hover:bg-surface-200/40 text-surface-600 hover:text-surface-900",
                   "cursor-pointer"
                 )}
@@ -469,7 +469,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               >
                 <item.icon className={cn(
                   "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
-                  isActive ? "text-cyan-600 dark:text-cyan-400" : "text-surface-500 group-hover:text-surface-900"
+                  isActive ? "text-primary-600 dark:text-primary-400" : "text-surface-500 group-hover:text-surface-900"
                 )} />
 
                 <AnimatePresence initial={false}>
@@ -521,7 +521,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 className="w-8 h-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shrink-0" 
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-semibold shrink-0">
+              <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-primary-700 dark:text-primary-300 flex items-center justify-center text-xs font-semibold shrink-0">
                 {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
               </div>
             )
@@ -553,7 +553,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         {user && (
           <SignOutButton
             isCollapsed={isCollapsed}
-            className={isCollapsed ? "mt-1" : "w-full justify-start text-surface-900 hover:text-red-400"}
+            className={isCollapsed ? "mt-1" : "w-full justify-start text-surface-900 hover:text-state-error"}
           />
         )}
       </div>
