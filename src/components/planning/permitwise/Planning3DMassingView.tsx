@@ -77,7 +77,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
               </p>
             </div>
           </div>
-          <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+          <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
             {baseParams.category}
           </span>
         </div>
@@ -103,11 +103,11 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
             ~{statutoryBulk.estimatedStoreys} Storeys max
           </span>
           {hasHeightDeparture ? (
-            <span className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-1">
+            <span className="inline-flex items-center gap-1 text-[10px] text-state-warning font-semibold mt-1">
               <ShieldAlert className="w-3 h-3" /> +{heightDelta}m departure
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+            <span className="inline-flex items-center gap-1 text-[10px] text-state-success font-semibold mt-1">
               <CheckCircle2 className="w-3 h-3" /> Envelope compliant
             </span>
           )}
@@ -122,11 +122,11 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
             FAR {statutoryBulk.floorFactor} {statutoryBulk.isFloorSpaceCapped ? '(Capped)' : ''}
           </span>
           {hasGfaDeparture ? (
-            <span className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-1">
+            <span className="inline-flex items-center gap-1 text-[10px] text-state-warning font-semibold mt-1">
               <ShieldAlert className="w-3 h-3" /> +{gfaDelta}m² departure
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+            <span className="inline-flex items-center gap-1 text-[10px] text-state-success font-semibold mt-1">
               <CheckCircle2 className="w-3 h-3" /> Within statutory GFA
             </span>
           )}
