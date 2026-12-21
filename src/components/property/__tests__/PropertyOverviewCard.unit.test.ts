@@ -117,4 +117,41 @@ describe('PropertyOverviewCard Unit Tests', () => {
     assert.ok(html.includes('[-33.92490, 18.42410]'), `expected [lat, lng] label, got: ${html.match(/\[-?\d+\.\d+, -?\d+\.\d+\]/)?.[0] ?? 'none'}`);
     assert.ok(!html.includes('[18.42410, -33.92490]'), 'must not render [lng, lat] on the human-readable card');
   });
+
+  test('7. Renders quick DXF boundary export button only when parcel polygon geometry is present', () => {
+    const withoutPolygon: ParcelRecord = {
+      id: 'C01600070000102900000',
+      erfNumber: '1029',
+      suburb: 'Milnerton',
+      allotmentArea: 'Milnerton',
+      zoning: 'SR1',
+      center: { lng: 18.4241, lat: -33.9249 },
+      areaSqm: 500,
+    };
+    const htmlNoPoly = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, { feature: withoutPolygon })
+    );
+    assert.ok(!htmlNoPoly.includes('Export DXF'), 'must not render Export DXF button without polygon geometry');
+
+    const withPolygon: ParcelRecord = {
+      ...withoutPolygon,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.4235, -33.9245],
+            [18.4240, -33.9245],
+            [18.4240, -33.9250],
+            [18.4235, -33.9250],
+            [18.4235, -33.9245],
+          ],
+        ],
+      },
+    };
+    const htmlWithPoly = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, { feature: withPolygon })
+    );
+    assert.ok(htmlWithPoly.includes('Export DXF'), 'must render Export DXF button when polygon geometry is present');
+    assert.ok(htmlWithPoly.includes('Export ERF 1029 boundary as AutoCAD DXF'), 'must include descriptive aria-label');
+  });
 });
