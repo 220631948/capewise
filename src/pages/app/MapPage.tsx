@@ -3775,12 +3775,20 @@ export const MapPage = () => {
     }
   };
 
-  const handleCaptureView = () => {
-    const map = mapRef.current?.getMap();
-    if (map) {
+  const captureMapSnapshotDataUrl = useCallback((): string | null => {
+    try {
+      const map = mapRef.current?.getMap();
+      if (!map) return null;
       const canvas = map.getCanvas();
-      const dataUrl = canvas.toDataURL('image/png');
-      
+      return canvas ? canvas.toDataURL('image/png') : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleCaptureView = () => {
+    const dataUrl = captureMapSnapshotDataUrl();
+    if (dataUrl) {
       const link = document.createElement('a');
       link.href = dataUrl;
       link.download = `capewise-capture-${Date.now()}.png`;
@@ -5725,6 +5733,7 @@ export const MapPage = () => {
               <Suspense fallback={null}>
                 <CadastreDataTableModal
                   isOpen={isSpreadsheetOpen}
+                  onCaptureMapSnapshot={captureMapSnapshotDataUrl}
                   onClose={() => {
                     setIsSpreadsheetOpen(false);
                     setSpreadsheetParcels(undefined);
