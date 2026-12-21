@@ -15,7 +15,6 @@
  *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
- *   - Route 'capewise:open-commercial-checkout' window events to /pilot with context
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -38,11 +37,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
- *     user is null (Sign in -> /sign-in, Create account -> /sign-up with
- *     state={{ from: location }}), hide the watchlist bell for guests, and pass
- *     onNavigate to close the mobile drawer on sidebar navigation.
- *   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
+*   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
 *     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
 *     onto primary-*. These were brand uses that read green only because the brand
 *     token used to be green; they are NOT status signals and must never map to
@@ -121,11 +116,9 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
-import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
-  Bell, 
   Wifi,
   WifiOff,
   MapPin
@@ -138,6 +131,7 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
+import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
@@ -149,6 +143,7 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export const AppLayout = () => {
@@ -287,7 +282,6 @@ export const AppLayout = () => {
                 <CollapsibleSidebar 
                   isCollapsed={false}
                   onToggle={() => {}}
-                  onNavigate={() => setMobileMenuOpen(false)}
                   className="border-none w-full"
                 />
               </div>
@@ -315,14 +309,14 @@ export const AppLayout = () => {
 
         {/* Workspace Restructure/Restriction Recovery Banner */}
         {profileError && (
-          <div className="bg-state-warning/40 backdrop-blur border-b border-state-warning/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-state-warning">
+          <div className="bg-state-warning-bg backdrop-blur border-b border-state-warning-border px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-state-warning">
             <span className="flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-state-warning animate-pulse" />
               Oops! Restricted workspace partition access detected: {profileError.replace(/"/g, '')}. We are safely retrying to synchronize.
             </span>
             <button 
               onClick={() => window.location.reload()} 
-              className="text-[10px] bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-state-warning transition-all cursor-pointer"
+              className="text-[10px] bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning/30 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-state-warning transition-all cursor-pointer"
             >
               Re-sync Session
             </button>
@@ -441,21 +435,8 @@ export const AppLayout = () => {
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
 
-            {/* Notification alert bells (authenticated users only) */}
-            {user && (
-              <button
-                type="button"
-                onClick={() => navigate('/app/watchlists')}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 p-2.5 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 hover:bg-surface-100 dark:hover:bg-surface-700 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
-                title="Watchlist alerts"
-                aria-label={`Watchlist alerts${unreadCount>0?` — ${unreadCount} unread`:''}`}
-              >
-                <Bell className="h-4 w-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-state-success rounded-full border border-surface-50 dark:border-surface-900 animate-pulse" />
-                )}
-              </button>
-            )}
+            {/* Inline Watchlist Alerts Popover (authenticated users only) */}
+            {user && <WatchlistAlertsPopover unreadCount={unreadCount} />}
 
             {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
             {!user ? (

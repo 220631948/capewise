@@ -46,15 +46,13 @@
  *     ga4AnalyticsHelper.getAnalyticsConsent(); onCheckedChange persists via
  *     setAnalyticsConsent (granted/denied union); status badge + POPIA
  *     denied-by-default notice card; tab triggers no analytics calls itself.
- *   - 2026-12-21: Wired Upgrade Workspace button to /pilot?intent=team_workspace&source=tenant_settings,
- *     removed fabricated 240MB/1GB GeoJSON Buffer meter, and rendered optional tenant.tier only when present.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { getTenant, updateTenant } from '@/lib/tenancy';
 import { 
@@ -74,7 +72,8 @@ import {
   Check, 
   Lock, 
   Clock, 
-  CreditCard
+  CreditCard,
+  Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Switch';
@@ -89,10 +88,11 @@ interface TenantSettingsPageProps {
 
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
   const navigate = useNavigate();
-  const { profile } = useProfile();
+  const { profile, updateProfile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
   
   // Tab states & active setting values
   const [activeTab, setActiveTab] = useState('general');
@@ -175,6 +175,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
     };
   }, [profile?.tenantId, loadTenant]);
 
+  const isPersonalWorkspace =
+    (tenant?.workspaceType || profile?.workspaceType) === 'personal';
+
   const handleSave = async () => {
     if (!profile?.tenantId) return;
     if (!orgName.trim()) {
@@ -187,8 +190,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
     setSuccessMsg(null);
     setErrorMsg(null);
     try {
+      const trimmedName = orgName.trim();
       await updateTenant(profile.tenantId, { 
-        name: orgName,
+        name: trimmedName,
         primaryDomain,
         currency,
         language,
@@ -201,13 +205,53 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
         whiteLabeling,
         defaultZoom
       } as any);
-      setSuccessMsg('Organization configurations saved successfully.');
+      await updateProfile({ tenantName: trimmedName }).catch(() => {});
+      setTenant((prev: any) => (prev ? { ...prev, name: trimmedName } : prev));
+      setSuccessMsg('Workspace configurations saved successfully.');
       setTimeout(() => setSuccessMsg(null), 5000);
     } catch (err: any) {
       setErrorMsg('Failed to update configurations: ' + err.message);
     } finally {
       setSaving(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleUpgradeToOrganization = async () => {
+    if (!profile?.tenantId) return;
+    const trimmedName = orgName.trim();
+    if (!trimmedName) {
+      setErrorMsg('Enter an organization name before upgrading your workspace.');
+      document.getElementById('tenant-org-name')?.focus();
+      return;
+    }
+
+    setUpgrading(true);
+    setSuccessMsg(null);
+    setErrorMsg(null);
+    try {
+      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
+      await updateTenant(profile.tenantId, {
+        name: trimmedName,
+        workspaceType: 'organization',
+        maxUsers: nextMaxUsers,
+      } as any);
+      await updateProfile({
+        tenantName: trimmedName,
+        workspaceType: 'organization',
+      }).catch(() => {});
+      setTenant((prev: any) => ({
+        ...(prev || { id: profile.tenantId }),
+        name: trimmedName,
+        workspaceType: 'organization',
+        maxUsers: nextMaxUsers,
+      }));
+      setSuccessMsg(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err: any) {
+      setErrorMsg('Failed to upgrade workspace: ' + (err?.message || 'Unexpected error'));
+    } finally {
+      setUpgrading(false);
     }
   };
 
@@ -327,8 +371,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
             Review spatial boundaries, administrative access policies, API profiles, and tenant alignments.
           </p>
         </div>
-        <div className="flex items-center gap-3 self-start md:self-center">
-          <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-primary-100">
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
+          <div className="px-3 py-1.5 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-surface-200 dark:border-surface-700">
+            {isPersonalWorkspace ? 'Personal Workspace' : 'Organization Workspace'}
+          </div>
+          <div className="px-3.5 py-1.5 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-primary-100 dark:border-primary-800">
             Tenant: {tenant?.id || profile?.tenantId || 'unassigned'}
           </div>
         </div>
@@ -336,15 +383,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
 
       {/* Visual Feedback Alerts */}
       {successMsg && (
-        <div className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
-          <Check className="w-5 h-5 text-state-success shrink-0" />
+        <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+          <Check aria-hidden="true" className="w-5 h-5 text-state-success shrink-0" />
           <span className="font-medium">{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="bg-state-error-bg border border-state-error-border text-state-error p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
-          <AlertTriangle className="w-5 h-5 text-state-error shrink-0" />
+        <div role="alert" aria-live="assertive" className="bg-state-error-bg border border-state-error-border text-state-error p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+          <AlertTriangle aria-hidden="true" className="w-5 h-5 text-state-error shrink-0" />
           <span className="font-medium">{errorMsg}</span>
         </div>
       )}
@@ -410,7 +457,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
             <div className="bg-gradient-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
               <div className="flex items-center gap-2 text-primary-400">
                 <CreditCard className="w-4 h-4" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">Workspace Seats</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider">Storage & Seats</span>
               </div>
               <div className="space-y-4">
                 <div className="space-y-1.5">
@@ -436,7 +483,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                 type="button"
                 size="sm"
                 onClick={() => navigate('/pilot?intent=team_workspace&source=tenant_settings')}
-                className="w-full text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg"
+                className="w-full min-h-[44px] text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Upgrade Workspace
               </Button>
@@ -451,15 +498,48 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
             {/* General Settings Tab content */}
             {activeTab === 'general' && (
               <div className="space-y-6">
-                <div>
-                  <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
-                    <Building2 className="w-5 h-5 text-primary-600" />
-                    Workspace Identity & Localization
-                  </h2>
-                  <p className="text-xs text-surface-500 mt-1">
-                    Manage corporate tenant identifiers, public registry domains, and local municipal currency defaults.
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-surface-900 dark:text-surface-50 flex items-center gap-2">
+                      <Building2 className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                      Workspace Identity & Localization
+                    </h2>
+                    <p className="text-xs text-surface-500 dark:text-surface-400 mt-1">
+                      Rename your workspace, upgrade to a team organization, and configure municipal defaults.
+                    </p>
+                  </div>
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="min-h-[44px] shrink-0 text-xs font-semibold border-surface-200 dark:border-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <Link to="/app/team/invite" className="inline-flex items-center gap-2">
+                      <Users aria-hidden="true" className="w-4 h-4" />
+                      Invite Team Members
+                    </Link>
+                  </Button>
                 </div>
+
+                {isPersonalWorkspace && (
+                  <div className="rounded-2xl border border-primary-200 dark:border-primary-800 bg-primary-50/60 dark:bg-primary-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50">
+                        Upgrade Personal Workspace to Organization
+                      </h3>
+                      <p className="text-xs text-surface-600 dark:text-surface-300">
+                        Set your company or firm name below and convert this personal workspace into a team tenant with role-based member invites.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={handleUpgradeToOrganization}
+                      disabled={upgrading || !orgName.trim()}
+                      className="min-h-[44px] shrink-0 text-xs font-bold px-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
+                    </Button>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
                   <div className="space-y-1.5">
@@ -878,7 +958,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                           type="button"
                           onClick={() => handleRevokeApiKey(key)}
                           aria-label={`Revoke API token ${key.name}`}
-                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
+                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error-bg border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
                         >
                           <Trash2 className="w-3" />
                           Revoke
