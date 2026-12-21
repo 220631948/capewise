@@ -61,6 +61,7 @@ import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { getTenantUsers, getTenant, removeMemberFromTenant, type Tenant } from '@/lib/tenancy';
+import { formatRoleLabel } from '@/utils/displayCopy';
 import { 
   Shield, 
   CheckCircle2, 
@@ -371,18 +372,18 @@ export const TenantUsersPage: React.FC = () => {
                           <div className="flex items-center gap-1.5">
                             <Shield className="w-3 h-3 text-surface-400 shrink-0" />
                             <span className={cn(
-                              "text-[9px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded border-sm",
-                              roleBadgeTone(u.role) === 'danger' ? "bg-state-error-bg text-state-error border-state-error-border" :
+                              "text-[10px] font-bold tracking-wide px-2 py-0.5 rounded border-sm",
+                              roleBadgeTone(u.role) === 'danger' ? "bg-rose-50 text-rose-600 border-rose-100" :
                               roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
-                              "bg-state-success-bg text-state-success border-state-success-border"
+                              "bg-emerald-50 text-emerald-600 border-emerald-100"
                             )}>
-                              {u.role || 'standard_user'}
+                              {formatRoleLabel(u.role)}
                             </span>
                           </div>
                         </td>
                         <td className="px-6 py-4">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-state-success-bg text-state-success text-[9px] font-bold">
-                            <CheckCircle2 className="w-2.5 h-2.5 text-state-success" /> Active
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" /> Active
                           </span>
                         </td>
                         <td className="px-6 py-4 text-right text-xs text-surface-400 font-mono">
@@ -397,7 +398,7 @@ export const TenantUsersPage: React.FC = () => {
                                 <button 
                                   onClick={() => handleImpersonateClick(u.uid)}
                                   disabled={impersonatingUid === u.uid}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 hover:text-amber-800 border border-amber-500/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                   title="Gain safe administrative viewport bypass"
                                 >
                                   <Key className="h-3 w-3" />
@@ -416,7 +417,7 @@ export const TenantUsersPage: React.FC = () => {
                               {u.uid !== profile?.uid && (
                                 <button 
                                   onClick={() => handleRemoveUser(u)}
-                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                   <span>Delete</span>

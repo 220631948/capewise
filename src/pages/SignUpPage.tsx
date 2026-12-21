@@ -51,18 +51,17 @@
  *   - Tenant context is required before provisioning user documents
  * ============================================================
  */
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
-import { auth } from '@/lib/firebase';
-import { signInWithCustomToken, type User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { ShieldCheck, UserPlus } from 'lucide-react';
+import { ShieldCheck, UserPlus, Building2, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignUpPage = () => {
@@ -71,16 +70,13 @@ export const SignUpPage = () => {
     description:
       'Create a CapeWise analyst account for evidence-led property valuation, zoning and spatial buffer work in the City of Cape Town.',
   });
-  const { signUpWithEmail, signInWithGoogle, refreshCustomClaims, user } = useAuth();
+  const { signUpWithEmail, signInWithGoogle, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<'email' | 'confirmPassword' | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-  const [isProvisioning, setIsProvisioning] = useState(false);
-  const [provisioningFailed, setProvisioningFailed] = useState(false);
-  const isProvisioningRef = useRef(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
   
   useEffect(() => {
@@ -91,51 +87,20 @@ export const SignUpPage = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const getAuthErrorCode = (error: unknown): string =>
     typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
       ? error.code
       : '';
 
-  const resolveTargetDestination = useCallback(() => {
-    const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
-    const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-    const isInternalPath =
-      pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
-    if (!isInternalPath) {
-      return '/app/map';
-    }
-    return {
-      pathname,
-      search: typeof from?.search === 'string' ? from.search : '',
-      hash: typeof from?.hash === 'string' ? from.hash : '',
-    };
-  }, [location.state]);
-
-  const provisionPersonalWorkspace = useCallback(async (firebaseUser: User) => {
-    const idToken = await firebaseUser.getIdToken();
-    const res = await fetch('/api/provision-personal-workspace', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || 'Failed to set up personal workspace.');
-    }
-    if (data.customToken) {
-      await signInWithCustomToken(auth, data.customToken);
-    }
-    await refreshCustomClaims();
-  }, [refreshCustomClaims]);
-
   useEffect(() => {
-    if (user && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
-      navigate(resolveTargetDestination(), { replace: true });
+    if (user) {
+      const from = location.state?.from?.pathname || '/app/map';
+      navigate(from, { replace: true });
     }
-  }, [user, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
+  }, [user, navigate, location]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -151,28 +116,7 @@ export const SignUpPage = () => {
       case 'auth/popup-blocked':
         return 'Popup blocked. Please allow popups or open app in a new tab.';
       default:
-        return error instanceof Error && error.message ? error.message : 'An unexpected error occurred.';
-    }
-  };
-
-  const handleRetryWorkspaceProvisioning = async () => {
-    const currentUser = auth.currentUser || user;
-    if (!currentUser) return;
-    try {
-      setError('');
-      setProvisioningFailed(false);
-      isProvisioningRef.current = true;
-      setIsProvisioning(true);
-      await provisionPersonalWorkspace(currentUser);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
-      navigate(resolveTargetDestination(), { replace: true });
-    } catch (err: unknown) {
-      console.error(err);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
-      setProvisioningFailed(true);
-      setError(getAuthErrorMessage(err));
+        return 'An unexpected error occurred.';
     }
   };
 
@@ -184,67 +128,33 @@ export const SignUpPage = () => {
       document.getElementById('confirmPassword')?.focus();
       return;
     }
-
+    
     try {
       setError('');
       setErrorField(null);
-      setProvisioningFailed(false);
-      isProvisioningRef.current = true;
       setIsLoading(true);
-      setIsProvisioning(true);
       await signUpWithEmail(email, password);
-      const activeUser = auth.currentUser;
-      if (!activeUser) {
-        throw new Error('Account created, but session could not be verified.');
-      }
-      await provisionPersonalWorkspace(activeUser);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
-      setIsLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
     } catch (err: unknown) {
       console.error(err);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
-      setIsLoading(false);
-      if (auth.currentUser) {
-        setProvisioningFailed(true);
-      } else {
-        setErrorField('email');
-        document.getElementById('email')?.focus();
-      }
       setError(getAuthErrorMessage(err));
+      setErrorField('email');
+      document.getElementById('email')?.focus();
+      setIsLoading(false);
     }
   };
 
-  const handleGoogleSignUp = async () => {
+  const handleGoogleSignUp = () => {
     setError('');
     setErrorField(null);
-    setProvisioningFailed(false);
-    isProvisioningRef.current = true;
     setIsGoogleLoading(true);
-    setIsProvisioning(true);
-    try {
-      const signedInUser = await signInWithGoogle();
-      const activeUser = signedInUser || auth.currentUser;
-      if (!activeUser) {
-        throw new Error('Google sign-up completed, but session could not be verified.');
-      }
-      await provisionPersonalWorkspace(activeUser);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
-      setIsGoogleLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
-    } catch (err: unknown) {
-      console.error(err);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
-      setIsGoogleLoading(false);
-      if (auth.currentUser) {
-        setProvisioningFailed(true);
-      }
-      setError(getAuthErrorMessage(err));
-    }
+    signInWithGoogle()
+      .catch((err: unknown) => {
+        console.error(err);
+        setError(getAuthErrorMessage(err));
+      })
+      .finally(() => {
+        setIsGoogleLoading(false);
+      });
   };
 
   return (
@@ -260,8 +170,8 @@ export const SignUpPage = () => {
           <div className="w-16 h-16 bg-white/5 rounded-3xl flex items-center justify-center border border-white/10 mb-6 backdrop-blur-xl rotate-3 shadow-2xl">
             <UserPlus className="h-8 w-8 text-white opacity-80" />
           </div>
-          <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">Create Credentials</h1>
-          <p className="text-surface-200 font-light tracking-wide italic">Join the secure spatial intelligence network</p>
+          <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">{AUTH_COPY.signUpTitle}</h1>
+          <p className="text-surface-200 font-light tracking-wide">{AUTH_COPY.signUpSubtitle}</p>
         </div>
 
         <Card 
@@ -273,15 +183,15 @@ export const SignUpPage = () => {
           <CardContent className="p-10 space-y-8">
             <form onSubmit={handleEmailSignUp} className="space-y-6">
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="email" className="text-xs font-medium text-surface-200 pl-1">Email Address</label>
+                <div className="space-y-2">
+                  <label htmlFor="email" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">{AUTH_COPY.emailLabel}</label>
                   <Input 
                     id="email"
                     name="email"
                     type="email" 
                     autoComplete="email"
                     placeholder="name@company.com" 
-                    aria-label="Email Address"
+                    aria-label={AUTH_COPY.emailLabel}
                     aria-invalid={errorField === 'email' ? true : undefined}
                     aria-describedby={errorField === 'email' ? 'signup-error' : undefined}
                     className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
@@ -290,62 +200,73 @@ export const SignUpPage = () => {
                     required 
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="password" className="text-xs font-medium text-surface-200 pl-1">Password</label>
-                  <Input 
-                    id="password"
-                    name="password"
-                    type="password" 
-                    autoComplete="new-password"
-                    placeholder="••••••••" 
-                    aria-label="Password"
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={password} 
-                    onChange={(e) => setPassword(e.target.value)} 
-                    required 
-                  />
+                <div className="space-y-2">
+                  <label htmlFor="password" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">{AUTH_COPY.passwordLabel}</label>
+                  <div className="relative">
+                    <Input 
+                      id="password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      placeholder="••••••••" 
+                      aria-label={AUTH_COPY.passwordLabel}
+                      className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 pr-12 focus:ring-primary-500 ring-offset-surface-950" 
+                      value={password} 
+                      onChange={(e) => setPassword(e.target.value)} 
+                      required 
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="confirmPassword" className="text-xs font-medium text-surface-200 pl-1">Confirm Password</label>
-                  <Input 
-                    id="confirmPassword"
-                    name="confirmPassword"
-                    type="password" 
-                    autoComplete="new-password"
-                    placeholder="••••••••" 
-                    aria-label="Confirm Password"
-                    aria-invalid={errorField === 'confirmPassword' ? true : undefined}
-                    aria-describedby={errorField === 'confirmPassword' ? 'signup-error' : undefined}
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={confirmPassword} 
-                    onChange={(e) => setConfirmPassword(e.target.value)} 
-                    required 
-                  />
+                <div className="space-y-2">
+                  <label htmlFor="confirmPassword" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">{AUTH_COPY.confirmPasswordLabel}</label>
+                  <div className="relative">
+                    <Input 
+                      id="confirmPassword"
+                      name="confirmPassword"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      placeholder="••••••••" 
+                      aria-label={AUTH_COPY.confirmPasswordLabel}
+                      aria-invalid={errorField === 'confirmPassword' ? true : undefined}
+                      aria-describedby={errorField === 'confirmPassword' ? 'signup-error' : undefined}
+                      className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 pr-12 focus:ring-primary-500 ring-offset-surface-950" 
+                      value={confirmPassword} 
+                      onChange={(e) => setConfirmPassword(e.target.value)} 
+                      required 
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      aria-pressed={showConfirmPassword}
+                    >
+                      {showConfirmPassword ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
+                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4" />{error}</div>}
               </div>
-              {provisioningFailed && (auth.currentUser || user) ? (
-                <Button
-                  type="button"
-                  onClick={handleRetryWorkspaceProvisioning}
-                  className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
-                  disabled={isProvisioning}
-                >
-                  {isProvisioning ? 'Setting up workspace...' : 'Retry Workspace Setup'}
-                </Button>
-              ) : (
-                <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading || isProvisioning}>
-                  {isLoading || isProvisioning ? 'Setting up workspace...' : 'Complete Registration'}
-                </Button>
-              )}
+              <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading}>
+                {isLoading ? AUTH_COPY.signUpBusy : AUTH_COPY.signUpAction}
+              </Button>
             </form>
 
             <div className="relative">
               <div className="absolute inset-0 flex items-center">
                 <span className="w-full border-t border-white/5" />
               </div>
-              <div className="relative flex justify-center text-[10px] uppercase tracking-[0.3em] font-bold">
-                <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">Identity Sync</span>
+              <div className="relative flex justify-center text-[10px] uppercase tracking-[0.2em] font-semibold">
+                <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">{AUTH_COPY.orContinueWith}</span>
               </div>
             </div>
 
@@ -382,12 +303,24 @@ export const SignUpPage = () => {
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
               <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
-                <Link to="/sign-in" state={location.state}>Existing Account</Link>
+                <Link to="/sign-in">Existing Account</Link>
               </Button>
-              <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
+              <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-emerald-500/50" />
-                <span>Verified Endpoints</span>
+                <span>{AUTH_COPY.verifiedAccountBadge}</span>
               </div>
+            </div>
+            
+            <div className="w-full">
+              <Link 
+                to="/register-tenant" 
+                className="flex flex-col items-center justify-center gap-2 w-full p-6 rounded-3xl border border-dashed border-white/10 text-white/60 hover:text-white hover:border-white/20 hover:bg-white/5 transition-all group"
+              >
+                <div className="p-2 bg-white/5 rounded-xl group-hover:scale-110 transition-transform">
+                  <Building2 className="h-5 w-5 text-primary-400" />
+                </div>
+                <span className="text-[10px] font-bold uppercase tracking-[0.2em] font-mono">Register Organization</span>
+              </Link>
             </div>
           </CardFooter>
         </Card>

@@ -61,6 +61,7 @@ import { Edit2, Map, Layers, Bell, LogOut, Moon, Sun, Monitor } from 'lucide-rea
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useTheme } from '@/contexts/ThemeContext';
+import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 
 export const ProfilePage = () => {
   const { user, logout } = useAuth();
@@ -252,13 +253,13 @@ export const ProfilePage = () => {
         <p className="text-surface-600">Manage your personal information and map workspace defaults.</p>
       </div>
 
-      {error && <div className="p-3 bg-state-error-bg text-state-error text-sm rounded-md border border-state-error-border">{error}</div>}
-      {success && <div className="p-3 bg-state-success-bg text-state-success text-sm rounded-md border border-state-success-border">{success}</div>}
+      {error && <div className="p-3 bg-red-50 text-red-600 text-sm rounded-md border border-red-100">{error}</div>}
+      {success && <div className="p-3 bg-emerald-50 text-emerald-700 text-sm rounded-md border border-emerald-100">{success}</div>}
 
       <Card>
         <CardHeader>
           <CardTitle>Account Details</CardTitle>
-          <CardDescription className="text-surface-600">Your identity is securely managed by Firebase.</CardDescription>
+          <CardDescription className="text-surface-600">Manage your CapeWise account details and workspace membership.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="p-6 bg-surface-50 border border-surface-200 rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
@@ -332,19 +333,37 @@ export const ProfilePage = () => {
                    {user?.emailVerified ? 'Email Verified' : 'Unverified'}
                 </Badge>
                 {profile?.role && (
-                  <Badge variant="outline" className="bg-primary-50 text-primary-700 border-primary-200 uppercase text-[10px] font-bold">
-                    Role: {profile.role}
+                  <Badge variant="outline" className="bg-primary-50 text-primary-700 border-primary-200 text-xs font-semibold">
+                    {formatRoleLabel(profile.role)}
                   </Badge>
                 )}
-                {profile?.tenantId && (
-                  <Badge variant="outline" className="bg-state-warning-bg text-state-warning border-state-warning-border uppercase text-[10px] font-bold">
-                    Tenant ID: {profile.tenantId}
+                {(profile?.tenantName || profile?.tenantId) && (
+                  <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-xs font-semibold">
+                    {formatWorkspaceLabel({ tenantName: profile.tenantName, tenantId: profile.tenantId })}
                   </Badge>
                 )}
-                <div className="text-xs text-surface-700 font-mono bg-surface-50 px-2 py-1 rounded border border-surface-200 font-semibold">
-                   UID: {user?.uid.substring(0, 8)}...
-                </div>
               </div>
+              {(profile?.tenantId || user?.uid) && (
+                <details className="mt-2 rounded-lg border border-surface-200 bg-surface-100/70 px-3 py-2 text-xs text-surface-600">
+                  <summary className="cursor-pointer font-medium text-surface-700 select-none">
+                    Account &amp; support IDs
+                  </summary>
+                  <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                    {profile?.tenantId && (
+                      <div>
+                        <dt className="text-surface-500">Workspace ID</dt>
+                        <dd className="text-surface-800 break-all">{profile.tenantId}</dd>
+                      </div>
+                    )}
+                    {user?.uid && (
+                      <div>
+                        <dt className="text-surface-500">Account ID</dt>
+                        <dd className="text-surface-800 break-all">{user.uid}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </details>
+              )}
             </div>
           </div>
         </CardContent>
@@ -457,7 +476,7 @@ export const ProfilePage = () => {
                                checked={preferredLayers.includes(source.sourceId)} 
                                onChange={() => toggleLayerPreference(source.sourceId)}
                                aria-label={source.name}
-                               className="rounded border-surface-300 text-state-error focus:ring-state-error"
+                               className="rounded border-surface-300 text-rose-600 focus:ring-rose-500"
                                disabled={isSaving}
                             />
                             <span className="text-sm font-medium text-surface-900">{source.name}</span>
@@ -493,7 +512,7 @@ export const ProfilePage = () => {
            {!isEditingNotif ? (
               <div className="space-y-4">
                  <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.emailAlerts ?? true ? 'bg-state-success-bg text-state-success' : 'bg-surface-100 text-surface-400'}`}>
+                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.emailAlerts ?? true ? 'bg-emerald-100 text-emerald-700' : 'bg-surface-100 text-surface-400'}`}>
                        <Bell className="h-4 w-4" />
                     </div>
                     <div>
@@ -577,7 +596,7 @@ export const ProfilePage = () => {
                     : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
                 }`}
               >
-                <Sun className="h-6 w-6 mb-2 text-state-warning" />
+                <Sun className="h-6 w-6 mb-2 text-amber-500" />
                 <span className="text-sm font-medium">Light</span>
               </button>
               <button 
@@ -603,11 +622,11 @@ export const ProfilePage = () => {
                 onClick={() => setTheme('system')}
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'system' 
-                    ? 'border-state-success bg-state-success/15 text-state-success ring-2 ring-state-success/20 font-bold' 
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-2 ring-emerald-500/20 font-bold' 
                     : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
                 }`}
               >
-                <Monitor className="h-6 w-6 mb-2 text-state-success" />
+                <Monitor className="h-6 w-6 mb-2 text-emerald-500" />
                 <span className="text-sm font-medium">System</span>
               </button>
            </div>
