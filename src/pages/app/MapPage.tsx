@@ -252,6 +252,8 @@
  *     activation (drawToolsActivated latch) or while user_drawings is visible;
  *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
  *     tools/lasso/box/radius activate identically on the deferred chunk.
+ *   - 2026-12-21: Mounted dismissible GuestMapTip inside #app-root-container for
+ *     unauthenticated visitors (persisted via capewise_guest_map_tip_dismissed).
  *   - 2026-12-21 perf: replaced unfiltered map.queryRenderedFeatures() calls across all five
  *     buffer/radius analysis handlers with queryScopedRenderedFeatures scoped to projected
  *     query bounds and active analysis layers.
@@ -390,6 +392,7 @@ import {
 
 import { useWorkspaceEscape } from '@/hooks/useWorkspaceEscape';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { GuestMapTip } from '@/components/map/GuestMapTip';
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import('@/components/map/SuburbBoundaryLayer'));
@@ -4435,6 +4438,7 @@ export const MapPage = () => {
         className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden"
       >
         <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
+        <GuestMapTip />
         <WorkspacePanelLayout
           className="flex-1 min-h-0"
           leftPanelContent={
