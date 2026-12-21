@@ -42,6 +42,8 @@
  *   - 2026-12-21: Guarded watchlist deletion with destructive ConfirmDialog and
  *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
  *     uncancelled pending deletes on unmount.
+ *   - 2026-12-21: Added one-click Cape Town starter watchlist templates to the
+ *     zero-watchlists empty state that prefill the create form.
  *   - 2026-11-06: Added alertsEnabled toggle per watchlist; optimistic create
  *     / toggle / delete with rollback and destructive toasts on failure.
  *   - Map navigation passes queryErfNumber in router state
@@ -78,6 +80,45 @@ export interface WatchlistsPageProps {
   watchlistsHook?: typeof useWatchlists;
   deleteDelayMs?: number;
 }
+
+export const STARTER_WATCHLIST_TEMPLATES = [
+  {
+    label: 'Camps Bay SR1 Homes',
+    description: 'CAMPS BAY · SR1 · R5M–R15M',
+    values: {
+      name: 'Camps Bay SR1 Homes',
+      minPrice: '5000000',
+      maxPrice: '15000000',
+      allotmentArea: 'CAMPS BAY',
+      zoning: 'SR1',
+      alertsEnabled: true,
+    },
+  },
+  {
+    label: 'Sea Point GR4 Development',
+    description: 'SEA POINT · GR4 · R3M+',
+    values: {
+      name: 'Sea Point GR4 Development',
+      minPrice: '3000000',
+      maxPrice: '',
+      allotmentArea: 'SEA POINT',
+      zoning: 'GR4',
+      alertsEnabled: true,
+    },
+  },
+  {
+    label: 'Claremont Family Parcels',
+    description: 'CLAREMONT · SR1 · R2.5M–R6M',
+    values: {
+      name: 'Claremont Family Parcels',
+      minPrice: '2500000',
+      maxPrice: '6000000',
+      allotmentArea: 'CLAREMONT',
+      zoning: 'SR1',
+      alertsEnabled: true,
+    },
+  },
+] as const;
 
 export const WatchlistsPage = ({
   watchlistsHook = useWatchlists,
@@ -326,9 +367,35 @@ export const WatchlistsPage = ({
           <div className="space-y-6">
              <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Your Watchlists</h2>
              {visibleWatchlists.length === 0 ? (
-               <div className="text-center py-8 bg-surface-50 border border-surface-200 rounded-lg">
-                  <Bell className="h-8 w-8 text-surface-300 mx-auto mb-2" />
-                  <p className="text-sm text-surface-500">No watchlists configured yet.</p>
+               <div className="text-center py-6 px-4 bg-surface-50 border border-surface-200 rounded-lg space-y-4">
+                  <div>
+                    <Bell className="h-8 w-8 text-surface-400 mx-auto mb-2" aria-hidden="true" />
+                    <p className="text-sm text-surface-600">No watchlists configured yet.</p>
+                  </div>
+                  <div className="space-y-2 text-left">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 text-center">
+                      Start from a template
+                    </p>
+                    {STARTER_WATCHLIST_TEMPLATES.map((template) => (
+                      <button
+                        key={template.label}
+                        type="button"
+                        onClick={() => {
+                          setNewWatchlist({ ...template.values });
+                          setIsCreating(true);
+                        }}
+                        className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                          <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
+                          {template.label}
+                        </span>
+                        <span className="text-xs text-surface-600">
+                          {template.description}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                </div>
              ) : (
                <div className="space-y-4">
