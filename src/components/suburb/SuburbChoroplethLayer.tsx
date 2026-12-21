@@ -205,7 +205,7 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
         map.removeSource(sourceId);
       }
     };
-  }, [geojson, features, metric, mapRef, onSuburbHover]);
+  }, [geojson, features, metric, mapRef, onSuburbHover, colorStops, layerId, sourceId]);
 
   return null;
 };

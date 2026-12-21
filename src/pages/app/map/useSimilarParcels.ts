@@ -242,6 +242,6 @@ export function useSimilarParcels(mapRef: RefObject<any>) {
         console.warn('fitBounds error on similar parcels:', err);
       }
     }
-  }, []);
+  }, [mapRef]);
   return { similarParcelsState, setSimilarParcelsState, handleFindSimilar };
 }

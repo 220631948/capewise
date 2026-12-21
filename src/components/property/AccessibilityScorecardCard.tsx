@@ -79,9 +79,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
   };
 
   const getScoreColor = (score: number) => {
-    if (score >= 70) return 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
-    if (score >= 40) return 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20';
-    return 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20';
+    if (score >= 70) return 'text-state-success bg-state-success/10 border-state-success/20';
+    if (score >= 40) return 'text-state-warning bg-state-warning/10 border-state-warning/20';
+    return 'text-state-error bg-state-error/10 border-state-error/20';
   };
 
   return (
