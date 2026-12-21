@@ -384,11 +384,21 @@ import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
 
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
+import type { RightRailTab } from "@/components/map/rail/MapRightRail";
+import {
+  getHoveredFeatureId,
+  hasViewStateDrifted,
+  shouldUpdateHoveredFeature,
+  shouldUpdateHoveredParcel,
+  type HoveredParcelSnapshot,
+} from "./map/mapInteractionGuards";
 import {
   createZoningEnvelopeFeature,
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
+
+const MAP_VIEWPORT_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
 
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
@@ -656,8 +666,10 @@ export const MapPage = () => {
   } = useMapViewportState(initialSession);
 
   const viewStateRef = useRef(viewState);
+  const committedViewStateRef = useRef(viewState);
   useEffect(() => {
     viewStateRef.current = viewState;
+    committedViewStateRef.current = viewState;
   }, [viewState]);
 
   // Slice 1 Stage 1: drawing + annotation session state extracted to
@@ -2266,14 +2278,14 @@ export const MapPage = () => {
     }
   }, [profile, layerPrefs, location.state]);
 
-  const handleToggleLayer = (layerId: string) => {
+  const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {
       const next = prev.includes(layerId)
         ? prev.filter((id) => id !== layerId)
         : [...prev, layerId];
       return next;
     });
-  };
+  }, [setActiveLayers]);
   const layerPrefsRef = useRef(layerPrefs);
   useEffect(() => {
     layerPrefsRef.current = layerPrefs;
@@ -2302,9 +2314,9 @@ export const MapPage = () => {
     planningHotspotsGeoJSON,
   } = usePlanningOverlays({ activeLayers, selectedErf, toast });
 
-  const handleOpacityChange = (layerId: string, opacity: number) => {
+  const handleOpacityChange = useCallback((layerId: string, opacity: number) => {
     setLayerOpacities(prev => ({ ...prev, [layerId]: opacity }));
-  };
+  }, [setLayerOpacities]);
 
   const lastSyncedOpacitiesRef = useRef<string>('');
   useEffect(() => {
@@ -2858,6 +2870,19 @@ export const MapPage = () => {
     }
   }, [drawings, activeLayers, drawEpoch]);
 
+  const commitViewStateIfDrifted = useCallback((next: typeof viewState) => {
+    if (!hasViewStateDrifted(committedViewStateRef.current, next)) {
+      return;
+    }
+    setViewState((cur) => {
+      if (!hasViewStateDrifted(cur, next)) {
+        return cur;
+      }
+      committedViewStateRef.current = next;
+      return next;
+    });
+  }, [setViewState]);
+
   const onMove = useCallback((evt: any) => {
     setIsMapMoving(true);
     viewStateRef.current = evt.viewState;
@@ -2866,22 +2891,12 @@ export const MapPage = () => {
     }
     mapMoveTimerRef.current = setTimeout(() => {
       setIsMapMoving(false);
-      // Only update viewState if the camera moved meaningfully. MapLibre fires
-      // move events with sub-pixel coordinate drift that would otherwise trigger
-      // continuous re-renders of the entire map layer tree.
-      const next = viewStateRef.current;
-      const cur = viewState;
-      if (
-        Math.abs(next.latitude - cur.latitude) > 0.0001 ||
-        Math.abs(next.longitude - cur.longitude) > 0.0001 ||
-        Math.abs(next.zoom - cur.zoom) > 0.001 ||
-        Math.abs(next.pitch - cur.pitch) > 0.1 ||
-        Math.abs(next.bearing - cur.bearing) > 0.1
-      ) {
-        setViewState(next);
-      }
+      // Only update viewState if the camera moved meaningfully against the latest
+      // committed viewState. MapLibre fires move events with sub-pixel coordinate
+      // drift that would otherwise trigger continuous re-renders of the map tree.
+      commitViewStateIfDrifted(viewStateRef.current);
     }, 200);
-  }, []);
+  }, [commitViewStateIfDrifted, setIsMapMoving]);
 
   const onMoveEnd = useCallback((evt: any) => {
     if (mapMoveTimerRef.current) {
@@ -2889,18 +2904,8 @@ export const MapPage = () => {
     }
     setIsMapMoving(false);
     viewStateRef.current = evt.viewState;
-    const next = evt.viewState;
-    const cur = viewState;
-    if (
-      Math.abs(next.latitude - cur.latitude) > 0.0001 ||
-      Math.abs(next.longitude - cur.longitude) > 0.0001 ||
-      Math.abs(next.zoom - cur.zoom) > 0.001 ||
-      Math.abs(next.pitch - cur.pitch) > 0.1 ||
-      Math.abs(next.bearing - cur.bearing) > 0.1
-    ) {
-      setViewState(next);
-    }
-  }, []);
+    commitViewStateIfDrifted(evt.viewState);
+  }, [commitViewStateIfDrifted, setIsMapMoving]);
 
   const handleMiniMapClick = useCallback((lng: number, lat: number) => {
     mapRef.current?.flyTo({ center: [lng, lat], duration: 800 });
@@ -2940,6 +2945,7 @@ export const MapPage = () => {
   const mouseMoveRafRef = useRef<number | null>(null);
   const mousePosRef = useRef<{x: number, y: number} | null>(null);
   const hoveredFeatureRef = useRef<any>(null);
+  const hoveredParcelRef = useRef<HoveredParcelSnapshot | null>(null);
   const oamHealthRef = useRef<'healthy' | 'degraded' | 'offline'>('healthy');
   const contextMenuRef = useRef<{ x: number; y: number; lng: number; lat: number } | null>(null);
 
@@ -2951,11 +2957,19 @@ export const MapPage = () => {
       if (isHoverInspectActive) {
         if (evt.features && evt.features.length > 0) {
           const feat = evt.features[0];
-          setHoveredParcel({
-            lngLat: { x: evt.point.x, y: evt.point.y },
-            properties: feat.properties
-          });
-        } else {
+          const nextPoint = { x: evt.point.x, y: evt.point.y };
+          if (shouldUpdateHoveredParcel(hoveredParcelRef.current, nextPoint, feat)) {
+            hoveredParcelRef.current = {
+              lngLat: nextPoint,
+              featureId: getHoveredFeatureId(feat),
+            };
+            setHoveredParcel({
+              lngLat: nextPoint,
+              properties: feat.properties
+            });
+          }
+        } else if (hoveredParcelRef.current !== null) {
+          hoveredParcelRef.current = null;
           setHoveredParcel(null);
         }
       }
@@ -2967,13 +2981,18 @@ export const MapPage = () => {
       }
 
       if (drawMode === 'select' && evt.features && evt.features.length > 0) {
-        setHoveredFeature(evt.features[0]);
+        const nextFeature = evt.features[0];
+        if (shouldUpdateHoveredFeature(hoveredFeatureRef.current, nextFeature)) {
+          hoveredFeatureRef.current = nextFeature;
+          setHoveredFeature(nextFeature);
+        }
       } else if (hoveredFeatureRef.current) {
+        hoveredFeatureRef.current = null;
         setHoveredFeature(null);
       }
       mouseMoveRafRef.current = null;
     });
-  }, [isHoverInspectActive, drawMode]);
+  }, [isHoverInspectActive, drawMode, setHoveredParcel, setHoveredFeature, setMousePos]);
 
   // Keep refs in sync with state so event-handler callbacks can drop
   // mousePos/hoveredFeature from their dep arrays. These were updated by the
@@ -2981,13 +3000,19 @@ export const MapPage = () => {
   // forcing react-map-gl to re-register MapLibre listeners continuously.
   useEffect(() => { mousePosRef.current = mousePos; }, [mousePos]);
   useEffect(() => { hoveredFeatureRef.current = hoveredFeature; }, [hoveredFeature]);
+  useEffect(() => { if (!hoveredParcel) hoveredParcelRef.current = null; }, [hoveredParcel]);
   useEffect(() => { oamHealthRef.current = oamHealth; }, [oamHealth]);
   useEffect(() => { contextMenuRef.current = contextMenu; }, [contextMenu]);
 
   // Stable viewport event handlers — wrapped in useCallback so react-map-gl does
   // not re-register MapLibre listeners on every render. State reads use refs
   // synced above to keep callback identity stable.
-  const handleViewportMouseLeave = useCallback(() => setHoveredParcel(null), []);
+  const handleViewportMouseLeave = useCallback(() => {
+    if (hoveredParcelRef.current !== null) {
+      hoveredParcelRef.current = null;
+      setHoveredParcel(null);
+    }
+  }, [setHoveredParcel]);
   const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, []);
   const handleViewportIdle = useCallback(() => setIsMapLoading(false), []);
   const handleViewportMouseOut = useCallback(() => { if (mousePosRef.current) setMousePos(null); }, []);
@@ -3348,7 +3373,7 @@ export const MapPage = () => {
     }
   };
 
-  const handleSaveAnnotation = async (data: any) => {
+  const handleSaveAnnotation = useCallback(async (data: any) => {
     if (selectedDrawingId || selectedErf) {
       if (editingNote) {
         await updateAnnotation(editingNote.id, data);
@@ -3387,7 +3412,7 @@ export const MapPage = () => {
       setShowAnnotationEditor(false);
       setEditingNote(null);
     }
-  };
+  }, [selectedDrawingId, selectedErf, editingNote, updateAnnotation, createAnnotation, activeProject?.id, toast, setShowAnnotationEditor, setEditingNote]);
 
   // Custom Right-Click Context Menu Actions
   const handleCreateAnnotationAt = async (lng: number, lat: number) => {
@@ -3479,7 +3504,10 @@ export const MapPage = () => {
     setToastMsg("Started radial spatial buffer audit at coordinates.");
   };
 
-  const drawingAnnotations = annotations.filter(a => a.targetId === selectedDrawingId && a.targetType === 'drawing');
+  const drawingAnnotations = useMemo(
+    () => annotations.filter(a => a.targetId === selectedDrawingId && a.targetType === 'drawing'),
+    [annotations, selectedDrawingId]
+  );
 
   const handleRestoreActivity = (activity: RecentActivity) => {
     if (activity.type === 'parcel') {
@@ -3504,7 +3532,7 @@ export const MapPage = () => {
     }
   };
 
-  const zoomToErfPolygon = (erf: ErfRecord) => {
+  const zoomToErfPolygon = useCallback((erf: ErfRecord) => {
     if (!erf) return;
     const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
     if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
@@ -3542,7 +3570,7 @@ export const MapPage = () => {
         padding: dynamicCameraPadding
       });
     }
-  };
+  }, [dynamicCameraPadding]);
 
   const handleSearchResultSelect = async (result: any) => {
     try {
@@ -3809,7 +3837,7 @@ export const MapPage = () => {
     }
   };
 
-  const handleZoomToFitFilters = () => {
+  const handleZoomToFitFilters = useCallback(() => {
     setFilterPanelOpen(false);
     if (mapRef.current) {
        mapRef.current.fitBounds([
@@ -3817,9 +3845,9 @@ export const MapPage = () => {
          [19.0, -33.5]
        ], { padding: 40, duration: 1000 });
     }
-  };
+  }, [setFilterPanelOpen]);
 
-  const handleCaptureView = () => {
+  const handleCaptureView = useCallback(() => {
     const map = mapRef.current?.getMap();
     if (map) {
       const canvas = map.getCanvas();
@@ -3832,7 +3860,7 @@ export const MapPage = () => {
       link.click();
       document.body.removeChild(link);
     }
-  };
+  }, []);
 
   const handleBookmarkFeature = async () => {
     if (!popupInfo) return;
@@ -3936,6 +3964,143 @@ export const MapPage = () => {
       }
     ]
   }), []);
+
+  // Stable callbacks and memoized payloads for memoized workspace panels
+  // (MapWorkspacePanels, MapRightRail, RightDetailDrawer) so high-frequency
+  // hover updates in MapPage do not break React.memo shallow equality.
+  const handleToggleSpatialBuilder = useCallback(() => {
+    setShowSpatialBuilder((prev) => !prev);
+  }, [setShowSpatialBuilder]);
+
+  const handleToggleGisAgent = useCallback(() => {
+    const next = !showGisAgent;
+    setShowGisAgent(next);
+    if (next) {
+      setRightRailTab("agent");
+      window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
+    }
+  }, [showGisAgent, setShowGisAgent, setRightRailTab]);
+
+  const handleToggleExportDialog = useCallback(() => {
+    setShowExportDialog((prev) => !prev);
+  }, [setShowExportDialog]);
+
+  const handleToggleCollaborationPanel = useCallback(() => {
+    setShowCollaborationPanel((prev) => !prev);
+  }, [setShowCollaborationPanel]);
+
+  const handleToggleMarketChat = useCallback(() => {
+    setShowMarketChat((prev) => !prev);
+  }, [setShowMarketChat]);
+
+  const handleTogglePriceHeatmap = useCallback(() => {
+    setShowPriceHeatmap((prev) => !prev);
+  }, [setShowPriceHeatmap]);
+
+  const handleToggleFilterAccordion = useCallback(() => {
+    setAccordionOpen((prev) => ({ ...prev, filters: !prev.filters }));
+  }, [setAccordionOpen]);
+
+  const handleSelectDistance = useCallback(() => {
+    setDrawMode("line");
+    setIsToolsOpen(true);
+  }, [setDrawMode, setIsToolsOpen]);
+
+  const handleSelectArea = useCallback(() => {
+    setDrawMode("polygon");
+    setIsMeasuringMode(true);
+    setIsToolsOpen(true);
+  }, [setDrawMode, setIsMeasuringMode, setIsToolsOpen]);
+
+  const handleSelectRadius = useCallback(() => {
+    setDrawMode("radius");
+    setIsToolsOpen(true);
+  }, [setDrawMode, setIsToolsOpen]);
+
+  const handleSelectPoint = useCallback(() => {
+    setDrawMode("point");
+    setIsToolsOpen(true);
+  }, [setDrawMode, setIsToolsOpen]);
+
+  const handleRightRailTabChange = useCallback((tab: RightRailTab) => {
+    setRightRailTab(tab);
+    if (tab === 'agent') {
+      setShowGisAgent(true);
+      setShowMarketChat(false);
+    } else {
+      setShowMarketChat(true);
+      setShowGisAgent(false);
+    }
+  }, [setRightRailTab, setShowGisAgent, setShowMarketChat]);
+
+  const handleCloseRightRail = useCallback(() => {
+    setShowGisAgent(false);
+    setShowMarketChat(false);
+  }, [setShowGisAgent, setShowMarketChat]);
+
+  const isRightRailOpen = showGisAgent || showMarketChat;
+
+  const rightRailViewportCenter = useMemo<[number, number] | undefined>(() => {
+    if (!isRightRailOpen) return undefined;
+    const center = mapRef.current?.getCenter();
+    return center ? [center.lng, center.lat] : undefined;
+  }, [isRightRailOpen, isMapReady, viewState.longitude, viewState.latitude, viewState.zoom]);
+
+  const rightRailViewportStats = useMemo(() => {
+    const center = mapRef.current?.getCenter();
+    return {
+      center: [center?.lng, center?.lat] as [number | undefined, number | undefined],
+      zoom: mapRef.current?.getZoom(),
+      visibleBounds: mapRef.current?.getBounds()?.toArray(),
+      activeLayers,
+      message: 'Aggregated stats for current visible bounds based on active map layers.',
+    };
+  }, [
+    isRightRailOpen,
+    isMapReady,
+    viewState.longitude,
+    viewState.latitude,
+    viewState.zoom,
+    viewState.pitch,
+    viewState.bearing,
+    activeLayers,
+  ]);
+
+  const handleGetVisibleFeatures = useCallback(() => {
+    const map = mapRef.current?.getMap();
+    if (!map) return [];
+    const features = map.queryRenderedFeatures();
+    return features
+      .map((f: any) => f.properties || {})
+      .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
+  }, []);
+
+  const handleClearSpatialSelection = useCallback(() => {
+    spatialSelection.clear();
+  }, [spatialSelection.clear]);
+
+  const handleSelectSingleParcel = useCallback((p: ErfRecord) => {
+    setSelectedErf(p);
+    zoomToErfPolygon(p);
+  }, [setSelectedErf, zoomToErfPolygon]);
+
+  const handleRemoveSelectedParcel = useCallback((idOrErf: string) => {
+    const match = spatialSelection.selectedFeatures.find(
+      (f) =>
+        String(f.id) === idOrErf ||
+        String((f.properties as Record<string, unknown>)?.ERF_NO) === idOrErf ||
+        String((f.properties as Record<string, unknown>)?.erfNumber) === idOrErf
+    );
+    if (match) {
+      spatialSelection.removeOne(match.id);
+    } else {
+      spatialSelection.removeOne(idOrErf);
+    }
+  }, [spatialSelection.selectedFeatures, spatialSelection.removeOne]);
+
+  const handleBulkExport = useCallback(() => {
+    setShowExportDialog(true);
+  }, [setShowExportDialog]);
 
   if (isSuperAdmin && browseMode === 'admin' && !isImpersonating) {
     return (
@@ -4048,37 +4213,30 @@ export const MapPage = () => {
                 onOpacityChange={handleOpacityChange}
                 crimeCategory={crimeCategory}
                 setCrimeCategory={setCrimeCategory}
-                onToggleSpatialBuilder={() => setShowSpatialBuilder(!showSpatialBuilder)}
+                onToggleSpatialBuilder={handleToggleSpatialBuilder}
                 showSpatialBuilder={showSpatialBuilder}
-                onToggleGisAgent={() => {
-                  const next = !showGisAgent;
-                  setShowGisAgent(next);
-                  if (next) {
-                    setRightRailTab("agent");
-                    window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
-                  }
-                }}
+                onToggleGisAgent={handleToggleGisAgent}
                 showGisAgent={showGisAgent}
                 onCaptureView={handleCaptureView}
-                onToggleExportDialog={() => setShowExportDialog(!showExportDialog)}
-                onToggleCollaborationPanel={() => setShowCollaborationPanel(!showCollaborationPanel)}
+                onToggleExportDialog={handleToggleExportDialog}
+                onToggleCollaborationPanel={handleToggleCollaborationPanel}
                 showCollaborationPanel={showCollaborationPanel}
                 showMarketChat={showMarketChat}
-                onToggleMarketChat={() => setShowMarketChat(!showMarketChat)}
+                onToggleMarketChat={handleToggleMarketChat}
                 showPriceHeatmap={showPriceHeatmap}
-                onTogglePriceHeatmap={() => setShowPriceHeatmap(!showPriceHeatmap)}
+                onTogglePriceHeatmap={handleTogglePriceHeatmap}
                 setIsOpenDataModalOpen={setIsOpenDataModalOpen}
                 setIsSpreadsheetOpen={setIsSpreadsheetOpen}
                 setBookmarkDialogOpen={setBookmarkDialogOpen}
                 setIsPanelExpanded={setIsPanelExpanded}
                 setFilterPanelOpen={setFilterPanelOpen}
-                setFilterAccordion={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
+                setFilterAccordion={handleToggleFilterAccordion}
                 onZoomToFitFilters={handleZoomToFitFilters}
                 drawMode={drawMode}
-                onSelectDistance={() => { setDrawMode("line"); setIsToolsOpen(true); }}
-                onSelectArea={() => { setDrawMode("polygon"); setIsMeasuringMode(true); setIsToolsOpen(true); }}
-                onSelectRadius={() => { setDrawMode("radius"); setIsToolsOpen(true); }}
-                onSelectPoint={() => { setDrawMode("point"); setIsToolsOpen(true); }}
+                onSelectDistance={handleSelectDistance}
+                onSelectArea={handleSelectArea}
+                onSelectRadius={handleSelectRadius}
+                onSelectPoint={handleSelectPoint}
                 projects={projects}
                 annotations={annotations}
                 selectedDrawingId={selectedDrawingId}
@@ -4296,7 +4454,7 @@ export const MapPage = () => {
               onMouseOut={handleViewportMouseOut}
               onClick={handleViewportClick}
 
-        style={{ width: "100%", height: "100%" }}
+        style={MAP_VIEWPORT_STYLE}
       >
         {isMapReady && (
           <>
@@ -6075,42 +6233,15 @@ export const MapPage = () => {
               >
               <MapRightRail
                 activeTab={rightRailTab}
-                onTabChange={(tab) => {
-                  setRightRailTab(tab);
-                  if (tab === 'agent') {
-                    setShowGisAgent(true);
-                    setShowMarketChat(false);
-                  } else {
-                    setShowMarketChat(true);
-                    setShowGisAgent(false);
-                  }
-                }}
+                onTabChange={handleRightRailTabChange}
                 showGisAgent={showGisAgent}
                 showMarketChat={showMarketChat}
-                onClose={() => {
-                  setShowGisAgent(false);
-                  setShowMarketChat(false);
-                }}
+                onClose={handleCloseRightRail}
                 initialQuery={pendingGisAgentQuery || undefined}
-                viewportCenter={
-                  mapRef.current?.getCenter()
-                    ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
-                    : undefined
-                }
+                viewportCenter={rightRailViewportCenter}
                 activeLayers={activeLayers}
-                viewportStats={{
-                  center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
-                  zoom: mapRef.current?.getZoom(),
-                  visibleBounds: mapRef.current?.getBounds()?.toArray(),
-                  activeLayers: activeLayers,
-                  message: 'Aggregated stats for current visible bounds based on active map layers.',
-                }}
-                getVisibleFeatures={() => {
-                  const map = mapRef.current?.getMap();
-                  if (!map) return [];
-                  const features = map.queryRenderedFeatures();
-                  return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
-                }}
+                viewportStats={rightRailViewportStats}
+                getVisibleFeatures={handleGetVisibleFeatures}
               />
               </Suspense>
               )}
@@ -6262,25 +6393,10 @@ export const MapPage = () => {
                 setIsOpen={setDrawerOpen}
                 feature={drawerFeature}
                 selectedParcels={selectedParcelsList}
-                onClearSelection={() => spatialSelection.clear()}
-                onSelectSingleParcel={(p) => {
-                  setSelectedErf(p);
-                  zoomToErfPolygon(p);
-                }}
-                onRemoveParcel={(idOrErf) => {
-                  const match = spatialSelection.selectedFeatures.find(
-                    (f) =>
-                      String(f.id) === idOrErf ||
-                      String((f.properties as Record<string, unknown>)?.ERF_NO) === idOrErf ||
-                      String((f.properties as Record<string, unknown>)?.erfNumber) === idOrErf
-                  );
-                  if (match) {
-                    spatialSelection.removeOne(match.id);
-                  } else {
-                    spatialSelection.removeOne(idOrErf);
-                  }
-                }}
-                onBulkExport={() => setShowExportDialog(true)}
+                onClearSelection={handleClearSpatialSelection}
+                onSelectSingleParcel={handleSelectSingleParcel}
+                onRemoveParcel={handleRemoveSelectedParcel}
+                onBulkExport={handleBulkExport}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 bufferResults={bufferResults}
