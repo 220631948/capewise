@@ -94,6 +94,9 @@ jobs:
       - name: Run TypeScript typecheck
         run: npx tsc --noEmit
 
+      - name: Run UI Design Token Check
+        run: npm run ui:tokens
+
       - name: Run Production Build
         run: npm run build
 
