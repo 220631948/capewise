@@ -58,7 +58,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router';
 import { MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -71,20 +71,56 @@ export const PublicLayout: React.FC = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
+  const headerRef = useRef<HTMLElement | null>(null);
+  const [headerChromeHeight, setHeaderChromeHeight] = useState<number | null>(null);
 
   useEffect(() => {
     setMobileNavOpen(false);
   }, [location.pathname]);
-  
+
+  useEffect(() => {
+    const updateHeight = () => {
+      const headerHeight = Math.ceil(headerRef.current?.getBoundingClientRect().height ?? 0);
+      if (headerHeight > 0) {
+        setHeaderChromeHeight((prev) => (prev === headerHeight ? prev : headerHeight));
+      }
+    };
+
+    updateHeight();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateHeight);
+      return () => window.removeEventListener('resize', updateHeight);
+    }
+
+    const observer = new ResizeObserver(updateHeight);
+    if (headerRef.current) observer.observe(headerRef.current);
+    window.addEventListener('resize', updateHeight);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateHeight);
+    };
+  }, [user, mobileNavOpen]);
+
+  const hudInsetStyle =
+    headerChromeHeight !== null
+      ? ({
+          '--hud-top-inset': `calc(env(safe-area-inset-top, 0px) + ${headerChromeHeight}px)`,
+        } as React.CSSProperties)
+      : undefined;
   return (
-    <div className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30">
+    <div
+      style={hudInsetStyle}
+      className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
+    >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white focus:shadow-lg"
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/90 backdrop-blur-xl">
+      <header ref={headerRef} className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/90 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3">
           <Link to="/" className="flex min-h-[44px] items-center gap-2.5 sm:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20">
