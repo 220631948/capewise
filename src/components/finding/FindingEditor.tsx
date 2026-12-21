@@ -120,11 +120,11 @@ export const FindingEditor: React.FC<FindingEditorProps> = ({
   const getImpactBadge = (impact: string) => {
     switch (impact) {
       case 'positive':
-        return <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">Positive Asset</span>;
+        return <span className="text-[11px] font-semibold text-state-success bg-state-success-bg px-2 py-0.5 rounded border border-state-success-border">Positive Asset</span>;
       case 'high_risk':
-        return <span className="text-[11px] font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-2 py-0.5 rounded border border-red-200 dark:border-red-800">High Risk Factor</span>;
+        return <span className="text-[11px] font-semibold text-state-error bg-state-error-bg px-2 py-0.5 rounded border border-state-error-border">High Risk Factor</span>;
       case 'advisory':
-        return <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">Advisory Review</span>;
+        return <span className="text-[11px] font-semibold text-state-warning bg-state-warning-bg px-2 py-0.5 rounded border border-state-warning-border">Advisory Review</span>;
       default:
         return <span className="text-[11px] font-semibold text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800 px-2 py-0.5 rounded border border-surface-200 dark:border-surface-700">Neutral Baseline</span>;
     }
@@ -133,9 +133,9 @@ export const FindingEditor: React.FC<FindingEditorProps> = ({
   const getCategoryIcon = (category: string) => {
     switch (category) {
       case 'municipal_rates': return <Calculator className="w-4 h-4 text-primary-500" />;
-      case 'spatial_suitability': return <Compass className="w-4 h-4 text-cyan-500" />;
-      case 'environmental_risk': return <AlertTriangle className="w-4 h-4 text-amber-500" />;
-      default: return <Sparkles className="w-4 h-4 text-purple-500" />;
+      case 'spatial_suitability': return <Compass className="w-4 h-4 text-primary-500" />;
+      case 'environmental_risk': return <AlertTriangle className="w-4 h-4 text-state-warning" />;
+      default: return <Sparkles className="w-4 h-4 text-primary-500" />;
     }
   };
 
@@ -180,7 +180,7 @@ export const FindingEditor: React.FC<FindingEditorProps> = ({
                 className={`p-5 bg-surface-50 dark:bg-surface-900 border transition-all ${
                   hasEvidence 
                     ? 'border-surface-200 dark:border-surface-800 hover:border-primary-500/40'
-                    : 'border-red-300 dark:border-red-800 bg-red-50/20'
+                    : 'border-state-error-border bg-state-error/20'
                 }`}
               >
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-3">
@@ -232,13 +232,13 @@ export const FindingEditor: React.FC<FindingEditorProps> = ({
                     {hasEvidence ? (
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {finding.linkedEvidenceIds.map(evId => (
-                          <span key={evId} className="inline-flex items-center gap-1 text-[11px] font-mono bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-full">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-500" /> {evId}
+                          <span key={evId} className="inline-flex items-center gap-1 text-[11px] font-mono bg-state-success-bg text-state-success border border-state-success-border px-2 py-0.5 rounded-full">
+                            <CheckCircle2 className="w-3 h-3 text-state-success" /> {evId}
                           </span>
                         ))}
                       </div>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono bg-red-50 text-red-600 px-2 py-0.5 rounded border border-red-200">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono bg-state-error-bg text-state-error px-2 py-0.5 rounded border border-state-error-border">
                         <AlertTriangle className="w-3 h-3" /> Orphan Finding (No evidence linked)
                       </span>
                     )}

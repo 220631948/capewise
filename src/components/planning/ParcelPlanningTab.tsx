@@ -353,7 +353,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                   {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.developmentPotentialScore}` : '—'}
                   <span className="text-xs font-normal text-surface-400">/100</span>
                 </div>
-                <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="text-[10px] font-semibold text-state-success">
                   {isLoadingPotential ? 'Evaluating…' : feasibilityTier}
                 </span>
               </div>
@@ -386,7 +386,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                   </div>
                   <div className="w-full h-1.5 bg-surface-200 dark:bg-surface-800 rounded-full overflow-hidden">
                     <div 
-                      className="h-full bg-emerald-500 rounded-full" 
+                      className="h-full bg-state-success rounded-full" 
                       style={{ width: `${potentialProfile.scoreBreakdown.accessibilityScore}%` }} 
                     />
                   </div>
@@ -401,7 +401,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                   </div>
                   <div className="w-full h-1.5 bg-surface-200 dark:bg-surface-800 rounded-full overflow-hidden">
                     <div 
-                      className="h-full bg-cyan-500 rounded-full" 
+                      className="h-full bg-primary-500 rounded-full" 
                       style={{ width: `${potentialProfile.scoreBreakdown.climateResilienceScore}%` }} 
                     />
                   </div>
@@ -476,10 +476,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-emerald-500" aria-hidden />
+                <Clock className="w-4 h-4 text-state-success" aria-hidden />
                 15-Minute Urban Access (estimate)
               </span>
-              <span className="text-xs font-bold font-mono text-emerald-600">
+              <span className="text-xs font-bold font-mono text-state-success">
                 {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.scoreBreakdown.accessibilityScore}/100` : '—'}
               </span>
             </div>
@@ -498,10 +498,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-                <Waves className="w-4 h-4 text-cyan-500" aria-hidden />
+                <Waves className="w-4 h-4 text-primary-500" aria-hidden />
                 Catchment & Climate Hazards (estimate)
               </span>
-              <span className="text-xs font-bold text-cyan-600">
+              <span className="text-xs font-bold text-primary-600">
                 {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.scoreBreakdown.climateResilienceScore}/100 resilience` : '—'}
               </span>
             </div>

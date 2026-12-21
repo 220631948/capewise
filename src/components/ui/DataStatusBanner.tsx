@@ -94,17 +94,17 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
         role={isValid ? 'status' : 'alert'}
         aria-live="polite"
         className={cn("p-3 rounded-lg border text-xs leading-relaxed flex items-start gap-2",
-          isValid ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200" :
-          isCompletelyInvalid ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200" : "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200",
+          isValid ? "bg-state-success-bg border-state-success-border dark:border-state-success/30 text-state-success" :
+          isCompletelyInvalid ? "bg-state-error-bg border-state-error-border dark:border-state-error/30 text-state-error" : "bg-state-warning-bg border-state-warning-border dark:border-state-warning/30 text-state-warning",
           className
         )}
       >
         {isValid ? (
-          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <CheckCircle2 className="h-4 w-4 text-state-success shrink-0 mt-0.5" />
         ) : isCompletelyInvalid ? (
-          <AlertCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+          <AlertCircle className="h-4 w-4 text-state-error shrink-0 mt-0.5" />
         ) : (
-          <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <AlertTriangle className="h-4 w-4 text-state-warning shrink-0 mt-0.5" />
         )}
         <div>
           <strong className="block mb-0.5 text-current font-semibold">
@@ -129,13 +129,13 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
         aria-live="polite"
         className={cn(
           "flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border",
-          msg.type === 'error' ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200" :
-          msg.type === 'warning' ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200" :
+          msg.type === 'error' ? "bg-state-error-bg border-state-error-border dark:border-state-error/30 text-state-error" :
+          msg.type === 'warning' ? "bg-state-warning-bg border-state-warning-border dark:border-state-warning/30 text-state-warning" :
           "bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200",
           className
         )}
       >
-        {msg.type === 'error' ? <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" /> : <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />}
+        {msg.type === 'error' ? <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" /> : <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-warning" />}
         <div>
           <strong className="block mb-0.5 font-semibold text-surface-900 dark:text-white">{source.label}</strong>
           <span className="text-surface-700 dark:text-surface-200">{msg.text}</span>
@@ -167,18 +167,18 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
           role="alert"
           aria-live="polite"
           className={cn(
-            "flex flex-col gap-2 p-3 rounded-lg text-xs leading-relaxed border bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200",
+            "flex flex-col gap-2 p-3 rounded-lg text-xs leading-relaxed border bg-state-warning-bg border-state-warning-border dark:border-state-warning/30 text-state-warning",
             className
           )}
         >
           <div className="flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-warning" />
             <div>
-              <strong className="block mb-0.5 text-amber-800 dark:text-amber-300 font-semibold">
+              <strong className="block mb-0.5 text-state-warning font-semibold">
                 {wcTitle}
               </strong>
               <span className="block mb-1 text-surface-700 dark:text-surface-200">Some sources are currently unavailable or pending integration.</span>
-              <ul className="list-disc pl-4 space-y-0.5 text-amber-800 dark:text-amber-200/80 font-medium">
+              <ul className="list-disc pl-4 space-y-0.5 text-state-warning dark:text-state-warning/80 font-medium">
                 {failedSources.map(s => (
                   <li key={s.id}>{s.label}: {s.userMessages[0]?.text || "Unavailable"}</li>
                 ))}
@@ -217,27 +217,27 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
       aria-live="polite"
       className={cn(
         "flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border",
-        activeVariant === 'warning' ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 shadow-sm" :
-        activeVariant === 'error' ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-500/30 text-rose-900 dark:text-rose-200" :
-        activeVariant === 'success' ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200" :
+        activeVariant === 'warning' ? "bg-state-warning-bg border-state-warning-border dark:border-state-warning/30 text-state-warning shadow-sm" :
+        activeVariant === 'error' ? "bg-state-error-bg border-state-error-border dark:border-state-error/30 text-state-error" :
+        activeVariant === 'success' ? "bg-state-success-bg border-state-success-border dark:border-state-success/30 text-state-success" :
         "bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200",
         className
       )}
     >
       {activeVariant === 'success' ? (
-        <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+        <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-state-success" />
       ) : activeVariant === 'warning' ? (
-        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-warning" />
       ) : activeVariant === 'error' ? (
-        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" />
       ) : (
         <Info className="h-4 w-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" />
       )}
       <div>
         <strong className={cn("block mb-0.5 font-semibold", 
-          activeVariant === 'warning' ? "text-amber-900 dark:text-amber-300" : 
-          activeVariant === 'error' ? "text-rose-900 dark:text-rose-300" :
-          activeVariant === 'success' ? "text-emerald-900 dark:text-emerald-300" :
+          activeVariant === 'warning' ? "text-state-warning" : 
+          activeVariant === 'error' ? "text-state-error" :
+          activeVariant === 'success' ? "text-state-success" :
           "text-primary-950 dark:text-primary-50"
         )}>
           {title || source?.label || "Dataset status"}
