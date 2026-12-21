@@ -54,6 +54,7 @@
 import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck } from 'lucide-react';
+import { IconButton } from '@/components/ui/IconButton';
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -712,13 +713,16 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   </p>
                 </div>
               </div>
-              <button 
-                onClick={() => setShowStreetViewModal(false)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              <IconButton
+                type="button"
+                size="md"
+                variant="surface"
+                icon={X}
+                label="Close Street View Window"
                 title="Close Street View Window"
-              >
-                <X className="w-5 h-5" />
-              </button>
+                onClick={() => setShowStreetViewModal(false)}
+                className="rounded-xl"
+              />
             </div>
 
             {/* Street View Image Display */}
