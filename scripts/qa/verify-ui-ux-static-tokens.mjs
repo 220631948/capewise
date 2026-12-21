@@ -29,12 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Added detection of all 18 raw chromatic Tailwind palettes
- *     (emerald, amber, rose, red, cyan, blue, sky, purple, orange, teal,
- *     violet, yellow, lime, stone, pink, gray, green, fuchsia) enforced via a
- *     versioned per-file ratchet baseline (scripts/qa/ui-token-ratchet-baseline.json).
- *     Existing non-exempt files cannot exceed their recorded count; new files
- *     must have zero violations.
+ *   - 2026-12-21: Added --src-dir CLI flag for isolated regression testing of
+ *     the strict zero-tolerance raw neutral and chromatic Tailwind palette gate.
  *   - 2026-10-28 (B2): the icon-only-button check now parses with the TypeScript
  *     AST instead of a regex. The regex only saw `<button …><Icon/>` written on
  *     one line, so 9 real icon-only buttons were invisible, and it called every
@@ -64,11 +60,7 @@ function getArgValue(flag) {
 }
 
 const STRICT = process.argv.includes('--strict');
-const WRITE_BASELINE = process.argv.includes('--write-baseline');
 const SRC_DIR = path.resolve(getArgValue('--src-dir') || 'src');
-const BASELINE_PATH = path.resolve(
-  getArgValue('--baseline') || 'scripts/qa/ui-token-ratchet-baseline.json'
-);
 const CSS_PATH = path.resolve('src/index.css');
 
 console.log('--- CapeWise UI/UX, Responsiveness & Contrast Token Verification ---');
@@ -138,6 +130,10 @@ const pairs = [
   ['Light Mode: Muted text (surface-600 on surface-50)', light['600'], light['50'], 4.5],
   ['Light Mode: Tertiary meta (surface-500 on surface-50)', light['500'], light['50'], 4.5],
   ['Light Mode: Action link (primary-600 on surface-50)', primaryLight, light['50'], 4.5],
+  ['Light Mode: Success text on subtle bg (state-success on state-success-bg)', rootTokens['state-success'], rootTokens['state-success-bg'], 4.5],
+  ['Light Mode: Warning text on subtle bg (state-warning on state-warning-bg)', rootTokens['state-warning'], rootTokens['state-warning-bg'], 4.5],
+  ['Light Mode: Error text on subtle bg (state-error on state-error-bg)', rootTokens['state-error'], rootTokens['state-error-bg'], 4.5],
+  ['Light Mode: Info text on subtle bg (state-info on state-info-bg)', rootTokens['state-info'], rootTokens['state-info-bg'], 4.5],
   ['Dark Mode: Body text (surface-900 on surface-50)', dark['900'], dark['50'], 4.5],
   ['Dark Mode: Secondary text (surface-800 on surface-50)', dark['800'], dark['50'], 4.5],
   ['Dark Mode: Muted text (surface-700 on surface-50)', dark['700'], dark['50'], 4.5],
@@ -182,44 +178,14 @@ function walk(dir, list = []) {
 }
 
 const EXEMPT = /token-exempt-file:\s*(.+)/;
-const TEST_FILE = /(?:^|\/)__tests__\/|\.test\.[jt]sx?$/;
-const UTILITY = '(?:bg|text|border|ring|divide|from|to|via|fill|stroke)';
-const CHROMATIC_PALETTES = [
-  'emerald',
-  'amber',
-  'rose',
-  'red',
-  'cyan',
-  'blue',
-  'sky',
-  'purple',
-  'orange',
-  'teal',
-  'violet',
-  'yellow',
-  'lime',
-  'stone',
-  'pink',
-  'gray',
-  'green',
-  'fuchsia',
-];
-const CHROMATIC_RE = new RegExp(`\\b${UTILITY}-(${CHROMATIC_PALETTES.join('|')})-\\d{2,3}\\b`, 'g');
-
-let baselineData = { version: 1, initialTotal: 3515, files: {} };
-if (!WRITE_BASELINE) {
-  if (!fs.existsSync(BASELINE_PATH)) {
-    console.error(`✖ Missing ratchet baseline ledger: ${path.relative(process.cwd(), BASELINE_PATH)}`);
-    process.exit(1);
-  }
-  baselineData = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
-}
-const baselineFiles = baselineData.files || {};
-
+const UTILITY =
+  '(?:bg|text|border(?:-[tblrxyse])?|ring(?:-offset)?|divide(?:-[xy])?|from|to|via|fill|stroke|outline|decoration|accent|caret|shadow|placeholder)';
+const RAW_NEUTRAL_PALETTES = 'slate|gray|zinc|neutral|stone';
+const RAW_CHROMATIC_PALETTES =
+  'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|violet|purple|fuchsia|pink|rose';
 const findings = {
   forbiddenPalette: [],
-  neutralPalette: [],
-  chromaticRatchet: [],
+  rawChromaticPalette: [],
   invalidShade: [],
   rawHex: [],
   overflowRisk: [],
@@ -228,9 +194,6 @@ const findings = {
   whiteBlack: [],
 };
 const exemptions = [];
-const chromaticCounts = {};
-const ratchetImprovements = [];
-let totalChromaticHits = 0;
 
 const files = walk(SRC_DIR);
 console.log(`\n2. Scanning ${files.length} source files for contract violations:`);
@@ -296,7 +259,7 @@ function scanButtons(rel, raw, filePath) {
 }
 
 for (const filePath of files) {
-  const rel = path.relative(process.cwd(), filePath).split(path.sep).join('/');
+  const rel = path.relative(process.cwd(), filePath);
   const raw = fs.readFileSync(filePath, 'utf8');
   const header = raw.split('\n').slice(0, 60).join('\n');
   const exemption = header.match(EXEMPT);
@@ -307,29 +270,15 @@ for (const filePath of files) {
 
   const content = stripComments(raw);
 
-  for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-(slate|zinc)-\\d{2,3}\\b`, 'g'))) {
+  for (const m of content.matchAll(
+    new RegExp(`(?<![a-zA-Z0-9_-])${UTILITY}-(${RAW_NEUTRAL_PALETTES})-\\d{2,3}\\b`, 'g')
+  )) {
     findings.forbiddenPalette.push(`${rel}: ${m[0]}`);
   }
-  for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-neutral-\\d{2,3}\\b`, 'g'))) {
-    findings.neutralPalette.push(`${rel}: ${m[0]}`);
-  }
-  if (!TEST_FILE.test(rel)) {
-    const chromaticMatches = [...content.matchAll(CHROMATIC_RE)].map((m) => m[0]);
-    const count = chromaticMatches.length;
-    if (count > 0) {
-      chromaticCounts[rel] = count;
-      totalChromaticHits += count;
-    }
-    const allowed = Object.prototype.hasOwnProperty.call(baselineFiles, rel) ? baselineFiles[rel] : 0;
-    if (!WRITE_BASELINE && count > allowed) {
-      const sample = [...new Set(chromaticMatches)].slice(0, 6).join(', ');
-      const extra = new Set(chromaticMatches).size > 6 ? ', …' : '';
-      findings.chromaticRatchet.push(
-        `${rel}: ${count} > baseline ${allowed} [${sample}${extra}] — use primary-*, surface-50..900, state-success/warning/error/info, zoning-*, or layer-* tokens`
-      );
-    } else if (!WRITE_BASELINE && count < allowed) {
-      ratchetImprovements.push(`${rel}: ${allowed} → ${count}`);
-    }
+  for (const m of content.matchAll(
+    new RegExp(`(?<![a-zA-Z0-9_-])${UTILITY}-(${RAW_CHROMATIC_PALETTES})-\\d{2,3}\\b`, 'g')
+  )) {
+    findings.rawChromaticPalette.push(`${rel}: ${m[0]}`);
   }
   for (const m of content.matchAll(/\b(?:bg|text|border)-surface-(150|250|350|450|550|650|750|850)\b/g)) {
     findings.invalidShade.push(`${rel}: ${m[0]}`);
@@ -352,26 +301,6 @@ for (const filePath of files) {
   scanButtons(rel, raw, filePath);
 }
 
-if (WRITE_BASELINE) {
-  const sortedFiles = Object.fromEntries(
-    Object.entries(chromaticCounts).sort(([a], [b]) => a.localeCompare(b))
-  );
-  const payload = {
-    version: 1,
-    description:
-      'Per-file ratchet baseline for raw chromatic Tailwind color utilities across non-exempt, non-test src/ files. Counts may only decrease; new files must have 0 violations.',
-    initialTotal: baselineData.initialTotal || 3515,
-    currentTotal: totalChromaticHits,
-    fileCount: Object.keys(sortedFiles).length,
-    files: sortedFiles,
-  };
-  fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  console.log(
-    `\n✔ Wrote ratchet baseline to ${path.relative(process.cwd(), BASELINE_PATH)}: ${totalChromaticHits} hits across ${payload.fileCount} files.`
-  );
-  process.exit(0);
-}
-
 let failClassCount = 0;
 function report(title, list, { fail, show = 5 } = {}) {
   const isFail = fail ?? true;
@@ -388,27 +317,15 @@ function report(title, list, { fail, show = 5 } = {}) {
   return isFail || STRICT ? 1 : 0;
 }
 
-const baselineTotal = Object.values(baselineFiles).reduce((sum, n) => sum + n, 0);
 let gatesFailed = 0;
-gatesFailed += report('Forbidden palette (slate/zinc)', findings.forbiddenPalette);
-gatesFailed += report('Off-contract neutral-* palette', findings.neutralPalette);
-gatesFailed += report(
-  'Raw chromatic Tailwind palette ratchet regressions (18 palettes)',
-  findings.chromaticRatchet,
-  { show: 50 }
-);
+gatesFailed += report('Forbidden neutral palette (slate/gray/zinc/neutral/stone)', findings.forbiddenPalette);
+gatesFailed += report('Off-contract raw chromatic palette (emerald/amber/rose/red/cyan/blue/sky/purple/orange/teal/violet/yellow/lime/pink/green/fuchsia)', findings.rawChromaticPalette);
 gatesFailed += report('Nonexistent surface shade', findings.invalidShade);
 gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
-
-if (ratchetImprovements.length > 0) {
-  console.log(`  ℹ Ratchet improvements (${ratchetImprovements.length} file(s) below baseline — run with --write-baseline to tighten):`);
-  for (const item of ratchetImprovements.slice(0, 10)) console.log(`      - ${item}`);
-  if (ratchetImprovements.length > 10) console.log(`      … ${ratchetImprovements.length - 10} more`);
-}
 
 if (exemptions.length > 0) {
   console.log(`  ℹ Exempted files: ${exemptions.length}`);
@@ -418,9 +335,6 @@ if (exemptions.length > 0) {
 console.log('\n--- Summary ---');
 console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`);
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
-console.log(
-  `Chromatic ratchet: ${totalChromaticHits} / ${baselineTotal} allowed across ${Object.keys(chromaticCounts).length} non-exempt source file(s)`
-);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
     ` | Ledger: surface-950 ${findings.surface950.length} file(s), white/black ${findings.whiteBlack.length}`

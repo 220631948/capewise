@@ -151,16 +151,16 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
       id="printable-property-report"
     >
       {/* Report Summary Cover Header */}
-      <div className="flex justify-between items-start border-b-2 border-emerald-600 pb-5 mb-6">
+      <div className="flex justify-between items-start border-b-2 border-state-success pb-5 mb-6">
         <div>
-          <h1 className="text-2xl font-extrabold text-emerald-900 flex items-center gap-2">
-            <Landmark className="w-7 h-7 text-emerald-600 shrink-0" />
+          <h1 className="text-2xl font-extrabold text-state-success flex items-center gap-2">
+            <Landmark className="w-7 h-7 text-state-success shrink-0" />
             SPATIAL ANALYTICA
           </h1>
           <p className="text-xs text-surface-500 font-mono tracking-tight mt-0.5">CAPE TOWN URBAN INTELLIGENCE HUB</p>
         </div>
         <div className="text-right">
-          <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+          <span className="bg-state-success-bg text-state-success text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
             Spatial Record
           </span>
           <p className="text-xs font-medium text-surface-500 mt-2 font-mono">Date: {new Date().toLocaleDateString()}</p>
@@ -199,19 +199,19 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
         </h2>
         
         <div className="grid grid-cols-3 gap-4 mb-4">
-          <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-center">
-            <p className="text-[10px] text-emerald-700 font-bold uppercase">Official Value (Base)</p>
-            <p className="text-lg font-bold text-emerald-950 mt-1">{officialValueZar !== null ? formatCurrency(officialValueZar) : UNKNOWN_LABEL}</p>
+          <div className="bg-state-success-bg border border-state-success-border rounded-lg p-3 text-center">
+            <p className="text-[10px] text-state-success font-bold uppercase">Official Value (Base)</p>
+            <p className="text-lg font-bold text-state-success mt-1">{officialValueZar !== null ? formatCurrency(officialValueZar) : UNKNOWN_LABEL}</p>
           </div>
-          <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-center">
-            <p className="text-[10px] text-emerald-700 font-bold uppercase">Annual growth momentum</p>
-            <p className="text-lg font-bold text-emerald-950 mt-1">
+          <div className="bg-state-success-bg border border-state-success-border rounded-lg p-3 text-center">
+            <p className="text-[10px] text-state-success font-bold uppercase">Annual growth momentum</p>
+            <p className="text-lg font-bold text-state-success mt-1">
               {!hasHistory ? UNKNOWN_LABEL : historyAllEstimated ? 'Estimated trajectory' : 'Recorded series'}
             </p>
           </div>
-          <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-center">
-            <p className="text-[10px] text-emerald-700 font-bold uppercase">Confidence Categorization</p>
-            <p className="text-lg font-bold text-emerald-950 mt-1">
+          <div className="bg-state-success-bg border border-state-success-border rounded-lg p-3 text-center">
+            <p className="text-[10px] text-state-success font-bold uppercase">Confidence Categorization</p>
+            <p className="text-lg font-bold text-state-success mt-1">
               {dataQuality.valuation === 'official' ? 'Official record' : UNKNOWN_LABEL}
             </p>
           </div>
@@ -286,12 +286,12 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
         <div className="grid grid-cols-2 gap-4">
           <div className={`p-4 rounded-lg border flex gap-3 ${
             riskTrend === 'High' 
-              ? 'bg-rose-50 border-rose-200 text-rose-800' 
+              ? 'bg-state-error-bg border-state-error-border text-state-error' 
               : riskTrend === 'unknown'
               ? 'bg-surface-50 border-surface-200 text-surface-600'
               : riskTrend === 'Moderate'
-              ? 'bg-amber-50 border-amber-200 text-amber-800'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
+              : 'bg-state-success-bg border-state-success-border text-state-success'
           }`}>
             <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-current" />
             <div>
@@ -311,7 +311,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
           </div>
 
           <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg flex gap-3">
-            <CheckCircle className="w-5 h-5 shrink-0 text-emerald-600 mt-0.5" />
+            <CheckCircle className="w-5 h-5 shrink-0 text-state-success mt-0.5" />
             <div>
               <p className="text-xs font-bold text-surface-800 uppercase">Coastal Sea-Level & Climate Compliance</p>
               <p className="text-xs text-surface-600 mt-1">
@@ -412,11 +412,11 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
             <p className="text-xs text-surface-600 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for heritage assessment.</p>
           ) : planningSection.heritage.verdict === 'INSIDE_MAPPED_HPOZ' || planningSection.heritage.status === 'inside' ? (
             <div className="text-xs text-surface-700 space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
-                <Landmark className="w-4 h-4 text-amber-600" />
+              <div className="flex items-center gap-1.5 font-semibold text-state-warning">
+                <Landmark className="w-4 h-4 text-state-warning" />
                 <span>Inside Promulgated HPOZ: <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade}, {planningSection.heritage.protectionTier} Heritage Protection)</span>
               </div>
-              <p className="text-amber-700 dark:text-amber-400 font-semibold">
+              <p className="text-state-warning font-semibold">
                 Statutory Trigger: Section 34 NHRA permit required for any alteration, addition, or demolition of structures older than 60 years.
               </p>
               {planningSection.heritage.proclamationGazette && (
@@ -427,11 +427,11 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
             </div>
           ) : planningSection.heritage.verdict === 'WITHIN_50M_BUFFER' || planningSection.heritage.status === 'buffer_50m' ? (
             <div className="text-xs text-surface-700 space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-blue-800 dark:text-blue-300">
-                <Landmark className="w-4 h-4 text-blue-600" />
+              <div className="flex items-center gap-1.5 font-semibold text-primary-800 dark:text-primary-300">
+                <Landmark className="w-4 h-4 text-primary-600" />
                 <span>Adjacent to Promulgated HPOZ: Within 50m of <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade})</span>
               </div>
-              <p className="text-blue-700 dark:text-blue-400">
+              <p className="text-primary-700 dark:text-primary-400">
                 Advisory review: Contextual streetscape and height assessment recommended under MPBL §162.
               </p>
             </div>
@@ -505,7 +505,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
                     <span className="text-[10px] text-surface-500 block">Status</span>
-                    <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                    <span className="font-bold text-state-success">
                       {planningSection.developmentRights.secondaryDwelling.permitted
                         ? 'Primary Right (Permitted)'
                         : 'Consent Required'}

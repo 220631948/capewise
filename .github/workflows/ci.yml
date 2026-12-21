@@ -40,7 +40,6 @@
 #   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added to validate. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
-#   - 2026-12-21: added UI Token & Contrast Ratchet Gate (npm run ui:tokens) to validate.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -95,7 +94,7 @@ jobs:
       - name: Run TypeScript typecheck
         run: npx tsc --noEmit
 
-      - name: Run UI Token & Contrast Ratchet Gate
+      - name: Run UI Design Token Check
         run: npm run ui:tokens
 
       - name: Run Production Build

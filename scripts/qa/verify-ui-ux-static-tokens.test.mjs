@@ -3,19 +3,17 @@
  * FILE: scripts/qa/verify-ui-ux-static-tokens.test.mjs
  * PURPOSE:
  *   Unit tests for scripts/qa/verify-ui-ux-static-tokens.mjs verifying
- *   detection of all 18 raw chromatic Tailwind palettes, per-file ratchet
- *   enforcement (new files must have 0 violations, existing files cannot
- *   exceed baseline), and preservation of token-exempt-file exemptions.
+ *   strict zero-tolerance detection of all raw neutral and chromatic
+ *   Tailwind palettes, passing behavior for semantic tokens, and
+ *   preservation of token-exempt-file exemptions.
  *
  * RESPONSIBILITIES:
- *   - Verify every one of the 18 chromatic Tailwind palettes triggers failure
- *   - Verify new files with chromatic utilities fail with non-zero exit
- *   - Verify existing files exceeding baseline fail with non-zero exit
- *   - Verify files at or below baseline pass
+ *   - Verify every raw chromatic and neutral Tailwind palette triggers failure
+ *   - Verify semantic design tokens (primary-*, surface-*, state-*, layer-*) pass
  *   - Verify token-exempt-file header remains respected
  *
  * ARCHITECTURE ROLE:
- *   Regression test suite for the CI UI token ratchet gate.
+ *   Regression test suite for the CI UI design token gate.
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:child_process, node:fs, node:os, node:path
@@ -31,16 +29,14 @@ import path from 'node:path';
 
 const SCRIPT_PATH = path.resolve('scripts/qa/verify-ui-ux-static-tokens.mjs');
 
-function runGate(srcDir, baselinePath) {
-  return spawnSync(
-    process.execPath,
-    [SCRIPT_PATH, '--src-dir', srcDir, '--baseline', baselinePath],
-    { encoding: 'utf8' }
-  );
+function runGate(srcDir) {
+  return spawnSync(process.execPath, [SCRIPT_PATH, '--src-dir', srcDir], {
+    encoding: 'utf8',
+  });
 }
 
 function withTempWorkspace(fn) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-token-ratchet-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-token-gate-'));
   try {
     return fn(tmpDir);
   } finally {
@@ -48,72 +44,59 @@ function withTempWorkspace(fn) {
   }
 }
 
-describe('verify-ui-ux-static-tokens.mjs chromatic ratchet gate', () => {
-  test('detects all 18 raw chromatic Tailwind palettes and fails on new files', () => {
+describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
+  test('detects all raw chromatic and neutral Tailwind palettes and fails', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(srcDir, { recursive: true });
-      const baselinePath = path.join(tmpDir, 'baseline.json');
-      fs.writeFileSync(baselinePath, JSON.stringify({ version: 1, files: {} }));
 
-      const palettes = [
-        'emerald',
-        'amber',
-        'rose',
+      const chromaticPalettes = [
         'red',
-        'cyan',
-        'blue',
-        'sky',
-        'purple',
         'orange',
-        'teal',
-        'violet',
+        'amber',
         'yellow',
         'lime',
-        'stone',
-        'pink',
-        'gray',
         'green',
+        'emerald',
+        'teal',
+        'cyan',
+        'sky',
+        'blue',
+        'violet',
+        'purple',
         'fuchsia',
+        'pink',
+        'rose',
       ];
-      const classes = palettes.map((p) => `text-${p}-600`).join(' ');
+      const neutralPalettes = ['slate', 'gray', 'zinc', 'neutral', 'stone'];
+      const classes = [...chromaticPalettes, ...neutralPalettes]
+        .map((p) => `text-${p}-600`)
+        .join(' ');
       fs.writeFileSync(
-        path.join(srcDir, 'NewWidget.tsx'),
-        `export const NewWidget = () => <div className="${classes}">Hi</div>;\n`
+        path.join(srcDir, 'OffContractWidget.tsx'),
+        `export const OffContractWidget = () => <div className="${classes}">Hi</div>;\n`
       );
 
-      const res = runGate(srcDir, baselinePath);
-      assert.notStrictEqual(res.status, 0, 'Expected non-zero exit for new file with chromatic classes');
-      assert.match(res.stdout, /18 > baseline 0/);
-      assert.match(res.stdout, /Raw chromatic Tailwind palette ratchet regressions/);
+      const res = runGate(srcDir);
+      assert.notStrictEqual(res.status, 0, 'Expected non-zero exit for raw Tailwind palette classes');
+      assert.match(res.stdout, /Forbidden neutral palette .*:\s*5/);
+      assert.match(res.stdout, /Off-contract raw chromatic palette .*:\s*16/);
     });
   });
 
-  test('passes when existing file is at or below baseline and fails when increased', () => {
+  test('passes when source files use only semantic design tokens', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(srcDir, { recursive: true });
-      const filePath = path.join(srcDir, 'LegacyCard.tsx');
-      const relKey = path.relative(process.cwd(), filePath).split(path.sep).join('/');
-      const baselinePath = path.join(tmpDir, 'baseline.json');
-      fs.writeFileSync(baselinePath, JSON.stringify({ version: 1, files: { [relKey]: 2 } }));
 
-      // At baseline (2 hits) -> PASS
       fs.writeFileSync(
-        filePath,
-        `export const LegacyCard = () => <div className="bg-emerald-50 text-emerald-700">Ok</div>;\n`
+        path.join(srcDir, 'SemanticCard.tsx'),
+        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
       );
-      const passRes = runGate(srcDir, baselinePath);
-      assert.strictEqual(passRes.status, 0, `Expected pass at baseline, got:\n${passRes.stdout}\n${passRes.stderr}`);
 
-      // Exceeds baseline (3 hits) -> FAIL
-      fs.writeFileSync(
-        filePath,
-        `export const LegacyCard = () => <div className="bg-emerald-50 text-emerald-700 border-emerald-200">Bad</div>;\n`
-      );
-      const failRes = runGate(srcDir, baselinePath);
-      assert.notStrictEqual(failRes.status, 0, 'Expected failure when exceeding baseline');
-      assert.match(failRes.stdout, /3 > baseline 2/);
+      const res = runGate(srcDir);
+      assert.strictEqual(res.status, 0, `Expected pass for semantic tokens, got:\n${res.stdout}\n${res.stderr}`);
+      assert.match(res.stdout, /All token, contrast and UI-hygiene checks passed/);
     });
   });
 
@@ -121,15 +104,13 @@ describe('verify-ui-ux-static-tokens.mjs chromatic ratchet gate', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(srcDir, { recursive: true });
-      const baselinePath = path.join(tmpDir, 'baseline.json');
-      fs.writeFileSync(baselinePath, JSON.stringify({ version: 1, files: {} }));
 
       fs.writeFileSync(
         path.join(srcDir, 'PrintableDossier.tsx'),
-        `// token-exempt-file: print-only A4 layout\nexport const PrintableDossier = () => <div className="bg-emerald-50 text-rose-700">Print</div>;\n`
+        `// token-exempt-file: print-only A4 layout\nexport const PrintableDossier = () => <div className="bg-emerald-50 text-rose-700 text-slate-900">Print</div>;\n`
       );
 
-      const res = runGate(srcDir, baselinePath);
+      const res = runGate(srcDir);
       assert.strictEqual(res.status, 0, `Expected exempt file to pass, got:\n${res.stdout}\n${res.stderr}`);
       assert.match(res.stdout, /Exempted files: 1/);
     });
