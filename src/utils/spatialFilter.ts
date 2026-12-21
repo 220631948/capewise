@@ -17,6 +17,7 @@
  *   for features outside the visible map area.
  *
  * KEY ELEMENTS:
+ *   - computeAABB()
  *   - isFeatureInBBox()
  *   - filterCollectionByBBox()
  *   - computeOverlapPercent(): Turf-based site vs overlay % with topology guards
@@ -32,6 +33,8 @@
  *     boolean visibility result, or a filtered array
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Exported computeAABB so spatialAnalysisBus and useSimilarParcels
+ *     reuse the WeakMap-cached numeric bounding box helper without Turf allocations.
  *   - 2026-11-01 (PERF-005): the four Turf functions now come from individual
  *     `@turf/*` subpackages instead of the `@turf/turf` barrel, keeping the
  *     existing `turfX` aliases so no call site changed (tree-shaking).
@@ -64,12 +67,17 @@ const JSON_GEOM_CACHE_LIMIT = 2000;
  * Computes Axis-Aligned Bounding Box [minLng, minLat, maxLng, maxLat] from GeoJSON geometry coordinates
  * without Turf.js feature allocations. WeakMap cached for O(1) repeated checks.
  */
-function computeAABB(geom: any): [number, number, number, number] | null {
+export function computeAABB(geom: any): [number, number, number, number] | null {
   if (!geom || typeof geom !== 'object') return null;
 
   // Fast path: pre-computed bbox property on GeoJSON object
   if (Array.isArray(geom.bbox) && geom.bbox.length >= 4) {
     return [geom.bbox[0], geom.bbox[1], geom.bbox[2], geom.bbox[3]];
+  }
+
+  // Unwrap GeoJSON Feature wrappers to cache on the underlying geometry object
+  if (geom.type === 'Feature' && geom.geometry) {
+    return computeAABB(geom.geometry);
   }
 
   const cached = aabbCache.get(geom);
