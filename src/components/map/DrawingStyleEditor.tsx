@@ -48,6 +48,7 @@
 import React, { useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
 import { DrawingStyle } from '@/hooks/useDrawings';
 import { useProjects } from '@/hooks/useProjects';
@@ -231,19 +232,17 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               className="hidden"
               accept="image/*"
             />
-            <Button
+            <IconButton
               type="button"
-              variant="outline"
+              size="sm"
+              variant="ghost"
+              icon={isUploadingImage ? Loader2 : Upload}
+              iconClassName={isUploadingImage ? 'text-primary-600 animate-spin' : 'text-surface-400'}
+              label={isUploadingImage ? 'Uploading style image' : 'Upload style image'}
               disabled={isUploadingImage}
               onClick={() => fileInputRef.current?.click()}
-              className="h-10 w-10 p-0 flex items-center justify-center rounded-lg border-surface-200"
-            >
-              {isUploadingImage ? (
-                <Loader2 className="w-4 h-4 text-primary-600 animate-spin" />
-              ) : (
-                <Upload className="w-4 h-4 text-surface-400" />
-              )}
-            </Button>
+              className="border border-surface-200"
+            />
           </div>
         </div>
 
