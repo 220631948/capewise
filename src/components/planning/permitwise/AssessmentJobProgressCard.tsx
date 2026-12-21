@@ -91,8 +91,8 @@ export const AssessmentJobProgressCard: React.FC<AssessmentJobProgressCardProps>
       <div className="flex items-center justify-between gap-3 mb-3">
         <div className="flex items-center gap-2">
           {isRunning && <Loader2 className="w-4 h-4 text-brand-600 dark:text-brand-400 animate-spin" />}
-          {isCompleted && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-          {isFailed && <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
+          {isCompleted && <CheckCircle2 className="w-4 h-4 text-state-success" />}
+          {isFailed && <AlertCircle className="w-4 h-4 text-state-error" />}
           <div>
             <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 uppercase tracking-wide">
               {isRunning && 'Calculating Permitting Feasibility...'}
@@ -140,9 +140,9 @@ export const AssessmentJobProgressCard: React.FC<AssessmentJobProgressCardProps>
         <div
           className={`h-full transition-all duration-300 ${
             isFailed
-              ? 'bg-rose-500'
+              ? 'bg-state-error'
               : isCompleted
-              ? 'bg-emerald-500'
+              ? 'bg-state-success'
               : 'bg-brand-600 dark:bg-brand-400'
           }`}
           style={{ width: `${Math.max(5, Math.min(100, progressPercent))}%` }}
@@ -162,7 +162,7 @@ export const AssessmentJobProgressCard: React.FC<AssessmentJobProgressCardProps>
                 isCurrent
                   ? 'bg-surface-200/70 dark:bg-surface-700/70 text-brand-700 dark:text-brand-300 font-semibold'
                   : isPast
-                  ? 'text-emerald-700 dark:text-emerald-400'
+                  ? 'text-state-success'
                   : 'text-surface-400 dark:text-surface-500'
               }`}
             >
@@ -177,7 +177,7 @@ export const AssessmentJobProgressCard: React.FC<AssessmentJobProgressCardProps>
 
       {/* Error Message if failed */}
       {isFailed && error && (
-        <div className="mt-3 p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200 text-xs">
+        <div className="mt-3 p-2 rounded-lg bg-state-error-bg border border-state-error-border text-state-error text-xs">
           {error}
         </div>
       )}

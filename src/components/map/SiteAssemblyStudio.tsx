@@ -84,6 +84,7 @@ import type {
   StatutoryFeasibilityReport 
 } from '@/types/siteAssembly';
 import { useToast } from '@/components/ui/useToast';
+import { IconButton } from '@/components/ui/IconButton';
 
 interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
@@ -229,13 +230,16 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClearAssembly}
-            className="p-1.5 text-xs text-surface-400 hover:text-state-error rounded-md hover:bg-surface-200 transition-colors"
+          <IconButton
+            type="button"
+            size="sm"
+            variant="ghost"
+            icon={Trash2}
+            label="Clear site assembly"
             title="Clear Assembly"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+            onClick={onClearAssembly}
+            className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+          />
         </div>
 
         {/* Tab Navigation */}
@@ -562,7 +566,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                         </div>
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                           hurdle.severity === 'HIGH'
-                            ? 'bg-red-100 dark:bg-red-950 text-red-600'
+                            ? 'bg-state-error-bg text-state-error'
                             : hurdle.severity === 'MEDIUM'
                             ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning'
                             : 'bg-state-success/15 dark:bg-state-success/20 text-state-success'
@@ -607,13 +611,16 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     {parcel.suburb} • {parcel.areaSqm.toLocaleString()} m² • R{(parcel.currentValuationZar / 1000000).toFixed(1)}M Val
                   </p>
                 </div>
-                <button
-                  onClick={() => onRemoveParcel(parcel.id)}
-                  className="p-1.5 text-surface-400 hover:text-state-error rounded-lg hover:bg-surface-200 transition-colors"
+                <IconButton
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  icon={Trash2}
+                  label={`Remove Erf ${parcel.erfNumber} from assembly`}
                   title="Remove Parcel"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                  onClick={() => onRemoveParcel(parcel.id)}
+                  className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                />
               </div>
             ))}
           </div>

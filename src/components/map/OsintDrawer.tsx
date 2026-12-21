@@ -41,6 +41,7 @@
 import React, { useState } from 'react';
 import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
@@ -76,12 +77,18 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
     <div className={cn("w-full sm:w-80 bg-surface-50 border-l border-surface-200 shadow-xl flex flex-col h-full z-20 transition-transform relative", className)}>
       <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
         <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize">
-          <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-emerald-500" : "text-surface-400")} />
+          <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-surface-400")} />
           OSINT: {layerName}
         </h2>
-        <Button variant="ghost" size="icon" onClick={onClose} className="h-8 w-8 text-surface-500 hover:text-surface-900 -mr-2">
-          <X className="h-4 w-4" />
-        </Button>
+        <IconButton
+          type="button"
+          variant="ghost"
+          size="sm"
+          icon={X}
+          label={`Close OSINT ${layerName} drawer`}
+          onClick={onClose}
+          className="text-surface-500 hover:text-surface-900 -mr-2"
+        />
       </div>
 
       <div role="tablist" aria-label="OSINT views" className="flex border-b border-surface-200 bg-surface-50 px-2 shrink-0 overflow-x-auto no-scrollbar">
@@ -127,14 +134,14 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
         {activeTab === 'verify' && (
            <div className="space-y-4">
               {isVerified ? (
-                 <div className="bg-emerald-50 text-emerald-800 p-3 rounded-md border border-emerald-200 shadow-sm text-sm">
-                    <ShieldCheck className="h-5 w-5 mb-2 text-emerald-600" />
+                 <div className="bg-state-success-bg text-state-success p-3 rounded-md border border-state-success-border shadow-sm text-sm">
+                    <ShieldCheck className="h-5 w-5 mb-2 text-state-success" />
                     <strong>Location Verified</strong>
                     <p className="text-xs mt-1">This feature has been verified by analyst: {props.verifiedBy}</p>
                     <p className="text-xs mt-1 italic">"{props.verifiedReason}"</p>
                  </div>
               ) : (
-                 <div className="bg-amber-50 text-amber-800 p-3 rounded-md border border-amber-200 shadow-sm text-sm">
+                 <div className="bg-state-warning-bg text-state-warning p-3 rounded-md border border-state-warning-border shadow-sm text-sm">
                     <strong>Pending Verification</strong>
                     <p className="text-xs mt-1">This feature is derived from open data and is pending spatial verification.</p>
                  </div>
@@ -143,11 +150,11 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
               <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm space-y-2">
                  <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider">Trusted Comparison</h3>
                  
-                 <a href={googleMapsUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-blue-600 hover:text-blue-800 border bg-surface-50 px-2 py-1.5 rounded">
+                 <a href={googleMapsUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded">
                     <span>Google Maps</span>
                     <ExternalLink className="h-3 w-3" />
                  </a>
-                 <a href={osmUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-blue-600 hover:text-blue-800 border bg-surface-50 px-2 py-1.5 rounded">
+                 <a href={osmUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded">
                     <span>OpenStreetMap</span>
                     <ExternalLink className="h-3 w-3" />
                  </a>
@@ -169,7 +176,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
                      <FileText className="h-3 w-3 mr-2 text-primary-500" /> Add Investigation Note
                   </Button>
                  <Button className="w-full text-xs justify-start" variant="outline" onClick={() => window.print()}>
-                    <Download className="h-3 w-3 mr-2 text-rose-500" /> Export PDF Report
+                    <Download className="h-3 w-3 mr-2 text-state-error" /> Export PDF Report
                  </Button>
               </div>
            </div>

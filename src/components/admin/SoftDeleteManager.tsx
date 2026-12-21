@@ -58,6 +58,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { auditService } from '@/services/AuditService';
 import { Loader2, RefreshCcw, ShieldAlert, Trash2, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/useToast';
@@ -79,7 +80,7 @@ export const SoftDeleteManager = () => {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const { toast } = useToast();
 
-  const fetchDeletedRecords = async () => {
+  const fetchDeletedRecords = React.useCallback(async () => {
     if (!isSuperAdmin) return;
     setLoading(true);
     try {
@@ -111,11 +112,11 @@ export const SoftDeleteManager = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [isSuperAdmin]);
 
   useEffect(() => {
     fetchDeletedRecords();
-  }, [isSuperAdmin]);
+  }, [fetchDeletedRecords]);
 
   const handleRestore = async (entity: DeletedEntity) => {
     if (!isSuperAdmin || !auth.currentUser) return;
@@ -184,17 +185,25 @@ export const SoftDeleteManager = () => {
       <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
-              <ShieldAlert className="w-5 h-5 text-rose-400" />
+            <div className="w-10 h-10 rounded-xl bg-state-error/10 border border-state-error/20 flex items-center justify-center">
+              <ShieldAlert className="w-5 h-5 text-state-error" />
             </div>
             <div>
               <CardTitle className="text-white text-base">Restoration & Retention</CardTitle>
               <p className="text-xs text-surface-400">Manage soft-deleted system entities</p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={fetchDeletedRecords} disabled={loading} className="h-8 border-surface-700 hover:bg-surface-800">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
-          </Button>
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            icon={loading ? Loader2 : RefreshCcw}
+            iconClassName={loading ? 'animate-spin' : undefined}
+            label="Refresh deleted records"
+            onClick={fetchDeletedRecords}
+            disabled={loading}
+            className="border border-surface-700 hover:bg-surface-800 text-surface-200"
+          />
         </div>
       </CardHeader>
       <CardContent className="p-6">
@@ -233,7 +242,7 @@ export const SoftDeleteManager = () => {
                     size="sm" 
                     disabled={actionLoadingId === ent.id}
                     onClick={() => handleRestore(ent)}
-                    className="border-amber-500/30 text-amber-500 hover:bg-amber-500/10 hover:border-amber-500/50 gap-1.5"
+                    className="border-state-warning/30 text-state-warning hover:bg-state-warning/10 hover:border-state-warning/50 gap-1.5"
                   >
                     {actionLoadingId === ent.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCcw className="w-3.5 h-3.5" />}
                     Restore
@@ -242,7 +251,7 @@ export const SoftDeleteManager = () => {
                     variant="outline" 
                     size="sm" 
                     onClick={() => handleHardDelete(ent)}
-                    className="border-rose-500/30 text-rose-500 hover:bg-rose-500/10 hover:border-rose-500/50 gap-1.5"
+                    className="border-state-error/30 text-state-error hover:bg-state-error/10 hover:border-state-error/50 gap-1.5"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Purge

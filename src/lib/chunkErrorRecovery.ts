@@ -43,6 +43,39 @@
 
 const RELOAD_GUARD_KEY = 'cw_chunk_reload_attempted';
 
+const CHUNK_ERROR_PATTERNS = [
+  'failed to fetch dynamically imported module',
+  'importing a module script failed',
+  'chunkloaderror',
+  'loading chunk',
+  'loading css chunk',
+];
+
+/**
+ * Returns true when an error indicates a failed dynamic import / stale Vite chunk.
+ */
+export function isChunkLoadError(error: unknown): boolean {
+  if (!error) return false;
+  const text =
+    error instanceof Error
+      ? `${error.name} ${error.message}`
+      : String(error);
+  const lower = text.toLowerCase();
+  return CHUNK_ERROR_PATTERNS.some((pattern) => lower.includes(pattern));
+}
+
+/**
+ * Returns true if this tab has already attempted the automatic single-reload guard.
+ */
+export function hasAttemptedChunkReload(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(RELOAD_GUARD_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Installs the single-reload recovery handler. Idempotent.
  */
