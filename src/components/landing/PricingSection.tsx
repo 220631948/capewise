@@ -77,6 +77,7 @@
  */
 
 import React, { lazy, Suspense, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import { Check, ArrowRight } from "lucide-react";
@@ -280,18 +281,33 @@ export const PricingSection: React.FC = () => {
         </div>
       </div>
 
-      {checkoutOpen && (
-        <Suspense fallback={null}>
-          <CommercialSnapshotCheckoutModal
-            isOpen={checkoutOpen}
-            onClose={() => setCheckoutOpen(false)}
-            user={user}
-            erfNumber=""
-            suburb=""
-            initialProfile="TIER_1_FACTUAL"
-          />
-        </Suspense>
-      )}
+      {checkoutOpen &&
+        (typeof document !== "undefined"
+          ? createPortal(
+              <Suspense fallback={null}>
+                <CommercialSnapshotCheckoutModal
+                  isOpen={checkoutOpen}
+                  onClose={() => setCheckoutOpen(false)}
+                  user={user}
+                  erfNumber=""
+                  suburb=""
+                  initialProfile="TIER_1_FACTUAL"
+                />
+              </Suspense>,
+              document.body
+            )
+          : (
+              <Suspense fallback={null}>
+                <CommercialSnapshotCheckoutModal
+                  isOpen={checkoutOpen}
+                  onClose={() => setCheckoutOpen(false)}
+                  user={user}
+                  erfNumber=""
+                  suburb=""
+                  initialProfile="TIER_1_FACTUAL"
+                />
+              </Suspense>
+            ))}
     </section>
   );
 };

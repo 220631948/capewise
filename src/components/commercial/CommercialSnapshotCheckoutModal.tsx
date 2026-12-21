@@ -66,7 +66,6 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/Button';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
@@ -710,7 +709,5 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     </div>
   );
 
-  return typeof document !== 'undefined'
-    ? createPortal(modalContent, document.body)
-    : modalContent;
+  return modalContent;
 };
