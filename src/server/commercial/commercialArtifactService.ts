@@ -1,0 +1,307 @@
+/**
+ * ============================================================
+ * FILE: src/server/commercial/commercialArtifactService.ts
+ * PURPOSE:
+ *   End-to-end sealed PDF dossier generation, cryptographic seal persistence,
+ *   and Azure Blob Storage upload/download for paid commercial and concierge orders.
+ *
+ * RESPONSIBILITIES:
+ *   - Build multi-profile vector PDF bytes via buildDossierPdfFromPayload.
+ *   - Compute SHA-256 over the exact PDF bytes (pdfBinarySha256) and persist the
+ *     immutable ReportSealRecord in ReportSealStore so /verify/:sealId succeeds.
+ *   - Upload exact sealed PDF bytes to Azure Blob Storage under commercial-dossiers/{sealId}.pdf.
+ *   - Download and integrity-verify exact sealed PDF bytes for entitlement-gated streaming.
+ *   - Fail closed when Azure Blob Storage is unconfigured or artifact integrity fails.
+ *
+ * ARCHITECTURE ROLE:
+ *   Server-side commercial fulfillment & artifact delivery service invoked by
+ *   POST /api/commercial/webhook/payment, POST /api/commercial/admin/fulfill-concierge,
+ *   and GET /api/commercial/artifacts/:sealId/download in server.ts.
+ *
+ * KEY ELEMENTS:
+ *   - ArtifactBlobStore (interface for Azure Blob or test double)
+ *   - AzureArtifactBlobStore (@azure/storage-blob implementation)
+ *   - fulfillAndStoreSealedDossier
+ *   - fetchVerifiedSealedPdf
+ *
+ * DEPENDENCIES:
+ *   - @azure/storage-blob (loaded dynamically)
+ *   - ../../services/dossierPdfService (buildDossierPdfFromPayload)
+ *   - ../../services/permitwise/FeasibilityDossierService (FeasibilityDossierService)
+ *   - ../../services/reports/ReportSealEngine (computeArtifactDigest, canonicalizeObject)
+ *   - ../../services/reports/ReportSealStore (ReportSealStore)
+ *
+ * DATA FLOW:
+ *   Input: Parcel/order metadata, ReportSealStore, ArtifactBlobStore
+ *   Output: Persisted ReportSealRecord + uploaded PDF bytes in Azure Blob Storage
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-21: Created to replace the 404 ARTIFACT_NOT_STORED stub with
+ *     real sealed PDF generation, ReportSealStore persistence, and Azure Blob delivery.
+ *
+ * AI AGENT NOTES:
+ *   - Stored PDF bytes MUST match pdfBinarySha256 in ReportSealStore.
+ *   - Never return JSON masquerading as application/pdf.
+ * ============================================================
+ */
+
+import { buildDossierPdfFromPayload } from '../../services/dossierPdfService.js';
+import {
+  FeasibilityDossierService,
+  type DossierProfile,
+} from '../../services/permitwise/FeasibilityDossierService.js';
+import {
+  canonicalizeObject,
+  computeArtifactDigest,
+} from '../../services/reports/ReportSealEngine.js';
+import { ReportSealStore } from '../../services/reports/ReportSealStore.js';
+import type { ReportSealRecord } from '../../services/reports/types.js';
+import type { ErfRecord } from '../../types/spatial.js';
+
+export interface ArtifactBlobMetadata {
+  sealId: string;
+  shortCode: string;
+  pdfBinarySha256: string;
+  erfNumber: string;
+  suburb: string;
+  profile: DossierProfile;
+}
+
+export interface ArtifactBlobStore {
+  uploadPdf(sealId: string, pdfBytes: Uint8Array, metadata: ArtifactBlobMetadata): Promise<string>;
+  downloadPdf(sealId: string): Promise<Buffer | null>;
+}
+
+export interface AzureBlobStoreConfig {
+  connectionString: string;
+  container: string;
+}
+
+export function buildCommercialBlobPath(sealId: string): string {
+  const cleanId = sealId
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-f0-9_-]/g, '');
+  if (!cleanId) {
+    throw new Error('Invalid sealId for blob path');
+  }
+  return `commercial-dossiers/${cleanId}.pdf`;
+}
+
+export class AzureArtifactBlobStore implements ArtifactBlobStore {
+  constructor(private config: AzureBlobStoreConfig) {}
+
+  private async getContainerClient() {
+    const sdk = await import('@azure/storage-blob');
+    const service = sdk.BlobServiceClient.fromConnectionString(this.config.connectionString);
+    return service.getContainerClient(this.config.container);
+  }
+
+  async uploadPdf(
+    sealId: string,
+    pdfBytes: Uint8Array,
+    metadata: ArtifactBlobMetadata
+  ): Promise<string> {
+    const blobPath = buildCommercialBlobPath(sealId);
+    const containerClient = await this.getContainerClient();
+    const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
+    const buffer = Buffer.from(pdfBytes);
+
+    await blockBlobClient.uploadData(buffer, {
+      blobHTTPHeaders: {
+        blobContentType: 'application/pdf',
+        blobCacheControl: 'private, no-store',
+      },
+      metadata: {
+        sealid: metadata.sealId,
+        shortcode: metadata.shortCode,
+        pdfbinarysha256: metadata.pdfBinarySha256,
+        erfnumber: metadata.erfNumber,
+        suburb: metadata.suburb,
+        profile: metadata.profile,
+      },
+    });
+
+    return blobPath;
+  }
+
+  async downloadPdf(sealId: string): Promise<Buffer | null> {
+    const blobPath = buildCommercialBlobPath(sealId);
+    const containerClient = await this.getContainerClient();
+    const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
+
+    const exists = await blockBlobClient.exists();
+    if (!exists) {
+      return null;
+    }
+
+    return blockBlobClient.downloadToBuffer();
+  }
+}
+
+export interface FulfillSealedDossierParams {
+  erfNumber: string;
+  suburb: string;
+  profile: DossierProfile;
+  sg26Code?: string;
+  extentM2?: number | null;
+  zoningCode?: string;
+  address?: string;
+  valuationZar?: number | null;
+  coordinates?: [number, number] | null;
+  tenantId?: string;
+  generatedByUserId?: string;
+  fixedTimestamp?: string;
+}
+
+export interface FulfillSealedDossierResult {
+  sealRecord: ReportSealRecord;
+  pdfBytes: Uint8Array;
+  pdfBinarySha256: string;
+  blobPath: string;
+}
+
+function resolveSafeCoordinates(coords?: [number, number] | null): [number, number] {
+  if (
+    Array.isArray(coords) &&
+    coords.length === 2 &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1]) &&
+    !(Math.abs(coords[0]) < 0.0001 && Math.abs(coords[1]) < 0.0001) &&
+    coords[0] >= -180 &&
+    coords[0] <= 180 &&
+    coords[1] >= -90 &&
+    coords[1] <= 90
+  ) {
+    return [coords[0], coords[1]];
+  }
+  // Cape Town municipal reference centroid (EPSG:4326 [lng, lat]) when upstream geometry is absent
+  return [18.4241, -33.9249];
+}
+
+/**
+ * Generates the sealed PDF dossier, computes its SHA-256 digest, persists the
+ * seal record in ReportSealStore, and uploads the exact PDF bytes to Azure Blob Storage.
+ */
+export async function fulfillAndStoreSealedDossier(
+  params: FulfillSealedDossierParams,
+  deps: {
+    sealStore: ReportSealStore;
+    blobStore: ArtifactBlobStore;
+  }
+): Promise<FulfillSealedDossierResult> {
+  const erfNumber = String(params.erfNumber || '').trim();
+  const suburb = String(params.suburb || 'Cape Town').trim();
+  const coordinates = resolveSafeCoordinates(params.coordinates);
+  const sg26Code =
+    params.sg26Code || `C01600000000${erfNumber.replace(/[^0-9]/g, '').padStart(8, '0')}00000`;
+
+  const erfRecord: ErfRecord = {
+    id: sg26Code,
+    propertyId: sg26Code,
+    erfNumber,
+    suburb,
+    allotmentArea: suburb,
+    address: params.address || `Erf ${erfNumber}, ${suburb}`,
+    zoning: params.zoningCode || '',
+    areaSqm: params.extentM2 && params.extentM2 > 0 ? params.extentM2 : 500,
+    lastValuation: params.valuationZar && params.valuationZar > 0 ? params.valuationZar : 0,
+    coordinates,
+    geometry: {
+      type: 'Point',
+      coordinates,
+    },
+    properties: {
+      SG26_CODE: sg26Code,
+      PRTY_NMBR: erfNumber,
+      OFC_SBRB_NAME: suburb,
+    },
+  } as unknown as ErfRecord;
+
+  const dossierPayload = await FeasibilityDossierService.generateDossier(erfRecord, {
+    profile: params.profile,
+    tenantId: params.tenantId || 'public',
+    fixedTimestamp: params.fixedTimestamp,
+  });
+
+  const pdfBytes = await buildDossierPdfFromPayload(dossierPayload);
+  const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
+
+  const canonicalObj = {
+    erfNumber: dossierPayload.property.erfNumber,
+    allotmentArea: dossierPayload.property.suburb,
+    valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,
+    monthlyRatesZar: dossierPayload.municipalRates.promulgatedModel.monthlyRatesZar ?? 0,
+    zoningCode: dossierPayload.zoning.code,
+    coordinates,
+    generatedAt: dossierPayload.generatedAt,
+    tenantId: params.tenantId || 'public',
+  };
+
+  const sealRecord: ReportSealRecord = {
+    id: dossierPayload.legalAndProvenance.cryptographicSealSha256,
+    shortCode: dossierPayload.legalAndProvenance.shortCode,
+    parcelId: dossierPayload.property.sg26Code,
+    erfNumber: dossierPayload.property.erfNumber,
+    allotmentArea: dossierPayload.property.suburb,
+    valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,
+    monthlyRatesZar: dossierPayload.municipalRates.promulgatedModel.monthlyRatesZar ?? 0,
+    zoningCode: dossierPayload.zoning.code,
+    coordinates,
+    tenantId: params.tenantId || 'public',
+    ...(params.generatedByUserId ? { generatedByUserId: params.generatedByUserId } : {}),
+    generatedAt: dossierPayload.generatedAt,
+    expiresAt: null,
+    reportType: 'feasibility_dossier',
+    canonicalJson: canonicalizeObject(canonicalObj),
+    pdfBinarySha256,
+  };
+
+  // Upload exact PDF bytes to Azure Blob Storage first, then commit seal record
+  const blobPath = await deps.blobStore.uploadPdf(sealRecord.id, pdfBytes, {
+    sealId: sealRecord.id,
+    shortCode: sealRecord.shortCode,
+    pdfBinarySha256,
+    erfNumber: sealRecord.erfNumber,
+    suburb: sealRecord.allotmentArea,
+    profile: params.profile,
+  });
+
+  await deps.sealStore.saveSeal(sealRecord);
+
+  return {
+    sealRecord,
+    pdfBytes,
+    pdfBinarySha256,
+    blobPath,
+  };
+}
+
+export type FetchVerifiedPdfResult =
+  | { ok: true; pdfBytes: Buffer; sha256: string }
+  | { ok: false; code: 'ARTIFACT_NOT_FOUND' | 'ARTIFACT_INTEGRITY_MISMATCH' };
+
+/**
+ * Downloads the stored sealed PDF bytes from Azure Blob Storage and verifies
+ * that their SHA-256 matches the seal ledger's pdfBinarySha256 before streaming.
+ */
+export async function fetchVerifiedSealedPdf(
+  seal: ReportSealRecord,
+  blobStore: ArtifactBlobStore
+): Promise<FetchVerifiedPdfResult> {
+  const pdfBytes = await blobStore.downloadPdf(seal.id);
+  if (!pdfBytes || pdfBytes.length === 0) {
+    return { ok: false, code: 'ARTIFACT_NOT_FOUND' };
+  }
+
+  const computedSha256 = computeArtifactDigest(pdfBytes);
+  if (seal.pdfBinarySha256 && computedSha256 !== seal.pdfBinarySha256) {
+    return { ok: false, code: 'ARTIFACT_INTEGRITY_MISMATCH' };
+  }
+
+  return {
+    ok: true,
+    pdfBytes,
+    sha256: computedSha256,
+  };
+}

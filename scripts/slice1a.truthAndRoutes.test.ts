@@ -272,15 +272,19 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
       'PilotInterestPage must use surface-* tokens, not white/black/slate-*/zinc-*'
     );
 
-    // Pricing must keep pointing at /pilot and never reintroduce a checkout route.
-    const pricingSrc = readRepoFile('src/components/landing/PricingSection.tsx');
-    assert.ok(
-      /ctaLink:\s*"\/pilot"/.test(pricingSrc),
-      'PricingSection guest CTA must point at /pilot'
+    // PricingSection now opens the self-serve CommercialSnapshotCheckoutModal instead of /pilot,
+    // while /pilot remains mounted and reachable for manual pilot enquiries.
+    const pricingSrc = readFileSync(
+      join(REPO_ROOT, 'src/components/landing/PricingSection.tsx'),
+      'utf8'
     );
     assert.ok(
-      !/ctaLink:\s*"\/(commercial|checkout|pricing)/.test(pricingSrc),
-      'PricingSection must not point a CTA at a checkout route while the PSP is unconfigured'
+      pricingSrc.includes('CommercialSnapshotCheckoutModal'),
+      'PricingSection guest CTA must open CommercialSnapshotCheckoutModal'
+    );
+    assert.ok(
+      !/ctaLink:\s*"\/pilot"/.test(pricingSrc),
+      'PricingSection guest CTA must open self-serve checkout instead of /pilot'
     );
 
     // The endpoint itself must stay guest-reachable and rate-limited.
