@@ -127,7 +127,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
           <Building className="w-5 h-5 text-primary-600" />
           <h3 className="font-semibold text-sm">3D Development Massing Simulator</h3>
         </div>
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-xs font-semibold border border-amber-300 dark:border-amber-700/60">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-state-warning-bg text-state-warning text-xs font-semibold border border-state-warning-border">
           <AlertTriangle className="w-3.5 h-3.5" />
           <span>ESTIMATE · NON-STATUTORY</span>
         </div>
@@ -231,7 +231,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
         {/* Solar Shadow Simulation */}
         <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700/60 space-y-2">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
+            <div className="flex items-center gap-1.5 font-medium text-state-warning">
               <Sun className="w-4 h-4" />
               <span>Southern Hemisphere Solar Shadow Angle (Cape Town)</span>
             </div>
@@ -248,7 +248,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
                 step={1}
                 value={solarHour}
                 onChange={(e) => setSolarHour(Number(e.target.value))}
-                className="w-full accent-amber-600 cursor-pointer min-h-[44px]"
+                className="w-full accent-state-warning cursor-pointer min-h-[44px]"
                 aria-label="Simulate solar time of day"
               />
             </div>
@@ -261,7 +261,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
                 step={1}
                 value={solarMonth}
                 onChange={(e) => setSolarMonth(Number(e.target.value))}
-                className="w-full accent-amber-600 cursor-pointer min-h-[44px]"
+                className="w-full accent-state-warning cursor-pointer min-h-[44px]"
                 aria-label="Simulate season month"
               />
             </div>

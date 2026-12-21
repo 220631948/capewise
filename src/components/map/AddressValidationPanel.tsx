@@ -82,20 +82,20 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
     const addressData = result.address;
 
     return (
-        <Card className="border-emerald-100 bg-emerald-50/20">
+        <Card className="border-state-success-border bg-state-success/20">
             <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-bold uppercase tracking-widest text-emerald-800 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Authority Validation</span>
+                <CardTitle className="text-xs font-bold uppercase tracking-widest text-state-success flex items-center justify-between">
+                    <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-state-success" /> Authority Validation</span>
                     {verdict.addressComplete ? (
-                        <Badge className="bg-emerald-500 text-white border-0 text-[9px] h-4">Complete</Badge>
+                        <Badge className="bg-state-success-solid text-white border-0 text-[9px] h-4">Complete</Badge>
                     ) : (
-                        <Badge variant="outline" className="text-amber-600 border-amber-200 text-[9px] h-4">Partial</Badge>
+                        <Badge variant="outline" className="text-state-warning border-state-warning-border text-[9px] h-4">Partial</Badge>
                     )}
                 </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
                 <div className="flex items-start gap-2">
-                    <SearchCheck className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                    <SearchCheck className="w-4 h-4 text-state-success mt-0.5 shrink-0" />
                     <div>
                         <p className="text-[11px] font-bold text-surface-900 leading-none">Standardized Postal Address</p>
                         <p className="text-[10px] text-surface-500 mt-1">{addressData.formattedAddress}</p>
@@ -103,17 +103,17 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div className="bg-surface-50/50 p-2 rounded border border-emerald-100/50">
+                    <div className="bg-surface-50/50 p-2 rounded border border-state-success/50">
                         <span className="text-[8px] uppercase font-bold text-surface-400 block mb-0.5">Match Level</span>
                         <span className="text-[10px] font-bold text-surface-700">{verdict.validationGranularity}</span>
                     </div>
-                    <div className="bg-surface-50/50 p-2 rounded border border-emerald-100/50">
+                    <div className="bg-surface-50/50 p-2 rounded border border-state-success/50">
                         <span className="text-[8px] uppercase font-bold text-surface-400 block mb-0.5">Verification</span>
-                        <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
+                        <span className="text-[10px] font-bold text-state-success flex items-center gap-1">
                             {verdict.hasUnconfirmedComponents ? (
-                                <><AlertTriangle className="w-2.5 h-2.5 text-amber-500" /> Unconfirmed</>
+                                <><AlertTriangle className="w-2.5 h-2.5 text-state-warning" /> Unconfirmed</>
                             ) : (
-                                <><CheckCircle2 className="w-2.5 h-2.5 text-emerald-500" /> Confirmed</>
+                                <><CheckCircle2 className="w-2.5 h-2.5 text-state-success" /> Confirmed</>
                             )}
                         </span>
                     </div>
