@@ -58,6 +58,7 @@ import {
   Map as MapIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useBookmarks } from '@/hooks/useBookmarks';
@@ -183,45 +184,42 @@ export const LibraryPage: React.FC = () => {
           />
         </div>
 
-        <div role="tablist" aria-label="Library collections" className="flex gap-1.5 overflow-x-auto border-b border-surface-200 pb-2">
-          {LIB_TABS.map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <button
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => selectTab(value as LibraryTabId)}
+          className="space-y-4"
+        >
+          <TabsList
+            variant="segmented"
+            aria-label="Library collections"
+            className="gap-1.5 border-b border-surface-200 bg-transparent border-0 border-b rounded-none p-0 pb-2"
+          >
+            {LIB_TABS.map((tab) => (
+              <TabsTrigger
                 key={tab.id}
-                role="tab"
-                aria-selected={selected}
-                aria-controls={`library-panel-${tab.id}`}
+                value={tab.id}
+                variant="segmented"
                 id={`library-tab-${tab.id}`}
-                onClick={() => selectTab(tab.id)}
-                className={cn(
-                  'flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selected
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'bg-surface-50 text-surface-600 border border-surface-200 hover:text-surface-900 hover:border-surface-300',
-                )}
+                className="flex-none gap-2 rounded-lg px-4 py-2 text-sm font-semibold bg-surface-50 text-surface-600 border border-surface-200 hover:text-surface-900 hover:border-surface-300 data-[state=active]:bg-primary-600 data-[state=active]:text-surface-50 data-[state=active]:border-primary-600 data-[state=active]:shadow-sm"
               >
                 {TAB_ICONS[tab.id]}
                 {tab.label}
                 <span
                   className={cn(
                     'rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold',
-                    selected ? 'bg-white/20 text-white' : 'bg-surface-100 text-surface-600',
+                    activeTab === tab.id ? 'bg-surface-50/20 text-surface-50' : 'bg-surface-100 text-surface-600',
                   )}
                 >
                   {counts[tab.id]}
                 </span>
-              </button>
-            );
-          })}
-        </div>
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-        <div
-          role="tabpanel"
-          id={`library-panel-${activeTab}`}
-          aria-labelledby={`library-tab-${activeTab}`}
-          className="space-y-4"
-        >
+          <TabsContent
+            value={activeTab}
+            className="mt-0 space-y-4"
+          >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-surface-500">{activeConfig.hint}</p>
             <Link
@@ -320,7 +318,8 @@ export const LibraryPage: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
+          </TabsContent>
+        </Tabs>
 
         <div className="flex flex-wrap gap-2 border-t border-surface-200 pt-4">
           {LIB_TABS.map((tab) => (

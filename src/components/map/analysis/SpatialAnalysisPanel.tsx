@@ -44,7 +44,7 @@
 import React, { useState } from 'react';
 import { Ruler, X, MapPin } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
-import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { BufferAnalysisTool } from './BufferAnalysisTool';
 
 interface SpatialAnalysisPanelProps {
@@ -74,48 +74,40 @@ export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({
          </button>
       </div>
 
-      <div className="flex bg-surface-100 rounded-md p-1 mb-4">
-         <button 
-           onClick={() => setActiveTab('buffer')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'buffer' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
-         >
-           Buffer
-         </button>
-         <button 
-           onClick={() => setActiveTab('measure')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'measure' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
-         >
-           Measure
-         </button>
-         <button 
-           onClick={() => setActiveTab('query')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-[color,background-color,border-color,opacity,transform]", activeTab === 'query' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
-         >
-           Query
-         </button>
-      </div>
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as 'buffer' | 'measure' | 'query')}
+      >
+        <TabsList variant="segmented" aria-label="Geospatial analysis tools" className="mb-4 w-full">
+          <TabsTrigger variant="segmented" value="buffer">
+            Buffer
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="measure">
+            Measure
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="query">
+            Query
+          </TabsTrigger>
+        </TabsList>
 
-      <div className="min-h-[150px]">
-        {activeTab === 'buffer' && (
-           <BufferAnalysisTool 
-             center={mapRef?.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : null}
-             onBufferGenerated={onAnalysisResult}
-             onClose={() => {}}
-           />
-        )}
-        {activeTab === 'measure' && (
-            <div className="text-center py-10 text-sm text-surface-500">
-                <Ruler className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                Click on the map to start measuring distances.
-            </div>
-        )}
-        {activeTab === 'query' && (
-             <div className="text-center py-10 text-sm text-surface-500">
-                 <MapPin className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                 Select a region to run point-in-polygon queries on visible data.
-             </div>
-        )}
-      </div>
+        <div className="min-h-[150px]">
+          <TabsContent value="buffer" className="mt-0">
+             <BufferAnalysisTool 
+               center={mapRef?.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : null}
+               onBufferGenerated={onAnalysisResult}
+               onClose={() => {}}
+             />
+          </TabsContent>
+          <TabsContent value="measure" className="mt-0 text-center py-10 text-sm text-surface-500">
+              <Ruler aria-hidden="true" className="w-8 h-8 mx-auto mb-2 opacity-50" />
+              Click on the map to start measuring distances.
+          </TabsContent>
+          <TabsContent value="query" className="mt-0 text-center py-10 text-sm text-surface-500">
+               <MapPin aria-hidden="true" className="w-8 h-8 mx-auto mb-2 opacity-50" />
+               Select a region to run point-in-polygon queries on visible data.
+          </TabsContent>
+        </div>
+      </Tabs>
     </Card>
   );
 };

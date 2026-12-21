@@ -99,6 +99,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/DropdownMenu';
+import { TabsContent } from '@/components/ui/Tabs';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   SAMPLE_SEA_POINT_PDF_HREF,
@@ -739,7 +740,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               return drawerTabs;
             })()
       }
-      activeTab={normalizedActiveTab}
+      activeTab={String(activeTab) === 'scheme-units' ? ('scheme-units' as CanonicalDrawerTab) : normalizedActiveTab}
       onTabChange={setActiveTab}
       annotationCount={featureAnnotations.length}
       assembledParcelsCount={assembledParcels.length}
@@ -817,7 +818,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       {/* Main Tab Content Area */}
       <DrawerErrorBoundary>
           {!feature ? (
-            <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
+            <TabsContent
+              value={String(activeTab) === 'scheme-units' ? 'scheme-units' : normalizedActiveTab}
+              className="mt-0 flex flex-col items-center justify-center text-center py-8 px-4 flex-1"
+            >
               <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
                 <MapPin className="h-5 w-5" />
               </div>
@@ -828,7 +832,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 Click on any land parcel, zoning boundary, or data point on the map to view source-verified attributes.
               </p>
               <DataStatusBanner variant="warning" className="text-left w-full" globalAlert={true} />
-            </div>
+            </TabsContent>
           ) : isDrawing ? (
             /* Mode 3: Custom Drawing & Geometry Measurement */
             <div className="flex flex-col gap-4 animate-in fade-in flex-1">
@@ -845,8 +849,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   </p>
                 </div>
 
-                {normalizedActiveTab === 'overview' && (
-                  <div className="space-y-4 pt-2">
+                <TabsContent value="overview" className="mt-0 space-y-4 pt-2">
                     <div className="grid grid-cols-2 gap-3">
                       <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
                         <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Geometry</span>
@@ -919,11 +922,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         Delete Drawing
                       </Button>
                     </div>
-                  </div>
-                )}
+                </TabsContent>
 
-                {normalizedActiveTab === 'deals' && (
-                  <div className="space-y-4">
+                <TabsContent value="deals" className="mt-0 space-y-4">
                     <div className="flex items-center justify-between">
                       <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                         Linked Annotations
@@ -962,20 +963,35 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         ))}
                       </div>
                     )}
-                  </div>
-                )}
+                </TabsContent>
               </div>
             </div>
           ) : (
-            /* Mode 1: Single Erf Mode (5 Modular Canonical Categories) */
+            /* Mode 1: Single Erf Mode (6 Modular Canonical Categories + optional Scheme Units) */
             <>
-              {normalizedActiveTab === 'overview' && <OverviewSection tabContext={tabContext} />}
-              {normalizedActiveTab === 'planning' && <PlanningSection tabContext={tabContext} />}
-              {normalizedActiveTab === 'valuation' && <ValuationSection tabContext={tabContext} />}
-              {normalizedActiveTab === 'environment' && <EnvironmentSection tabContext={tabContext} />}
-              {normalizedActiveTab === 'zoning' && <ZoningSection tabContext={tabContext} />}
-              {String(activeTab) === 'scheme-units' && <SectionalUnitsTab {...tabContext} />}
-              {normalizedActiveTab === 'deals' && <DealsSection tabContext={tabContext} />}
+              <TabsContent value="overview" className="mt-0">
+                <OverviewSection tabContext={tabContext} />
+              </TabsContent>
+              <TabsContent value="planning" className="mt-0">
+                <PlanningSection tabContext={tabContext} />
+              </TabsContent>
+              <TabsContent value="valuation" className="mt-0">
+                <ValuationSection tabContext={tabContext} />
+              </TabsContent>
+              <TabsContent value="environment" className="mt-0">
+                <EnvironmentSection tabContext={tabContext} />
+              </TabsContent>
+              <TabsContent value="zoning" className="mt-0">
+                <ZoningSection tabContext={tabContext} />
+              </TabsContent>
+              {hasSectionalScheme && (
+                <TabsContent value="scheme-units" className="mt-0">
+                  <SectionalUnitsTab {...tabContext} />
+                </TabsContent>
+              )}
+              <TabsContent value="deals" className="mt-0">
+                <DealsSection tabContext={tabContext} />
+              </TabsContent>
             </>
           )}
         </DrawerErrorBoundary>

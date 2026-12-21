@@ -72,6 +72,7 @@ import { ErfRecord } from '@/types/spatial';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
@@ -233,105 +234,83 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
-      <div
-        role="tablist"
-        aria-label="Planning intelligence sub-views"
-        className="flex items-center p-1 bg-surface-100 dark:bg-surface-800 rounded-xl border border-surface-200 dark:border-surface-700 gap-1"
+      <Tabs
+        value={activeSubView}
+        onValueChange={(value) =>
+          setActiveSubView(
+            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'
+          )
+        }
+        className="space-y-4"
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSubView === 'rights_matrix'}
-          onClick={() => setActiveSubView('rights_matrix')}
-          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
-            activeSubView === 'rights_matrix'
-              ? 'bg-primary-500 text-white shadow-sm'
-              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
-          }`}
+        <TabsList
+          variant="segmented"
+          aria-label="Planning intelligence sub-views"
+          className="w-full"
         >
-          Rights Matrix
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSubView === 'departure_deltas'}
-          onClick={() => setActiveSubView('departure_deltas')}
-          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
-            activeSubView === 'departure_deltas'
-              ? 'bg-primary-500 text-white shadow-sm'
-              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
-          }`}
-        >
-          Departures
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSubView === 'opportunity_matrix'}
-          onClick={() => setActiveSubView('opportunity_matrix')}
-          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
-            activeSubView === 'opportunity_matrix'
-              ? 'bg-primary-500 text-white shadow-sm'
-              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
-          }`}
-        >
-          Opportunity
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSubView === 'massing_3d'}
-          onClick={() => setActiveSubView('massing_3d')}
-          className={`flex-1 py-2 px-1 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
-            activeSubView === 'massing_3d'
-              ? 'bg-primary-500 text-white shadow-sm'
-              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
-          }`}
-        >
-          3D Massing
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSubView === 'feasibility_dossier'}
-          onClick={() => setActiveSubView('feasibility_dossier')}
-          className={`flex-1 py-2 px-1 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
-            activeSubView === 'feasibility_dossier'
-              ? 'bg-primary-500 text-white shadow-sm'
-              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
-          }`}
-        >
-          Dossier
-        </button>
-      </div>
+          <TabsTrigger
+            variant="segmented"
+            value="rights_matrix"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+          >
+            Rights Matrix
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="departure_deltas"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+          >
+            Departures
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="opportunity_matrix"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+          >
+            Opportunity
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="massing_3d"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+          >
+            3D Massing
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="feasibility_dossier"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+          >
+            Dossier
+          </TabsTrigger>
+        </TabsList>
 
-      {/* Sub-View 1: Rights Matrix (DMS 2015) */}
-      {activeSubView === 'rights_matrix' && (
-        <PermitRightsMatrixView feature={feature} />
-      )}
+        {/* Sub-View 1: Rights Matrix (DMS 2015) */}
+        <TabsContent value="rights_matrix" className="mt-0">
+          <PermitRightsMatrixView feature={feature} />
+        </TabsContent>
 
-      {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
-      {activeSubView === 'departure_deltas' && (
-        <DepartureDeltaSimulator parcel={feature} />
-      )}
+        {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
+        <TabsContent value="departure_deltas" className="mt-0">
+          <DepartureDeltaSimulator parcel={feature} />
+        </TabsContent>
 
-      {/* Sub-View 3: Opportunity Matrix (PBI-028 / FEAT-PERM-003) */}
-      {activeSubView === 'opportunity_matrix' && (
-        <OpportunityScoreCard parcel={feature} />
-      )}
+        {/* Sub-View 3: Opportunity Matrix (PBI-028 / FEAT-PERM-003) */}
+        <TabsContent value="opportunity_matrix" className="mt-0">
+          <OpportunityScoreCard parcel={feature} />
+        </TabsContent>
 
-      {/* Sub-View 4: 3D Massing Building Envelope (PBI-029 / FEAT-PLAN-001) */}
-      {activeSubView === 'massing_3d' && (
-        <Planning3DMassingView
-          feature={feature}
-          onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
-          onNavigateToDossier={() => setIsExportModalOpen(true)}
-        />
-      )}
+        {/* Sub-View 4: 3D Massing Building Envelope (PBI-029 / FEAT-PLAN-001) */}
+        <TabsContent value="massing_3d" className="mt-0">
+          <Planning3DMassingView
+            feature={feature}
+            onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
+            onNavigateToDossier={() => setIsExportModalOpen(true)}
+          />
+        </TabsContent>
 
-      {/* Sub-View 3: Feasibility Dossier */}
-      {activeSubView === 'feasibility_dossier' && (
-        <div className="space-y-4">
+        {/* Sub-View 5: Feasibility Dossier */}
+        <TabsContent value="feasibility_dossier" className="mt-0 space-y-4">
           {/* 1. Development Potential Score Hero Card */}
           <div className="p-4 rounded-xl border border-primary-500/30 bg-gradient-to-br from-primary-500/10 via-surface-50 to-surface-100 dark:from-primary-900/40 dark:via-surface-900 dark:to-surface-900 shadow-sm relative overflow-hidden">
             <div className="flex items-start justify-between">
@@ -536,8 +515,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               <ArrowRight className="w-3.5 h-3.5" aria-hidden />
             </button>
           </div>
-        </div>
-      )}
+        </TabsContent>
+      </Tabs>
 
       {/* Feasibility Dossier Export Modal (PBI-029 / FEAT-PERM-004) */}
       <FeasibilityDossierExportModal
