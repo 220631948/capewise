@@ -139,7 +139,7 @@ export const SourceDetailPage = () => {
                      
                      <div className="pt-2 flex items-center gap-4">
                         <DataFreshnessPill isLive={source.verificationStatus === 'verified-integration'} status={source.verificationStatus} />
-                        <a href={source.websiteUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-rose-400 hover:text-rose-300 font-medium flex items-center gap-1.5 transition-colors">
+                        <a href={source.websiteUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-state-error hover:text-state-error font-medium flex items-center gap-1.5 transition-colors">
                            Official Documentation <ExternalLink className="h-3.5 w-3.5" />
                         </a>
                      </div>
@@ -163,23 +163,23 @@ export const SourceDetailPage = () => {
                <h2 className="text-lg font-semibold text-white mb-6">Source Metadata Overview</h2>
                <div className="grid grid-cols-1 md:grid-cols-2 gap-y-8 gap-x-12">
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Database className="h-3.5 w-3.5 text-rose-500" /> Category</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Database className="h-3.5 w-3.5 text-state-error" /> Category</div>
                      <div className="font-medium text-surface-100 capitalize">{source.category}</div>
                   </div>
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Map className="h-3.5 w-3.5 text-cyan-400" /> Coverage</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Map className="h-3.5 w-3.5 text-primary-400" /> Coverage</div>
                      <div className="font-medium text-surface-100">{source.coverage}</div>
                   </div>
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><ShieldCheck className="h-3.5 w-3.5 text-emerald-400" /> Quality Assurance</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><ShieldCheck className="h-3.5 w-3.5 text-state-success" /> Quality Assurance</div>
                      <div className="font-medium text-surface-100">{source.qualityBadge}</div>
                   </div>
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Calendar className="h-3.5 w-3.5 text-purple-400" /> Licensing</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Calendar className="h-3.5 w-3.5 text-primary-400" /> Licensing</div>
                      <div className="font-medium text-surface-100 leading-relaxed font-light">{source.licenseNote}</div>
                   </div>
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><ShieldCheck className="h-3.5 w-3.5 text-rose-500" /> Verification Status</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><ShieldCheck className="h-3.5 w-3.5 text-state-error" /> Verification Status</div>
                      <div className="font-medium text-surface-100">
                         {source.verificationStatus === 'verified-integration' ? 'Live System Integration' : 
                          source.verificationStatus === 'pending-integration' ? 'Pending System Integration' : 'Metadata Only'}
@@ -189,9 +189,9 @@ export const SourceDetailPage = () => {
             </section>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-               <section className="p-8 bg-emerald-950/20 border border-emerald-500/20 rounded-2xl space-y-4">
-                  <h3 className="font-semibold text-emerald-300 flex items-center gap-2">
-                     <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+               <section className="p-8 bg-state-success/20 border border-state-success/20 rounded-2xl space-y-4">
+                  <h3 className="font-semibold text-state-success flex items-center gap-2">
+                     <div className="w-1.5 h-1.5 rounded-full bg-state-success" />
                      What this source powers
                   </h3>
                   <ul className="text-sm text-surface-200 space-y-3 list-disc list-inside leading-relaxed font-light">
@@ -205,9 +205,9 @@ export const SourceDetailPage = () => {
                   </ul>
                </section>
 
-               <section className="p-8 bg-amber-950/20 border border-amber-500/20 rounded-2xl space-y-4">
-                  <h3 className="font-semibold text-amber-300 flex items-center gap-2">
-                     <div className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+               <section className="p-8 bg-state-warning/20 border border-state-warning/20 rounded-2xl space-y-4">
+                  <h3 className="font-semibold text-state-warning flex items-center gap-2">
+                     <div className="w-1.5 h-1.5 rounded-full bg-state-warning" />
                      What it does NOT provide
                   </h3>
                   <ul className="text-sm text-surface-200 space-y-3 list-disc list-inside leading-relaxed font-light">

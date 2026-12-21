@@ -42,6 +42,7 @@ import React from 'react';
 import { cn } from '../../lib/utils';
 import { TransactionEvent } from '../../types/history';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 export interface TransactionTimelineProps {
   transactions: TransactionEvent[];
@@ -90,7 +91,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       data: processed,
       anomalies: processed.filter(d => d.anomaly)
     };
-  }, [serializedTx]);
+  }, [transactions]);
 
   if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
 
@@ -116,10 +117,10 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       return (
         <div className="bg-surface-50 p-2 border border-surface-200 shadow-md rounded text-xs">
           <p className="font-bold">{point.date}</p>
-          <p className="font-semibold text-emerald-600">R {point.price.toLocaleString()}</p>
+          <p className="font-semibold text-state-success">R {point.price.toLocaleString()}</p>
           <p className="text-surface-500 mt-1">{point.type}</p>
           {point.anomaly && (
-             <p className="text-rose-600 font-bold mt-1">⚠ Anomaly Detected</p>
+             <p className="text-state-error font-bold mt-1">⚠ Anomaly Detected</p>
           )}
         </div>
       );
@@ -131,7 +132,21 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
     <div className={cn("space-y-4", className)}>
       <p className="text-[10px] text-surface-500 mb-2">Linear timeline of transactions and price history.</p>
       
-      <div className="h-48 w-full" style={{ width: '100%', height: '192px', minHeight: '192px' }}>
+      <AccessibleChartContainer
+        label="Property transaction price timeline chart"
+        summary={`${data.length} recorded transactions${anomalies.length > 0 ? ` with ${anomalies.length} price volatility anomaly flagged` : ''}.`}
+        tableData={{
+          caption: 'Property transaction price history',
+          headers: ['Date', 'Price (ZAR)', 'Type'],
+          rows: data.map((point) => [
+            point.date,
+            `R ${point.price.toLocaleString()}`,
+            point.type,
+          ]),
+        }}
+        className="h-48 w-full"
+        style={{ width: '100%', height: '192px', minHeight: '192px' }}
+      >
         <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1} initialDimension={{ width: 320, height: 192 }}>
           <LineChart data={data} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
@@ -161,10 +176,10 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
             ))}
           </LineChart>
         </ResponsiveContainer>
-      </div>
+      </AccessibleChartContainer>
 
       {anomalies.length > 0 && (
-        <div className="text-[10px] bg-rose-50 text-rose-700 p-2 rounded -mt-2">
+        <div className="text-[10px] bg-state-error-bg text-state-error p-2 rounded -mt-2">
            <strong>Flag:</strong> High price volatility within short period (&lt;6 months, &gt;30%).
         </div>
       )}

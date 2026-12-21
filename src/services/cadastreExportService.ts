@@ -4,13 +4,16 @@
  * PURPOSE:
  *   Centralized, tenant-scoped export engine for cadastral parcels and deal
  *   pipelines. Provides CoCT-intelligent CSV (BOM, RFC4180, ZAR, EPSG:4326),
- *   GeoJSON FeatureCollection (EPSG:4326), and planner-friendly GIS PDF builds
- *   that reuse geoExport and pdfGenerator mechanisms without duplicating logic.
+ *   GeoJSON FeatureCollection (EPSG:4326), AutoCAD R2000 DXF (Lo19 / Local /
+ *   WGS84), and planner-friendly GIS PDF builds with live MapLibre PNG
+ *   snapshots that reuse geoExport and pdfGenerator mechanisms without
+ *   duplicating logic.
  *
  * RESPONSIBILITIES:
  *   - CSV: BOM, RFC4180 escaping, clear ZAR headers, lng/lat EPSG:4326 columns
  *   - GeoJSON: FeatureCollection EPSG:4326 with erf/address/zoning/area/valuation and isSelected
- *   - PDF: GIS dossier (map placeholder, parcel table, CoCT rate breakdown, legend, demo disclaimer)
+ *   - DXF: AutoCAD R2000 ASCII DXF with Lo19 / local [0,0] / WGS84 projection and CAD layers
+ *   - PDF: GIS dossier (live MapLibre PNG snapshot or coordinate summary, parcel table, CoCT rate breakdown, legend, demo disclaimer)
  *   - Filename generation capewise_export_{YYYY-MM-DD}[_{mode}].{ext} and blob download
  *   - CoCT statutory helpers: taxable = valuation - 300k residential exemption
  *
@@ -20,20 +23,22 @@
  *   supply already tenant-filtered records.
  *
  * KEY ELEMENTS:
- *   - ExportMode, ExportFormat, CADASTRE_CSV_HEADERS, CADASTRE_COLUMN_PREVIEW
- *   - exportCadastreCsv, exportCadastreGeoJson, exportCadastreJson, generateCadastreGisPdf
+ *   - ExportMode, ExportFormat, DxfCoordinateMode, CADASTRE_CSV_HEADERS, CADASTRE_COLUMN_PREVIEW
+ *   - exportCadastreCsv, exportCadastreGeoJson, exportCadastreDxf, exportCadastreJson, generateCadastreGisPdf
+ *   - buildCadastreDxfContent, buildCadastreGisPdfBytes
  *   - exportDealsCsv, exportDealsGeoJson, buildDealCsvContent
  *   - getExportFilename, triggerDownload, formatZar, resolveLngLat
  *
  * DEPENDENCIES:
  *   - pdf-lib (PDFDocument, rgb, StandardFonts) dynamic/static
  *   - @/types/domain (LngLatTuple guards), @/services/SpatialComputationService (CoCT math)
- *   - @/utils/zoningLookup (getZoningDetails) for legend context
+ *   - @/utils/geoExport (convertGeoJsonToDxf)
+ *   - @/services/coordinateTransformService (wgs84ToLo19, formatLoDisplay)
  *
  * DATA FLOW:
  *   Input:
  *     CadastreParcelRecord[] or DealRecord[] already filtered/selected, ExportMode,
- *     optional tenantId for scoping note, dataset label
+ *     optional tenantId for scoping note, dataset label, optional MapLibre PNG snapshot
  *   Output:
  *     Triggers browser download of Blob; returns filename for toast; throws on empty set
  *
@@ -42,6 +47,8 @@
  *   - BOM \uFEFF prepended for Excel UTF-8 correctness
  *   - CSV cells RFC4180: wrap when containing comma/quote/newline, escape "" doubling
  *   - GeoJSON geometry falls back Point [lng,lat] when polygon coordinates absent
+ *   - DXF export rejects Null Island [0,0] and skips geometry-less records
+ *   - PDF embeds live MapLibre PNG snapshot when available; falls back to concise coordinate summary
  *   - PDF caps to first 180 rows per page with pagination to avoid pdf-lib OOM
  *   - P0 TRUST (2026-09-03): CoCT math single-sourced via SpatialComputationService.coctFY2025;
  *     no hardcoded 0.0063/0.0126 or 185/224 in this file; exportDealsGeoJson carries tenantId.
@@ -50,7 +57,7 @@
  *   - All lng/lat stored and exported as EPSG:4326 [lng, lat]; never flip
  *   - Tenant scoping is caller-responsible; this service only annotates provenance
  *   - Use getExportFilename for every download to keep naming predictable
- *   - Do not duplicate CSV/GeoJSON logic inside modals — call this service
+ *   - Do not duplicate CSV/GeoJSON/DXF logic inside modals — call this service
  * ============================================================
  */
 
@@ -59,13 +66,18 @@ import {
   COCT_FY2025_STANDARD_FACTORS,
   SpatialComputationService,
 } from '@/services/SpatialComputationService';
+import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import type { DxfCoordinateMode } from '@/utils/geoExport';
+import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
+
+export type { DxfCoordinateMode } from '@/utils/geoExport';
 
 // ---------------------------------------------------------------------------
 // Types — discriminated, strict, no any leakage
 // ---------------------------------------------------------------------------
 
 export type ExportMode = 'full' | 'filtered' | 'selected';
-export type ExportFormat = 'csv' | 'geojson' | 'pdf' | 'json';
+export type ExportFormat = 'csv' | 'geojson' | 'dxf' | 'pdf' | 'json';
 
 export interface CadastreExportRecord {
   id: string;
@@ -377,6 +389,83 @@ export function exportCadastreGeoJson(
   return filename;
 }
 
+// ---------------------------------------------------------------------------
+// DXF — AutoCAD R2000 cadastre export (Lo19 / Local [0,0] / WGS84)
+// ---------------------------------------------------------------------------
+
+export interface CadastreDxfOptions {
+  mode: ExportMode;
+  crs?: DxfCoordinateMode;
+  dateStr?: string;
+  tenantId?: string | null;
+}
+
+export function buildCadastreDxfContent(
+  records: CadastreExportRecord[],
+  opts: { crs?: DxfCoordinateMode; mode?: ExportMode } = {},
+): string {
+  if (records.length === 0) throw new Error('No records to export.');
+
+  const features: GeoJSON.Feature[] = [];
+  for (const p of records) {
+    let geometry: GeoJSON.Geometry | null = null;
+    if (Array.isArray(p.coordinates) && p.coordinates.length > 0) {
+      geometry = {
+        type: 'Polygon',
+        coordinates: p.coordinates as unknown as number[][][],
+      };
+    } else if (
+      p.center &&
+      typeof (p.center as { lng?: unknown }).lng === 'number' &&
+      typeof (p.center as { lat?: unknown }).lat === 'number'
+    ) {
+      const c = p.center as { lng: number; lat: number };
+      geometry = {
+        type: 'Point',
+        coordinates: [c.lng, c.lat],
+      };
+    }
+
+    // Geometry-less records are skipped; Null Island [0, 0] is rejected by convertGeoJsonToDxf
+    if (!geometry) continue;
+
+    features.push({
+      type: 'Feature',
+      id: p.id,
+      geometry,
+      properties: {
+        dxfLayer: 'ERF_BOUNDARY',
+        erfNumber: p.erfNumber,
+        sg26Code: (p.sg26Code as string | undefined) ?? (p.SG26_CODE as string | undefined) ?? undefined,
+        areaSqm: p.extentM2,
+        suburb: p.suburb,
+        zoningCode: p.zoningCode,
+      },
+    });
+  }
+
+  return convertGeoJsonToDxf(
+    { type: 'FeatureCollection', features },
+    {
+      crs: opts.crs ?? 'lo19',
+      defaultLayer: 'ERF_BOUNDARY',
+      includeLabels: true,
+      title: `CapeWise Cadastre DXF Export (${(opts.mode ?? 'full').toUpperCase()})`,
+    },
+  );
+}
+
+export function exportCadastreDxf(
+  records: CadastreExportRecord[],
+  opts: CadastreDxfOptions,
+): string {
+  const dxfText = buildCadastreDxfContent(records, { crs: opts.crs, mode: opts.mode });
+  const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
+  const filename = getExportFilename('dxf', opts.mode, opts.dateStr ?? isoDate());
+  triggerDownload(blob, filename);
+  return filename;
+}
+
 export function exportCadastreJson(
   records: CadastreExportRecord[],
   mode: ExportMode,
@@ -523,7 +612,7 @@ export function exportDealsJson(
 }
 
 // ---------------------------------------------------------------------------
-// PDF — planner-friendly GIS dossier (map placeholder, table, valuation, legend)
+// PDF — planner-friendly GIS dossier (live map snapshot or summary, table, valuation, legend)
 // ---------------------------------------------------------------------------
 
 export interface GisPdfOptions {
@@ -532,6 +621,26 @@ export interface GisPdfOptions {
   datasetLabel?: string;
   dateStr?: string;
   maxRows?: number;
+  /** Optional MapLibre canvas PNG data URL (`data:image/png;base64,...`) captured via preserveDrawingBuffer. */
+  mapSnapshotDataUrl?: string | null;
+}
+
+function decodePngDataUrl(dataUrl: string | null | undefined): Uint8Array | null {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  const match = /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim());
+  if (!match) return null;
+  const b64 = match[1].replace(/\s+/g, '');
+  if (!b64) return null;
+  if (typeof atob === 'function') {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+  if (typeof Buffer !== 'undefined') {
+    return new Uint8Array(Buffer.from(b64, 'base64'));
+  }
+  return null;
 }
 
 function coctRateFor(parcel: CadastreExportRecord): { monthlyRates: number; isCommercial: boolean; taxable: number; rateFactor: number; utilityEstimate: number } {
@@ -543,13 +652,12 @@ function coctRateFor(parcel: CadastreExportRecord): { monthlyRates: number; isCo
   return { monthlyRates: matrix.monthlyPropertyRatesZar, isCommercial: matrix.isCommercial, taxable: matrix.taxableValueZar, rateFactor, utilityEstimate: matrix.totalMonthlyUtilityEstimateZar };
 }
 
-export async function generateCadastreGisPdf(
+export async function buildCadastreGisPdfBytes(
   records: CadastreExportRecord[],
   opts: GisPdfOptions,
-): Promise<string> {
+): Promise<Uint8Array> {
   if (records.length === 0) throw new Error('No records to export.');
   const dateStr = opts.dateStr ?? isoDate();
-  const filename = getExportFilename('pdf', opts.mode, dateStr);
   const maxRows = opts.maxRows ?? 180;
 
   // Cap display rows to keep PDF performant (all records still counted in aggregates)
@@ -558,188 +666,251 @@ export async function generateCadastreGisPdf(
   const totalExtent = records.reduce((s, r) => s + (r.extentM2 ?? 0), 0);
   const totalRates = records.reduce((s, r) => s + coctRateFor(r).monthlyRates, 0);
 
-  try {
-    const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
-    const pdfDoc = await PDFDocument.create();
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-    const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const pdfDoc = await PDFDocument.create();
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-    // Palette — approximates surface/primary/state tokens for print (light paper)
-    const primary = rgb(0.055, 0.596, 0.851); // primary-500 #0e98d9
-    const surface900 = rgb(0.06, 0.09, 0.16); // surface-900 approx
-    const surface500 = rgb(0.39, 0.45, 0.55);
-    const surface300 = rgb(0.8, 0.84, 0.88);
-    const border = rgb(0.85, 0.88, 0.92);
-    const cardBg = rgb(0.96, 0.97, 0.98);
-    const slate = rgb(0.12, 0.16, 0.23);
+  // Palette — approximates surface/primary/state tokens for print (light paper)
+  const primary = rgb(0.055, 0.596, 0.851); // primary-500 #0e98d9
+  const surface900 = rgb(0.06, 0.09, 0.16); // surface-900 approx
+  const surface500 = rgb(0.39, 0.45, 0.55);
+  const border = rgb(0.85, 0.88, 0.92);
+  const cardBg = rgb(0.96, 0.97, 0.98);
+  const slate = rgb(0.12, 0.16, 0.23);
 
-    const addPage = (): ReturnType<typeof pdfDoc.addPage> => pdfDoc.addPage([842, 595]); // A4 landscape for table
-    let page: ReturnType<typeof pdfDoc.addPage> = addPage();
-    const margin = 24;
+  const addPage = (): ReturnType<typeof pdfDoc.addPage> => pdfDoc.addPage([842, 595]); // A4 landscape for table
+  let page: ReturnType<typeof pdfDoc.addPage> = addPage();
+  const margin = 24;
 
-    const drawText = (
-      text: string,
-      x: number,
-      y: number,
-      size = 7,
-      color = rgb(0.12, 0.12, 0.12),
-      f = font,
-    ): void => {
-      page.drawText(text, { x, y, size, font: f, color });
-    };
+  const drawText = (
+    text: string,
+    x: number,
+    y: number,
+    size = 7,
+    color = rgb(0.12, 0.12, 0.12),
+    f = font,
+  ): void => {
+    page.drawText(text, { x, y, size, font: f, color });
+  };
 
-    const drawRect = (x: number, y: number, w: number, h: number, color = cardBg, bc = border): void => {
-      page.drawRectangle({ x, y, width: w, height: h, color, borderColor: bc, borderWidth: 1 });
-    };
+  const drawRect = (x: number, y: number, w: number, h: number, color = cardBg, bc = border): void => {
+    page.drawRectangle({ x, y, width: w, height: h, color, borderColor: bc, borderWidth: 1 });
+  };
 
-    // ── Header banner
-    page.drawRectangle({ x: 0, y: 595 - 44, width: 842, height: 44, color: primary });
-    drawText('CAPEWISE  —  GIS PLANNER DOSSIER', margin, 595 - 22, 11, rgb(1, 1, 1), fontBold);
-    drawText(`EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, margin, 595 - 34, 6.5, rgb(0.92, 0.96, 1));
-    const tenantLabel = opts.tenantId ? `Tenant: ${String(opts.tenantId).slice(0, 22)}` : 'Tenant: current workspace';
-    drawText(`${dateStr}  ·  ${records.length} parcels  ·  Mode: ${opts.mode.toUpperCase()}  ·  ${tenantLabel}`, 842 - margin - 360, 595 - 22, 7, rgb(1, 1, 1), fontMono);
-    drawText('Tenant-scoped — no cross-tenant data · DEMO labels where fixture provenance is synthetic', 842 - margin - 360, 595 - 32, 5.5, rgb(0.92, 0.96, 1));
+  // ── Header banner
+  page.drawRectangle({ x: 0, y: 595 - 44, width: 842, height: 44, color: primary });
+  drawText('CAPEWISE  —  GIS PLANNER DOSSIER', margin, 595 - 22, 11, rgb(1, 1, 1), fontBold);
+  drawText(`EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, margin, 595 - 34, 6.5, rgb(0.92, 0.96, 1));
+  const tenantLabel = opts.tenantId ? `Tenant: ${String(opts.tenantId).slice(0, 22)}` : 'Tenant: current workspace';
+  drawText(`${dateStr}  ·  ${records.length} parcels  ·  Mode: ${opts.mode.toUpperCase()}  ·  ${tenantLabel}`, 842 - margin - 360, 595 - 22, 7, rgb(1, 1, 1), fontMono);
+  drawText('Tenant-scoped — no cross-tenant data · DEMO labels where fixture provenance is synthetic', 842 - margin - 360, 595 - 32, 5.5, rgb(0.92, 0.96, 1));
 
-    let cursorY = 595 - 58;
+  let cursorY = 595 - 58;
 
-    // ── Map snapshot placeholder (planner-friendly)
-    drawRect(margin, cursorY - 72, 842 - margin * 2, 72);
-    drawText('MAP SNAPSHOT  —  PLACEHOLDER', margin + 12, cursorY - 16, 7, primary, fontBold);
-    const centerLng = display[0] ? resolveLngLat(display[0].center).lng.toFixed(4) : '18.4241';
-    const centerLat = display[0] ? resolveLngLat(display[0].center).lat.toFixed(4) : '-33.9249';
+  // ── Live MapLibre PNG snapshot OR concise coordinate summary fallback
+  const centerCoord = display[0] ? resolveLngLat(display[0].center) : { lng: 18.4241, lat: -33.9249 };
+  const centerLng = centerCoord.lng.toFixed(4);
+  const centerLat = centerCoord.lat.toFixed(4);
+  let loSummary = '';
+  if (!isNullIsland(centerCoord.lng, centerCoord.lat)) {
+    try {
+      loSummary = `  ·  ${formatLoDisplay(wgs84ToLo19(centerCoord.lng, centerCoord.lat))}`;
+    } catch {
+      loSummary = '';
+    }
+  }
+
+  let embeddedMapImage: Awaited<ReturnType<typeof pdfDoc.embedPng>> | null = null;
+  const pngBytes = decodePngDataUrl(opts.mapSnapshotDataUrl);
+  if (pngBytes) {
+    try {
+      embeddedMapImage = await pdfDoc.embedPng(pngBytes);
+    } catch {
+      embeddedMapImage = null;
+    }
+  }
+
+  const fullBoxW = 842 - margin * 2;
+  if (embeddedMapImage) {
+    const snapBoxH = 118;
+    const headerBarH = 18;
+    drawRect(margin, cursorY - snapBoxH, fullBoxW, snapBoxH);
+    drawText('LIVE MAP VIEWPORT SNAPSHOT  —  MAPLIBRE (EPSG:3857)', margin + 10, cursorY - 12, 7, primary, fontBold);
     drawText(
-      `Viewport context not rasterized in this export. Open MapPage > LayerPanel to render live MapLibre (EPSG:3857) tiles; this dossier tables the EPSG:4326 source rows below.`,
-      margin + 12,
-      cursorY - 30,
-      6.5,
-      slate,
-    );
-    drawText(
-      `Representative centre [${centerLng}, ${centerLat}] (EPSG:4326)  ·  First ERF ${display[0]?.erfNumber ?? '—'}  ·  ${display[0]?.suburb ?? 'Cape Town Metro'}  ·  See MapLegend for layer symbology`,
-      margin + 12,
-      cursorY - 42,
+      `Centre [${centerLng}, ${centerLat}] (EPSG:4326)${loSummary}  ·  First ERF ${display[0]?.erfNumber ?? '—'}`,
+      margin + 235,
+      cursorY - 12,
       6,
       surface500,
       fontMono,
     );
-    drawText('Tip: Use Export GeoJSON to reload this selection back into QGIS / ArcGIS / CARTO (WGS84).', margin + 12, cursorY - 54, 6, surface500);
-    cursorY -= 84;
-
-    // ── Aggregates bar
-    const aggCards = [
-      { label: 'Parcels', value: String(records.length) },
-      { label: 'Total Valuation', value: formatZar(totalValuation) },
-      { label: 'Total Extent', value: `${(totalExtent / 10000).toFixed(2)} ha` },
-      { label: 'Est. Rates / mo', value: formatZar(totalRates) },
-      { label: 'Avg / parcel', value: formatZar(records.length ? Math.round(totalValuation / records.length) : 0) },
-    ];
-    const cardW = (842 - margin * 2 - 16) / aggCards.length;
-    aggCards.forEach((c, i) => {
-      const x = margin + i * (cardW + 4);
-      drawRect(x, cursorY - 32, cardW, 32);
-      drawText(c.label.toUpperCase(), x + 8, cursorY - 12, 5.5, surface500, fontBold);
-      drawText(c.value, x + 8, cursorY - 24, 8, slate, fontBold);
+    const padX = 8;
+    const padBottom = 6;
+    const availW = fullBoxW - padX * 2;
+    const availH = snapBoxH - headerBarH - padBottom;
+    const scale = Math.min(availW / Math.max(1, embeddedMapImage.width), availH / Math.max(1, embeddedMapImage.height));
+    const drawW = embeddedMapImage.width * scale;
+    const drawH = embeddedMapImage.height * scale;
+    const imgX = margin + padX + (availW - drawW) / 2;
+    const imgY = cursorY - snapBoxH + padBottom + (availH - drawH) / 2;
+    page.drawImage(embeddedMapImage, {
+      x: imgX,
+      y: imgY,
+      width: drawW,
+      height: drawH,
     });
-    cursorY -= 42;
-
-    // ── CoCT rates explainer
-    drawText('FY2025 MODEL RATE ESTIMATE', margin, cursorY, 7, slate, fontBold);
-    cursorY -= 10;
+    cursorY -= snapBoxH + 10;
+  } else {
+    // Graceful fallback when exported from a table view with no active MapLibre canvas
+    const summaryH = 56;
+    drawRect(margin, cursorY - summaryH, fullBoxW, summaryH);
+    drawText('SPATIAL COORDINATE SUMMARY  —  TABLE EXPORT', margin + 12, cursorY - 15, 7, primary, fontBold);
     drawText(
-      `Residential taxable = max(0, value - R300 000); commercial taxable = value. Monthly base = taxable * band factor / 12; apply band rebate and round. Standard factors: ${COCT_FY2025_STANDARD_FACTORS.residential} residential / ${COCT_FY2025_STANDARD_FACTORS.commercial} commercial. Estimates require tariff verification.`,
-      margin,
-      cursorY,
-      5.5,
+      `Representative centre [${centerLng}, ${centerLat}] (EPSG:4326)${loSummary}`,
+      margin + 12,
+      cursorY - 29,
+      6.5,
+      slate,
+      fontMono,
+    );
+    drawText(
+      `First ERF ${display[0]?.erfNumber ?? '—'}  ·  ${display[0]?.suburb ?? 'Cape Town Metro'}  ·  ${records.length} parcels in scope  ·  Export DXF for AutoCAD Lo19 or GeoJSON for QGIS.`,
+      margin + 12,
+      cursorY - 43,
+      6,
       surface500,
     );
-    cursorY -= 12;
+    cursorY -= summaryH + 10;
+  }
 
-    // ── Table header
-    const colX = [margin + 4, margin + 68, margin + 170, margin + 268, margin + 342, margin + 452, margin + 560, margin + 652];
-    const headers = ['Erf', 'Suburb', 'Zoning', 'Extent m²', 'Valuation ZAR', 'Rates/mo', 'Utility est.', 'Lng/Lat'];
-    const headerH = 14;
-    page.drawRectangle({ x: margin, y: cursorY - headerH, width: 842 - margin * 2, height: headerH, color: surface900 });
-    headers.forEach((h, i) => drawText(h, colX[i], cursorY - 10, 6, rgb(1, 1, 1), fontBold));
-    cursorY -= headerH + 4;
+  // ── Aggregates bar
+  const aggCards = [
+    { label: 'Parcels', value: String(records.length) },
+    { label: 'Total Valuation', value: formatZar(totalValuation) },
+    { label: 'Total Extent', value: `${(totalExtent / 10000).toFixed(2)} ha` },
+    { label: 'Est. Rates / mo', value: formatZar(totalRates) },
+    { label: 'Avg / parcel', value: formatZar(records.length ? Math.round(totalValuation / records.length) : 0) },
+  ];
+  const cardW = (842 - margin * 2 - 16) / aggCards.length;
+  aggCards.forEach((c, i) => {
+    const x = margin + i * (cardW + 4);
+    drawRect(x, cursorY - 32, cardW, 32);
+    drawText(c.label.toUpperCase(), x + 8, cursorY - 12, 5.5, surface500, fontBold);
+    drawText(c.value, x + 8, cursorY - 24, 8, slate, fontBold);
+  });
+  cursorY -= 42;
 
-    const rowH = 11;
-    const flushPageIfNeeded = (): void => {
-      if (cursorY < 44) {
-        page = addPage();
-        cursorY = 595 - margin;
-        // repeat mini header
-        page.drawRectangle({ x: margin, y: cursorY - headerH, width: 842 - margin * 2, height: headerH, color: surface900 });
-        headers.forEach((h, i) => drawText(h, colX[i], cursorY - 10, 6, rgb(1, 1, 1), fontBold));
-        cursorY -= headerH + 4;
-      }
-    };
+  // ── CoCT rates explainer
+  drawText('FY2025 MODEL RATE ESTIMATE', margin, cursorY, 7, slate, fontBold);
+  cursorY -= 10;
+  drawText(
+    `Residential taxable = max(0, value - R300 000); commercial taxable = value. Monthly base = taxable * band factor / 12; apply band rebate and round. Standard factors: ${COCT_FY2025_STANDARD_FACTORS.residential} residential / ${COCT_FY2025_STANDARD_FACTORS.commercial} commercial. Estimates require tariff verification.`,
+    margin,
+    cursorY,
+    5.5,
+    surface500,
+  );
+  cursorY -= 12;
 
-    for (let idx = 0; idx < display.length; idx++) {
-      flushPageIfNeeded();
-      const r = display[idx];
-      const { lng, lat } = resolveLngLat(r.center);
-      const { monthlyRates, isCommercial, utilityEstimate } = coctRateFor(r);
-      const utility = (r.utilityEstimateZar ?? utilityEstimate);
-      const isEven = idx % 2 === 0;
-      if (isEven) page.drawRectangle({ x: margin, y: cursorY - rowH, width: 842 - margin * 2, height: rowH, color: rgb(0.98, 0.98, 0.99), borderColor: border, borderWidth: 0.4 });
-      drawText(String(r.erfNumber).slice(0, 10), colX[0], cursorY - 8, 6.5, slate, fontMono);
-      drawText(String(r.suburb).slice(0, 16), colX[1], cursorY - 8, 6, slate);
-      drawText(String(r.zoningCode).slice(0, 12), colX[2], cursorY - 8, 6, isCommercial ? rgb(0.02, 0.4, 0.62) : rgb(0.68, 0.52, 0.04), fontMono);
-      drawText(Number(r.extentM2).toLocaleString('en-ZA'), colX[3], cursorY - 8, 6, slate, fontMono);
-      drawText(`R ${Number(r.valuationZar).toLocaleString('en-ZA')}`, colX[4], cursorY - 8, 6, slate, fontMono);
-      drawText(`R ${Number(monthlyRates).toLocaleString('en-ZA')}`, colX[5], cursorY - 8, 6, primary, fontMono);
-      drawText(`R ${Number(utility).toLocaleString('en-ZA')}`, colX[6], cursorY - 8, 6, surface500, fontMono);
-      drawText(`${lng.toFixed(4)}, ${lat.toFixed(4)}`, colX[7], cursorY - 8, 5.5, surface500, fontMono);
-      cursorY -= rowH;
+  // ── Table header
+  const colX = [margin + 4, margin + 68, margin + 170, margin + 268, margin + 342, margin + 452, margin + 560, margin + 652];
+  const headers = ['Erf', 'Suburb', 'Zoning', 'Extent m²', 'Valuation ZAR', 'Rates/mo', 'Utility est.', 'Lng/Lat'];
+  const headerH = 14;
+  page.drawRectangle({ x: margin, y: cursorY - headerH, width: 842 - margin * 2, height: headerH, color: surface900 });
+  headers.forEach((h, i) => drawText(h, colX[i], cursorY - 10, 6, rgb(1, 1, 1), fontBold));
+  cursorY -= headerH + 4;
+
+  const rowH = 11;
+  const flushPageIfNeeded = (): void => {
+    if (cursorY < 44) {
+      page = addPage();
+      cursorY = 595 - margin;
+      // repeat mini header
+      page.drawRectangle({ x: margin, y: cursorY - headerH, width: 842 - margin * 2, height: headerH, color: surface900 });
+      headers.forEach((h, i) => drawText(h, colX[i], cursorY - 10, 6, rgb(1, 1, 1), fontBold));
+      cursorY -= headerH + 4;
     }
+  };
 
-    if (records.length > display.length) {
-      flushPageIfNeeded();
-      drawText(
-        `+ ${records.length - display.length} additional parcels beyond the ${display.length}-row table cap — full set is in CSV / GeoJSON exports.`,
-        margin,
-        cursorY - 8,
-        6,
-        surface500,
-      );
-      cursorY -= 14;
-    }
-
-    // ── Legend + disclaimer
+  for (let idx = 0; idx < display.length; idx++) {
     flushPageIfNeeded();
-    drawText('LEGEND  ·  ZONING & PROVENANCE', margin, cursorY, 7, slate, fontBold);
-    cursorY -= 12;
-    const legendItems: Array<{ swatch: unknown; label: string }> = [
-      { swatch: '●', label: 'SR / GR — Single / General Residential (cream/amber fill in CadastreDataTableModal)' },
-      { swatch: '●', label: 'GB / MU / GI — General Business / Mixed-Use / Industrial (sky/cyan fill)' },
-      { swatch: '●', label: 'OS / UT — Open Space / Utility' },
-      { swatch: 'EPSG:4326', label: 'All coordinates WGS84 [lng, lat] · EPSG:3857 reserved for viewport raster tiles' },
-      { swatch: 'GV2025', label: 'General Valuation Roll 2025 — statutory valuation Zar; municipality City of Cape Town' },
-    ];
-    legendItems.forEach((it) => {
-      drawText(String(it.swatch), margin, cursorY, 6, primary, fontMono);
-      drawText(String(it.label), margin + 44, cursorY, 6, surface500);
-      cursorY -= 9;
-    });
-    cursorY -= 8;
+    const r = display[idx];
+    const { lng, lat } = resolveLngLat(r.center);
+    const { monthlyRates, isCommercial, utilityEstimate } = coctRateFor(r);
+    const utility = (r.utilityEstimateZar ?? utilityEstimate);
+    const isEven = idx % 2 === 0;
+    if (isEven) page.drawRectangle({ x: margin, y: cursorY - rowH, width: 842 - margin * 2, height: rowH, color: rgb(0.98, 0.98, 0.99), borderColor: border, borderWidth: 0.4 });
+    drawText(String(r.erfNumber).slice(0, 10), colX[0], cursorY - 8, 6.5, slate, fontMono);
+    drawText(String(r.suburb).slice(0, 16), colX[1], cursorY - 8, 6, slate);
+    drawText(String(r.zoningCode).slice(0, 12), colX[2], cursorY - 8, 6, isCommercial ? rgb(0.02, 0.4, 0.62) : rgb(0.68, 0.52, 0.04), fontMono);
+    drawText(Number(r.extentM2).toLocaleString('en-ZA'), colX[3], cursorY - 8, 6, slate, fontMono);
+    drawText(`R ${Number(r.valuationZar).toLocaleString('en-ZA')}`, colX[4], cursorY - 8, 6, slate, fontMono);
+    drawText(`R ${Number(monthlyRates).toLocaleString('en-ZA')}`, colX[5], cursorY - 8, 6, primary, fontMono);
+    drawText(`R ${Number(utility).toLocaleString('en-ZA')}`, colX[6], cursorY - 8, 6, surface500, fontMono);
+    drawText(`${lng.toFixed(4)}, ${lat.toFixed(4)}`, colX[7], cursorY - 8, 5.5, surface500, fontMono);
+    cursorY -= rowH;
+  }
 
-    // ── Disclaimer footer (brand + demo)
-    const footerY = 18;
-    page.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
-    drawText('CapeWise GIS — City of Cape Town Urban Property Intelligence · Cadastre dossiers are statutory excerpts, not deeds; verify with Deeds Office / SG diagram.', margin, footerY + 6, 5.5, surface500);
-    drawText(`Demo / fixture parcels are labelled DEMO where synthetic (e.g. fixture erf 1029 Cafda Village). Tenant-scoped export — no cross-tenant leakage.`, margin, footerY - 2, 5.5, surface500);
-    drawText(`Page 1 of ${pdfDoc.getPageCount()}`, 842 - margin - 62, footerY + 6, 5.5, surface500, fontMono);
+  if (records.length > display.length) {
+    flushPageIfNeeded();
+    drawText(
+      `+ ${records.length - display.length} additional parcels beyond the ${display.length}-row table cap — full set is in CSV / GeoJSON / DXF exports.`,
+      margin,
+      cursorY - 8,
+      6,
+      surface500,
+    );
+    cursorY -= 14;
+  }
 
-    // Add page numbers to any overflow pages
-    const pages = pdfDoc.getPages();
-    pages.forEach((pg, idx) => {
-      if (idx === 0) return;
-      pg.drawText(`Page ${idx + 1} of ${pages.length}`, { x: 842 - margin - 62, y: footerY + 6, size: 5.5, font: fontMono, color: surface500 });
-      pg.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
-    });
+  // ── Legend + disclaimer
+  flushPageIfNeeded();
+  drawText('LEGEND  ·  ZONING & PROVENANCE', margin, cursorY, 7, slate, fontBold);
+  cursorY -= 12;
+  const legendItems: Array<{ swatch: unknown; label: string }> = [
+    { swatch: '•', label: 'SR / GR — Single / General Residential (cream/amber fill in CadastreDataTableModal)' },
+    { swatch: '•', label: 'GB / MU / GI — General Business / Mixed-Use / Industrial (sky/cyan fill)' },
+    { swatch: '•', label: 'OS / UT — Open Space / Utility' },
+    { swatch: 'EPSG:4326', label: 'All coordinates WGS84 [lng, lat] · EPSG:3857 reserved for viewport raster tiles' },
+    { swatch: 'GV2025', label: 'General Valuation Roll 2025 — statutory valuation Zar; municipality City of Cape Town' },
+  ];
+  legendItems.forEach((it) => {
+    drawText(String(it.swatch), margin, cursorY, 6, primary, fontMono);
+    drawText(String(it.label), margin + 44, cursorY, 6, surface500);
+    cursorY -= 9;
+  });
+  cursorY -= 8;
 
-    const bytes = await pdfDoc.save();
+  // ── Disclaimer footer (brand + demo)
+  const footerY = 18;
+  page.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
+  drawText('CapeWise GIS — City of Cape Town Urban Property Intelligence · Cadastre dossiers are statutory excerpts, not deeds; verify with Deeds Office / SG diagram.', margin, footerY + 6, 5.5, surface500);
+  drawText(`Demo / fixture parcels are labelled DEMO where synthetic (e.g. fixture erf 1029 Cafda Village). Tenant-scoped export — no cross-tenant leakage.`, margin, footerY - 2, 5.5, surface500);
+  drawText(`Page 1 of ${pdfDoc.getPageCount()}`, 842 - margin - 62, footerY + 6, 5.5, surface500, fontMono);
+
+  // Add page numbers to any overflow pages
+  const pages = pdfDoc.getPages();
+  pages.forEach((pg, idx) => {
+    if (idx === 0) return;
+    pg.drawText(`Page ${idx + 1} of ${pages.length}`, { x: 842 - margin - 62, y: footerY + 6, size: 5.5, font: fontMono, color: surface500 });
+    pg.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
+  });
+
+  return pdfDoc.save();
+}
+
+export async function generateCadastreGisPdf(
+  records: CadastreExportRecord[],
+  opts: GisPdfOptions,
+): Promise<string> {
+  if (records.length === 0) throw new Error('No records to export.');
+  const dateStr = opts.dateStr ?? isoDate();
+  const filename = getExportFilename('pdf', opts.mode, dateStr);
+
+  try {
+    const bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
     triggerDownload(blob, filename);
     return filename;
