@@ -245,6 +245,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     src/server/routes/suburbRoutes.ts so GET /api/suburbs and
  *     GET /api/suburbs/choropleth are live before the /api 404 catch-all and
  *     SPA fallback.
+ *   - 2026-12-21 (MCP SSE ownership): Bound every MCP SSE session in
+ *     mcpSseTransports to its opening caller (authMode, ownerUid, tenantId, TTL)
+ *     and enforced strict same-principal validation in handleMcpPost (HTTP 403
+ *     MCP_SESSION_FORBIDDEN on cross-user, cross-tenant, or mismatched-auth-mode
+ *     POSTs) with cleanup on close and initialization errors.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -260,6 +265,14 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { scrubObject } from './src/server/middleware/llmPayloadScrubber.ts';
+import {
+  type McpSseSessionRecord,
+  DEFAULT_MCP_SSE_SESSION_TTL_MS,
+  MCP_SESSION_FORBIDDEN_BODY,
+  extractMcpCallerPrincipal,
+  isMcpSessionOwner,
+  isMcpSessionExpired,
+} from './src/server/mcpSessionOwnership.ts';
 import {
   checkTenantQuota,
   recordTenantQuotaCall,
@@ -5358,7 +5371,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // --- OUTBOUND MCP DUAL-TRANSPORT SSE / HTTP ENDPOINTS (ADR-0019 / D19 / PBI-012) ---
-  const mcpSseTransports = new Map<string, SSEServerTransport>();
+  const mcpSseTransports = new Map<string, McpSseSessionRecord<SSEServerTransport>>();
 
   const mcpLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
@@ -5407,10 +5420,16 @@ Your answers MUST adhere to the following rules:
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
 
+    const initialPrincipal = extractMcpCallerPrincipal(result.decoded);
+    if (initialPrincipal.authMode === 'bearer' && !initialPrincipal.ownerUid) {
+      res.status(401).json({ error: 'Invalid Firebase Auth token: missing uid', code: 'UNAUTHORIZED_MCP' });
+      return;
+    }
+
+    let sessionId: string | null = null;
     try {
       const transport = new SSEServerTransport('/api/mcp/messages', res);
-      const sessionId = transport.sessionId;
-      mcpSseTransports.set(sessionId, transport);
+      sessionId = transport.sessionId;
 
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
@@ -5428,17 +5447,35 @@ Your answers MUST adhere to the following rules:
         } catch {
           // Identity resolution failure does not block MCP access; actor stays
           // unbound so tools operate on public reference data only.
+          // ownerUid remains strictly bound to result.decoded.uid below.
           actorContext = null;
         }
       }
 
+      const ownerPrincipal = extractMcpCallerPrincipal(result.decoded, actorContext?.tenantId ?? null);
+      const now = Date.now();
+      mcpSseTransports.set(sessionId, {
+        transport,
+        authMode: ownerPrincipal.authMode,
+        ownerUid: ownerPrincipal.ownerUid,
+        tenantId: ownerPrincipal.tenantId,
+        createdAt: now,
+        expiresAt: now + DEFAULT_MCP_SSE_SESSION_TTL_MS,
+      });
+
+      const cleanupSession = () => {
+        if (sessionId) {
+          mcpSseTransports.delete(sessionId);
+        }
+      };
+      req.on('close', cleanupSession);
+
       const mcpServer = createCapewiseMcpServer(actorContext);
       await mcpServer.connect(transport);
-
-      req.on('close', () => {
-        mcpSseTransports.delete(sessionId);
-      });
     } catch (err: unknown) {
+      if (sessionId) {
+        mcpSseTransports.delete(sessionId);
+      }
       console.error('[MCP SSE] Failed to initialize SSE transport:', err);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Failed to initialize MCP SSE connection' });
@@ -5451,14 +5488,22 @@ Your answers MUST adhere to the following rules:
     if (!result.authed) return;
 
     const sessionId = String(req.query.sessionId ?? '');
-    const transport = mcpSseTransports.get(sessionId);
+    const session = mcpSseTransports.get(sessionId);
 
-    if (!transport) {
+    if (!session || isMcpSessionExpired(session)) {
+      if (session) {
+        mcpSseTransports.delete(sessionId);
+      }
       return res.status(404).json({ error: `MCP SSE session '${sessionId}' not found or has expired.` });
     }
 
+    const caller = extractMcpCallerPrincipal(result.decoded);
+    if (!isMcpSessionOwner(session, caller)) {
+      return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+    }
+
     try {
-      await transport.handlePostMessage(req, res, req.body);
+      await session.transport.handlePostMessage(req, res, req.body);
     } catch (err: unknown) {
       console.error('[MCP SSE] Error processing message for session', sessionId, err);
       if (!res.headersSent) {
