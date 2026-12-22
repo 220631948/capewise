@@ -57,6 +57,29 @@
 #     to 3000 when PORT is unset, so the readiness probe polled a port nothing
 #     ever bound. Artifact names use the filesystem-safe URL segment because
 #     upload-artifact rejects the "/" in matrix.url.
+#   - 2026-12-15: after nine consecutive daily failures on master (2026-12-06
+#     through 2026-12-14) three defects were corrected. (1) The measurement step
+#     ran under GitHub's default `bash -e {0}`, so errexit was active even though
+#     the inline comment claimed it was "deliberately absent": with pipefail the
+#     first failing Lighthouse call killed the step and the other eleven cells
+#     never ran, which is why red runs took ~1.5 minutes against ~22 for green
+#     ones. The step now declares its own shell without -e. (2) The readiness
+#     probe checked `curl -sf http://localhost:3001/`, so a non-2xx SPA root
+#     failed the job before any measurement; it now probes /api/health, an actual
+#     API contract. (3) localhost resolves to ::1 while server.ts listens on
+#     0.0.0.0 (IPv4 only), so an IPv6-preferring client gets connection-refused,
+#     which surfaces in Lighthouse as "Chrome prevented page load with an
+#     interstitial"; the probe and the measured URLs now use 127.0.0.1. Chrome
+#     version logging and a per-failure postmortem (health status + server.log
+#     tail) were added so the next failure is diagnosable from the job log. No
+#     performance or accessibility budget, category, run count or timeout was
+#     changed. Note: the interstitial itself could not be reproduced locally
+#     (Lighthouse 13.6.0 against the same commit and flags scored 0.97
+#     performance / 1.00 accessibility), so this change removes proven fragilities
+#     rather than claiming a verified root-cause fix.
+#   - 2026-12-21: removed unused top-level `checks: write` and
+#     `pull-requests: write` permissions to enforce least-privilege read-only
+#     workflow defaults.
 #
 # AI AGENT NOTES:
 #   - Keep Node version in sync with ci.yml (22).
@@ -80,8 +103,6 @@ on:
 permissions:
   contents: read
   actions: read
-  checks: write
-  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -122,31 +143,48 @@ jobs:
           # Start server in background
           nohup node dist/server.cjs > server.log 2>&1 &
           SERVER_PID=$!
-          echo "SERVER_PID=$SERVER_PID" >> $GITHUB_ENV
-          # Wait for server to be ready
-          for i in {1..30}; do
-            if curl -sf http://localhost:3001/ >/dev/null; then
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
+          # Probe /api/health, not "/". The SPA fallback can legitimately answer
+          # non-2xx for "/" while the API is healthy, and `curl -f` treats that as
+          # a dead server, failing the job before a single measurement runs.
+          # 127.0.0.1 rather than localhost: server.ts listens on 0.0.0.0 (IPv4
+          # only) while /etc/hosts maps localhost to ::1, so a client that prefers
+          # IPv6 gets connection-refused on an otherwise healthy server.
+          for _ in {1..30}; do
+            if curl -sf http://127.0.0.1:3001/api/health >/dev/null; then
               echo "Server ready"
               break
             fi
             sleep 1
           done
-          if ! curl -sf http://localhost:3001/ >/dev/null; then
+          if ! curl -sf http://127.0.0.1:3001/api/health >/dev/null; then
             echo "Server failed to start"
             cat server.log
-            kill $SERVER_PID
+            kill "$SERVER_PID"
             exit 1
           fi
 
       - name: Run Lighthouse for every page, device and repeat
+        # Explicit shell WITHOUT -e. GitHub's default for `run` is `bash -e {0}`,
+        # so errexit was active here despite the comment below claiming otherwise.
+        # With pipefail set, the first `npx lighthouse | tee` failure therefore
+        # killed the whole step and the remaining eleven cells never ran — which is
+        # why a red run finished in ~1.5 minutes instead of ~22. Without -e the
+        # accumulated rc finally decides the job, as this script always intended.
+        shell: /usr/bin/bash --noprofile --norc -o pipefail {0}
         run: |
           # This loop replaces a 12-leg matrix. The matrix did not cost twelve
           # measurements — it cost twelve installs and twelve production builds,
           # because each leg re-provisioned the app for a single run. Same 12
           # measurements, same output filenames, one install and one build.
-          # set -e is deliberately absent: a failed run must not hide the other
-          # eleven results; the accumulated rc decides the job at the end.
+          # errexit is disabled via the step shell above, not by this line: a failed
+          # run must not hide the other eleven results.
           set -uo pipefail
+          # Diagnosability: a Lighthouse "interstitial" is a network-level Chrome
+          # error page, so record the browser we actually launched and confirm the
+          # server still answers from this shell before blaming the application.
+          (google-chrome --version || chromium --version || true) 2>&1 | tee -a lighthouse.log
+          curl -s -o /dev/null -w 'preflight /api/health -> %{http_code}\n' http://127.0.0.1:3001/api/health | tee -a lighthouse.log
           URLS=('/' '/app/map')
           DEVICES=('desktop' 'mobile')
           RUNS=(1 2 3)
@@ -170,7 +208,7 @@ jobs:
                 OUTFILE="lighthouse-${SAFE_URL}-${d}-run${r}.json"
 
                 echo "--- $OUTFILE ---"
-                npx lighthouse "http://localhost:3001${u}" \
+                npx lighthouse "http://127.0.0.1:3001${u}" \
                   --only-categories=performance,accessibility \
                   "${PRESET_FLAGS[@]}" \
                   --max-wait-for-load=120000 \
@@ -184,6 +222,12 @@ jobs:
                   echo "  ok: $OUTFILE"
                 else
                   echo "  FAIL: $OUTFILE was not produced"
+                  # Keep the evidence next to the failure instead of only printing
+                  # it when the server failed to boot. A Chrome interstitial means
+                  # the browser never got a usable response; the server log and the
+                  # live HTTP status are what distinguish app fault from runner fault.
+                  curl -s -o /dev/null -w "  postmortem /api/health -> %{http_code}\n" http://127.0.0.1:3001/api/health || true
+                  tail -40 server.log || true
                   rc=1
                 fi
               done
@@ -210,7 +254,7 @@ jobs:
         if: always()
         run: |
           if [ -n "$SERVER_PID" ]; then
-            kill $SERVER_PID 2>/dev/null || true
+            kill "$SERVER_PID" 2>/dev/null || true
           fi
 
   aggregate:
@@ -307,4 +351,4 @@ jobs:
 
       - name: Post budget report as job summary
         run: |
-          cat budget-report.md >> $GITHUB_STEP_SUMMARY
+          cat budget-report.md >> "$GITHUB_STEP_SUMMARY"

@@ -39,7 +39,7 @@ import {
   reconcileCameraViewState,
   type CameraViewState,
 } from '../cameraDriftGuard';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 
 /** Mounts a React root in a fresh jsdom and restores globals afterwards. */
 async function withDom(
@@ -268,16 +268,16 @@ describe('hover leaf isolation & 60-frame pointer sweep render counts', () => {
         return React.createElement('div', { 'data-layer-id': props.id });
       };
 
-      const selectedErfFallback: ErfRecord = {
+      const selectedErfFallback: ParcelRecord = {
         id: 'erf-fallback',
         erfNumber: '9999',
         allotmentArea: 'Newlands',
         zoning: 'SR1 - Single Residential',
         lastValuation: 6_000_000,
         pricePerSqm: 10_000,
-      } as ErfRecord;
+      } as ParcelRecord;
 
-      const IsolatedMapPage = ({ record }: { record: ErfRecord | null }) => {
+      const IsolatedMapPage = ({ record }: { record: ParcelRecord | null }) => {
         isolatedMapPageRenders += 1;
         return React.createElement(
           'div',
