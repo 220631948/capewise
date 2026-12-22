@@ -126,10 +126,10 @@ describe('AddressPointLayer viewport query debounce + abort', () => {
     };
 
     await withDom(async ({ mount }) => {
+      const mountedAt = performance.now();
       await mount(
         React.createElement(AddressPointLayer, { visible: true, center: CENTER_A, radiusM: 2000 })
       );
-      const mountedAt = performance.now();
 
       // Nothing may reach /api/proxy inside the debounce window.
       await act(async () => {
@@ -155,10 +155,10 @@ describe('AddressPointLayer viewport query debounce + abort', () => {
       assert.equal(first.signal.aborted, false);
 
       // Viewport moves: the effect cleanup must abort the superseded query.
+      const rerenderedAt = performance.now();
       await mount(
         React.createElement(AddressPointLayer, { visible: true, center: CENTER_B, radiusM: 2000 })
       );
-      const rerenderedAt = performance.now();
       assert.equal(
         first.signal.aborted,
         true,
