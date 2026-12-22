@@ -135,6 +135,9 @@ export function getSavedMapSessionState(): MapSessionState {
   return DEFAULT_SESSION_STATE;
 }
 
+// clearAllMapLocalState is extracted to src/lib/mapLocalStateCleanup.ts and
+// re-exported above so AuthContext does not pull mapLayerRegistry into the
+// public landing bundle.
 export interface UseMapSessionPersistenceOptions {
   writeEnabled?: boolean;
 }

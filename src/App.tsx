@@ -100,7 +100,7 @@ import { RequireAuth } from '@/components/RequireAuth';
 import { RequireRole } from '@/components/RequireRole';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
-import { useToast } from '@/components/ui/useToast';
+import { Toaster } from '@/components/ui/Toaster';
 
 // Route-split (2026-09-05 perf workstream + route-scoped provider shells):
 // the authenticated provider shell (/app/*), the /sources* health shell, and
@@ -120,9 +120,6 @@ const AppIndexRedirect = lazy(() =>
 );
 const TenantAuthGuard = lazy(() =>
   import('@/components/TenantAuthGuard').then(m => ({ default: m.TenantAuthGuard }))
-);
-const LazyToaster = lazy(() =>
-  import('@/components/ui/Toaster').then(m => ({ default: m.Toaster }))
 );
 const SignInPage = lazy(() => import('@/pages/SignInPage').then(m => ({ default: m.SignInPage })));
 const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default: m.SignUpPage })));
@@ -220,16 +217,6 @@ const LoadingFallback = () => (
   </div>
 );
 
-const DeferredToaster = () => {
-  const { toasts } = useToast();
-  if (toasts.length === 0) return null;
-  return (
-    <Suspense fallback={null}>
-      <LazyToaster />
-    </Suspense>
-  );
-};
-
 /**
  * Triggers on-demand Firebase Auth hydration during client-side navigation
  * from cold public routes into /app/*, /admin-*, or auth pages (/sign-in,
@@ -274,7 +261,7 @@ export default function App() {
       <AuthProvider>
         <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
           <OverlayRegistryProvider>
-            <DeferredToaster />
+            <Toaster />
             <BrowserRouter>
               {/* Trigger Firebase auth hydration on SPA transitions to /app/* or auth routes */}
               <AuthRouteTrigger />

@@ -2,17 +2,23 @@
  * ============================================================
  * FILE: scripts/qa/verify-landing-preload-manifest.test.mjs
  * PURPOSE:
- *   Build-manifest regression guard for the public landing page eager
- *   preload graph in dist/index.html. Fails if Firebase SDKs, GIS layer
- *   registries, heritage boundary data, or unused Radix UI overlay chunks
- *   re-enter the eager <script> / <link rel="modulepreload"> tags.
+ *   Build-manifest and static import regression guard for the public
+ *   landing page eager preload graph in dist/index.html. Fails if
+ *   Firebase SDKs, GIS layer registries, heritage boundary data, or
+ *   unused Radix UI overlay chunks re-enter eager `<script>` /
+ *   `<link rel="modulepreload">` tags, or if global providers
+ *   reintroduce static Firebase runtime imports.
  *
  * RESPONSIBILITIES:
- *   - Parse eager JS asset URLs from dist/index.html
+ *   - Parse eager JS asset URLs from dist/index.html (building on demand
+ *     into an isolated temp dir when dist/index.html is absent in CI)
+ *   - Self-check the detector against a known-bad HTML fixture
  *   - Assert vendor-firebase, mapLayerRegistry, coctHeritageBoundaries,
- *     and unused vendor-radix chunks are absent from eager preloads
- *   - Verify total eager gzip-6 JS payload stays well below the 492.1 KiB
- *     baseline
+ *     and vendor-radix are absent from eager preloads
+ *   - Verify total eager gzip-6 JS payload stays at least 250 KiB below
+ *     the 492.1 KiB baseline
+ *   - Verify global context providers do not statically import Firebase
+ *     runtime modules and mapLocalStateCleanup does not import GIS registries
  *
  * ARCHITECTURE ROLE:
  *   Runs under npm run test:quality (including in CI's parallel `tests` job
@@ -22,6 +28,7 @@
  * KEY ELEMENTS:
  *   - FORBIDDEN_EAGER_CHUNKS: regex patterns for chunks banned from `/`
  *   - extractEagerJsAssets(): extracts <script src> and <link rel="modulepreload" href>
+ *   - findForbiddenEagerPreloads(): matches forbidden chunks against eager assets
  *   - before()/after() hooks: reuses `dist/` when already built, or runs an isolated
  *     `vite build --outDir <tmp>` when `dist/index.html` is absent and cleans up `<tmp>`
  *
@@ -31,20 +38,19 @@
  *   - dist/index.html (or on-demand Vite production build into a temp dir)
  *
  * DATA FLOW:
- *   Input: index.html and referenced assets/*.js files from production build
+ *   Input: index.html, referenced assets/*.js files, and global provider source files
  *   Output: TAP pass/fail assertions
  *
  * CHANGE NOTES:
  *   - Created as part of the route-scoped providers and vendor-ui chunk-split
- *     optimization (baseline 1,587.2 KiB raw / 492.1 KiB gzip -> 712.3 KiB raw / 228.5 KiB gzip).
- *   - 2026-12-22: Added on-demand isolated Vite build fallback when `dist/index.html`
- *     is absent so the test passes in CI's parallel `Quality, Authz, Domain & Unit Tests`
- *     job without coupling it to `Lint, Typecheck & Build`.
+ *     optimization (baseline 1,587.2 KiB raw / 492.1 KiB gzip -> < 242.1 KiB gzip).
+ *   - 2026-12-22: Combined on-demand isolated Vite build fallback and gzip-6
+ *     budget check with static provider import assertions and detector fixture test.
  *
  * AI AGENT NOTES:
  *   - Never relax FORBIDDEN_EAGER_CHUNKS without an explicit architecture decision.
- *   - vendor-radix-slot (tiny Slot primitive used by Button) is allowed;
- *     the monolithic vendor-radix-<hash>.js chunk is forbidden.
+ *   - Tiny `@radix-ui/react-slot` / `@radix-ui/react-compose-refs` live in
+ *     `vendor-react`, so any `vendor-radix-*` chunk is forbidden on `/`.
  * ============================================================
  */
 import { after, before, test } from 'node:test';
@@ -65,7 +71,7 @@ const FORBIDDEN_EAGER_CHUNKS = [
   { label: 'vendor-firebase', pattern: /\/vendor-firebase-[^/]+\.js$/ },
   { label: 'mapLayerRegistry', pattern: /\/mapLayerRegistry-[^/]+\.js$/ },
   { label: 'coctHeritageBoundaries', pattern: /\/coctHeritageBoundaries-[^/]+\.js$/ },
-  { label: 'vendor-radix (monolithic)', pattern: /\/vendor-radix-(?!slot-)[^/]+\.js$/ },
+  { label: 'vendor-radix', pattern: /\/vendor-radix-[^/]+\.js$/ },
 ];
 
 let buildDir = DIST_DIR;
@@ -98,17 +104,45 @@ after(() => {
 
 function extractEagerJsAssets(html) {
   const assets = new Set();
-  for (const match of html.matchAll(/<script[^>]+src="(\/assets\/[^"]+\.js)"/gi)) {
+  for (const match of html.matchAll(/<script[^>]+src=["'](\/assets\/[^"']+\.js)["']/gi)) {
     assets.add(match[1]);
   }
-  for (const match of html.matchAll(/<link[^>]+rel="modulepreload"[^>]+href="(\/assets\/[^"]+\.js)"/gi)) {
+  for (const match of html.matchAll(/<link[^>]+rel=["']modulepreload["'][^>]+href=["'](\/assets\/[^"']+\.js)["']/gi)) {
     assets.add(match[1]);
   }
-  for (const match of html.matchAll(/<link[^>]+href="(\/assets\/[^"]+\.js)"[^>]+rel="modulepreload"/gi)) {
+  for (const match of html.matchAll(/<link[^>]+href=["'](\/assets\/[^"']+\.js)["'][^>]+rel=["']modulepreload["']/gi)) {
     assets.add(match[1]);
   }
   return [...assets];
 }
+
+function findForbiddenEagerPreloads(html) {
+  const eagerAssets = extractEagerJsAssets(html);
+  const violations = [];
+  for (const href of eagerAssets) {
+    for (const forbidden of FORBIDDEN_EAGER_CHUNKS) {
+      if (forbidden.pattern.test(href)) {
+        violations.push({ href, forbidden: forbidden.label });
+      }
+    }
+  }
+  return violations;
+}
+
+test('detector catches forbidden eager preloads in a known-bad manifest fixture', () => {
+  const badHtml = `
+    <html><head>
+      <script type="module" crossorigin src="/assets/index-abc.js"></script>
+      <link rel="modulepreload" crossorigin href="/assets/vendor-firebase-123.js">
+      <link rel="modulepreload" crossorigin href="/assets/mapLayerRegistry-456.js">
+    </head></html>
+  `;
+  const violations = findForbiddenEagerPreloads(badHtml);
+  assert.deepEqual(
+    violations.map((v) => v.forbidden).sort(),
+    ['mapLayerRegistry', 'vendor-firebase'],
+  );
+});
 
 test('dist/index.html exists from production build', () => {
   assert.ok(
@@ -122,14 +156,12 @@ test('dist/index.html eager preloads exclude vendor-firebase, mapLayerRegistry, 
   const eagerAssets = extractEagerJsAssets(html);
   assert.ok(eagerAssets.length > 0, 'Expected at least one eager JS asset in index.html');
 
-  for (const forbidden of FORBIDDEN_EAGER_CHUNKS) {
-    const offending = eagerAssets.filter((asset) => forbidden.pattern.test(asset));
-    assert.deepEqual(
-      offending,
-      [],
-      `Forbidden chunk "${forbidden.label}" re-entered index.html eager preloads: ${offending.join(', ')}`
-    );
-  }
+  const violations = findForbiddenEagerPreloads(html);
+  assert.deepEqual(
+    violations,
+    [],
+    `Forbidden eager JS preloads found in index.html: ${JSON.stringify(violations)}`
+  );
 });
 
 test('dist/index.html eager JS gzip-6 payload stays at least 250 KiB below the 492.1 KiB baseline', () => {
@@ -148,5 +180,37 @@ test('dist/index.html eager JS gzip-6 payload stays at least 250 KiB below the 4
   assert.ok(
     totalGzipKiB <= maxAllowedKiB,
     `Eager JS gzip-6 payload (${totalGzipKiB.toFixed(1)} KiB) exceeds ${maxAllowedKiB.toFixed(1)} KiB budget`
+  );
+});
+
+test('global providers and map cleanup helper contain no static Firebase or GIS registry imports', () => {
+  const providers = [
+    'src/contexts/AuthContext.tsx',
+    'src/contexts/useProfile.ts',
+    'src/contexts/ConnectionHealthContext.tsx',
+    'src/contexts/ImpersonationContext.tsx',
+    'src/contexts/ThemeContext.tsx',
+    'src/contexts/useLayerPreferences.ts',
+    'src/hooks/useProjects.ts',
+  ];
+
+  // Match value imports (not `import type`) from firebase/*, @/lib/firebase, @/lib/safeFirestore, or AuditService
+  const staticFirebaseImportRe =
+    /^\s*import\s+(?!type\b)[^;\n]*from\s+['"](?:firebase\/(?:auth|firestore|app|storage)|@\/lib\/(?:firebase|safeFirestore)|\.\.\/lib\/firebase|@\/services\/AuditService)['"]/gm;
+
+  for (const rel of providers) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const hits = src.match(staticFirebaseImportRe) || [];
+    assert.deepEqual(hits, [], `${rel} must not statically import Firebase runtime modules: ${hits.join('; ')}`);
+  }
+
+  const cleanupSrc = fs
+    .readFileSync(path.join(ROOT, 'src/lib/mapLocalStateCleanup.ts'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  assert.doesNotMatch(
+    cleanupSrc,
+    /mapLayerRegistry|coctHeritageBoundaries/,
+    'src/lib/mapLocalStateCleanup.ts must not reference mapLayerRegistry or coctHeritageBoundaries',
   );
 });

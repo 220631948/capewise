@@ -165,15 +165,18 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-algolia';
   }
-  // ── Radix UI primitives (vendor-radix) ─────────────────────────────────────
-  // Keep lightweight react-slot/react-compose-refs (used by Button on `/`) out
-  // of vendor-radix so unused Radix overlay primitives stay off the landing
-  // eager preload graph.
+  // ── UI primitives, animations & icons (split out of legacy vendor-ui) ──────
+  // Keep @radix-ui/react-slot, @radix-ui/react-compose-refs (tiny ~1.5 KiB
+  // primitives used by Button on `/`), and tslib in vendor-react so Rolldown
+  // does not absorb them into vendor-radix and force `/` to preload Dialog/Select/Tabs.
   if (
-    id.includes('/@radix-ui/') &&
-    !id.includes('/@radix-ui/react-slot/') &&
-    !id.includes('/@radix-ui/react-compose-refs/')
+    id.includes('/@radix-ui/react-slot/') ||
+    id.includes('/@radix-ui/react-compose-refs/') ||
+    id.includes('/node_modules/tslib/')
   ) {
+    return 'vendor-react';
+  }
+  if (id.includes('/@radix-ui/')) {
     return 'vendor-radix';
   }
   // ── Canonical Motion animation runtime (vendor-motion) ─────────────────────
@@ -229,13 +232,11 @@ export default defineConfig(({mode}) => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types)(?:\/|$)/,
+                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
                 priority: 20,
               },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
-              { name: 'vendor-radix-slot', test: /\/@radix-ui\/react-(?:slot|compose-refs)\//, priority: 10 },
-              { name: 'vendor-tslib', test: /\/node_modules\/tslib\//, priority: 10 },
               { name: manualChunks, debugName: 'manual-chunks' },
             ],
           },
