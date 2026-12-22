@@ -433,9 +433,8 @@ export const AnalyticsPage: React.FC = () => {
   // BigQuery Spatial SQL States & Templates
   // ----------------------------------------------------
   const [activeTab, setActiveTab] = useState<'market' | 'bigquery' | 'python'>('market');
-  const [sqlQuery, setSqlQuery] = useState<string>(
-    `SELECT \n  osm_id, \n  name, \n  amenity, \n  ST_ASTEXT(geometry) as geom \nFROM \`bigquery-public-data.openstreetmap.planet_features\`\nWHERE amenity IN ('school', 'hospital') \n  AND ST_DUMP(geometry) LIKE '%Cape Town%'\nLIMIT 50`
-  );
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('cape_town_pois');
+  const [bqLimit, setBqLimit] = useState<number>(50);
   const [bqRows, setBqRows] = useState<any[]>([]);
   const [isBqRunning, setIsBqRunning] = useState<boolean>(false);
   const [bqError, setBqError] = useState<string | null>(null);
@@ -888,25 +887,37 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
   const ST_SQL_TEMPLATES = [
     {
+      id: 'cape_town_pois',
       title: "Cape Town POI Count (Schools & Hospitals)",
-      sql: `SELECT \n  osm_id, \n  name, \n  amenity, \n  ST_ASTEXT(geometry) as geom \nFROM \`bigquery-public-data.openstreetmap.planet_features\`\nWHERE amenity IN ('school', 'hospital') \n  AND ST_DUMP(geometry) LIKE '%Cape Town%'\nLIMIT 50`
+      defaultLimit: 50,
+      sql: `SELECT\n  osm_id,\n  name,\n  amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE amenity IN ('school', 'hospital')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
+      id: 'cbd_building_footprints',
       title: "High-density Building Footprints (CBD)",
-      sql: `SELECT \n  osm_id, \n  name, \n  building, \n  ST_AREA(geometry) as area_sqm \nFROM \`bigquery-public-data.openstreetmap.planet_features\`\nWHERE building IS NOT NULL \n  AND ST_DUMP(geometry) LIKE '%Cape Town%'\nORDER BY area_sqm DESC\nLIMIT 50`
+      defaultLimit: 50,
+      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE building IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
     },
     {
+      id: 'main_roads_transit',
       title: "Main Roads & Transit Networks",
-      sql: `SELECT \n  osm_id, \n  name, \n  highway \nFROM \`bigquery-public-data.openstreetmap.planet_features\` \nWHERE highway IN ('motorway', 'primary', 'secondary')\nLIMIT 100`
+      defaultLimit: 100,
+      sql: `SELECT\n  osm_id,\n  name,\n  highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE highway IN ('motorway', 'primary', 'secondary')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
+      id: 'commercial_retail_zones',
       title: "Commercial Retail Zone Points",
-      sql: `SELECT \n  osm_id, \n  name, \n  building, \n  shop \nFROM \`bigquery-public-data.openstreetmap.planet_features\`\nWHERE shop IS NOT NULL \n  AND ST_DUMP(geometry) LIKE '%Cape Town%'\nLIMIT 50`
+      defaultLimit: 50,
+      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE shop IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     }
   ];
 
-  const handleRunBqQuery = async (queryToRun?: string) => {
-    const finalQuery = queryToRun || sqlQuery;
+  const activeSqlTemplate =
+    ST_SQL_TEMPLATES.find((tmpl) => tmpl.id === selectedTemplateId) || ST_SQL_TEMPLATES[0];
+
+  const handleRunBqQuery = async (templateIdOverride?: string, limitOverride?: number) => {
+    const targetTemplateId = templateIdOverride || selectedTemplateId;
+    const clampedLimit = Math.min(100, Math.max(1, Math.trunc(limitOverride ?? bqLimit)));
     setIsBqRunning(true);
     setBqError(null);
     setBqFeedback(null);
@@ -914,7 +925,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       const response = await fetch('/api/analytics/bigquery', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: finalQuery })
+        body: JSON.stringify({
+          templateId: targetTemplateId,
+          params: { limit: clampedLimit }
+        })
       });
       const data = await response.json();
       if (response.ok) {
@@ -927,7 +941,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           });
         }
       } else {
-        setBqError(data.error || "Failed to execute BigQuery. Please verify syntaxes.");
+        setBqError(data.error || "Failed to execute BigQuery template.");
       }
     } catch (e: any) {
       setBqError(e.message || "An unexpected network error occurred.");
@@ -1579,15 +1593,20 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   {ST_SQL_TEMPLATES.map((tmpl, idx) => (
                     <button
                       id={`bq-template-btn-${idx}`}
-                      key={`sql-template-${idx}`}
+                      key={tmpl.id}
                       onClick={() => {
-                        setSqlQuery(tmpl.sql);
-                        handleRunBqQuery(tmpl.sql);
+                        setSelectedTemplateId(tmpl.id);
+                        setBqLimit(tmpl.defaultLimit);
+                        handleRunBqQuery(tmpl.id, tmpl.defaultLimit);
                       }}
-                      className="w-full text-left text-xs p-3 rounded-lg border border-surface-200 hover:border-primary-400 hover:bg-surface-50 transition-all font-medium text-surface-700 hover:text-primary-700 flex flex-col gap-1 shadow-sm bg-surface-50 font-sans"
+                      className={`w-full text-left text-xs p-3 rounded-lg border transition-all font-medium flex flex-col gap-1 shadow-sm bg-surface-50 font-sans ${
+                        selectedTemplateId === tmpl.id
+                          ? 'border-primary-500 text-primary-700 ring-1 ring-primary-500/30'
+                          : 'border-surface-200 hover:border-primary-400 text-surface-700 hover:text-primary-700'
+                      }`}
                     >
                       <span className="font-bold">{tmpl.title}</span>
-                      <span className="text-[10px] font-mono text-surface-400 line-clamp-1">{tmpl.sql.split('\n')[0]}</span>
+                      <span className="text-[10px] font-mono text-surface-400 line-clamp-1">{tmpl.id} · limit {tmpl.defaultLimit}</span>
                     </button>
                   ))}
                 </div>
@@ -1624,14 +1643,39 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
                 <div className="relative">
                   <textarea
-                    value={sqlQuery}
-                    onChange={(e) => setSqlQuery(e.target.value)}
-                    className="w-full min-h-[160px] p-4 bg-surface-900 hover:bg-surface-900/90 text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
+                    id="bq-sql-template-preview"
+                    aria-label="Allowlisted BigQuery SQL template preview (read-only)"
+                    value={activeSqlTemplate.sql}
+                    readOnly
+                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
                     spellCheck="false"
                   />
-                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-600 bg-surface-900/80 px-2 py-0.5 rounded">
-                    SQL
+                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-400 bg-surface-900/80 px-2 py-0.5 rounded border border-surface-800">
+                    READ-ONLY TEMPLATE
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 text-xs text-surface-300 font-sans">
+                  <label htmlFor="bq-row-limit" className="font-mono text-[11px] text-primary-300">
+                    @limit (1–100 rows)
+                  </label>
+                  <input
+                    id="bq-row-limit"
+                    name="bqLimit"
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={bqLimit}
+                    onChange={(e) => {
+                      const parsed = Number.parseInt(e.target.value, 10);
+                      if (!Number.isNaN(parsed)) {
+                        setBqLimit(Math.min(100, Math.max(1, parsed)));
+                      }
+                    }}
+                    aria-label="BigQuery result row limit"
+                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-surface-700 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                  />
                 </div>
 
                 {bqError && (

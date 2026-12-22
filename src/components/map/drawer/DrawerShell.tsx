@@ -20,7 +20,7 @@
  *   - DrawerShell (default export)
  * DEPENDENCIES:
  *   - react (useCallback), lucide-react (X), @/components/ui (Button),
- *     @/components/map/drawer (DrawerTabBar), @/lib/utils (cn)
+ *     ./DrawerTabBar (DrawerTabBar, CANONICAL_DRAWER_TABS), @/lib/utils (cn)
  * DATA FLOW:
  *   Input:  isOpen, title, tabs, activeTab, onTabChange, headerRight,
  *           annotationCount, assembledParcelsCount, children

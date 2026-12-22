@@ -68,7 +68,7 @@ import {
   Layers,
   Printer
 } from 'lucide-react';
-import { Button, Skeleton, Card } from '@/components/ui';
+import { Button, Skeleton, Card, ErrorState, CollectionStateView } from '@/components/ui';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -86,11 +86,11 @@ export const ProjectDetailPage: React.FC = () => {
    const { projectId } = useParams<{ projectId: string }>();
    const navigate = useNavigate();
    const { toast } = useToast();
-   const { projects, isLoading, deleteProject } = useProjects();
-   const { bookmarks, isLoading: isLoadingBookmarks } = useBookmarks(projectId);
-   const { drawings, isLoading: isLoadingDrawings } = useDrawings(projectId);
-   const { annotations, isLoading: isLoadingAnnotations } = useAnnotations(projectId);
-   const { evidence: rawEvidence, isLoading: isLoadingEvidence, error: evidenceError, addEvidence } = useProjectEvidence(projectId);
+   const { projects, isLoading, error: projectsError, fetchProjects, deleteProject } = useProjects();
+   const { bookmarks, isLoading: isLoadingBookmarks, error: bookmarksError, fetchBookmarks } = useBookmarks(projectId);
+   const { drawings, isLoading: isLoadingDrawings, error: drawingsError, fetchDrawings } = useDrawings(projectId);
+   const { annotations, isLoading: isLoadingAnnotations, error: annotationsError, fetchAnnotations } = useAnnotations(projectId);
+   const { evidence: rawEvidence, isLoading: isLoadingEvidence, error: evidenceError, fetchEvidence, addEvidence } = useProjectEvidence(projectId);
    const { uploadImage, isUploading } = useStorage();
 
    const [project, setProject] = useState<SavedProject | null>(null);
@@ -131,6 +131,19 @@ export const ProjectDetailPage: React.FC = () => {
          <div className="p-8 max-w-5xl mx-auto space-y-8">
             <Skeleton className="h-8 w-48 mb-4" />
             <Skeleton className="h-64 w-full" />
+         </div>
+      );
+   }
+
+   if (projectsError) {
+      return (
+         <div className="p-8 max-w-2xl mx-auto flex flex-col items-center justify-center h-full">
+            <ErrorState
+               title="Failed to load project"
+               error={projectsError}
+               onRetry={() => { void fetchProjects(); }}
+               className="w-full"
+            />
          </div>
       );
    }
@@ -288,14 +301,20 @@ export const ProjectDetailPage: React.FC = () => {
                            </Button>
                         </div>
                         
-                        {isLoadingBookmarks ? (
-                           <Skeleton className="h-24 w-full" />
-                        ) : bookmarks.length === 0 ? (
-                           <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
-                              <p className="text-surface-500 text-xs mb-2">No bookmarks specifically saved to this project.</p>
-                              <DataStatusBanner variant="info" title="No project bookmarks" description="Save a bookmark to this project from the map. A saved bookmark does not verify property data." className="inline-flex text-left max-w-sm mt-2" />
-                           </div>
-                        ) : (
+                        <CollectionStateView
+                           isLoading={isLoadingBookmarks}
+                           error={bookmarksError}
+                           isEmpty={bookmarks.length === 0}
+                           onRetry={fetchBookmarks}
+                           errorTitle="Failed to load bookmarks"
+                           loadingFallback={<Skeleton className="h-24 w-full" />}
+                           emptyFallback={
+                              <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                                 <p className="text-surface-500 text-xs mb-2">No bookmarks specifically saved to this project.</p>
+                                 <DataStatusBanner variant="info" title="No project bookmarks" description="Save a bookmark to this project from the map. A saved bookmark does not verify property data." className="inline-flex text-left max-w-sm mt-2" />
+                              </div>
+                           }
+                        >
                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               {bookmarks.map(bk => (
                                  <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
@@ -314,7 +333,7 @@ export const ProjectDetailPage: React.FC = () => {
                                  </Card>
                               ))}
                            </div>
-                        )}
+                        </CollectionStateView>
                      </section>
 
                      <section>
@@ -328,13 +347,19 @@ export const ProjectDetailPage: React.FC = () => {
                            </Button>
                         </div>
                         
-                        {isLoadingDrawings ? (
-                           <Skeleton className="h-24 w-full" />
-                        ) : drawings.length === 0 ? (
-                           <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
-                              <p className="text-surface-500 text-xs italic">No custom drawings attached to this project.</p>
-                           </div>
-                        ) : (
+                        <CollectionStateView
+                           isLoading={isLoadingDrawings}
+                           error={drawingsError}
+                           isEmpty={drawings.length === 0}
+                           onRetry={fetchDrawings}
+                           errorTitle="Failed to load drawings"
+                           loadingFallback={<Skeleton className="h-24 w-full" />}
+                           emptyFallback={
+                              <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                                 <p className="text-surface-500 text-xs italic">No custom drawings attached to this project.</p>
+                              </div>
+                           }
+                        >
                            <div className="grid gap-3">
                               {drawings.map(d => (
                                  <Card key={d.id} className="p-3 flex items-center justify-between hover:border-surface-300 transition-all">
@@ -351,7 +376,45 @@ export const ProjectDetailPage: React.FC = () => {
                                  </Card>
                               ))}
                            </div>
-                        )}
+                        </CollectionStateView>
+                     </section>
+
+                     <section>
+                        <div className="flex items-center justify-between mb-4">
+                           <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                              <FileCheck className="h-5 w-5 text-surface-400" />
+                              Annotations
+                           </h2>
+                           <Button variant="outline" size="sm" className="text-xs" onClick={() => navigate('/app/annotations')}>
+                              Manage Annotations
+                           </Button>
+                        </div>
+
+                        <CollectionStateView
+                           isLoading={isLoadingAnnotations}
+                           error={annotationsError}
+                           isEmpty={annotations.length === 0}
+                           onRetry={fetchAnnotations}
+                           errorTitle="Failed to load annotations"
+                           loadingFallback={<Skeleton className="h-24 w-full" />}
+                           emptyFallback={
+                              <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                                 <p className="text-surface-500 text-xs italic">No annotations attached to this project.</p>
+                              </div>
+                           }
+                        >
+                           <div className="grid gap-3">
+                              {annotations.map(note => (
+                                 <Card key={note.id} className="p-3 flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                       <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">{note.title}</h4>
+                                       <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
+                                    </div>
+                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })}>View</Button>
+                                 </Card>
+                              ))}
+                           </div>
+                        </CollectionStateView>
                      </section>
 
                      <section>
@@ -393,21 +456,28 @@ export const ProjectDetailPage: React.FC = () => {
                            </div>
                         </div>
                         
-                        {isLoadingEvidence ? (
-                           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                             {[1, 2, 3].map(i => <Skeleton key={i} className="aspect-square w-full rounded-xl" />)}
-                           </div>
-                        ) : evidenceError ? (
-                           <DataStatusBanner variant="error" title="Evidence unavailable" description="Uploaded evidence could not be loaded. Check your connection and reload before relying on this project." />
-                        ) : rawEvidence.length === 0 ? (
-                           <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
-                              <div className="h-10 w-10 bg-surface-100 dark:bg-surface-800 rounded-full flex items-center justify-center mx-auto mb-2">
-                                <ImageIcon className="h-5 w-5 text-surface-400" />
+                        <CollectionStateView
+                           isLoading={isLoadingEvidence}
+                           error={evidenceError}
+                           isEmpty={rawEvidence.length === 0}
+                           onRetry={fetchEvidence}
+                           errorTitle="Evidence unavailable"
+                           errorDescription="Uploaded evidence could not be loaded. Check your connection and retry before relying on this project."
+                           loadingFallback={
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                {[1, 2, 3].map(i => <Skeleton key={i} className="aspect-square w-full rounded-xl" />)}
                               </div>
-                              <p className="text-surface-500 font-medium text-xs mb-1">No field photos uploaded yet.</p>
-                              <p className="text-surface-400 text-[11px]">Collect site photos to enrich field evidence records.</p>
-                           </div>
-                        ) : (
+                           }
+                           emptyFallback={
+                              <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                                 <div className="h-10 w-10 bg-surface-100 dark:bg-surface-800 rounded-full flex items-center justify-center mx-auto mb-2">
+                                   <ImageIcon className="h-5 w-5 text-surface-400" />
+                                 </div>
+                                 <p className="text-surface-500 font-medium text-xs mb-1">No field photos uploaded yet.</p>
+                                 <p className="text-surface-400 text-[11px]">Collect site photos to enrich field evidence records.</p>
+                              </div>
+                           }
+                        >
                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                               {rawEvidence.map(item => (
                                  <div key={item.id} className="group relative aspect-square rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 bg-surface-100 shadow-xs transition-all hover:shadow-md">
@@ -422,7 +492,7 @@ export const ProjectDetailPage: React.FC = () => {
                                  </div>
                               ))}
                            </div>
-                        )}
+                        </CollectionStateView>
                      </section>
                   </div>
 
@@ -461,13 +531,16 @@ export const ProjectDetailPage: React.FC = () => {
                <Card className="p-6 space-y-4">
                   <h2 className="text-base font-semibold">Uploaded project evidence</h2>
                   <p className="text-sm text-surface-600 dark:text-surface-400">Files are loaded from this project's evidence library. Uploading a file does not verify its contents. Use Upload Photo in Overview &amp; Assets to add field photos.</p>
-                  {isLoadingEvidence ? (
-                     <Skeleton className="h-24 w-full" />
-                  ) : evidenceError ? (
-                     <DataStatusBanner variant="error" title="Evidence unavailable" description="Uploaded evidence could not be loaded. Check your connection and reload to retry." />
-                  ) : rawEvidence.length === 0 ? (
-                     <p className="text-sm text-surface-500">No evidence has been uploaded to this project.</p>
-                  ) : (
+                  <CollectionStateView
+                     isLoading={isLoadingEvidence}
+                     error={evidenceError}
+                     isEmpty={rawEvidence.length === 0}
+                     onRetry={fetchEvidence}
+                     errorTitle="Evidence unavailable"
+                     errorDescription="Uploaded evidence could not be loaded. Check your connection and retry."
+                     loadingFallback={<Skeleton className="h-24 w-full" />}
+                     emptyFallback={<p className="text-sm text-surface-500">No evidence has been uploaded to this project.</p>}
+                  >
                      <ul className="space-y-3">
                         {rawEvidence.map(item => (
                            <li key={item.id} className="rounded-lg border border-surface-200 dark:border-surface-700 p-3">
@@ -476,7 +549,7 @@ export const ProjectDetailPage: React.FC = () => {
                            </li>
                         ))}
                      </ul>
-                  )}
+                  </CollectionStateView>
                </Card>
             </TabsContent>
 
