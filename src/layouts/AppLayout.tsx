@@ -121,7 +121,6 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
-import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
@@ -137,6 +136,7 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
@@ -212,7 +212,6 @@ export const AppLayout = () => {
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname]);
-
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
   // to the /pilot intake flow while online payment checkout is unavailable.
   useCommercialCheckoutRouting(navigate);
