@@ -57,6 +57,7 @@ import { AuditTrail } from '@/components/audit/AuditTrail';
 import { CreateUserModal } from '@/components/admin/CreateUserModal';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 
 export const TenantDashboard: React.FC = () => {
   useRouteMeta({ title: 'Workspace Administration — CapeWise GIS' });
@@ -98,7 +99,7 @@ export const TenantDashboard: React.FC = () => {
       });
       toast({
         title: "Workspace Synced",
-        description: `Synced ${items.length} tenant members from Firestore.`,
+        description: `Synced ${items.length} team members.`,
         variant: "default"
       });
     } catch (e: any) {
@@ -165,7 +166,7 @@ export const TenantDashboard: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display flex items-center gap-2">
             <Building2 className="w-6 h-6 text-state-success shrink-0" />
-            Workspace Administration — {profile?.tenantId || 'City of Cape Town Portal'}
+            Workspace Administration — {formatWorkspaceLabel({ tenantName: profile?.tenantName, tenantId: profile?.tenantId, fallback: 'City of Cape Town Portal' })}
           </h1>
           <p className="text-surface-500 text-xs mt-1">
             Overview of organization staff, GIS assets, work pipelines, and local permissions controls.
@@ -287,12 +288,12 @@ export const TenantDashboard: React.FC = () => {
                         {user.email}
                       </td>
                       <td className="py-3 px-3">
-                        <span className={`px-2 py-0.5 rounded text-[11px] font-bold font-mono tracking-wide border ${
+                        <span className={`px-2 py-0.5 rounded text-[11px] font-bold tracking-wide border ${
                           user.role === 'tenant_admin'
                             ? "bg-state-success-bg dark:bg-state-success/10 text-state-success border-state-success-border dark:border-state-success/20"
                             : "bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-100 dark:border-primary-500/20"
                         }`}>
-                          {user.role?.toUpperCase()}
+                          {formatRoleLabel(user.role)}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right">

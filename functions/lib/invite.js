@@ -1,37 +1,4 @@
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.validateInviteCode = void 0;
 exports.mergeInviteCustomClaims = mergeInviteCustomClaims;
@@ -68,11 +35,12 @@ exports.mergeInviteCustomClaims = mergeInviteCustomClaims;
  *   - mergeInviteCustomClaims — testable helper merging existing claims
  *   - `tenant_invites` collection (read + claim counters)
  *   - `user_profiles` collection (role/tenantId sync)
- *   - admin.auth().getUser + setCustomUserClaims (JWT claims)
+ *   - getAdminAuth().getUser + setCustomUserClaims (JWT claims)
  *
  * DEPENDENCIES:
  *   - firebase-functions/v2/https (`onCall`, `HttpsError`)
- *   - firebase-admin (Firestore, FieldValue, Auth)
+ *   - firebase-admin/firestore (`FieldValue`)
+ *   - ./admin (`getAdminAuth`, `getAdminDb`)
  *
  * DATA FLOW:
  *   Input:
@@ -99,12 +67,8 @@ exports.mergeInviteCustomClaims = mergeInviteCustomClaims;
  * ============================================================
  */
 const https_1 = require("firebase-functions/v2/https");
-const admin = __importStar(require("firebase-admin"));
-function ensureAdminApp() {
-    if (!admin.apps.length) {
-        admin.initializeApp();
-    }
-}
+const firestore_1 = require("firebase-admin/firestore");
+const admin_1 = require("./admin");
 /**
  * Merges tenantId and role into a user's existing Firebase Auth custom claims
  * so pre-existing claims such as `isSuperAdmin` or `plan` are preserved.
@@ -121,8 +85,7 @@ async function mergeInviteCustomClaims(deps, uid, tenantId, role) {
     return mergedClaims;
 }
 exports.validateInviteCode = (0, https_1.onCall)(async (request) => {
-    ensureAdminApp();
-    const db = admin.firestore();
+    const db = (0, admin_1.getAdminDb)();
     // Check auth
     if (!request.auth) {
         throw new https_1.HttpsError('unauthenticated', 'User must be logged in to claim an invitation code.');
@@ -207,7 +170,7 @@ exports.validateInviteCode = (0, https_1.onCall)(async (request) => {
                 lastUsedAt: nowIso,
                 active: nextActive,
             });
-            const serverNow = admin.firestore.FieldValue.serverTimestamp();
+            const serverNow = firestore_1.FieldValue.serverTimestamp();
             const displayName = request.auth?.token.name || callerEmail?.split('@')[0] || 'Cape Analyst';
             tx.set(tenantDocRef, {
                 id: tenantId,
@@ -249,9 +212,10 @@ exports.validateInviteCode = (0, https_1.onCall)(async (request) => {
         });
         const { tenantId, role } = result;
         // Merge tenantId & role into existing custom claims so privileged/plan claims are preserved
+        const auth = (0, admin_1.getAdminAuth)();
         await mergeInviteCustomClaims({
-            getUser: (uid) => admin.auth().getUser(uid),
-            setCustomUserClaims: (uid, claims) => admin.auth().setCustomUserClaims(uid, claims),
+            getUser: (uid) => auth.getUser(uid),
+            setCustomUserClaims: (uid, claims) => auth.setCustomUserClaims(uid, claims),
         }, callerUid, tenantId, role);
         return {
             success: true,

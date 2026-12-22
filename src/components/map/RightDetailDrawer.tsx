@@ -58,11 +58,13 @@ import {
   MoreVertical,
   Layers,
   MapPin,
+  Flag,
 } from 'lucide-react';
+import { buildSupportUrl } from '@/lib/supportTickets';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { DrawerErrorBoundary } from './DrawerErrorBoundary';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { useDeals } from '@/hooks/useDeals';
@@ -107,15 +109,15 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 
 // Modular drawer tab components & types
+import { DrawerShell } from './drawer/DrawerShell';
+import { CANONICAL_DRAWER_TABS } from './drawer/DrawerTabBar';
 import {
-  DrawerShell,
-  CANONICAL_DRAWER_TABS,
   normalizeDrawerTab,
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
   type DrawerTab,
-} from '@/components/map/drawer';
+} from './drawer/types';
 import {
   SectionalUnitsTab,
 } from '@/components/map/drawer/SectionalUnitsTab';
@@ -136,10 +138,10 @@ export interface RightDetailDrawerProps {
   className?: string;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
-  feature?: ErfRecord | null;
-  selectedParcels?: ErfRecord[];
+  feature?: ParcelRecord | null;
+  selectedParcels?: ParcelRecord[];
   onClearSelection?: () => void;
-  onSelectSingleParcel?: (parcel: ErfRecord) => void;
+  onSelectSingleParcel?: (parcel: ParcelRecord) => void;
   onRemoveParcel?: (id: string) => void;
   onBulkExport?: () => void;
   onBulkAddDeal?: () => void;
@@ -170,7 +172,7 @@ export interface RightDetailDrawerProps {
 export { DrawerErrorBoundary };
 
 interface RightDetailDrawerContentProps extends RightDetailDrawerProps {
-  feature: ErfRecord;
+  feature: ParcelRecord;
 }
 
 const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
@@ -770,6 +772,23 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   <DropdownMenuSeparator className="bg-surface-200/80 dark:bg-surface-800" />
                   <DropdownMenuItem onClick={handleConsultAi} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Bot className="h-4 w-4 text-primary-600 dark:text-primary-400" />                    <span>Consult CapeWise AI</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      const erf = String(feature.erfNumber || feature.id || '').trim();
+                      const suburb = String((feature as any).suburb || feature.allotmentArea || '').trim();
+                      navigate(
+                        buildSupportUrl({
+                          category: 'parcel_data_issue',
+                          erf,
+                          suburb,
+                        }),
+                      );
+                    }}
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <Flag className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
+                    <span>Report parcel data issue</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

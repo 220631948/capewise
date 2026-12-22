@@ -270,9 +270,9 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     description:
       "High-precision in-browser geodesic buffer calculation for point, line, and polygon features with zero server roundtrip latency.",
     highlights: [
-      "Geodesic polygon math (EPSG:4326)",
+      "Geodesic polygon math (standard WGS84 coordinates)",
       "Radius intersection feature counting",
-      "Null-Island (0,0) coordinate guardrails",
+      "Automated coordinate bounds & zero-point validation",
     ],
   },
   {
@@ -313,7 +313,7 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     domainName: "Deals & Due Diligence",
     title: "10-Stage Property Acquisition Kanban CRM",
     status: "PRODUCTION",
-    technicalBasis: "Firestore Realtime Database + Zustand Store",
+    technicalBasis: "Real-Time Cloud Sync + Local State Store",
     description:
       "Property transaction CRM mapping prospective sites across 10 stage-gates with diligence task tracking, yield estimates, and team assignment.",
     highlights: [
@@ -345,9 +345,9 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     domainName: "Tenancy & Security",
     title: "Strict Multi-Tenant Isolation & Role-Based Access",
     status: "PRODUCTION",
-    technicalBasis: "Firebase Auth Custom Claims + Firestore Rules",
+    technicalBasis: "Role-Based Access Claims + Server Isolation Rules",
     description:
-      "Three-tier role model (super_admin, tenant_admin, standard_user) with server-enforced tenantId query constraints and anti-escalation database rules.",
+      "Three-tier role model (Platform Administrator, Workspace Administrator, Property Analyst) with server-enforced workspace isolation and anti-escalation safeguards.",
     highlights: [
       "Zero cross-tenant data leakage",
       "Custom claims auth propagation",
