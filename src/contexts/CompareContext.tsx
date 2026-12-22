@@ -44,6 +44,9 @@ import React, { createContext, useContext, useEffect, useRef, useState, ReactNod
 
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 
+/** Maximum number of items allowed in the comparison tray. */
+export const MAX_COMPARE_ITEMS = 4;
+
 export interface CompareItem {
   id: string;
   type: CompareItemType;
@@ -62,13 +65,6 @@ interface CompareContextType {
 }
 
 const CompareContext = createContext<CompareContextType | undefined>(undefined);
-
-/**
- * Maximum items the tray holds. Exported so every consumer that reports the cap to the
- * user reads this value instead of its own literal — a second `4` drifts into a lying toast
- * the moment this guard is changed.
- */
-export const MAX_COMPARE_ITEMS = 4;
 
 export const COMPARE_STORAGE_KEY = 'capewise_compare_items_v1';
 const COMPARE_SCHEMA_VERSION = 1;
@@ -189,7 +185,6 @@ export function clearPersistedCompareItems(): void {
     // Ignore environments without Event support.
   }
 }
-
 export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [compareItems, setCompareItems] = useState<CompareItem[]>(loadPersistedCompareItems);
   const isFirstRender = useRef(true);
@@ -216,7 +211,7 @@ export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children })
   const addToCompare = (item: CompareItem) => {
     setCompareItems((prev) => {
       if (prev.find((i) => i.id === item.id)) return prev; // Avoid duplicates
-      if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max 4 items
+      if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max items
       return [...prev, item];
     });
   };

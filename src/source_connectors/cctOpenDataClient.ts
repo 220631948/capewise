@@ -1195,7 +1195,7 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
     } else if (mapFeature) {
       const props = mapFeature.properties;
       const record = {
-        id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).substr(2, 9)}`,
+        id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).slice(2, 11)}`,
         objectId: props.OBJECTID || 1000,
         erfNumber: props.TAG_VALUE || props.erf_number || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Unknown ERF',
         allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',

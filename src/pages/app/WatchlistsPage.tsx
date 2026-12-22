@@ -57,10 +57,12 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useWatchlists } from '@/hooks/useWatchlists';
-import { Bell, Search, Plus, Trash2, Activity, MapPin } from 'lucide-react';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ToastAction } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
@@ -124,7 +126,7 @@ export const WatchlistsPage = ({
   watchlistsHook = useWatchlists,
   deleteDelayMs = UNDO_DELETE_DELAY_MS,
 }: WatchlistsPageProps = {}) => {
-  const { watchlists, matchLogs, isLoading, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = watchlistsHook();
+  const { watchlists, matchLogs, isLoading, error, retry, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = watchlistsHook();
   const { toast } = useToast();
   const [isCreating, setIsCreating] = useState(false);
   const [newWatchlist, setNewWatchlist] = useState({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
@@ -179,9 +181,9 @@ export const WatchlistsPage = ({
     };
   }, [toast]);
 
-  const handleCreate = async () => {
-    if (!newWatchlist.name) return;
-    try {
+  const { execute: handleCreate, isPending: isSavingWatchlist } = useAsyncAction(
+    async () => {
+      if (!newWatchlist.name) return;
       await createWatchlist(newWatchlist.name, {
         minPrice: newWatchlist.minPrice ? parseInt(newWatchlist.minPrice) : undefined,
         maxPrice: newWatchlist.maxPrice ? parseInt(newWatchlist.maxPrice) : undefined,
@@ -191,11 +193,11 @@ export const WatchlistsPage = ({
       toast({ title: 'Watchlist created', description: 'We will notify you when properties match your criteria.' });
       setIsCreating(false);
       setNewWatchlist({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to create watchlist.';
-      toast({ title: 'Failed to create watchlist', description: msg, variant: 'destructive' });
-    }
-  };
+    },
+    {
+      errorTitle: 'Failed to create watchlist',
+    },
+  );
 
   const handleToggleAlerts = async (wl: { id: string; name: string; alertsEnabled: boolean }) => {
     try {
@@ -264,15 +266,13 @@ export const WatchlistsPage = ({
 
   const visibleWatchlists = watchlists.filter((wl) => !pendingDeleteIds.has(wl.id));
 
-  if (isLoading) {
-    return (
-      <div className="flex-1 flex items-center justify-center" role="status" aria-label="Loading watchlists">
-         <div className="flex items-center gap-2 text-surface-500">
-            <Activity className="h-5 w-5 animate-pulse" /> Loading Watchlists...
-         </div>
+  const loadingFallback = (
+    <div className="flex items-center justify-center py-16" role="status" aria-label="Loading watchlists">
+      <div className="flex items-center gap-2 text-surface-500">
+        <Activity className="h-5 w-5 animate-pulse" /> Loading Watchlists...
       </div>
-    );
-  }
+    </div>
+  );
 
   return (
     <div className="flex-1 overflow-auto bg-surface-50 z-0 p-8 h-full">
@@ -357,12 +357,21 @@ export const WatchlistsPage = ({
                </div>
             </div>
             <div className="mt-6 flex gap-3">
-               <Button onClick={handleCreate} disabled={!newWatchlist.name} className="bg-state-error-solid hover:bg-state-error-solid/90">Save Watchlist</Button>
-               <Button variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
+               <Button onClick={() => handleCreate()} disabled={!newWatchlist.name || isSavingWatchlist} className="bg-state-error-solid hover:bg-state-error-solid/90">
+                 {isSavingWatchlist ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</> : 'Save Watchlist'}
+               </Button>
+               <Button variant="outline" onClick={() => setIsCreating(false)} disabled={isSavingWatchlist}>Cancel</Button>
             </div>
           </Card>
         )}
 
+        <CollectionStateView
+          isLoading={isLoading}
+          error={error}
+          onRetry={retry}
+          errorTitle="Failed to load watchlists"
+          loadingFallback={loadingFallback}
+        >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="space-y-6">
              <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Your Watchlists</h2>
@@ -417,6 +426,7 @@ export const WatchlistsPage = ({
                            {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
                          </button>
                          <button 
+                           type="button"
                            onClick={() => setPendingDelete({ id: wl.id, name: wl.name })} 
                            aria-label={`Delete watchlist ${wl.name}`}
                            className="text-surface-400 hover:text-state-error transition-colors cursor-pointer"
@@ -475,6 +485,7 @@ export const WatchlistsPage = ({
              )}
           </div>
         </div>
+        </CollectionStateView>
       </div>
 
       <ConfirmDialog

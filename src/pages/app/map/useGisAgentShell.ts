@@ -9,8 +9,9 @@
  *
  * RESPONSIBILITIES:
  *   - Hold pendingGisAgentQuery (the 1-click parcel → agent bridge seed),
- *     showSpatialBuilder, showGisAgent, rightRailTab and gisAgentState,
- *     each with its setter
+ *     showGisAgent, rightRailTab and gisAgentState, each with its setter
+ *   - Delegate showSpatialBuilder to the canonical Zustand overlayRegistryStore
+ *     (Slice 2 store inversion — single writer).
  *   - Keep all handlers, effects and consumers in MapPage (the host): this
  *     hook returns state + setters only, matching the pattern proven by
  *     the six extractions before it
@@ -23,7 +24,8 @@
  *   - useGisAgentShell()
  *
  * DEPENDENCIES:
- *   - react (useState)
+ *   - react (useState, useMemo)
+ *   - zustand store: useOverlayRegistry for showSpatialBuilder
  *   - type RightRailTab from @/components/map/rail/MapRightRail
  *
  * DATA FLOW:
@@ -34,32 +36,61 @@
  *   - 2026-11-30: Extracted from MapPage.tsx (Slice 1, Stage 1 commit 8).
  *     Defaults preserved: no pending query, builder hidden, agent hidden,
  *     rail tab 'agent', no agent state.
+ *   - 2026-12-13: Reconciled dual-state defect (§12.3 finding 1) —
+ *     showSpatialBuilder now reads from the canonical overlayRegistryStore;
+ *     DockedHUDToolbar writes the store (setSpatialBuilderOpen), this hook
+ *     reads it. Single writer, single source of truth.
  *
  * AI AGENT NOTES:
- *   - KNOWN DUAL-STATE DEFECT (design doc §12.3 finding 1): showSpatialBuilder
- *     ALSO exists as a Zustand overlay-registry field and DockedHUDToolbar
- *     writes that copy (setSpatialBuilderOpen) while this hook's copy drives
- *     the builder render. Preserved deliberately in Stage 1 (pure move);
- *     the reconciliation slice owns the fix. Do not merge them here.
+ *   - The dual-state defect (design doc §12.3 finding 1) is FIXED:
+ *     showSpatialBuilder is now sourced from the Zustand
+ *     overlayRegistryStore, which is the canonical writer. This hook
+ *     provides passthrough getters/setters for backward compatibility
+ *     with MapPage consumers.
  * ============================================================
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- gisAgentState carries the agent-core engine snapshot, preserved verbatim from MapPage */
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { RightRailTab } from '@/components/map/rail/MapRightRail';
 
 export function useGisAgentShell() {
+  const {
+    showSpatialBuilder,
+    setSpatialBuilderOpen,
+  } = useOverlayRegistry();
+
   const [pendingGisAgentQuery, setPendingGisAgentQuery] = useState<string | null>(null);
-  const [showSpatialBuilder, setShowSpatialBuilder] = useState(false);
   const [showGisAgent, setShowGisAgent] = useState(false);
   const [rightRailTab, setRightRailTab] = useState<RightRailTab>('agent');
   const [gisAgentState, setGisAgentState] = useState<any>(null);
 
-  return {
-    pendingGisAgentQuery, setPendingGisAgentQuery,
-    showSpatialBuilder, setShowSpatialBuilder,
-    showGisAgent, setShowGisAgent,
-    rightRailTab, setRightRailTab,
-    gisAgentState, setGisAgentState,
-  };
+  // Memoize the return object to preserve setter identity across renders
+  // (MapPage effects depend on setter identity stability)
+  const value = useMemo(
+    () => ({
+      pendingGisAgentQuery,
+      setPendingGisAgentQuery,
+      showSpatialBuilder,
+      setSpatialBuilderOpen: setSpatialBuilderOpen as (open: boolean) => void,
+      setShowSpatialBuilder: setSpatialBuilderOpen as (open: boolean) => void,
+      showGisAgent,
+      setShowGisAgent,
+      rightRailTab,
+      setRightRailTab,
+      gisAgentState,
+      setGisAgentState,
+    }),
+    [
+      pendingGisAgentQuery,
+      showSpatialBuilder,
+      setSpatialBuilderOpen,
+      showGisAgent,
+      rightRailTab,
+      gisAgentState,
+    ]
+  );
+
+  return value;
 }
