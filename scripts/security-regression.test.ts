@@ -161,3 +161,172 @@ describe('CCT-OBJECTID-001 — bounded integer validation', () => {
     assert.match(src, /INVALID_OBJECTID/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 2026-12-17 pass (BL-01): server-side LLM scrub is ENFORCED on the live route,
+// not merely present in a helper. Load-bearing: the extracted handler
+// (geminiRoutes.ts) always scrubbed; the live inline handler in server.ts did
+// not, so a caller with a valid token could reach the model with owner data.
+// ---------------------------------------------------------------------------
+
+/** Slice one route's body out of server.ts by locating the next app.<verb>( marker. */
+function routeBlock(src: string, routeLiteral: string): string {
+  const start = src.indexOf(routeLiteral);
+  assert.ok(start >= 0, `route ${routeLiteral} not found in server.ts`);
+  const rest = src.slice(start + routeLiteral.length);
+  const next = rest.search(/\n\s*app\.(post|get|put|delete|use)\(/);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+describe('BL-01 — live /api/gemini scrub is enforced', () => {
+  it('scrubObject removes every SCRUB_KEYS field at every depth', () => {
+    const payload = {
+      message: 'summarise',
+      parcel: {
+        erfNumber: '12345',
+        ownerName: 'Jan van der Merwe',
+        idNumber: '8001015009087',
+        owner_id: 'u-1',
+        owner_email: 'owner@example.test',
+        titleDeedNumber: 'T-1',
+        bondAmount: 900000,
+        marketValue: 1200000,
+        purchasePrice: 1100000,
+        nested: { ownerType: 'Private', ownershipCategory: 'Sectional title' },
+        list: [{ purchasePrice: 5 }, { erfNumber: 'keep' }],
+      },
+    };
+    const cleaned: any = scrubObject({ ...payload });
+    assert.equal(cleaned.parcel.ownerName, undefined);
+    assert.equal(cleaned.parcel.idNumber, undefined);
+    assert.equal(cleaned.parcel.owner_id, undefined);
+    assert.equal(cleaned.parcel.owner_email, undefined);
+    assert.equal(cleaned.parcel.titleDeedNumber, undefined);
+    assert.equal(cleaned.parcel.bondAmount, undefined);
+    assert.equal(cleaned.parcel.marketValue, undefined);
+    assert.equal(cleaned.parcel.purchasePrice, undefined);
+    assert.equal(cleaned.parcel.nested.ownerType, undefined);
+    assert.equal(cleaned.parcel.nested.ownershipCategory, undefined);
+    assert.equal(cleaned.parcel.list[0].purchasePrice, undefined);
+    // Non-PII context survives.
+    assert.equal(cleaned.parcel.erfNumber, '12345');
+    assert.equal(cleaned.parcel.list[1].erfNumber, 'keep');
+    assert.equal(cleaned.message, 'summarise');
+  });
+
+  it('the live handler calls scrubObject(payload) BEFORE any model call', () => {
+    const serverBlock = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    assert.match(serverBlock, /createGeminiHandler\(/, 'live /api/gemini route must mount createGeminiHandler');
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const block = src.slice(handlerStart, spatialStart);
+    const scrubAt = block.indexOf('scrubObject(payload)');
+    const modelAt = block.indexOf('generateContent');
+    assert.ok(scrubAt >= 0, 'live /api/gemini handler no longer calls scrubObject(payload)');
+    assert.ok(modelAt >= 0, 'live /api/gemini handler no longer calls generateContent');
+    assert.ok(scrubAt < modelAt, 'scrubObject(payload) must run before the first generateContent call');
+  });
+
+  it('the live handler fails closed when scrubbing throws', () => {
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const block = src.slice(handlerStart, spatialStart);
+    assert.match(block, /could not be sanitised/);
+    assert.match(block, /catch/);
+  });
+
+  it('the extracted handler keeps its scrub (no regression the other way)', () => {
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handler = src.slice(src.indexOf('export function createGeminiHandler'));
+    assert.match(handler, /scrubObject\(payload\)/);
+  });
+
+  it('the dead scrubLlmPayload middleware is gone from server.ts and the module', async () => {
+    const server = readRepoFile('server.ts');
+    assert.ok(!server.includes('scrubLlmPayload'), 'server.ts still references the removed scrubLlmPayload middleware');
+    const mod: any = await import('../src/server/middleware/llmPayloadScrubber');
+    assert.equal(mod.scrubLlmPayload, undefined, 'scrubLlmPayload was not removed');
+    assert.equal(mod.scrubLlmPayloadSync, undefined, 'scrubLlmPayloadSync was not removed');
+    assert.equal(typeof mod.scrubObject, 'function', 'scrubObject must remain');
+  });
+
+  it('uncapped free-text prompt fields are now bounded', () => {
+    const serverGemini = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    assert.match(serverGemini, /createGeminiHandler\(/);
+    const serverSpatial = routeBlock(readRepoFile('server.ts'), "app.post('/api/spatial-analyze'");
+    assert.match(serverSpatial, /createSpatialAnalyzeHandler\(/);
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const gemini = src.slice(handlerStart, spatialStart);
+    assert.match(gemini, /Prompt must be a string <= 8000 chars/);
+    const spatial = src.slice(spatialStart);
+    assert.match(spatial, /userPrompt must be <= 4000 chars/);
+  });
+
+  // A first version of this cap used `else if (action === 'chat' || ...)`,
+  // which the `else if (action === 'chat')` branch above it already consumed -
+  // so the cap was dead code for chat. The prompt cap MUST be a separate `if`.
+  it('the prompt cap is reachable for chat, not swallowed by the chat branch', () => {
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const gemini = src.slice(handlerStart, spatialStart);
+    // Locate the cap by the error it returns, not by position: the same
+    // `action === 'chat' || action === 'insights'` condition also appears in the
+    // pre-existing auth gate and the model dispatch, where `else if` is correct.
+    const capAt = gemini.indexOf('Prompt must be a string <= 8000 chars.');
+    assert.ok(capAt >= 0, 'the prompt cap is missing entirely');
+    const beforeCap = gemini.slice(Math.max(0, capAt - 400), capAt);
+    const lastIf = Math.max(
+      beforeCap.lastIndexOf('if ('),
+      beforeCap.lastIndexOf('if(')
+    );
+    assert.ok(lastIf >= 0, 'no `if` found before the prompt cap');
+    assert.ok(
+      !beforeCap.slice(lastIf).includes('else if'),
+      'the prompt cap is still chained to the chat branch and is unreachable for action=chat'
+    );
+  });
+});
+
+describe('BL-01 follow-up — the field that actually carries the owner', () => {
+  // The original scrub lists deleted ownerName/ownerType/ownershipCategory/
+  // idNumber, none of which exist on ErfRecord. The real field is `owner`
+  // (src/types/spatial.ts). Because the insights prompt is built by
+  // JSON.stringify()ing the scrubbed object into free text, a server-side key
+  // scrubber cannot rescue it - the field must be removed before serialisation.
+  it('the real ErfRecord PII field `owner` is scrubbed server-side', () => {
+    const cleaned: any = scrubObject({
+      erfNumber: '12345',
+      owner: 'Jan van der Merwe',
+      suburb: 'Sea Point',
+    });
+    assert.equal(cleaned.owner, undefined);
+    // non-PII context survives
+    assert.equal(cleaned.erfNumber, '12345');
+    assert.equal(cleaned.suburb, 'Sea Point');
+  });
+
+  it('the client scrubber deletes `owner` so the stringified prompt cannot carry it', async () => {
+    const mod: any = await import('../src/services/geminiService.ts');
+    const parcel = {
+      erfNumber: '12345',
+      owner: 'Jan van der Merwe',
+      ownerName: 'legacy field',
+      idNumber: '8001015009087',
+      suburb: 'Sea Point',
+      zoning: 'SR1',
+    };
+    const cleaned = mod.geminiService.scrubParcelData(parcel);
+    assert.equal(cleaned.owner, undefined, 'scrubParcelData leaves `owner` in place');
+    assert.equal(cleaned.ownerName, undefined);
+    assert.equal(cleaned.idNumber, undefined);
+    // this is the shape the insights route actually sends
+    const serialised = JSON.stringify(cleaned);
+    assert.ok(!serialised.includes('Jan van der Merwe'), 'owner name survives into the prompt string');
+    assert.ok(!serialised.includes('8001015009087'), 'id number survives into the prompt string');
+  });
+});

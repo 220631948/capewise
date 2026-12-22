@@ -17,9 +17,11 @@
  *
  * ARCHITECTURE ROLE:
  *   Backend route module for the Express host in server.ts. Registration,
- *   geminiLimiter, requireAuth and scrubLlmPayload stay inline in server.ts so
- *   middleware composition is untouched and scripts/route-auth-parity.test.ts
- *   keeps asserting against real source text.
+ *   geminiLimiter and requireAuth stay inline in server.ts so middleware
+ *   composition is untouched and scripts/route-auth-parity.test.ts keeps
+ *   asserting against real source text. (scrubLlmPayload lived here as a
+ *   middleware and was deleted 2026-12-17: it had no importer, could not scrub
+ *   req.body, and failed open.)
  *
  * KEY ELEMENTS:
  *   - GeminiRouteDependencies
@@ -79,11 +81,16 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
   return async (req, res) => {
     const adminApp = resolveAdminApp();
     const { action, payload } = req.body;
-    // VQ-001: scrub PII from payload before any value reaches the Gemini SDK.
-    // The upstream scrubLlmPayload middleware only touches res.locals; this is
-    // the authoritative server-side scrub on the request path.
+    // VQ-001 / BL-01: authoritative server-side PII scrub. Runs BEFORE any
+    // value from the request can reach the Gemini SDK, for every action
+    // including the public parseQuery. Fail closed: if scrubbing throws we do
+    // NOT forward the payload.
     if (payload && typeof payload === 'object') {
-      scrubObject(payload);
+      try {
+        scrubObject(payload);
+      } catch {
+        return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+      }
     }
     const apiKey = process.env.GEMINI_API_KEY;
 
@@ -95,6 +102,15 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     } else if (action === 'chat') {
       if (!payload?.message || typeof payload.message !== 'string' || payload.message.length > 4000) {
         return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
+      }
+    }
+    // The prompt itself was previously uncapped for chat/insights, unlike
+    // message above. Real chat clients send `prompt`, not `message`, so this
+    // branch must not be consumed by the chat check above.
+    if (action === 'chat' || action === 'insights') {
+      if (payload?.prompt !== undefined &&
+          (typeof payload.prompt !== 'string' || payload.prompt.length > 8000)) {
+        return res.status(400).json({ error: 'Prompt must be a string <= 8000 chars.' });
       }
     }
 
@@ -615,13 +631,16 @@ Return JSON only.`;
         ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
         : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
         
-      res.status(statusCode).json({ 
+      // No raw err.message in the response: on a provider failure it carries
+      // the upstream error JSON verbatim, in `error` as well as `details`.
+      // Clients read only text/fallback/error/isQuotaExceeded/isUnavailable;
+      // the detail belongs in the server log above.
+      res.status(statusCode).json({
         text: null,
         fallback: true,
         error: errorMessage,
         isQuotaExceeded: isQuotaError,
         isUnavailable: isUnavailableError,
-        details: err.message 
       });
     }
   };
@@ -646,6 +665,10 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
 
     if (!userPrompt || typeof userPrompt !== 'string' || userPrompt.trim() === '') {
       return res.status(400).json({ error: "Invalid payload: userPrompt is required as a non-empty string" });
+    }
+
+    if (userPrompt.length > 4000) {
+      return res.status(400).json({ error: "Invalid payload: userPrompt must be <= 4000 chars." });
     }
 
     if (boundingBox && (!Array.isArray(boundingBox) || boundingBox.some(n => typeof n !== 'number'))) {
