@@ -84,6 +84,7 @@ import type {
   StatutoryFeasibilityReport 
 } from '@/types/siteAssembly';
 import { useToast } from '@/components/ui/useToast';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
 
 interface SiteAssemblyStudioProps {
@@ -216,6 +217,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-surface-50 text-surface-900 overflow-hidden">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as 'bulk' | 'ai' | 'parcels')}
+        className="flex flex-col flex-1 min-h-0"
+      >
       {/* Studio Header */}
       <div className="p-4 border-b border-surface-200 bg-surface-100/70">
         <div className="flex items-center justify-between mb-2">
@@ -243,47 +249,30 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex items-center gap-1 p-1 bg-surface-200/60 rounded-lg">
-          <button
-            onClick={() => setActiveTab('bulk')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
-              activeTab === 'bulk'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
+        <TabsList
+          variant="segmented"
+          aria-label="Site assembly studio views"
+          className="w-full bg-surface-200/60 rounded-lg"
+        >
+          <TabsTrigger variant="segmented" value="bulk" className="flex-1 gap-1.5 px-2 text-xs">
+            <Layers className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Bulk & Rezoning</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('ai')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
-              activeTab === 'ai'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="ai" className="flex-1 gap-1.5 px-2 text-xs">
+            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             <span>AI Planning Audit</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('parcels')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
-              activeTab === 'parcels'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
-            }`}
-          >
-            <Box className="w-3.5 h-3.5" />
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="parcels" className="flex-1 gap-1.5 px-2 text-xs">
+            <Box className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Parcels ({parcels.length})</span>
-          </button>
-        </div>
+          </TabsTrigger>
+        </TabsList>
       </div>
 
       {/* Main Studio Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {/* TAB 1: BULK & REZONING MODELING */}
-        {activeTab === 'bulk' && (
+        <TabsContent value="bulk" className="mt-0">
           <div className="space-y-4">
             {/* Quick Metric Highlights */}
             <div className="grid grid-cols-2 gap-2">
@@ -467,10 +456,10 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </button>
             </div>
           </div>
-        )}
+        </TabsContent>
 
         {/* TAB 2: AI STATUTORY PLANNING FEASIBILITY */}
-        {activeTab === 'ai' && (
+        <TabsContent value="ai" className="mt-0">
           <div className="space-y-4">
             {!aiReport ? (
               <div className="p-6 text-center bg-surface-100/60 rounded-xl border border-surface-200">
@@ -591,10 +580,10 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
             )}
           </div>
-        )}
+        </TabsContent>
 
         {/* TAB 3: ASSEMBLED PARCELS LIST */}
-        {activeTab === 'parcels' && (
+        <TabsContent value="parcels" className="mt-0">
           <div className="space-y-2">
             {parcels.map((parcel) => (
               <div
@@ -625,8 +614,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
             ))}
           </div>
-        )}
+        </TabsContent>
       </div>
+      </Tabs>
 
       {/* Studio Footer Action Bar */}
       <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-2">

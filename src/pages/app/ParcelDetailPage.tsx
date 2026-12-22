@@ -61,6 +61,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
 import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, MapPin, Maximize, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
@@ -84,6 +85,7 @@ import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const ParcelDetailPage = () => {
   const { parcelId } = useParams();
@@ -95,6 +97,12 @@ export const ParcelDetailPage = () => {
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useRouteMeta({
+    title: parcelData?.erfNumber
+      ? `ERF ${parcelData.erfNumber}${parcelData.allotmentArea ? `, ${parcelData.allotmentArea}` : ''} — CapeWise GIS`
+      : 'Parcel Detail — CapeWise GIS',
+  });
 
   const reportRef = React.useRef<HTMLDivElement>(null);
   const handlePrint = useReactToPrint({
@@ -234,7 +242,12 @@ export const ParcelDetailPage = () => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50">
+    <Tabs
+      value={activeTab}
+      activationMode="manual"
+      onValueChange={setActiveTab}
+      className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50"
+    >
       {/* Header */}
       <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
@@ -303,22 +316,22 @@ export const ParcelDetailPage = () => {
         
         {/* Tabs */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex gap-6 border-t border-surface-200 mt-4 overflow-x-auto">
+          <TabsList
+            variant="underline"
+            aria-label="Parcel detail sections"
+            className="gap-6 border-b-0 border-t border-surface-200 mt-4"
+          >
             {tabs.map(tab => (
-              <button
+              <TabsTrigger
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  "py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
-                  activeTab === tab.id
-                    ? "border-primary-600 text-primary-600"
-                    : "border-transparent text-surface-500 hover:text-surface-700 hover:border-surface-300"
-                )}
+                value={tab.id}
+                variant="underline"
+                className="px-0 py-3"
               >
                 {tab.label}
-              </button>
+              </TabsTrigger>
             ))}
-          </div>
+          </TabsList>
         </div>
       </header>
 
@@ -345,20 +358,23 @@ export const ParcelDetailPage = () => {
           )}
 
           {isLoading ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <TabsContent value={activeTab} className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <Skeleton className="h-6 w-1/4 mb-4" />
                 <Skeleton className="h-4 w-full mb-2" />
                 <Skeleton className="h-4 w-full mb-2" />
                 <Skeleton className="h-4 w-1/2" />
-            </div>
+            </TabsContent>
           ) : error ? (
-            <ErrorState 
-              title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
-              description={error}
-              onRetry={() => window.location.reload()}
-            />
-          ) : activeTab === 'summary' ? (
-            <div className="space-y-6">
+            <TabsContent value={activeTab} className="mt-0">
+              <ErrorState 
+                title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
+                description={error}
+                onRetry={() => window.location.reload()}
+              />
+            </TabsContent>
+          ) : (
+            <>
+            <TabsContent value="summary" className="mt-0 space-y-6">
               {parcelData && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <InsightPanel 
@@ -444,9 +460,8 @@ export const ParcelDetailPage = () => {
                 </div>
               </div>
             </div>
-          </div>
-        ) : activeTab === 'zoning' ? (
-          <div className="space-y-6">
+          </TabsContent>
+          <TabsContent value="zoning" className="mt-0 space-y-6">
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 flex gap-3 text-state-success text-sm">
                 <ShieldCheck className="w-5 h-5 shrink-0 text-state-success" />
@@ -499,9 +514,8 @@ export const ParcelDetailPage = () => {
               municipality={parcelData?.allotmentArea || 'Cape Town'}
               parcelData={parcelData}
             />
-          </div>
-        ) : activeTab === 'risk' ? (
-            <div className="space-y-6">
+          </TabsContent>
+          <TabsContent value="risk" className="mt-0 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                  {/* Main Gauge Panel */}
                  <div className="md:col-span-1">
@@ -563,9 +577,8 @@ export const ParcelDetailPage = () => {
                     </div>
                  </div>
               </div>
-            </div>
-          ) : activeTab === 'market' ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          </TabsContent>
+          <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="flex items-center justify-between border-b border-surface-100 pb-4">
                  <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                     <Home className="w-5 h-5 text-state-success" />
@@ -635,9 +648,8 @@ export const ParcelDetailPage = () => {
                   areaSqm={parcelData?.properties?.SHAPE_Area}
                 />
               </div>
-            </div>
-          ) : activeTab === 'future_ml' ? (
-            <div className="space-y-6">
+          </TabsContent>
+          <TabsContent value="future_ml" className="mt-0 space-y-6">
               <FutureValuationMLPanel
                 parcelData={parcelData}
                 currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
@@ -645,9 +657,8 @@ export const ParcelDetailPage = () => {
                 suburb={parcelData?.allotmentArea}
                 areaSqm={parcelData?.properties?.SHAPE_Area}
               />
-            </div>
-          ) : activeTab === 'context' ? (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
+          </TabsContent>
+          <TabsContent value="context" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
                 <div>
                   <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2 mb-6">
                     <MapIcon className="w-5 h-5 text-surface-400" />
@@ -720,9 +731,8 @@ export const ParcelDetailPage = () => {
                     </div>
                   </div>
                 </div>
-             </div>
-          ) : activeTab === 'provenance' ? (
-            <div className="space-y-6">
+          </TabsContent>
+          <TabsContent value="provenance" className="mt-0 space-y-6">
               <ProvenanceCard 
                 source={{
                   id: "cct-odp-parcels",
@@ -737,9 +747,8 @@ export const ParcelDetailPage = () => {
                   qualityBadge: "verified"
                 }}
               />
-            </div>
-          ) : activeTab === 'tax_udz' ? (
-            <div className="space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm">
+          </TabsContent>
+          <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm">
               <UdzTaxSimulatorStudio
                 feature={parcelData}
                 coord={
@@ -751,16 +760,16 @@ export const ParcelDetailPage = () => {
                 }
                 onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
               />
-            </div>
-          ) : activeTab === 'workspace' ? (
-            <div className="space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
+          </TabsContent>
+          <TabsContent value="workspace" className="mt-0 space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
               <PropertyWorkspacePanel 
                 parcel={parcelData} 
                 valuation={valuation}
                 risk={propertyRisk}
               />
-            </div>
-          ) : null}
+          </TabsContent>
+          </>
+          )}
         </div>
       </div>
 
@@ -780,6 +789,6 @@ export const ParcelDetailPage = () => {
           />
         </div>
       )}
-    </div>
+    </Tabs>
   );
 };

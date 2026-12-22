@@ -17,7 +17,7 @@
  *   - StatCard (internal helper)
  *
  * DEPENDENCIES:
- *   - framer-motion (motion)
+ *   - motion/react (motion)
  *   - lucide-react (Icons)
  *
  * DATA FLOW:
@@ -27,6 +27,7 @@
  *     Rendered dashboard.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Migrated motion import from framer-motion to motion/react.
  *   - Follows ui-ux-pro-max surface tokens.
  *   - 2026-09-05 a11y: added accessible name to close button, hid decorative icon.
  *
@@ -35,7 +36,7 @@
  * ============================================================
  */
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { X, Building2, MapPin, Layers, Maximize, TrendingUp, AlertTriangle } from 'lucide-react';
 
 interface ParcelIntelligenceDashboardProps {

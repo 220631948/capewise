@@ -19,12 +19,12 @@
  *   - LayerPanel component
  *   - SortableActiveLayerItem (dnd-kit sortable layer item)
  *   - MunicipalitySelector, AddLayerDialog sub-components
- *   - layerCapabilityRegistry, useVerifiedLocations
+ *   - mapLayerRegistry, useVerifiedLocations
  *
  * DEPENDENCIES:
  *   - React (@dnd-kit/core, @dnd-kit/sortable, @dnd-kit/utilities)
  *   - UI primitives (Button, Dialog, Input)
- *   - layerCapabilityRegistry, useVerifiedLocations hook
+ *   - mapLayerRegistry, useVerifiedLocations hook
  *   - lucide-react icons; @/lib/utils (cn)
  *
  * DATA FLOW:
@@ -104,8 +104,7 @@ import { useToast } from "@/components/ui/useToast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { MunicipalitySelector } from "./MunicipalitySelector";
-import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
-import { getLayer, getLayersByCategory, layerDataRights } from "@/registry/mapLayerRegistry";
+import { getLayer, getLayerCapabilities, getLayersByCategory, layerDataRights } from "@/registry/mapLayerRegistry";
 import type { UnifiedBaseStyle } from "@/types/spatial";
 import type { RegistryLayerCategory } from "@/registry/mapLayerRegistry";
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
@@ -288,6 +287,7 @@ interface LayerPanelProps {
   setShowSuburbChoropleth?: (v: boolean) => void;
   suburbChoroplethLoading?: boolean;
   suburbChoroplethError?: string | null;
+  importedLayersLoading?: boolean;
   showInlineHeader?: boolean;
 }
 
@@ -312,6 +312,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   setShowSuburbChoropleth = (v: boolean) => {},
   suburbChoroplethLoading = false,
   suburbChoroplethError = null,
+  importedLayersLoading = false,
   historicalYear = null,
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
@@ -1279,11 +1280,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               {renderLayerGroup(
                 "Custom Overlays",
                 <FolderOpen className="h-3.5 w-3.5" />,
-                "Your imported GeoJSON datasets.",
+                importedLayersLoading
+                  ? "Loading imported GeoJSON datasets..."
+                  : "Your imported GeoJSON datasets.",
                 [
                   {
                     id: "imported_geojson",
-                    name: "Imported GeoJSON",
+                    name: importedLayersLoading ? "Imported GeoJSON (Loading...)" : "Imported GeoJSON",
                     color: "text-primary-500",
                   },
                 ],

@@ -48,6 +48,7 @@ export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent }
 export { Input } from './Input';
 export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from './Dialog';
 export { ErrorState } from './ErrorState';
+export { CollectionStateView } from './CollectionStateView';
 export { Badge } from './Badge';
 export { Skeleton } from './Skeleton';
 export { ProvenanceCard } from './ProvenanceCard';

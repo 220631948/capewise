@@ -213,7 +213,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
           <button
             onClick={handleFixMismatches}
             disabled={loading || fixing}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-state-success-solid hover:bg-state-success-solid/90 text-white text-xs font-bold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
           >
             <Wrench className={`w-3.5 h-3.5 ${fixing ? 'animate-spin' : ''}`} />
             <span>{fixing ? 'Reconciling...' : 'Resolve All Mismatches'}</span>
@@ -223,7 +223,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
       {/* Error Banner */}
       {error && (
-        <div className="p-4 bg-state-error-bg text-state-error text-xs rounded-lg border border-state-error-border flex items-start gap-2.5">
+        <div className="p-4 bg-state-error/10 text-state-error text-xs rounded-lg border border-state-error/25 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
           <div>
             <span className="font-bold block">Diagnostic Failure</span>
@@ -234,7 +234,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
       {/* Fix Execution Log Feedback */}
       {fixResults && (
-        <div className="p-4 bg-state-success-bg text-state-success text-xs rounded-lg border border-state-success-border space-y-2">
+        <div className="p-4 bg-state-success/10 text-state-success text-xs rounded-lg border border-state-success/25 space-y-2">
           <div className="flex items-center gap-2 font-bold text-sm">
             <CheckCircle2 className="w-4 h-4 text-state-success" />
             <span>Reconciliation Complete</span>
@@ -280,7 +280,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
               <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">SQL Users Table Rows</span>
               <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">{report.summary.totalSqlUsers}</span>
             </div>
-            <Database className="w-5 h-5 text-primary-500" />
+            <Database className="w-5 h-5 text-state-info" />
           </div>
 
           <div className="p-3.5 rounded-lg bg-surface-50 dark:bg-surface-900/50 border border-surface-200 dark:border-surface-800 flex items-center justify-between">
@@ -295,8 +295,8 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
           <div className={`p-3.5 rounded-lg border flex items-center justify-between ${
             report.summary.usr3ErrorDetected 
-              ? 'bg-state-error-bg border-state-error-border text-state-error' 
-              : 'bg-state-success-bg border-state-success-border text-state-success'
+              ? 'bg-state-error/10 border-state-error/25 text-state-error' 
+              : 'bg-state-success/10 border-state-success/25 text-state-success'
           }`}>
             <div>
               <span className="text-[10px] font-mono uppercase font-bold block opacity-80">usr-3 Impersonation Blocker</span>
@@ -311,18 +311,18 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
 
       {/* 'usr-3' Specific Diagnostic Banner */}
       {report?.summary.usr3ErrorDetected && (
-        <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning space-y-2">
+        <div className="p-4 rounded-xl bg-state-warning/10 border border-state-warning/25 text-state-warning space-y-2">
           <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wide text-state-warning">
             <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
             <span>Root Cause Analysis — 'usr-3' Impersonation Failure</span>
           </div>
           <p className="text-xs leading-relaxed">
-            The database or user profile registry references the legacy identifier <code className="px-1.5 py-0.5 bg-state-warning-bg rounded font-mono font-bold">usr-3</code>. When SuperAdmins click <span className="font-semibold">"Impersonate"</span>, the backend attempts to generate a custom token via Firebase Auth using UID <code className="font-mono font-bold">usr-3</code>. Because Firebase Auth uses hash UIDs (e.g., <code className="font-mono text-[10px]">eKcr8xAB...</code>), Firebase Auth rejects the request with <code className="font-mono text-[10px] text-state-error">auth/user-not-found</code>.
+            The database or user profile registry references the legacy identifier <code className="px-1.5 py-0.5 bg-state-warning/15 rounded font-mono font-bold">usr-3</code>. When SuperAdmins click <span className="font-semibold">"Impersonate"</span>, the backend attempts to generate a custom token via Firebase Auth using UID <code className="font-mono font-bold">usr-3</code>. Because Firebase Auth uses hash UIDs (e.g., <code className="font-mono text-[10px]">eKcr8xAB...</code>), Firebase Auth rejects the request with <code className="font-mono text-[10px] text-state-error">auth/user-not-found</code>.
           </p>
           <div className="flex items-center gap-2 pt-1">
             <button
               onClick={handleFixMismatches}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-solid hover:bg-state-warning-solid/90 text-white text-xs font-bold rounded cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning hover:opacity-90 text-surface-50 text-xs font-bold rounded cursor-pointer transition-opacity"
             >
               <Wrench className="w-3.5 h-3.5" />
               <span>Auto-Fix 'usr-3' Mapping Now</span>
@@ -348,7 +348,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
               placeholder="Filter mismatches by UID, email, or issue..."
               value={filter}
               onChange={e => setFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded outline-none focus:border-state-success text-surface-900 dark:text-white w-64"
+              className="px-2.5 py-1 text-xs bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded outline-none focus:border-primary-500 text-surface-900 dark:text-white w-64"
             />
           </div>
 
@@ -377,10 +377,10 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
                         <div className="flex flex-col gap-1">
                           <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold uppercase inline-block w-max border ${
                             item.severity === 'CRITICAL' 
-                              ? 'bg-state-error-bg text-state-error border-state-error-border'
+                              ? 'bg-state-error/10 text-state-error border-state-error/25'
                               : item.severity === 'HIGH'
-                              ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
-                              : 'bg-primary-50 text-primary-700 border-primary-200 dark:bg-primary-950/40 dark:text-primary-400 dark:border-primary-900'
+                              ? 'bg-state-warning/10 text-state-warning border-state-warning/25'
+                              : 'bg-state-info/10 text-state-info border-state-info/25'
                           }`}>
                             {item.severity}
                           </span>
@@ -391,7 +391,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-3 font-mono font-bold text-[11px] text-surface-900 dark:text-white">
-                        <span className={`px-1.5 py-0.5 rounded ${item.targetUidOrId === 'usr-3' ? 'bg-state-error-bg text-state-error' : ''}`}>
+                        <span className={`px-1.5 py-0.5 rounded ${item.targetUidOrId === 'usr-3' ? 'bg-state-error/15 text-state-error' : ''}`}>
                           {item.targetUidOrId}
                         </span>
                       </td>

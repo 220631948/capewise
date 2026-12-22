@@ -218,7 +218,7 @@ export const RegisterTenantPage: React.FC = () => {
             </div>
 
             {error && (
-              <div id="register-tenant-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono">
+              <div id="register-tenant-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono">
                 <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
                 {error}
               </div>
@@ -242,8 +242,8 @@ export const RegisterTenantPage: React.FC = () => {
         </div>
         
         <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
-          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.3em] font-mono">
-            Encrypted Relay Network Active • City of Cape Town
+          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.2em] font-mono">
+            Encrypted Connection Active • City of Cape Town
           </p>
         </div>
       </motion.div>
