@@ -47,6 +47,9 @@
  *   - 2026-12-21: Removed x-tenant-id header trust; placeCache keys now bind
  *     strictly to Bearer-verified decoded.tenantId || decoded.uid (or 'default')
  *     and sanitize tenantId before Firestore document ID interpolation.
+ *   - 2026-12-21: Replaced sequential category loop in POST /api/places/nearbySearch
+ *     with a bounded parallel worker pool (default concurrency 3) and shared
+ *     AbortController for fail-fast 429/network error cancellation.
  *
  * AI AGENT NOTES:
  *   - Invariant: Never add requireAuth to these routes — they are intentionally
@@ -75,6 +78,8 @@ import {
 } from '../../services/neighborhood/fixtures.ts';
 import type { PlaceRecord, NeighborhoodErrorResponse } from '../../types/neighborhood.ts';
 
+export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
+
 export interface PlacesRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
   adminApp: {
@@ -84,6 +89,17 @@ export interface PlacesRouteDependencies {
   };
   /** Applied per route to preserve the original one-route middleware scope. */
   mapsLimiter: RequestHandler;
+  /** Optional concurrency cap for category lookups in POST /api/places/nearbySearch (defaults to 3). */
+  nearbySearchConcurrency?: number;
+}
+
+function resolveNearbySearchConcurrency(configured?: number): number {
+  const envVal = process.env.PLACES_NEARBY_CONCURRENCY;
+  const raw = configured ?? (envVal !== undefined && envVal.trim() !== '' ? Number(envVal) : DEFAULT_NEARBY_SEARCH_CONCURRENCY);
+  if (!Number.isFinite(raw) || raw < 1) {
+    return DEFAULT_NEARBY_SEARCH_CONCURRENCY;
+  }
+  return Math.floor(raw);
 }
 
 function sanitizePlacesTenantId(raw: unknown): string {
@@ -385,8 +401,27 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(503).json(errPayload);
       }
 
-      try {
-        for (const cat of requestedCategories) {
+      type CategoryBatchFatalError =
+        | { kind: 'quota_exceeded' }
+        | { kind: 'network_error'; error: unknown };
+
+      const abortController = new AbortController();
+      const categoryResults: PlaceRecord[][] = Array.from({ length: requestedCategories.length }, () => []);
+      const batchState: { nextIndex: number; fatalError: CategoryBatchFatalError | null } = {
+        nextIndex: 0,
+        fatalError: null,
+      };
+      const concurrencyLimit = resolveNearbySearchConcurrency(deps.nearbySearchConcurrency);
+      const workerCount = Math.min(concurrencyLimit, requestedCategories.length);
+
+      const runCategoryWorker = async (): Promise<void> => {
+        while (!abortController.signal.aborted && batchState.fatalError === null) {
+          const idx = batchState.nextIndex++;
+          if (idx >= requestedCategories.length) {
+            return;
+          }
+
+          const cat = requestedCategories[idx];
           const tableATypes = CATEGORY_PLACE_TYPES[cat] as readonly string[];
           const body: Record<string, unknown> = {
             locationRestriction: {
@@ -399,73 +434,111 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
             includedTypes: tableATypes,
           };
 
-          const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Goog-Api-Key': apiKey,
-              'X-Goog-FieldMask': NEARBY_FIELD_MASK,
-            },
-            body: JSON.stringify(body),
-          });
+          try {
+            const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Goog-Api-Key': apiKey,
+                'X-Goog-FieldMask': NEARBY_FIELD_MASK,
+              },
+              body: JSON.stringify(body),
+              signal: abortController.signal,
+            });
 
-          if (gRes.status === 429) {
-            const errPayload: NeighborhoodErrorResponse = {
-              error: "Google Maps Platform quota exceeded.",
-              code: 'provider_quota_exceeded',
-              statusCode: 429,
-              traceId,
-            };
-            return res.status(429).json(errPayload);
-          }
-
-          if (gRes.ok) {
-            const gData = await gRes.json();
-            const rawPlaces = gData.places || [];
-            for (const p of rawPlaces) {
-              const pLat = p.location?.latitude ?? lat;
-              const pLon = p.location?.longitude ?? lon;
-
-              const dLat = (pLat - lat) * (Math.PI / 180);
-              const dLon = (pLon - lon) * (Math.PI / 180);
-              const a =
-                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(lat * (Math.PI / 180)) * Math.cos(pLat * (Math.PI / 180)) *
-                Math.sin(dLon / 2) * Math.sin(dLon / 2);
-              const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-              const straightLineDist = Math.round(6371008.8 * c);
-
-              places.push({
-                id: p.id,
-                name: p.displayName?.text || 'Nearby Place',
-                category: cat,
-                primaryType: p.primaryType,
-                types: p.types || [],
-                formattedAddress: p.formattedAddress,
-                location: [pLon, pLat],
-                straightLineDistanceMeters: straightLineDist,
-                routeDistanceMeters: null,
-                routeDurationMinutes: null,
-                routeUnavailableReason: 'routes_api_unconfigured',
-                source: 'google-places',
-                tier: 'provider',
-                fetchedAt: new Date().toISOString(),
-              });
+            if (gRes.status === 429) {
+              if (batchState.fatalError === null) {
+                batchState.fatalError = { kind: 'quota_exceeded' };
+              }
+              abortController.abort();
+              return;
             }
-          } else {
-            console.warn(`[PLACES-NEW] Category ${cat} returned HTTP ${gRes.status}`);
+
+            if (abortController.signal.aborted || batchState.fatalError !== null) {
+              return;
+            }
+
+            if (gRes.ok) {
+              const gData = await gRes.json();
+              if (abortController.signal.aborted || batchState.fatalError !== null) {
+                return;
+              }
+              const rawPlaces = gData.places || [];
+              const catPlaces: PlaceRecord[] = [];
+              for (const p of rawPlaces) {
+                const pLat = p.location?.latitude ?? lat;
+                const pLon = p.location?.longitude ?? lon;
+
+                const dLat = (pLat - lat) * (Math.PI / 180);
+                const dLon = (pLon - lon) * (Math.PI / 180);
+                const a =
+                  Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                  Math.cos(lat * (Math.PI / 180)) * Math.cos(pLat * (Math.PI / 180)) *
+                  Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                const straightLineDist = Math.round(6371008.8 * c);
+
+                catPlaces.push({
+                  id: p.id,
+                  name: p.displayName?.text || 'Nearby Place',
+                  category: cat,
+                  primaryType: p.primaryType,
+                  types: p.types || [],
+                  formattedAddress: p.formattedAddress,
+                  location: [pLon, pLat],
+                  straightLineDistanceMeters: straightLineDist,
+                  routeDistanceMeters: null,
+                  routeDurationMinutes: null,
+                  routeUnavailableReason: 'routes_api_unconfigured',
+                  source: 'google-places',
+                  tier: 'provider',
+                  fetchedAt: new Date().toISOString(),
+                });
+              }
+              categoryResults[idx] = catPlaces;
+            } else {
+              console.warn(`[PLACES-NEW] Category ${cat} returned HTTP ${gRes.status}`);
+            }
+          } catch (err: unknown) {
+            if (batchState.fatalError !== null && abortController.signal.aborted) {
+              return;
+            }
+            if (batchState.fatalError === null) {
+              batchState.fatalError = { kind: 'network_error', error: err };
+            }
+            abortController.abort();
+            return;
           }
         }
-      } catch (upstreamErr: any) {
+      };
+
+      await Promise.all(Array.from({ length: workerCount }, () => runCategoryWorker()));
+
+      if (batchState.fatalError?.kind === 'quota_exceeded') {
+        const errPayload: NeighborhoodErrorResponse = {
+          error: "Google Maps Platform quota exceeded.",
+          code: 'provider_quota_exceeded',
+          statusCode: 429,
+          traceId,
+        };
+        return res.status(429).json(errPayload);
+      }
+
+      if (batchState.fatalError?.kind === 'network_error') {
+        const upstreamErr: any = batchState.fatalError.error;
         console.error('[PLACES-NEW] Upstream network error:', upstreamErr);
         const errPayload: NeighborhoodErrorResponse = {
           error: "Failed to connect to Google Places API (New).",
           code: 'provider_error',
-          details: upstreamErr.message,
+          details: upstreamErr?.message,
           statusCode: 502,
           traceId,
         };
         return res.status(502).json(errPayload);
+      }
+
+      for (const catPlaces of categoryResults) {
+        places.push(...catPlaces);
       }
 
       if (db && places.length > 0) {
