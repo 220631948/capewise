@@ -501,6 +501,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
@@ -5590,6 +5591,14 @@ async function startServer() {
     syncUser,
   };
   app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
+
+  // Server-side Google Maps Platform quota increment (tenants/{tenantId}/system_internal/quotaUsage is client-write denied)
+  const quotaUsageDeps: QuotaUsageRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    increment: (n: number) => FieldValue.increment(n),
+  };
+  app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
