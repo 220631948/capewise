@@ -293,6 +293,21 @@ test('P0-R9: enrichment route requires explicit tenantId (no uid fallback)', () 
     serverContent,
     'const callerTenant = identity.tenantId || decodedToken.uid;'
   );
+  assertContains(
+    'P0-R9 POST enrichment delegates to tenant-isolated handler',
+    serverContent,
+    "createEnrichPropertyContextHandler({ getDb })"
+  );
+  assertContains(
+    'P0-R9 GET enrichment enforces fail-closed tenant access helper',
+    serverContent,
+    'const access = evaluateEnrichmentTenantAccess(docData,'
+  );
+  assertNotContains(
+    'P0-R9 GET enrichment no longer skips missing tenantId',
+    serverContent,
+    'if (docData && !isSuper && docData.tenantId && docData.tenantId !== callerTenant)'
+  );
 });
 
 // ---------------------------------------------------------------------------

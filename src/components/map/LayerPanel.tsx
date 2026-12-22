@@ -290,7 +290,7 @@ interface LayerPanelProps {
   showInlineHeader?: boolean;
 }
 
-export const LayerPanel: React.FC<LayerPanelProps> = ({
+export const LayerPanel = React.memo<LayerPanelProps>(({
   className,
   activeLayers,
   selectedLayerId,
@@ -1414,4 +1414,6 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       </Dialog>
     </div>
   );
-};
+});
+
+LayerPanel.displayName = 'LayerPanel';
