@@ -385,6 +385,15 @@ import {
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
+import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
+import {
+  createTenantOverlayDescriptorHandler,
+  createTenantOverlayRebuildHandler,
+} from './src/server/routes/tenantOverlayRoutes.ts';
+import {
+  createAzureTenantOverlayBlobStore,
+  startTenantOverlayWorker,
+} from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
@@ -4380,42 +4389,24 @@ async function startServer() {
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
 
-  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-    const { z, x, y } = req.params;
+  const propertiesTileFallbackHandler = createPropertiesTileFallbackHandler({
+    getDb: () => getDb() as any,
+    parcelsStore: CADASTRE_PARCELS_STORE,
+    propertyTileService,
+  });
+
+  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res, next) => {
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
-
-    res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
-    res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Tenant filter: which tenantId values are allowed through for this caller.
     const allowedTenant = (docTenantId: string | undefined | null): boolean => {
       if (isSuper) return true; // super_admin sees all tenant data
       if (!docTenantId) return true; // public / reference data without tenant stamp
       return docTenantId === callerTenant;
     };
-
-    try {
-      const pbfBuffer = await propertyTileService.getTilePbf({
-        db: db as any,
-        z: Number(z),
-        x: Number(x),
-        y: Number(y),
-        callerTenant,
-        isSuper,
-        allowedTenant,
-      });
-      if (!pbfBuffer) {
-        return res.status(204).end();
-      }
-      res.send(pbfBuffer);
-    } catch (err: any) {
-      console.error('Properties Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
-    }
+    void allowedTenant;
+    res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
+    return propertiesTileFallbackHandler(req, res, next);
   });
 
   // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
@@ -5383,6 +5374,40 @@ async function startServer() {
       res.status(status).json({ error: message });
     }
   });
+
+  // Pre-built tenant property overlay descriptor & async rebuild endpoints.
+  // Enforces strict tenant isolation and mints short-lived read-only Azure Blob SAS URLs.
+  app.get(
+    '/api/tiles/tenant-overlay/descriptor',
+    azureStorageLimiter,
+    requireAuth(),
+    createTenantOverlayDescriptorHandler({
+      getDb: () => getDb() as any,
+      getAzureStorageConfig,
+    }),
+  );
+
+  app.post(
+    '/api/tiles/tenant-overlay/rebuild',
+    azureStorageLimiter,
+    requireAuth(),
+    createTenantOverlayRebuildHandler({
+      getDb: () => getDb() as any,
+    }),
+  );
+
+  // Start background worker for `_jobs` `tile_recompute` tasks when Firestore and Azure Blob are configured.
+  const overlayAzureCfg = getAzureStorageConfig();
+  const overlayDb = getDb();
+  if (overlayAzureCfg && overlayDb) {
+    startTenantOverlayWorker({
+      db: overlayDb as any,
+      blobStore: createAzureTenantOverlayBlobStore({
+        connectionString: overlayAzureCfg.connectionString,
+        container: overlayAzureCfg.container,
+      }),
+    });
+  }
 
   // ==========================================
   // CLOUD SQL & FIREBASE DUAL STORAGE ENDPOINTS
