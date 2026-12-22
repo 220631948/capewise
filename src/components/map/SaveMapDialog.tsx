@@ -30,7 +30,7 @@
  *   - @/hooks/useSavedMaps (createSavedMap)
  *   - @/hooks/useProjects (project dropdown list)
  *   - @/contexts/WorkspaceContext (activeProject)
- *   - ./RecentActivityPanel (recordMapActivity)
+ *   - ./RecentActivityUtils (recordMapActivity)
  *   - @/components/ui/Button, @/components/ui/useToast
  *   - lucide-react (X, LayoutDashboard)
  *

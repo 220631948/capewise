@@ -3,6 +3,9 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
+ *     (same-origin deployments) so /api/* requests always attach the Firebase Bearer token, while
+ *     preserving any caller-supplied Authorization header (such as a refreshed token from fetchWithAuthRetry).
  *   - 2026-11-27: (ADM-002) fetchWithAuthRetry added. A cached ID token that predates a
  *     server-minted custom claim (e.g. super_admin) carries no role, so the identity
  *     resolver returns role=null -> HTTP 403. Firebase only re-reads claims on a forced
@@ -177,22 +180,26 @@ export async function fetchWithAuthRetry(
   return response;
 }
 
-// Install fetch/XHR interceptor to rewrite /api/* calls to backend in dev
+// Install fetch/XHR interceptor to rewrite /api/* calls to backend and attach Bearer auth
 let interceptorInstalled = false;
 export function installApiFetchInterceptor() {
   if (interceptorInstalled) return;
   if (typeof window === 'undefined') return;
   
   const { apiBase, apiOrigin, apiOriginPrefix } = getCachedApiConfig();
-  if (!apiBase) {
-    // No backend proxy needed (production relative paths) - still mark installed to avoid retries
-    interceptorInstalled = true;
-    return;
-  }
-  
   interceptorInstalled = true;
+
+  const attachBearerIfMissing = async (baseHeaders?: HeadersInit): Promise<Headers> => {
+    const headers = new Headers(baseHeaders);
+    if (!headers.has('Authorization')) {
+      const token = await getCachedIdToken();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    }
+    return headers;
+  };
   
-  // Patch fetch
+  // Patch fetch (always active for both same-origin and cross-origin deployments so
+  // /api/* requests carry Firebase Bearer credentials even when apiBase is empty).
   const originalFetch = window.fetch.bind(window);
   window.fetch = function(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     try {
@@ -200,17 +207,13 @@ export function installApiFetchInterceptor() {
         // Early exits for performance
         if (input.startsWith('/api/')) {
           return (async () => {
-            const token = await getCachedIdToken();
-            const headers = new Headers(init?.headers);
-            if (token) headers.set('Authorization', `Bearer ${token}`);
+            const headers = await attachBearerIfMissing(init?.headers);
             return originalFetch(resolveApiUrl(input), { ...init, headers });
           })();
         }
         if (apiOriginPrefix && input.startsWith(apiOriginPrefix)) {
           return (async () => {
-            const token = await getCachedIdToken();
-            const headers = new Headers(init?.headers);
-            if (token) headers.set('Authorization', `Bearer ${token}`);
+            const headers = await attachBearerIfMissing(init?.headers);
             return originalFetch(resolveApiUrl(input.substring(apiOrigin!.length)), { ...init, headers });
           })();
         }
@@ -219,9 +222,7 @@ export function installApiFetchInterceptor() {
         if (apiOrigin && input.origin === apiOrigin && input.pathname.startsWith('/api/')) {
           const relative = input.pathname + input.search + input.hash;
           return (async () => {
-            const token = await getCachedIdToken();
-            const headers = new Headers(init?.headers);
-            if (token) headers.set('Authorization', `Bearer ${token}`);
+            const headers = await attachBearerIfMissing(init?.headers);
             return originalFetch(resolveApiUrl(relative), { ...init, headers });
           })();
         }
@@ -230,29 +231,27 @@ export function installApiFetchInterceptor() {
         const url = input.url;
         if (url.startsWith('/api/')) {
           return (async () => {
-            const token = await getCachedIdToken();
-            const headers = new Headers(init?.headers);
-            if (token) headers.set('Authorization', `Bearer ${token}`);
+            const headers = await attachBearerIfMissing(init?.headers ?? input.headers);
             return originalFetch(new Request(resolveApiUrl(url), { ...input, headers }), init);
           })();
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
           return (async () => {
-            const token = await getCachedIdToken();
-            const headers = new Headers(init?.headers);
-            if (token) headers.set('Authorization', `Bearer ${token}`);
+            const headers = await attachBearerIfMissing(init?.headers ?? input.headers);
             return originalFetch(new Request(resolveApiUrl(url.substring(apiOrigin!.length)), { ...input, headers }), init);
           })();
         }
         return originalFetch(input, init);
       }
-    } catch (e) {
+    } catch {
       // Fall through to original
     }
     return originalFetch(input, init);
   };
   
-  // Patch XHR
+  // Patch XHR URL rewriting only when an explicit cross-origin apiBase is configured
+  if (!apiBase) return;
+
   const originalOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function(method: string, url: string | URL, ...rest: any[]) {
     try {
