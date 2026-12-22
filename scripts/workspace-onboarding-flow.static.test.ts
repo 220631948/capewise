@@ -53,7 +53,6 @@ test('Requirement 1: Public CTAs route logged-out visitors to /sign-up instead o
     'src/layouts/PublicLayout.tsx',
     'src/components/landing/CTASection.tsx',
     'src/components/landing/PricingSection.tsx',
-    'src/components/landing/LiveMvpGisCard.tsx',
     'src/components/landing/CustomerSolutionsSection.tsx',
   ];
 

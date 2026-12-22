@@ -114,3 +114,23 @@ test('respects allowlisted deprecated shims and test string-path references', ()
     },
   );
 });
+
+test('extracts dynamic imports inside export const declarations followed by a later static import', () => {
+  withTempRepo(
+    {
+      'src/main.tsx': `import { LazyPanel } from './pages/lazyRegistry';\nconsole.log(LazyPanel);\n`,
+      'src/pages/lazyRegistry.ts': [
+        `import { lazy } from 'react';`,
+        `export const LazyPanel = lazy(() => import('@/components/LazyPanel').then((m) => ({ default: m.LazyPanel })));`,
+        `import React from 'react';`,
+        `export const Stub: React.FC = () => null;`,
+      ].join('\n'),
+      'src/components/LazyPanel.tsx': `export const LazyPanel = () => null;\n`,
+    },
+    (dir) => {
+      const result = findDeadUiModules(dir, { allowlist: new Set() });
+      assert.deepEqual(result.deadFiles, []);
+      assert.equal(result.checkedCount, 2);
+    },
+  );
+});

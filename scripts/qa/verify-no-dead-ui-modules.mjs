@@ -88,7 +88,7 @@ export const ALLOWLIST = new Map([
 ]);
 
 const IMPORT_RE =
-  /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)/g;
+  /\bimport\s+(?:type\s+)?(?:[^;=(]*?\s+from\s+)?['"]([^'"]+)['"]|\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\brequire\(\s*['"]([^'"]+)['"]\s*\)/g;
 
 function toPosix(filePath) {
   return filePath.replace(/\\/g, '/');
@@ -160,7 +160,7 @@ function extractSpecifiers(source) {
   const cleaned = stripComments(source);
   const specifiers = [];
   for (const match of cleaned.matchAll(IMPORT_RE)) {
-    const spec = match[1] || match[2] || match[3];
+    const spec = match[1] || match[2] || match[3] || match[4];
     if (spec) specifiers.push(spec);
   }
   return specifiers;
