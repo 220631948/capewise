@@ -116,6 +116,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
@@ -144,6 +145,7 @@ import { useToast } from '@/components/ui/useToast';import { useConnectionHealth
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export const AppLayout = () => {
   const { user, isAuthReady } = useAuth();
@@ -192,6 +194,8 @@ export const AppLayout = () => {
     }
   }, [sidebarCollapsed]);
 
+  useCommercialCheckoutRouting(navigate);
+
   if (!isAuthReady) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
@@ -207,23 +211,23 @@ export const AppLayout = () => {
   }
 
   let connectionStatusLabel = 'Systems normal';
-  let statusColorDot = 'bg-emerald-500';
+  let statusColorDot = 'bg-state-success';
   if (isAnyOffline) {
     connectionStatusLabel = 'Gateway disrupted';
-    statusColorDot = 'bg-rose-500 animate-pulse';
+    statusColorDot = 'bg-state-error animate-pulse';
   } else if (isAnyDegraded) {
     connectionStatusLabel = 'Degraded performance';
-    statusColorDot = 'bg-amber-500 animate-pulse';
+    statusColorDot = 'bg-state-warning animate-pulse';
   } else if (isAnyChecking) {
     connectionStatusLabel = 'Syncing gateways';
-    statusColorDot = 'bg-sky-400 animate-pulse';
+    statusColorDot = 'bg-state-info animate-pulse';
   }
 
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300 transition-colors duration-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-800 dark:selection:text-primary-300 transition-colors duration-200">
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -304,14 +308,14 @@ export const AppLayout = () => {
 
         {/* Workspace Access Recovery Banner */}
         {profileError && (
-          <div className="bg-amber-950/40 backdrop-blur border-b border-amber-500/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-amber-300">
+          <div className="bg-state-warning/15 backdrop-blur border-b border-state-warning/30 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-state-warning">
             <span className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+              <span className="h-1.5 w-1.5 rounded-full bg-state-warning animate-pulse" />
               We couldn't refresh your workspace permissions right now. Retrying automatically...
             </span>
             <button 
               onClick={() => window.location.reload()} 
-              className="text-[10px] bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-amber-200 transition-all cursor-pointer"
+              className="text-[10px] bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning/30 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-state-warning transition-all cursor-pointer"
             >
               Refresh Session
             </button>
@@ -392,10 +396,10 @@ export const AppLayout = () => {
               className={cn(
               "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               !isOnline 
-                ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
+                ? "bg-state-error-bg text-state-error border-state-error/30 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-state-error/15"
                 : isAnyOffline
-                  ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                  ? "bg-state-warning-bg text-state-warning border-state-warning/30 hover:bg-state-warning/15"
+                  : "bg-state-success-bg text-state-success border-state-success/30 hover:bg-state-success/15"
             )}
               onClick={() => {
                     checkAllServices();
@@ -410,19 +414,19 @@ export const AppLayout = () => {
             >
               {!isOnline ? (
                 <>
-                  <WifiOff className="h-3 w-3 text-rose-500 animate-bounce" />
+                  <WifiOff className="h-3 w-3 text-state-error animate-bounce" />
                   <span className="hidden sm:inline">Offline</span>
                   <span className="sm:hidden sr-only">Offline</span>
                 </>
               ) : isAnyOffline ? (
                 <>
-                  <Wifi className="h-3 w-3 text-amber-500" />
+                  <Wifi className="h-3 w-3 text-state-warning" />
                   <span className="hidden sm:inline">Cached sync</span>
                   <span className="sm:hidden sr-only">Cached</span>
                 </>
               ) : (
                 <>
-                  <Wifi className="h-3 w-3 text-emerald-500" />
+                  <Wifi className="h-3 w-3 text-state-success" />
                   <span className="hidden sm:inline">Live sync</span>
                   <span className="sm:hidden sr-only">Live</span>
                 </>
@@ -432,54 +436,73 @@ export const AppLayout = () => {
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
 
-            {/* Inline Watchlist Alerts Popover */}
-            <WatchlistAlertsPopover unreadCount={unreadCount} />
+            {/* Inline Watchlist Alerts Popover (authenticated users only) */}
+            {user && <WatchlistAlertsPopover unreadCount={unreadCount} />}
 
-            {/* Profiling thumbnail avatar status + account menu (FUNC-002) */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  aria-label="Open account menu"
+            {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
+            {!user ? (
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <Link
+                  to="/sign-in"
+                  state={{ from: location }}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 text-xs sm:text-sm font-semibold text-surface-700 hover:text-surface-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
                 >
-                  {user?.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName || 'User profile'}
-                      className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
-                    />
-                  ) : (
-                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-800 dark:text-emerald-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
-                      {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
-                    </span>
-                  )}
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
-                <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
-                  <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
-                    {user?.displayName || user?.email || 'User'}
-                  </p>
-                  <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
-                    {user?.email || '—'}
-                  </p>
-                </div>
-                <div className="px-4 py-2 text-[11px] text-surface-500 dark:text-surface-400 border-b border-surface-200/50 dark:border-surface-800/50">
-                  {formatRoleLabel(profile?.role)} · {profile ? formatWorkspaceLabel({ tenantName: profile.tenantName, tenantId: profile.tenantId, fallback: 'Personal workspace' }) : 'Loading…'}
-                </div>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                  <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
-                  <span>Profile &amp; Settings</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error dark:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                  <span className="h-4 w-4 shrink-0 text-state-error dark:text-rose-400">🚪</span>
-                  <span>Sign out</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  Sign in
+                </Link>
+                <Link
+                  to="/sign-up"
+                  state={{ from: location }}
+                  className="hidden sm:inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+                >
+                  Create account
+                </Link>
+              </div>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    aria-label="Open account menu"
+                  >
+                    {user?.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'User profile'}
+                        className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
+                      />
+                    ) : (
+                      <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                        {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+                      </span>
+                    )}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
+                  <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
+                    <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
+                      {user?.displayName || user?.email || 'User'}
+                    </p>
+                    <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
+                      {user?.email || '—'}
+                    </p>
+                  </div>
+                  <div className="px-4 py-2 text-[11px] text-surface-500 dark:text-surface-400 border-b border-surface-200/50 dark:border-surface-800/50">
+                    {formatRoleLabel(profile?.role)} · {profile ? formatWorkspaceLabel({ tenantName: profile.tenantName, tenantId: profile.tenantId, fallback: 'Personal workspace' }) : 'Loading…'}
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
+                    <span>Profile &amp; Settings</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
+                    <span>Sign out</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </header>
 
@@ -487,16 +510,22 @@ export const AppLayout = () => {
         <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <ApiErrorBanner />
-            <Suspense fallback={
-              <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
-                <div className="flex flex-col items-center gap-3">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                  <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+            <RouteErrorBoundary
+              shellName="app-layout"
+              fallbackRoute="/app/map"
+              fallbackRouteLabel="Return to Map"
+            >
+              <Suspense fallback={
+                <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                    <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+                  </div>
                 </div>
-              </div>
-            }>
-              <Outlet />
-            </Suspense>
+              }>
+                <Outlet />
+              </Suspense>
+            </RouteErrorBoundary>
           </div>
           
           {/* Spatial compare drawer list slider */}
