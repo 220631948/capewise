@@ -266,7 +266,26 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       const layerId = `import-layer-${jobId}`;
       if (validParcels.length > 0) {
         const allFeatures = validParcels.flatMap((p) => p.geojson.features);
-        await db.collection('imported_geojson').doc(layerId).set({
+        const layerDocRef = db.collection('imported_geojson').doc(layerId);
+
+        // Write all feature subcollection documents before creating the parent
+        // layer document so live snapshot listeners never read a partial layer.
+        const BATCH_LIMIT = 450;
+        for (let offset = 0; offset < allFeatures.length; offset += BATCH_LIMIT) {
+          const chunk = allFeatures.slice(offset, offset + BATCH_LIMIT);
+          const batch = db.batch();
+          chunk.forEach((f, localIdx) => {
+            const idx = offset + localIdx;
+            batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
+              id: `f-${idx}`,
+              feature: f,
+              createdAt: FieldValue.serverTimestamp(),
+            });
+          });
+          await batch.commit();
+        }
+
+        await layerDocRef.set({
           id: layerId,
           ownerId: callerUid,
           tenantId: callerTenantId || callerUid,
@@ -276,19 +295,12 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
           jobId,
           featureCount: allFeatures.length,
           status: 'processed',
+          featuresReady: true,
+          featuresVersion: 1,
+          featuresUpdatedAt: FieldValue.serverTimestamp(),
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
-
-        const batch = db.batch();
-        allFeatures.forEach((f, idx) => {
-          batch.set(db.collection('imported_geojson').doc(layerId).collection('features').doc(`f-${idx}`), {
-            id: `f-${idx}`,
-            feature: f,
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        });
-        await batch.commit();
 
         job.resultLayerId = layerId;
       }

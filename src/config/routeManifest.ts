@@ -61,6 +61,7 @@ import {
   Gauge,
   GitCompareArrows,
   Globe,
+  HelpCircle,
   KeyRound,
   Landmark,
   Layers,
@@ -177,6 +178,7 @@ export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
 
 export const BOTTOM_UTILITY_NAV_ITEMS: readonly BottomUtilityNavItem[] = [
   { to: '/sources', icon: Database, iconName: 'Database', label: 'Source Catalog', public: true },
+  { to: '/support', icon: HelpCircle, iconName: 'HelpCircle', label: 'Help & Support', public: true },
   { to: '/app/profile', icon: User, iconName: 'User', label: 'Profile Settings', public: false },
 ] as const;
 
