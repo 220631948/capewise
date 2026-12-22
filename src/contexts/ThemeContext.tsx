@@ -95,12 +95,12 @@ export function ThemeProvider({
   });
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
 
-  // The auth subscription must NOT re-subscribe on every toggle, so the comparison reads
+  // The auth sync must NOT re-run on every toggle, so the comparison reads
   // the latest theme through a ref instead of capturing it in the effect's dependency array.
   const themeRef = useRef(theme);
   themeRef.current = theme;
 
-  // Sync with Firestore theme storage of authenticated user via getDoc
+  // Sync with Firestore theme storage only after Firebase auth has loaded an authenticated user.
   useEffect(() => {
     if (!authUser?.uid) return;
     let isMounted = true;
@@ -129,8 +129,7 @@ export function ThemeProvider({
     return () => {
       isMounted = false;
     };
-    // theme intentionally NOT a dependency: it was re-reading the profile doc
-    // on every single toggle.
+    // theme intentionally NOT a dependency: it would re-read the profile doc on every toggle.
   }, [authUser?.uid, storageKey]);
 
   useEffect(() => {
