@@ -184,10 +184,11 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         ) : (
           <div className="space-y-1.5">
             {activities.map((act) => (
-              <div
+              <button
                 key={act.id}
+                type="button"
                 onClick={() => onRestoreActivity(act)}
-                className="group p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 transition-[color,background-color,border-color,opacity,transform] text-[11px]"
+                className="group w-full p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 text-left transition-[color,background-color,border-color,opacity,transform] text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="mt-0.5 p-1 rounded-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 shadow-inner">
                   {getActivityIcon(act.type)}
@@ -220,8 +221,8 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                     </p>
                   )}
                 </div>
-                <Navigation className="w-3.5 h-3.5 text-surface-600 group-hover:text-primary-400 shrink-0 self-center transition-colors" />
-              </div>
+                <Navigation className="w-3.5 h-3.5 text-surface-600 group-hover:text-primary-400 shrink-0 self-center transition-colors" aria-hidden="true" />
+              </button>
             ))}
           </div>
         )}
