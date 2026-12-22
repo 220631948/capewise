@@ -31,7 +31,7 @@
  *
  * DEPENDENCIES:
  *   - React (useState, useEffect, useCallback, useMemo, useRef)
- *   - react-router-dom (Link)
+ *   - react-router (Link)
  *   - @/utils/apiConfig (fetchWithAuthRetry)
  *   - @/utils/csvImportUtils (parseCsvText, autoDetectColumnMapping, etc.)
  *   - @/services/cadastreExportService (exportEnrichedImportCsv)
@@ -55,7 +55,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import {
   AlertCircle,
   AlertTriangle,
