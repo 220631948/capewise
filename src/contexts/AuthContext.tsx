@@ -46,6 +46,12 @@
  *     AuthContext value; Zustand appStore auth sync; localStorage caches
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Removed the 30-second periodic token polling setInterval;
+ *     claim refreshes are now driven by Firestore `user_profiles/{uid}`
+ *     snapshots in ProfileProvider alongside onIdTokenChanged, RequireRole,
+ *     and `auth-required` fallbacks. Guarded setClaims, localStorage writes,
+ *     and useAppStore.setAuth with `areAuthClaimsEqual` and added in-flight
+ *     deduplication to refreshCustomClaims.
  *   - 2026-11-28 (C3): signUpWithEmail records the new uid in justSignedUpUidRef; the
  *     Firestore profile fallback short-circuits on that uid and clears the flag, so a
  *     self-signup no longer burns the full 6s claims budget. All other users still
@@ -77,16 +83,31 @@
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { User, onIdTokenChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { auth, signInWithGoogle as firebaseSignInWithGoogle, signOutUser, ensureUserDocuments, getCachedGoogleAccessToken } from '@/lib/firebase';
+import type { User } from 'firebase/auth';
+import {
+  loadFirebaseModule,
+  loadFirebaseAuth,
+  loadFirestore,
+  getLoadedFirebaseModule,
+  hasFirebaseSessionHint,
+} from '@/lib/firebaseLazy';
 import { useAppStore } from '@/store/appStore';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { normalizeRole } from '@/lib/roles';
-import { clearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
+import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
 import { sectionalTitleStore } from '@/services/property/SectionalTitleStore';
+import { areAuthClaimsEqual } from '@/contexts/authClaimSync';
+
+function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
+    localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
+  } catch {
+    // Storage can be unavailable (private mode / SSR); never fatal.
+  }
+}
 
 interface AuthContextType {
   user: User | null;
@@ -110,7 +131,7 @@ interface AuthContextType {
 // falls through to an empty permission set (ADM-006).
 const ROLE_PERMISSIONS: Record<string, string[]> = {
   standard_user: ['maps:read:tenant', 'maps:write:tenant', 'audit:read:tenant'],
-  tenant_admin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant'],
+  tenant_admin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant', 'manage_billing'],
   super_admin: ['*:*:*'],
 };
 
@@ -145,7 +166,13 @@ export const isAuthReadyPromise = isAuthReady;
  * Fail-closed: on error the existing claims state is left untouched so a guard
  * denies rather than elevates.
  */
-export let refreshCustomClaims: () => Promise<void>;
+export let refreshCustomClaims: () => Promise<void> = async () => {};
+
+/**
+ * Triggers lazy Firebase Auth hydration on demand (e.g. when navigating
+ * client-side from a public route into `/app/*` or starting sign-in).
+ */
+export let ensureAuthInitialized: () => Promise<void> = async () => {};
 
 export let authInitialized = false;
 export const isAuthInitializedPromise = isAuthReady;
@@ -182,7 +209,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [claims, setClaims] = useState<Record<string, any> | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAuthReady, setIsAuthReady] = useState(false);
+  const claimsRef = React.useRef<Record<string, any> | null>(null);
+  claimsRef.current = claims;
+  const isAuthReadyRef = React.useRef(false);
+  isAuthReadyRef.current = isAuthReady;
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
+  const googleAccessTokenRef = React.useRef<string | null>(null);
+  googleAccessTokenRef.current = googleAccessToken;
+  const inFlightClaimsRefreshRef = React.useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     try {
@@ -198,9 +232,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Listen for auth-required events dispatched by safeFirestore to proactively refresh token
   useEffect(() => {
     const handler = async () => {
-      if (auth.currentUser) {
+      const loaded = getLoadedFirebaseModule();
+      if (loaded?.auth.currentUser) {
         try {
-          await auth.currentUser.getIdToken(true);
+          await loaded.auth.currentUser.getIdToken(true);
         } catch {
           // Token refresh failure ignored on unauthenticated transitions
         }
@@ -229,10 +264,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, [claims?.tenantId]);
 
-const isProtectedRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
+  const isProtectedRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
 
   // Function to initialize the auth listener
   const unsubscribeRef = React.useRef<(() => void) | null>(null);
+  const initPromiseRef = React.useRef<Promise<void> | null>(null);
   const isMountedRef = React.useRef(true);
 
   useEffect(() => {
@@ -243,6 +279,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         unsubscribeRef.current();
         unsubscribeRef.current = null;
       }
+      initPromiseRef.current = null;
     };
   }, []);
 
@@ -251,215 +288,300 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   // full budget waiting for something that cannot arrive.
   const justSignedUpUidRef = React.useRef<string | null>(null);
 
-  const initializeAuthListener = useCallback(() => {
-    if (unsubscribeRef.current) return;
-    const unsubscribe = onIdTokenChanged(auth, async (currentUser) => {
-      // Mark auth as initialized on first token event regardless of user presence
-      authInitialized = true;
-      let currentToken: string | null = null;
-      let tokenClaims: Record<string, any> | null = null;
-      
-      if (currentUser) {
-        let attempts = 0;
-        const maxAttempts = 30; // 30 attempts * 200ms = 6 seconds max wait time for claims
-        let hasCustomClaims = false;
-        
-        while (!hasCustomClaims && attempts < maxAttempts) {
-          try {
-            // Use cached token on initial attempt; force refresh only on subsequent retry attempts if claims are missing
-            const forceRefresh = attempts > 0;
-            const tokenResult = await currentUser.getIdTokenResult(forceRefresh);
-            tokenClaims = tokenResult.claims;
-            
-            // A user's custom tenant claims are considered available if role and/or tenantId is defined
-            if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
-              hasCustomClaims = true;
+  const initializeAuthListener = useCallback((): Promise<void> => {
+    if (unsubscribeRef.current) return Promise.resolve();
+    if (initPromiseRef.current) return initPromiseRef.current;
+
+    const promise = Promise.all([
+      loadFirebaseModule(),
+      loadFirebaseAuth(),
+      loadFirestore(),
+    ])
+      .then(([firebaseMod, authMod, firestoreMod]) => {
+        if (!isMountedRef.current || unsubscribeRef.current) return;
+
+        const { auth, db, getCachedGoogleAccessToken } = firebaseMod;
+        const { onIdTokenChanged } = authMod;
+        const { doc, getDoc } = firestoreMod;
+
+        const unsubscribe = onIdTokenChanged(auth, async (currentUser) => {
+          // Mark auth as initialized on first token event regardless of user presence
+          authInitialized = true;
+          let currentToken: string | null = null;
+          let tokenClaims: Record<string, any> | null = null;
+
+          if (currentUser) {
+            let attempts = 0;
+            const maxAttempts = 30; // 30 attempts * 200ms = 6 seconds max wait time for claims
+            let hasCustomClaims = false;
+
+            while (!hasCustomClaims && attempts < maxAttempts) {
+              try {
+                // Use cached token on initial attempt; force refresh only on subsequent retry attempts if claims are missing
+                const forceRefresh = attempts > 0;
+                const tokenResult = await currentUser.getIdTokenResult(forceRefresh);
+                tokenClaims = tokenResult.claims;
+
+                // A user's custom tenant claims are considered available if role and/or tenantId is defined
+                if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
+                  hasCustomClaims = true;
+                  (currentUser as any).tenantId = tokenClaims.tenantId || null;
+                  (currentUser as any).role = tokenClaims.role || null;
+                  (currentUser as any).superadmin = tokenClaims.superadmin || false;
+
+                  if (!areAuthClaimsEqual(claimsRef.current, tokenClaims)) {
+                    writeCachedClaimsToStorage(tokenClaims);
+                  }
+                  break;
+                }
+              } catch (err) {
+                console.warn(`[AuthContext] Error fetching claims on attempt ${attempts + 1}:`, err);
+              }
+
+              // Fallback: Check if we can find the profile in Firestore right away to bypass waiting
+              try {
+                const profileRef = doc(db, 'user_profiles', currentUser.uid);
+                const profileSnap = await getDoc(profileRef);
+                if (profileSnap.exists()) {
+                  const profileData = profileSnap.data();
+                  if (profileData && profileData.tenantId) {
+                    hasCustomClaims = true;
+                    (currentUser as any).tenantId = profileData.tenantId;
+                    (currentUser as any).role = profileData.role || 'viewer';
+                    (currentUser as any).superadmin = profileData.role === 'super_admin' || false;
+
+                    // Merge claims for context propagation
+                    tokenClaims = {
+                      ...tokenClaims,
+                      tenantId: profileData.tenantId,
+                      role: profileData.role || 'viewer',
+                      superadmin: profileData.role === 'super_admin' || false
+                    };
+
+                    if (!areAuthClaimsEqual(claimsRef.current, tokenClaims)) {
+                      writeCachedClaimsToStorage(tokenClaims);
+                    }
+                    break;
+                  }
+
+                  if (justSignedUpUidRef.current === currentUser.uid) {
+                    // An account created by signUpWithEmail in this session: provisioning has
+                    // already written this profile with tenantId null, so neither the token
+                    // nor this document can ever supply a tenant. Burn the flag and stop
+                    // polling -- the full 30x200ms budget would only delay the post-signup
+                    // navigation. Clearing the flag means a later token change (an invite
+                    // claim mint) resumes the normal full loop and still waits for its claims.
+                    justSignedUpUidRef.current = null;
+                    console.log('[AuthContext] Signup without workspace detected, skipping claims wait loop.');
+                    break;
+                  }
+                } else {
+                  // The profile document does not exist! This is a brand new user onboarding.
+                  // We should not block them with a 6-second delay waiting for claims they don't have yet.
+                  console.log('[AuthContext] No Firestore profile found. Brand new user detected, skipping claims wait loop.');
+                  break;
+                }
+              } catch (e: any) {
+                if (e && (e.code === 'permission-denied' || String(e).includes('permission-denied') || String(e).includes('permissions'))) {
+                  console.warn('[AuthContext] Permission denied accessing user profile during auth setup. Proceeding...');
+                } else {
+                  console.warn(`[AuthContext] Fallback Firestore read on attempt ${attempts + 1} failed:`, e);
+                }
+              }
+
+              attempts++;
+              if (!hasCustomClaims && attempts < maxAttempts) {
+                await new Promise(resolve => setTimeout(resolve, 200));
+              }
+            }
+
+            // Fallback: If we exceeded maxAttempts without claims, fetch cached claims or use non-refreshed ones
+            if (!hasCustomClaims) {
+              try {
+                const tokenResult = await currentUser.getIdTokenResult(false);
+                tokenClaims = tokenResult.claims;
+                (currentUser as any).tenantId = tokenClaims.tenantId || null;
+                (currentUser as any).role = tokenClaims.role || null;
+                (currentUser as any).superadmin = tokenClaims.superadmin || false;
+              } catch (e) {
+                console.error('[AuthContext] Critical failure retrieving custom claims:', e);
+              }
+            }
+
+            currentToken = getCachedGoogleAccessToken();
+          }
+          const tokenChanged = googleAccessTokenRef.current !== currentToken;
+          if (tokenChanged) {
+            googleAccessTokenRef.current = currentToken;
+            setGoogleAccessToken(currentToken);
+          }
+
+          if (!isMountedRef.current) return;
+          const userChanged = userRef.current !== currentUser;
+          const claimsChanged = !areAuthClaimsEqual(claimsRef.current, tokenClaims);
+          const wasAuthReady = isAuthReadyRef.current;
+
+          if (userChanged) {
+            userRef.current = currentUser;
+            setUser(currentUser);
+          }
+          if (claimsChanged) {
+            claimsRef.current = tokenClaims;
+            setClaims(tokenClaims);
+          }
+          // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)
+          // so downstream waitForAuthToBeReady polling sees hydrated tenantId/role when available.
+          setLoading(false);
+          isAuthReadyRef.current = true;
+          setIsAuthReady(true);
+
+          // Update global Zustand store only when auth state or claims actually changed
+          if (userChanged || claimsChanged || tokenChanged || !wasAuthReady) {
+            useAppStore.getState().setAuth(currentUser, currentToken);
+            useAppStore.getState().setAuthLoading(false);
+          }
+
+          if (resolveAuthReady) {
+            resolveAuthReady();
+          }
+        });
+
+        // Not a hook: this assignment runs inside the async loader callback,
+        // so useCallback here would throw "Invalid hook call" and crash
+        // AuthProvider.
+        refreshCustomClaims = async () => {
+          if (inFlightClaimsRefreshRef.current) {
+            return inFlightClaimsRefreshRef.current;
+          }
+
+          const refreshPromise = (async () => {
+            const currentUser = auth.currentUser;
+            if (!currentUser) return;
+            try {
+              // Force a fresh ID token so custom claims (role / tenantId / superadmin)
+              // are re-issued by Firebase Auth and reflect any mid-session grant.
+              const tokenResult = await currentUser.getIdTokenResult(true);
+              const tokenClaims: Record<string, any> = tokenResult.claims || {};
+
+              if (areAuthClaimsEqual(claimsRef.current, tokenClaims)) {
+                return;
+              }
+
               (currentUser as any).tenantId = tokenClaims.tenantId || null;
               (currentUser as any).role = tokenClaims.role || null;
               (currentUser as any).superadmin = tokenClaims.superadmin || false;
-              
-              localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-              localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
-              break;
-            }
-          } catch (err) {
-            console.warn(`[AuthContext] Error fetching claims on attempt ${attempts + 1}:`, err);
-          }
-          
-          // Fallback: Check if we can find the profile in Firestore right away to bypass waiting
-          try {
-            const profileRef = doc(db, 'user_profiles', currentUser.uid);
-            const profileSnap = await getDoc(profileRef);
-            if (profileSnap.exists()) {
-              const profileData = profileSnap.data();
-              if (profileData && profileData.tenantId) {
-                hasCustomClaims = true;
-                (currentUser as any).tenantId = profileData.tenantId;
-                (currentUser as any).role = profileData.role || 'viewer';
-                (currentUser as any).superadmin = profileData.role === 'super_admin' || false;
-                
-                // Merge claims for context propagation
-                tokenClaims = {
-                  ...tokenClaims,
-                  tenantId: profileData.tenantId,
-                  role: profileData.role || 'viewer',
-                  superadmin: profileData.role === 'super_admin' || false
-                };
-                
-                localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-                localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
-                break;
-              }
+              writeCachedClaimsToStorage(tokenClaims);
 
-              if (justSignedUpUidRef.current === currentUser.uid) {
-                // An account created by signUpWithEmail in this session: provisioning has
-                // already written this profile with tenantId null, so neither the token
-                // nor this document can ever supply a tenant. Burn the flag and stop
-                // polling -- the full 30x200ms budget would only delay the post-signup
-                // navigation. Clearing the flag means a later token change (an invite
-                // claim mint) resumes the normal full loop and still waits for its claims.
-                justSignedUpUidRef.current = null;
-                console.log('[AuthContext] Signup without workspace detected, skipping claims wait loop.');
-                break;
+              if (!isMountedRef.current) return;
+              claimsRef.current = tokenClaims;
+              setClaims(tokenClaims);
+              if (userRef.current !== currentUser) {
+                userRef.current = currentUser;
+                setUser(currentUser);
               }
-            } else {
-              // The profile document does not exist! This is a brand new user onboarding.
-              // We should not block them with a 6-second delay waiting for claims they don't have yet.
-              console.log('[AuthContext] No Firestore profile found. Brand new user detected, skipping claims wait loop.');
-              break;
+              useAppStore.getState().setAuth(currentUser, googleAccessTokenRef.current);
+            } catch (e) {
+              // Leave existing claims untouched on failure; guards stay fail-closed.
+              console.error('[AuthContext] Critical failure refreshing custom claims:', e);
             }
-          } catch (e: any) {
-            if (e && (e.code === 'permission-denied' || String(e).includes('permission-denied') || String(e).includes('permissions'))) {
-              console.warn('[AuthContext] Permission denied accessing user profile during auth setup. Proceeding...');
-            } else {
-              console.warn(`[AuthContext] Fallback Firestore read on attempt ${attempts + 1} failed:`, e);
-            }
-          }
-          
-          attempts++;
-          if (!hasCustomClaims && attempts < maxAttempts) {
-            await new Promise(resolve => setTimeout(resolve, 200));
-          }
-        }
-        
-        // Fallback: If we exceeded maxAttempts without claims, fetch cached claims or use non-refreshed ones
-        if (!hasCustomClaims) {
+          })();
+
+          inFlightClaimsRefreshRef.current = refreshPromise;
           try {
-            const tokenResult = await currentUser.getIdTokenResult(false);
-            tokenClaims = tokenResult.claims;
-            (currentUser as any).tenantId = tokenClaims.tenantId || null;
-            (currentUser as any).role = tokenClaims.role || null;
-            (currentUser as any).superadmin = tokenClaims.superadmin || false;
-          } catch (e) {
-            console.error('[AuthContext] Critical failure retrieving custom claims:', e);
+            await refreshPromise;
+          } finally {
+            if (inFlightClaimsRefreshRef.current === refreshPromise) {
+              inFlightClaimsRefreshRef.current = null;
+            }
+          }
+        };
+
+        unsubscribeRef.current = unsubscribe;
+      })
+      .catch((err) => {
+        initPromiseRef.current = null;
+        console.error('[AuthContext] Failed to dynamically load Firebase Auth:', err);
+        if (isMountedRef.current) {
+          authInitialized = true;
+          setLoading(false);
+          isAuthReadyRef.current = true;
+          setIsAuthReady(true);
+          useAppStore.getState().setAuthLoading(false);
+          if (resolveAuthReady) {
+            resolveAuthReady();
           }
         }
-        
-        currentToken = getCachedGoogleAccessToken();
-        setGoogleAccessToken(currentToken);
-      } else {
-        setGoogleAccessToken(null);
-      }
-      
-      if (!isMountedRef.current) return;
-      setUser(currentUser);
-      setClaims(tokenClaims);
-      // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)
-      // so downstream waitForAuthToBeReady polling sees hydrated tenantId/role when available.
-      setLoading(false);
-      setIsAuthReady(true);
-      
-      // Update global Zustand store
-      useAppStore.getState().setAuth(currentUser, currentToken);
-      useAppStore.getState().setAuthLoading(false);
-      
-      if (resolveAuthReady) {
-        resolveAuthReady();
-      }
-    });
-    
-    // Not a hook: this assignment runs inside the onIdTokenChanged listener
-    // callback, so useCallback here would throw "Invalid hook call" and crash
-    // AuthProvider on every token change.
-    refreshCustomClaims = async () => {
-      const currentUser = auth.currentUser;
-      if (!currentUser) return;
-      try {
-        // Force a fresh ID token so custom claims (role / tenantId / superadmin)
-        // are re-issued by Firebase Auth and reflect any mid-session grant.
-        const tokenResult = await currentUser.getIdTokenResult(true);
-        const tokenClaims: Record<string, any> | null = tokenResult.claims || {};
-        
-        if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
-          (currentUser as any).tenantId = tokenClaims.tenantId || null;
-          (currentUser as any).role = tokenClaims.role || null;
-          (currentUser as any).superadmin = tokenClaims.superadmin || false;
-          localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-          localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
-        }
-        
-        if (!isMountedRef.current) return;
-        setClaims(tokenClaims);
-        setUser(currentUser);
-      } catch (e) {
-        // Leave existing claims untouched on failure; guards stay fail-closed.
-        console.error('[AuthContext] Critical failure refreshing custom claims:', e);
-      }
-    };
-    
-    unsubscribeRef.current = unsubscribe;
-    return () => unsubscribe();
+      });
+
+    initPromiseRef.current = promise;
+    return promise;
   }, []);
 
-  // Defer Firebase auth initialization to avoid blocking landing page LCP
-  // Initialize immediately for protected routes, defer for public routes
+  useEffect(() => {
+    ensureAuthInitialized = () => initializeAuthListener();
+  }, [initializeAuthListener]);
+
+  // Defer Firebase auth initialization to avoid blocking landing page LCP:
+  // - Protected routes (/app/*): load Firebase immediately.
+  // - Public routes with an existing session hint: hydrate during idle time so
+  //   PublicLayout shows Workbench / Sign Out for returning signed-in users.
+  // - Cold unauthenticated public routes (no session hint): skip loading
+  //   vendor-firebase altogether and mark auth ready with user = null.
   useEffect(() => {
     if (isProtectedRoute) {
-      initializeAuthListener();
-    } else {
-      const requestIdleCallback = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
-        .requestIdleCallback;
-      if (requestIdleCallback) {
-        requestIdleCallback(initializeAuthListener, { timeout: 2000 });
-      } else {
-        setTimeout(initializeAuthListener, 3000);
+      void initializeAuthListener();
+      return;
+    }
+
+    if (hasFirebaseSessionHint()) {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (win.requestIdleCallback) {
+        const idleId = win.requestIdleCallback(() => {
+          void initializeAuthListener();
+        }, { timeout: 2000 });
+        return () => {
+          win.cancelIdleCallback?.(idleId);
+        };
       }
+      const timerId = window.setTimeout(() => {
+        void initializeAuthListener();
+      }, 3000);
+      return () => {
+        window.clearTimeout(timerId);
+      };
+    }
+
+    // No persisted Firebase session hint on a public route: resolve cleanly
+    // without downloading vendor-firebase. Any sign-in action or `/app/*`
+    // navigation invokes `initializeAuthListener()` on demand.
+    authInitialized = true;
+    setLoading(false);
+    isAuthReadyRef.current = true;
+    setIsAuthReady(true);
+    useAppStore.getState().setAuth(null, null);
+    useAppStore.getState().setAuthLoading(false);
+    if (resolveAuthReady) {
+      resolveAuthReady();
     }
   }, [isProtectedRoute, initializeAuthListener]);
 
-  // QA-004: Periodic re-polling of user profile/claims every 30 seconds during an active
-  // session so role/tenant access changes are detected without requiring a manual refresh.
-  useEffect(() => {
-    if (!user || !isAuthReady) return;
-
-    const intervalId = setInterval(async () => {
-      try {
-        const tokenResult = await user.getIdTokenResult(true); // force refresh
-        const customClaims = tokenResult.claims;
-        if (customClaims && (customClaims.role || customClaims.tenantId)) {
-          setClaims(customClaims);
-          (user as any).tenantId = customClaims.tenantId || null;
-          (user as any).role = customClaims.role || null;
-          (user as any).superadmin = customClaims.superadmin || false;
-          localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-          localStorage.setItem('capewise_cached_claims', JSON.stringify(customClaims));
-          useAppStore.getState().setAuth(user, googleAccessToken);
-        }
-      } catch (err) {
-        console.warn('[AuthContext] Periodic claims re-poll failed:', err);
-      }
-    }, 30 * 1000); // 30 seconds
-
-    return () => clearInterval(intervalId);
-  }, [user, isAuthReady, googleAccessToken]);
-
   const signInWithGoogle = useCallback(async () => {
+    await initializeAuthListener();
+    const { signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
     const resultUser = await firebaseSignInWithGoogle();
     setGoogleAccessToken(getCachedGoogleAccessToken());
     return resultUser;
-  }, []);
+  }, [initializeAuthListener]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
+    await initializeAuthListener();
+    const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
+      loadFirebaseModule(),
+      loadFirebaseAuth(),
+    ]);
     const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       justSignedUpUidRef.current = result.user.uid;
@@ -469,9 +591,14 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         console.error('[AuthContext] User document sync failed on sign-up:', err);
       }
     }
-  }, []);
+  }, [initializeAuthListener]);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
+    await initializeAuthListener();
+    const [{ auth, ensureUserDocuments }, { signInWithEmailAndPassword }] = await Promise.all([
+      loadFirebaseModule(),
+      loadFirebaseAuth(),
+    ]);
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -480,7 +607,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         console.error('[AuthContext] User document sync failed on sign-in:', err);
       }
     }
-  }, []);
+  }, [initializeAuthListener]);
 
   const logout = useCallback(async () => {
     // Harmless no-op on current builds; retained to destroy any legacy key that
@@ -517,7 +644,11 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       }
       purgeCapewiseStorage(storages);
     }
+    const { signOutUser } = await loadFirebaseModule();
     await signOutUser();
+    userRef.current = null;
+    claimsRef.current = null;
+    googleAccessTokenRef.current = null;
     setUser(null);
     setClaims(null);
     setGoogleAccessToken(null);
@@ -611,5 +742,5 @@ export const useAuth = () => {
 };
 
 export const useOptionalAuth = () => {
-  return useContext(AuthContext);
+  return useContext(AuthContext) ?? null;
 };

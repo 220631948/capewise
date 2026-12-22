@@ -20,7 +20,7 @@
  *   - DrawerShell (default export)
  * DEPENDENCIES:
  *   - react (useCallback), lucide-react (X), @/components/ui (Button),
- *     @/components/map/drawer (DrawerTabBar), @/lib/utils (cn)
+ *     ./DrawerTabBar (DrawerTabBar, CANONICAL_DRAWER_TABS), @/lib/utils (cn)
  * DATA FLOW:
  *   Input:  isOpen, title, tabs, activeTab, onTabChange, headerRight,
  *           annotationCount, assembledParcelsCount, children
@@ -42,9 +42,10 @@
 import { useCallback, type FC, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
-import { DrawerTabBar } from '@/components/map/drawer';
-import type { CanonicalDrawerTab } from '@/components/map/drawer/types';
+import { DrawerTabBar } from './DrawerTabBar';
+import { normalizeDrawerTab, type CanonicalDrawerTab, type DrawerTab } from './types';
 
 export interface DrawerShellProps {
   /** Whether the drawer is open (parent controls conditional render). */
@@ -54,7 +55,7 @@ export interface DrawerShellProps {
   /** Header title text or element. */
   title: React.ReactNode;
   /** Tab definitions rendered by DrawerTabBar. */
-  tabs: typeof import('@/components/map/drawer').CANONICAL_DRAWER_TABS;
+  tabs: DrawerTab[];
   /** Currently active tab id. */
   activeTab: CanonicalDrawerTab;
   /** Tab change handler. */
@@ -86,6 +87,9 @@ export const DrawerShell: FC<DrawerShellProps> = ({
   const handleClose = useCallback(() => setIsOpen(false), [setIsOpen]);
 
   if (!isOpen) return null;
+
+  const normalizedValue =
+    String(activeTab) === 'scheme-units' ? 'scheme-units' : normalizeDrawerTab(activeTab);
 
   return (
     <div
@@ -124,21 +128,28 @@ export const DrawerShell: FC<DrawerShellProps> = ({
         </div>
       </div>
 
-      {/* Sticky Nav Strip: Statutory Badge Bar + Tab Bar */}
-      <div className="shrink-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-b border-surface-200/80 dark:border-surface-800 min-w-0">
-        <DrawerTabBar
-          tabs={tabs}
-          activeTab={activeTab}
-          onTabChange={onTabChange}
-          annotationCount={annotationCount}
-          assembledParcelsCount={assembledParcelsCount}
-        />
-      </div>
+      {/* Controlled Radix Tabs Root wrapping sticky Tab Bar + scrollable Content Area */}
+      <Tabs
+        value={normalizedValue}
+        onValueChange={(value) => onTabChange(value as CanonicalDrawerTab)}
+        className="flex flex-col flex-1 min-h-0"
+      >
+        {/* Sticky Nav Strip: Statutory Badge Bar + Tab Bar */}
+        <div className="shrink-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-b border-surface-200/80 dark:border-surface-800 min-w-0">
+          <DrawerTabBar
+            tabs={tabs}
+            activeTab={activeTab}
+            onTabChange={onTabChange}
+            annotationCount={annotationCount}
+            assembledParcelsCount={assembledParcelsCount}
+          />
+        </div>
 
-      {/* Main Tab Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 flex flex-col gap-4 scroll-p-6">
-        {children}
-      </div>
+        {/* Main Tab Content Area (sole vertical scroll owner) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 flex flex-col gap-4 scroll-p-6">
+          {children}
+        </div>
+      </Tabs>
     </div>
   );
 };

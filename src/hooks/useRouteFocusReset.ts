@@ -27,6 +27,9 @@
  *   - [aria-modal] is included because several overlays (e.g.
  *     CadastreDataTableModal, DataAttributionModal) set both that and
  *     role="dialog"; a dialog opened without role would still be protected.
+ *   - Track previous pathname via previousPathnameRef instead of a boolean
+ *     isFirstMount ref so React StrictMode double-effect invocation on initial
+ *     mount never steals focus from the top-of-document skip link.
  * AI AGENT NOTES:
  *   - Do not call this from page components. One call per shell keeps a single focus
  *     change per navigation; two calls fight each other and the last wins.
@@ -42,13 +45,11 @@ const MODAL_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"]
 
 export function useRouteFocusReset(targetId = 'main-content'): void {
   const { pathname } = useLocation();
-  const isFirstMount = useRef(true);
+  const previousPathnameRef = useRef(pathname);
 
   useEffect(() => {
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      return;
-    }
+    if (previousPathnameRef.current === pathname) return;
+    previousPathnameRef.current = pathname;
     if (document.querySelector(MODAL_SELECTOR)) return;
     const el = document.getElementById(targetId);
     if (!el) return;
