@@ -525,7 +525,6 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     />
                   </div>
                 </div>
-                
                 {tenant.tier && (
                   <div className="flex justify-between text-[10px] font-mono opacity-80">
                     <span>Workspace Tier</span>
