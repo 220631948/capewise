@@ -13,9 +13,18 @@ SUPERSEDES:
   which described a stack that never existed in this repository.
   Archived verbatim at ../engineering/archive/2026-10-02-instruction-refactor/gemini-integration.fastapi-stack.pre-refactor.md
 
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-12-17
 
 CHANGE NOTES:
+  - 2026-12-17 (BL-01): corrected a false claim and a real gap. The text said the
+    `scrubLlmPayload` middleware "is mounted on the route" — it never was, and it
+    only ever scrubbed a `res.locals.body` carrier, so it could not touch `req.body`.
+    The middleware is deleted; the in-handler `scrubObject(payload)` call is the sole
+    enforcement point and is now present on the live `/api/gemini` route in
+    `server.ts` (it was missing there and present only in the unwired extracted
+    handler). Free-text `payload.prompt` is now length-bounded (<=8000) like
+    `payload.message` (<=4000). Details: docs/engineering/SECURITY_AND_GIT_GATES.md
+    "Verified findings summary".
   - 2026-10-02: Replaced non-authoritative FastAPI-stack content
     (the doc agents were warned away from in GEMINI.md §5). Absorbed
     GEMINI.md §1-6 as corrected, file:line-verified content. GEMINI.md
@@ -130,11 +139,13 @@ Client and server share a single endpoint and an `action` field (`server.ts:1273
 *   Unknown actions must return **400** (`server.ts:1740`). Add new actions **in lockstep on
     both sides** (client dispatcher in `src/services/geminiService.ts` and the server switch).
 *   The route is auth-gated (`requireAuth()`); spatial payloads follow the EPSG:4326
-    `[lng, lat]` interchange invariant (AGENTS.md §2). **Server-side PII scrub:** the handler calls
-    `scrubObject(payload)` before any value reaches the Gemini SDK (VQ-001). That in-handler call is
-    the enforcement point; the `scrubLlmPayload` middleware
-    (`src/server/middleware/llmPayloadScrubber.ts`) is mounted on the route but only scrubs a
-    `res.locals.body` carrier, so it does not replace the handler call.
+    `[lng, lat]` interchange invariant (AGENTS.md → "GIS & Projection Mandates").
+    **Server-side PII scrub:** the handler calls `scrubObject(payload)` before any value reaches
+    the Gemini SDK (VQ-001). That in-handler call is the **sole** enforcement point and it runs
+    for every action, including the public `parseQuery`. `src/server/middleware/llmPayloadScrubber.ts`
+    now exports only the scrubber (`scrubObject` + `SCRUB_KEYS`); it is a helper module, not a
+    middleware, and nothing is mounted from it. A new LLM-bound route must call `scrubObject()`
+    itself — there is no middleware to rely on.
 
 ---
 
@@ -145,7 +156,12 @@ Client and server share a single endpoint and an `action` field (`server.ts:1273
     parcel payload reaches the proxy or the Firebase AI path. **Never send raw owner fields
     to an LLM.** This applies to chat, insights, areaSummary, and any new action. In addition,
     the `/api/gemini` handler runs `scrubObject(payload)` server-side before the Gemini SDK
-    (VQ-001), so a direct API call cannot bypass the scrub.
+    (VQ-001), so a direct API call cannot bypass the scrub. If that scrub throws, the request
+    is rejected (500) rather than forwarded.
+    **Known limitation:** `SCRUB_KEYS` is a denylist and the client/server field lists
+    diverge (4 fields client vs 10 server). Free-text fields (`payload.prompt`, `userPrompt`)
+    cannot be denylist-scrubbed at all; they are bounded by length caps instead. A shared
+    allowlist serialiser is tracked, not yet shipped.
 *   **Missing `GEMINI_API_KEY`:** the proxy returns **HTTP 200** with `{ fallback: true }`
     (`server.ts:1277-1296`) — not an error, not a crash — so the client deterministic
     fallback engine engages (`areaSummary` returns a template-derived packet there).
