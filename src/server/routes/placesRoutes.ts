@@ -39,7 +39,7 @@
  *   - ../../types/neighborhood.ts (PlaceRecord, NeighborhoodErrorResponse)
  *
  * DATA FLOW:
- *   Input: HTTP query/body with EPSG:4326 coords, optional Bearer token + x-tenant-id
+ *   Input: HTTP query/body with EPSG:4326 coords, optional Bearer token
  *   Output: PlaceRecord[] or structured NeighborhoodErrorResponse JSON
  *
  * CHANGE NOTES:
@@ -47,10 +47,14 @@
  *     Router under a pathless app.use(mapsLimiter, router) to explicit
  *     per-route registration. The pathless mount ran the 100 req/min limiter
  *     on every later request, not just /api/places/*.
+ *   - 2026-12-21: Removed x-tenant-id header trust; placeCache keys now bind
+ *     strictly to Bearer-verified decoded.tenantId || decoded.uid (or 'default')
+ *     and sanitize tenantId before Firestore document ID interpolation.
  *   - 2026-12-21: Replaced 9-request serial nearbySearch waterfall and combined
  *     cache key with per-category placeCache documents (batched db.getAll with
  *     legacy combined-key read fallback, batched 30-day TTL writes), bounded
- *     in-flight coalescing map, and bounded parallel worker pool with
+ *     in-flight coalescing map, and bounded parallel worker pool (default
+ *     concurrency 3, configurable via PLACES_NEARBY_CONCURRENCY or deps) with
  *     AbortController cancellation and partial-success persistence.
  *
  * AI AGENT NOTES:
@@ -80,8 +84,8 @@ import {
 } from '../../services/neighborhood/fixtures.ts';
 import type { PlaceRecord, NeighborhoodErrorResponse } from '../../types/neighborhood.ts';
 
+export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
 const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const DEFAULT_NEARBY_CONCURRENCY = 4;
 const MAX_IN_FLIGHT_CATEGORY_FETCHES = 1000;
 
 type CategoryFetchOutcome =
@@ -143,11 +147,11 @@ async function readCachedCategories(
 
   try {
     const collection = db.collection('placeCache');
+    const legacyRef = collection.doc(legacyCombinedKey);
     const categoryRefs = uniqueCategories.map((cat) =>
       collection.doc(buildCategoryCacheKey(tenantId, safeParcelId, numRadius, cat))
     );
-    const legacyRef = collection.doc(legacyCombinedKey);
-    const allRefs = [...categoryRefs, legacyRef];
+    const allRefs = [legacyRef, ...categoryRefs];
 
     const snaps = typeof db.getAll === 'function'
       ? await db.getAll(...allRefs)
@@ -156,7 +160,7 @@ async function readCachedCategories(
     const now = Date.now();
     for (let i = 0; i < uniqueCategories.length; i++) {
       const cat = uniqueCategories[i];
-      const snap = snaps[i];
+      const snap = snaps[i + 1];
       if (snap?.exists) {
         const data = snap.data();
         if (data && data.expiresAt > now && Array.isArray(data.places)) {
@@ -172,18 +176,22 @@ async function readCachedCategories(
     }
 
     if (hits.size < uniqueCategories.length) {
-      const legacySnap = snaps[uniqueCategories.length];
+      const legacySnap = snaps[0];
       if (legacySnap?.exists) {
         const legacyData = legacySnap.data();
         if (legacyData && legacyData.expiresAt > now && Array.isArray(legacyData.places)) {
           const legacyPlaces = legacyData.places as PlaceRecord[];
           const legacyByCategory = new Map<AmenityCategory, PlaceRecord[]>();
           for (const place of legacyPlaces) {
-            const list = legacyByCategory.get(place.category);
+            const targetCategory = place.category ?? (uniqueCategories.length === 1 ? uniqueCategories[0] : undefined);
+            if (!targetCategory) {
+              continue;
+            }
+            const list = legacyByCategory.get(targetCategory);
             if (list) {
               list.push(place);
             } else {
-              legacyByCategory.set(place.category, [place]);
+              legacyByCategory.set(targetCategory, [place]);
             }
           }
           for (const cat of uniqueCategories) {
@@ -268,6 +276,46 @@ export interface PlacesRouteDependencies {
   };
   /** Applied per route to preserve the original one-route middleware scope. */
   mapsLimiter: RequestHandler;
+  /** Optional concurrency cap for category lookups in POST /api/places/nearbySearch (defaults to 3). */
+  nearbySearchConcurrency?: number;
+}
+
+function resolveNearbySearchConcurrency(configured?: number): number {
+  const envVal = process.env.PLACES_NEARBY_CONCURRENCY;
+  const raw = configured ?? (envVal !== undefined && envVal.trim() !== '' ? Number(envVal) : DEFAULT_NEARBY_SEARCH_CONCURRENCY);
+  if (!Number.isFinite(raw) || raw < 1) {
+    return DEFAULT_NEARBY_SEARCH_CONCURRENCY;
+  }
+  return Math.floor(raw);
+}
+
+function sanitizePlacesTenantId(raw: unknown): string {
+  if (typeof raw !== 'string') return 'default';
+  const sanitized = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return sanitized || 'default';
+}
+
+async function resolvePlacesTenantId(
+  req: Request,
+  adminApp: PlacesRouteDependencies['adminApp'] | null | undefined
+): Promise<string> {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.split('Bearer ')[1];
+    try {
+      if (adminApp) {
+        const decoded = await adminApp.auth().verifyIdToken(token);
+        const claimTenant =
+          typeof decoded.tenantId === 'string' && decoded.tenantId.trim()
+            ? decoded.tenantId
+            : decoded.uid;
+        return sanitizePlacesTenantId(claimTenant);
+      }
+    } catch {
+      // Token verification is non-fatal for intentionally public places routes
+    }
+  }
+  return 'default';
 }
 
 export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies): void {
@@ -438,22 +486,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(400).json(errPayload);
       }
 
-      let tenantId = 'default';
-      const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.split('Bearer ')[1];
-        try {
-          if (deps.adminApp) {
-            const decoded = await deps.adminApp.auth().verifyIdToken(token);
-            tenantId = decoded.tenantId || decoded.uid || 'default';
-          }
-        } catch {
-          // Token verification non-fatal for local dev
-        }
-      }
-      if (req.headers['x-tenant-id']) {
-        tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
-      }
+      const tenantId = await resolvePlacesTenantId(req, deps.adminApp);
 
       const isFixtureMode =
         req.headers['x-places-fixture'] === 'true' ||
@@ -708,7 +741,8 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
           }
         };
 
-        const workerCount = Math.min(DEFAULT_NEARBY_CONCURRENCY, ownedTasks.length);
+        const concurrencyLimit = resolveNearbySearchConcurrency(deps.nearbySearchConcurrency);
+        const workerCount = Math.min(concurrencyLimit, ownedTasks.length);
         await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
 
         // Safety net: ensure every owned task is settled so no in-flight entry can leak.
@@ -864,20 +898,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(503).json(errPayload);
       }
 
-      let tenantId = 'default';
-      const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.split('Bearer ')[1];
-        try {
-          if (deps.adminApp) {
-            const decoded = await deps.adminApp.auth().verifyIdToken(token);
-            tenantId = decoded.tenantId || decoded.uid || 'default';
-          }
-        } catch { /* token verify non-fatal */ }
-      }
-      if (req.headers['x-tenant-id']) {
-        tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
-      }
+      const tenantId = await resolvePlacesTenantId(req, deps.adminApp);
 
       const safePlaceKey = rawPlaceId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const cacheKey = `tenant_${tenantId}_place_details_${safePlaceKey}`;

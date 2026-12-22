@@ -179,7 +179,12 @@ async function withTestServer(
   app.use(express.json());
   registerPlacesRoutes(app, {
     getDb: () => db as any,
-    adminApp: { auth: () => ({ verifyIdToken: async () => ({}) }) },
+    adminApp: {
+      auth: () => ({
+        verifyIdToken: async (token: string) =>
+          token === 'token-tenant-a' ? { tenantId: 'tenant-a', uid: 'uid-a' } : {},
+      }),
+    },
     mapsLimiter: (_req, _res, next) => next(),
   });
 
@@ -322,7 +327,7 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
           realFetch,
           baseUrl,
           { center: [18.4241, -33.9249], parcelId: 'ERF-2002', radiusMeters: 1500 },
-          { 'x-tenant-id': 'tenant-a' }
+          { authorization: 'Bearer token-tenant-a' }
         );
 
         assert.equal(res.status, 200);
