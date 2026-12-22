@@ -46,6 +46,12 @@
  *     AuthContext value; Zustand appStore auth sync; localStorage caches
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Removed the 30-second periodic token polling setInterval;
+ *     claim refreshes are now driven by Firestore `user_profiles/{uid}`
+ *     snapshots in ProfileProvider alongside onIdTokenChanged, RequireRole,
+ *     and `auth-required` fallbacks. Guarded setClaims, localStorage writes,
+ *     and useAppStore.setAuth with `areAuthClaimsEqual` and added in-flight
+ *     deduplication to refreshCustomClaims.
  *   - 2026-11-28 (C3): signUpWithEmail records the new uid in justSignedUpUidRef; the
  *     Firestore profile fallback short-circuits on that uid and clears the flag, so a
  *     self-signup no longer burns the full 6s claims budget. All other users still
@@ -498,6 +504,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         if (isMountedRef.current) {
           authInitialized = true;
           setLoading(false);
+          isAuthReadyRef.current = true;
           setIsAuthReady(true);
           useAppStore.getState().setAuthLoading(false);
           if (resolveAuthReady) {
@@ -552,6 +559,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // navigation invokes `initializeAuthListener()` on demand.
     authInitialized = true;
     setLoading(false);
+    isAuthReadyRef.current = true;
     setIsAuthReady(true);
     useAppStore.getState().setAuth(null, null);
     useAppStore.getState().setAuthLoading(false);
@@ -559,32 +567,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       resolveAuthReady();
     }
   }, [isProtectedRoute, initializeAuthListener]);
-
-  // QA-004: Periodic re-polling of user profile/claims every 30 seconds during an active
-  // session so role/tenant access changes are detected without requiring a manual refresh.
-  useEffect(() => {
-    if (!user || !isAuthReady) return;
-
-    const intervalId = setInterval(async () => {
-      try {
-        const tokenResult = await user.getIdTokenResult(true); // force refresh
-        const customClaims = tokenResult.claims;
-        if (customClaims && (customClaims.role || customClaims.tenantId)) {
-          setClaims(customClaims);
-          (user as any).tenantId = customClaims.tenantId || null;
-          (user as any).role = customClaims.role || null;
-          (user as any).superadmin = customClaims.superadmin || false;
-          localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-          localStorage.setItem('capewise_cached_claims', JSON.stringify(customClaims));
-          useAppStore.getState().setAuth(user, googleAccessToken);
-        }
-      } catch (err) {
-        console.warn('[AuthContext] Periodic claims re-poll failed:', err);
-      }
-    }, 30 * 1000); // 30 seconds
-
-    return () => clearInterval(intervalId);
-  }, [user, isAuthReady, googleAccessToken]);
 
   const signInWithGoogle = useCallback(async () => {
     await initializeAuthListener();
@@ -664,6 +646,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     const { signOutUser } = await loadFirebaseModule();
     await signOutUser();
+    userRef.current = null;
+    claimsRef.current = null;
+    googleAccessTokenRef.current = null;
     setUser(null);
     setClaims(null);
     setGoogleAccessToken(null);
