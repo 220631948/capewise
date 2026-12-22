@@ -397,9 +397,25 @@ describe('server.ts tile cache wiring contract', () => {
       path.join(repoRoot, 'src/server/tiles/propertyTileService.ts'),
       'utf8',
     );
+    const propertiesTileFallbackSource = fs.readFileSync(
+      path.join(repoRoot, 'src/server/routes/propertiesTileFallbackRoute.ts'),
+      'utf8',
+    );
     assert.ok(
-      serverSource.includes('const pbfBuffer = await propertyTileService.getTilePbf({'),
-      'server.ts must delegate properties vector tiles to propertyTileService.getTilePbf',
+      serverSource.includes('return propertiesTileFallbackHandler(req, res, next);'),
+      'server.ts must delegate properties vector tiles to propertiesTileFallbackHandler',
+    );
+    assert.ok(
+      propertiesTileFallbackSource.includes('const pbfBuffer = await deps.propertyTileService.getTilePbf({'),
+      'propertiesTileFallbackRoute.ts must delegate to propertyTileService.getTilePbf when configured',
+    );
+    assert.ok(
+      propertiesTileFallbackSource.includes('const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);'),
+      'propertiesTileFallbackRoute.ts must build fallback cache keys via buildPropertiesTileCacheKey(isSuper, callerTenant)',
+    );
+    assert.ok(
+      !propertiesTileFallbackSource.includes("`property_data_tiles_${callerTenant || 'public'}`"),
+      'propertiesTileFallbackRoute.ts must not use the legacy unprivileged properties tile cache key',
     );
     assert.ok(
       propertyTileServiceSource.includes('return buildTileCacheScope(isSuper, callerTenant);'),

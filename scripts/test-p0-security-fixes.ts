@@ -73,9 +73,23 @@ test('P0-R1: tile properties filters features by caller tenant', () => {
     'if (isSuper) return true; // super_admin sees all tenant data'
   );
   assertContains(
-    'P0-R1 tile properties delegates to propertyTileService',
+    'P0-R1 tile properties delegates to propertiesTileFallbackHandler',
     serverContent,
-    'const pbfBuffer = await propertyTileService.getTilePbf({'
+    'return propertiesTileFallbackHandler(req, res, next);'
+  );
+  const propertiesTileFallbackContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/routes/propertiesTileFallbackRoute.ts'),
+    'utf8'
+  );
+  assertContains(
+    'P0-R1 propertiesTileFallbackRoute delegates to propertyTileService',
+    propertiesTileFallbackContent,
+    'const pbfBuffer = await deps.propertyTileService.getTilePbf({'
+  );
+  assertContains(
+    'P0-R1 propertiesTileFallbackRoute uses privilege-scoped cache key',
+    propertiesTileFallbackContent,
+    'const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);'
   );
   const propertyTileServiceContent = fs.readFileSync(
     path.resolve(process.cwd(), 'src/server/tiles/propertyTileService.ts'),
