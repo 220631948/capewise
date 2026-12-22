@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Unit tests for TenantSettingsPage verifying removal of the fabricated
  *   240MB/1GB GeoJSON Buffer meter, conditional rendering of optional
- *   tenant.tier, and Upgrade Workspace navigation to /pilot.
+ *   tenant.tier, and Upgrade Workspace navigation to the Billing & Plans tab.
  * ============================================================
  */
 
@@ -80,7 +80,7 @@ async function withTenantSettingsDom(
       root.render(
         React.createElement(
           AuthContext.Provider,
-          { value: { user: null } as any },
+          { value: { user: null, hasPermission: () => true } as any },
           React.createElement(
             ProfileContext.Provider,
             { value: mockProfileValue },
@@ -92,15 +92,16 @@ async function withTenantSettingsDom(
               null,
               React.createElement(Route, {
                 path: '/app/settings',
-                element: React.createElement(TenantSettingsPage, {
-                  loadTenant: async () => tenant,
-                }),
-              }),
-                React.createElement(Route, {
-                  path: '/pilot',
-                  element: React.createElement(LocationProbe),
-                })
-              )
+                element: React.createElement(
+                  React.Fragment,
+                  null,
+                  React.createElement(TenantSettingsPage, {
+                    loadTenant: async () => tenant,
+                  }),
+                  React.createElement(LocationProbe)
+                ),
+              })
+            )
             )
           )
         )
@@ -149,7 +150,7 @@ describe('TenantSettingsPage', () => {
     });
   });
 
-  it('renders tenant.tier when present and navigates to /pilot on Upgrade Workspace click', async () => {
+  it('renders tenant.tier when present and opens the Billing & Plans tab on Upgrade Workspace click', async () => {
     const tenantWithTier: Tenant = {
       id: 'tenant-1',
       name: 'Cape Analysts',
@@ -178,8 +179,8 @@ describe('TenantSettingsPage', () => {
       const probe = container.querySelector('[data-testid="location-probe"]');
       assert.strictEqual(
         probe?.textContent,
-        '/pilot?intent=team_workspace&source=tenant_settings',
-        'Upgrade Workspace must navigate to /pilot with team_workspace intent and tenant_settings source'
+        '/app/settings?tab=billing',
+        'Upgrade Workspace must open the Billing & Plans tab via ?tab=billing'
       );
     });
   });
