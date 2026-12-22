@@ -45,6 +45,7 @@ import React from 'react';
 import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw } from 'lucide-react';
 import { useToast } from '@/components/ui/useToast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const SOURCES = [
   {
@@ -149,6 +150,7 @@ const SOURCES = [
 ];
 
 export const DataStatusDashboard: React.FC = () => {
+  useRouteMeta({ title: 'Source Health Dashboard — CapeWise GIS' });
   const { toast } = useToast();
   const { user } = useAuth();
   const [sources, setSources] = React.useState(() => SOURCES);

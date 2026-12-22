@@ -45,6 +45,7 @@ import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucid
 import { Button, ErrorState } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
 import { Link, useNavigate } from 'react-router';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const STARTER_PROJECT_TEMPLATES = [
    {
@@ -66,6 +67,7 @@ export interface ProjectsPageProps {
 }
 
 export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) => {
+   useRouteMeta({ title: 'Projects — CapeWise GIS' });
    const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = useProjects();
    const createProject = createProjectOverride ?? hookCreateProject;
    const [searchQuery, setSearchQuery] = useState('');

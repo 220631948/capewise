@@ -2,37 +2,30 @@
  * ============================================================
  * FILE: src/components/ui/__tests__/ApiErrorBanner.hooksOrder.unit.test.tsx
  * PURPOSE:
- *   Regression test for React error #310 ("Rendered more hooks than during
- *   the previous render") in ApiErrorBanner. Previously, ApiErrorBanner
- *   returned null when useApiErrorStore.error was null and then called
- *   React.useCallback afterward, crashing AppLayout into the root reload wall
- *   whenever setApiError fired on an upstream API failure.
+ *   Regression gate for React error #310 ("Rendered more hooks than during
+ *   the previous render") in ApiErrorBanner (Sentry CAPEWISE-D).
+ *   ApiErrorBanner previously called React.useCallback after `if (!error)
+ *   return null`, crashing AppLayout on the first API error.
  *
  * RESPONSIBILITIES:
- *   - Mount ApiErrorBanner with error=null and transition useApiErrorStore
- *     to 500, 401, and 403 ApiError instances without throwing Error #310
- *   - Verify banner headings render for each error state
- *   - Verify Dismiss clears the store error and returns the banner to empty
+ *   - Render ApiErrorBanner with error = null, then transition useApiErrorStore
+ *     to 401 (Unauthorized), 403 (Forbidden), and 5xx (Partial failure) states.
+ *   - Assert each banner renders its expected actionable UI without throwing
+ *     a React hooks-order error.
+ *   - Assert dismissing each banner clears the store and returns to empty
+ *     without throwing.
  *
  * ARCHITECTURE ROLE:
- *   Unit regression gate for src/components/ui/ApiErrorBanner.tsx.
+ *   Unit regression test registered in package.json under `test:unit`
+ *   (executed by `npm run test:all` and `npm run gates`).
  *
  * KEY ELEMENTS:
- *   - withDom harness (jsdom + createRoot + act)
- *   - Hook-order transition assertions for 500, 401, and 403 ApiError states
+ *   - withDom: jsdom + createRoot + act test harness
+ *   - Null-to-401, null-to-403, and null-to-partial-failure transition tests
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict
- *   - react, react-dom/client, jsdom
- *   - @/components/ui/ApiErrorBanner
- *   - @/lib/apiError (ApiError, useApiErrorStore)
- *
- * DATA FLOW:
- *   Input: Zustand store transitions (null -> ApiError -> null)
- *   Output: DOM assertions confirming banner render and dismiss without crash
- *
- * CHANGE NOTES:
- *   - 2026-12-21: Created following AddressPointLayer.hooksOrder.unit.test.tsx.
+ *   - node:test, node:assert/strict, react, react-dom/client, jsdom
+ *   - ../ApiErrorBanner, @/lib/apiError
  * ============================================================
  */
 
@@ -108,7 +101,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   }
 }
 
-describe('ApiErrorBanner hook order (React #310 regression)', () => {
+describe('ApiErrorBanner hook order (React #310 / CAPEWISE-D regression)', () => {
   beforeEach(() => {
     useApiErrorStore.getState().clearApiError();
   });
@@ -117,16 +110,71 @@ describe('ApiErrorBanner hook order (React #310 regression)', () => {
     useApiErrorStore.getState().clearApiError();
   });
 
-  it('transitions from null to 500 ApiError without throwing Error #310 and supports dismiss', async () => {
+  it('transitions cleanly from null to 401, 403, and partial-failure errors without throwing a hooks error', async () => {
     await withDom(async ({ container, mount }) => {
       let thrown: unknown = null;
       try {
+        // Initial render with error = null
         await mount(React.createElement(ApiErrorBanner));
-        assert.strictEqual(container.innerHTML, '');
+        assert.strictEqual(container.innerHTML, '', 'renders nothing when error is null');
 
+        // Transition: null -> 401 Unauthorized
         await act(async () => {
-          useApiErrorStore.getState().setApiError(new ApiError('Upstream 502 Bad Gateway', 502));
+          useApiErrorStore.getState().setApiError(new ApiError('Unauthorized', 401));
         });
+        assert.ok(
+          container.textContent?.includes('Session expired'),
+          '401 error should render Session expired banner'
+        );
+        assert.ok(
+          container.textContent?.includes('Sign in'),
+          '401 error should render Sign in action'
+        );
+
+        // Dismiss via store back to null
+        await act(async () => {
+          useApiErrorStore.getState().clearApiError();
+        });
+        assert.strictEqual(container.innerHTML, '', 'clearing 401 returns banner to null');
+
+        // Transition: null -> 403 Forbidden
+        await act(async () => {
+          useApiErrorStore.getState().setApiError(new ApiError('Forbidden', 403));
+        });
+        assert.ok(
+          container.textContent?.includes('Not authorized'),
+          '403 error should render Not authorized banner'
+        );
+
+        // Dismiss via button click
+        const dismissBtn403 = container.querySelector('button');
+        assert.ok(dismissBtn403, '403 banner should expose dismiss button');
+        await act(async () => {
+          dismissBtn403.click();
+        });
+        assert.strictEqual(container.innerHTML, '', 'clicking dismiss clears 403 banner');
+
+        // Transition: null -> 503 Partial failure
+        await act(async () => {
+          useApiErrorStore.getState().setApiError(new ApiError('Upstream partial failure', 503));
+        });
+        assert.ok(
+          container.textContent?.includes('Some data unavailable'),
+          'non-auth error should render Some data unavailable banner'
+        );
+        assert.ok(
+          container.textContent?.includes('Retry'),
+          'partial failure banner should render Retry action'
+        );
+
+        // Click the dismiss (X) button — the second button in the partial-failure banner
+        const buttons = Array.from(container.querySelectorAll('button'));
+        assert.strictEqual(buttons.length, 2, 'expected Retry and Dismiss buttons');
+        await act(async () => {
+          buttons[1].click();
+        });
+        assert.strictEqual(useApiErrorStore.getState().error, null);
+        assert.strictEqual(container.innerHTML, '', 'clicking dismiss clears partial-failure banner');
       } catch (err) {
         thrown = err;
       }
@@ -135,43 +183,7 @@ describe('ApiErrorBanner hook order (React #310 regression)', () => {
         !(thrown instanceof Error && HOOKS_ERROR.test(thrown.message)),
         `hooks-order regression: ${thrown instanceof Error ? thrown.message : thrown}`
       );
-      assert.strictEqual(thrown, null, `unexpected render error: ${String(thrown)}`);
-      assert.ok(
-        container.textContent?.includes('Some data unavailable'),
-        `expected partial failure banner, got: ${container.textContent}`
-      );
-
-      // Click the dismiss (X) button — the second button in the partial-failure banner
-      const buttons = Array.from(container.querySelectorAll('button'));
-      assert.strictEqual(buttons.length, 2, 'expected Retry and Dismiss buttons');
-      await act(async () => {
-        buttons[1].click();
-      });
-
-      assert.strictEqual(useApiErrorStore.getState().error, null);
-      assert.strictEqual(container.innerHTML, '');
-    });
-  });
-
-  it('transitions from null to 401 Unauthorized and 403 Forbidden without hook errors', async () => {
-    await withDom(async ({ container, mount }) => {
-      await mount(React.createElement(ApiErrorBanner));
-      assert.strictEqual(container.innerHTML, '');
-
-      await act(async () => {
-        useApiErrorStore.getState().setApiError(new ApiError('Unauthorized', 401));
-      });
-      assert.ok(container.textContent?.includes('Session expired'));
-
-      await act(async () => {
-        useApiErrorStore.getState().clearApiError();
-      });
-      assert.strictEqual(container.innerHTML, '');
-
-      await act(async () => {
-        useApiErrorStore.getState().setApiError(new ApiError('Forbidden', 403));
-      });
-      assert.ok(container.textContent?.includes('Not authorized'));
+      assert.strictEqual(thrown, null, `unexpected error: ${thrown instanceof Error ? thrown.message : thrown}`);
     });
   });
 });
