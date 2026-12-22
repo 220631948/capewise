@@ -9140,6 +9140,22 @@ async function startServer() {
   });
 }
 
+// @google-cloud/firestore (via google-gax GrpcClient.createStub) retries ADC
+// lookup internally and emits unhandled promise rejections ("Could not load the
+// default credentials") before rejecting the outer query promise when running
+// without GCP credentials (e.g. local dev or CI runners). Absorb only that
+// known non-fatal ADC lookup rejection so route-level try/catch blocks return
+// clean errors instead of crashing the HTTP server mid-request.
+process.on('unhandledRejection', (reason: unknown) => {
+  const message = reason instanceof Error ? reason.message : String(reason ?? '');
+  if (message.includes('Could not load the default credentials')) {
+    console.warn('[INIT] Suppressed unhandled GCP ADC lookup rejection:', message);
+    return;
+  }
+  console.error('[FATAL] Unhandled promise rejection:', reason);
+  process.exit(1);
+});
+
 startServer().catch(err => {
   console.error("[FATAL] Server failed to start:", err);
   process.exit(1);
