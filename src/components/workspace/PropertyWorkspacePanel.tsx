@@ -1495,7 +1495,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           <Sparkles className="w-4 h-4" /> Link Google Workspace Accounts
         </Button>
         <span className="text-[10px] text-surface-400">
-          Authorization matches client-side Firebase tokens in-memory.
+          Authorization uses your active session credentials in memory.
         </span>
       </div>
     );
@@ -2176,7 +2176,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 Intelligence & CRM Hub
               </h4>
               <p className="text-xs text-surface-500">
-                Connected to secure Cloud SQL PostgreSQL repository with real-time Firebase syncing.
+                Connected to your secure workspace property repository with real-time cloud sync.
               </p>
             </div>
             
