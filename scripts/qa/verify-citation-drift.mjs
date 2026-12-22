@@ -85,10 +85,10 @@ const NUMBERED_CITE = new RegExp(
     '`?' + String.raw`\s*(§|&sect;)\s*\d+(\.\d+)*`,
 );
 
-/** Heading-name cite: `AGENTS.md, "Git workflow"` or `AGENTS.md` "Git workflow". */
+/** Heading-name cite: `AGENTS.md, "Git workflow"` or `AGENTS.md → "Git workflow"`. */
 const HEADING_CITE = new RegExp(
   '(' + ADAPTERS.map((f) => f.replace('.', '\\.')).join('|') + ')' +
-    '`?' + String.raw`\s*,?\s*"([^"\n]{3,80})"`,
+    '`?' + String.raw`\s*[,→]\s*"([^"\n]{3,80})"`,
 );
 
 /** Paths exempt by design, each with the reason written beside it. */
@@ -170,7 +170,9 @@ for (const hit of headingHits) {
   if (ALLOWLIST.has(hit.file)) continue;
   const m = HEADING_CITE.exec(hit.text);
   if (!m) continue;
-  const cited = m[1];
+  // m[1] is the adapter filename; m[2] is the quoted heading name - that is
+  // what must resolve against the adapter's real headings.
+  const cited = m[2];
   const adapter = ADAPTERS.find((a) => hit.text.includes(a)) ?? 'AGENTS.md';
   if (!headingCache.has(adapter)) headingCache.set(adapter, headingsOf(adapter));
   const real = headingCache.get(adapter);
@@ -185,6 +187,36 @@ if (deadHeadings.length > 0) {
   failed = true;
   report('dead heading-name cite(s)', deadHeadings, (h) => `${h.file}:${h.line}  "${h.cited}" absent from ${h.adapter}`);
   console.log('\n  Either restore the heading or cite one that exists. A renamed heading is a dead cite.\n');
+}
+
+/** Self-test: proves the heading-cite path can detect a dead cite.
+ *
+ * Mirrors the positive-control pattern in verify-vite-secret-names.mjs.
+ * A deliberately dead cite must resolve to no heading, and a live cite
+ * must resolve. If either fails, the detection path itself is broken.
+ */
+function selfTest() {
+  const ag = headingsOf('AGENTS.md');
+  if (ag === null) {
+    console.log('SELF-TEST - SKIPPED (AGENTS.md unreadable)\n');
+    return true;
+  }
+  const citedOf = (text) => {
+    const m = HEADING_CITE.exec(text);
+    return m ? m[2].replace(/`/g, '').trim() : null;
+  };
+  const live = citedOf('AGENTS.md, "Git workflow"');
+  const dead = citedOf('AGENTS.md, "This heading does not exist"');
+  const liveOk = live !== null && ag.has(live);
+  const deadOk = dead !== null && !ag.has(dead);
+  console.log(`self-test positive control (dead cite detected): ${deadOk ? 'PASS' : 'FAIL'}`);
+  console.log(`self-test negative control (live cite resolves): ${liveOk ? 'PASS' : 'FAIL'}\n`);
+  return liveOk && deadOk;
+}
+
+if (!selfTest()) {
+  failed = true;
+  console.log('  The citation gate cannot detect dead headings - do not ship a blind gate.\n');
 }
 
 // ---------------------------------------------------------------- check 3

@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Unit tests for TenantSettingsPage verifying removal of the fabricated
  *   240MB/1GB GeoJSON Buffer meter, conditional rendering of optional
- *   tenant.tier, and Upgrade Workspace navigation to /pilot.
+ *   tenant.tier, and Upgrade Workspace navigation to the Billing & Plans tab.
  * ============================================================
  */
 
@@ -57,10 +57,18 @@ async function withTenantSettingsDom(
   const prevDocument = globalThis.document;
   const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+  const prevGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  const prevRaf = (globalThis as Record<string, unknown>).requestAnimationFrame;
+  const prevCaf = (globalThis as Record<string, unknown>).cancelAnimationFrame;
 
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
   (globalThis as Record<string, unknown>).localStorage = dom.window.localStorage;
+  (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  (globalThis as Record<string, unknown>).requestAnimationFrame =
+    dom.window.requestAnimationFrame?.bind(dom.window) ?? ((cb: FrameRequestCallback) => setTimeout(cb, 0));
+  (globalThis as Record<string, unknown>).cancelAnimationFrame =
+    dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id: number) => clearTimeout(id));
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   const { createRoot } = await import('react-dom/client');
@@ -72,7 +80,7 @@ async function withTenantSettingsDom(
       root.render(
         React.createElement(
           AuthContext.Provider,
-          { value: { user: null } as any },
+          { value: { user: null, hasPermission: () => true } as any },
           React.createElement(
             ProfileContext.Provider,
             { value: mockProfileValue },
@@ -84,15 +92,16 @@ async function withTenantSettingsDom(
               null,
               React.createElement(Route, {
                 path: '/app/settings',
-                element: React.createElement(TenantSettingsPage, {
-                  loadTenant: async () => tenant,
-                }),
-              }),
-                React.createElement(Route, {
-                  path: '/pilot',
-                  element: React.createElement(LocationProbe),
-                })
-              )
+                element: React.createElement(
+                  React.Fragment,
+                  null,
+                  React.createElement(TenantSettingsPage, {
+                    loadTenant: async () => tenant,
+                  }),
+                  React.createElement(LocationProbe)
+                ),
+              })
+            )
             )
           )
         )
@@ -111,6 +120,9 @@ async function withTenantSettingsDom(
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
+    (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
+    (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
+    (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCaf;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
     dom.window.close();
   }
@@ -138,7 +150,7 @@ describe('TenantSettingsPage', () => {
     });
   });
 
-  it('renders tenant.tier when present and navigates to /pilot on Upgrade Workspace click', async () => {
+  it('renders tenant.tier when present and opens the Billing & Plans tab on Upgrade Workspace click', async () => {
     const tenantWithTier: Tenant = {
       id: 'tenant-1',
       name: 'Cape Analysts',
@@ -167,8 +179,8 @@ describe('TenantSettingsPage', () => {
       const probe = container.querySelector('[data-testid="location-probe"]');
       assert.strictEqual(
         probe?.textContent,
-        '/pilot?intent=team_workspace&source=tenant_settings',
-        'Upgrade Workspace must navigate to /pilot with team_workspace intent and tenant_settings source'
+        '/app/settings?tab=billing',
+        'Upgrade Workspace must open the Billing & Plans tab via ?tab=billing'
       );
     });
   });

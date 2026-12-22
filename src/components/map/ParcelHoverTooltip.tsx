@@ -18,13 +18,13 @@
  *
  * KEY ELEMENTS:
  *   - ParcelHoverTooltip (default component)
- *   - Props: feature ({ lngLat: {x, y}, properties }), record?: ErfRecord | null
+ *   - Props: feature ({ lngLat: {x, y}, properties }), record?: ParcelRecord | null
  *   - CoCT rate calculations (taxable valuation, residential rebate, monthly rates)
  *
  * DEPENDENCIES:
  *   - motion from 'motion/react' (layout animations)
  *   - lucide-react icons (Building, MapPin, Tag, Receipt)
- *   - ErfRecord type from '@/hooks/useErfSearch'
+ *   - ParcelRecord type from '@/types/domain'
  *
  * DATA FLOW:
  *   Input:
@@ -53,7 +53,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { Building, MapPin, Tag, Waves } from 'lucide-react';
-import { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 
@@ -62,10 +62,10 @@ interface ParcelHoverTooltipProps {
     lngLat: { x: number; y: number };
     properties: any;
   } | null;
-  record?: ErfRecord | null;
+  record?: ParcelRecord | null;
 }
 
-export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature, record }) => {
+export const ParcelHoverTooltip = React.memo<ParcelHoverTooltipProps>(({ feature, record }) => {
   if (!feature) return null;
 
   const props = feature.properties || {};
@@ -154,4 +154,6 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
       </div>
     </motion.div>
   );
-};
+});
+
+ParcelHoverTooltip.displayName = 'ParcelHoverTooltip';

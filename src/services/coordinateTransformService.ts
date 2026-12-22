@@ -13,21 +13,14 @@
  *   - Provide statutory survey formatting for Surveyor-General diagrams.
  *
  * ARCHITECTURE ROLE:
- *   Core geodetic calculation engine consumed by cadastreExportService,
- *   geoExport, and spatial analysis modules.
+ *   Core geodetic calculation engine consumed by useLoCoords, SG26Autocomplete,
+ *   MassingSimulator, and spatial analysis modules.
  *
  * KEY ELEMENTS:
- *   - wgs84ToLo19(lng, lat): Lo19Coordinates { y, x, centralMeridian: 19, crs: 'EPSG:2048' }
- *   - lo19ToWgs84(y, x): Wgs84Coordinates { lng, lat, crs: 'EPSG:4326' }
- *   - formatLoDisplay(coords): canonical statutory coordinate string
- *
- * DEPENDENCIES:
- *   - @/types/domain (isValidLngLat, isNullIsland)
- *
- * CHANGE NOTES:
- *   - 2026-12-21: Restored after accidental removal in cleanup batch 2 while
- *     actively imported by cadastreExportService.ts, geoExport.ts, and
- *     geoExportDxf.unit.test.ts.
+ *   - wgs84ToLo19(lng, lat): LoCoordinates { y, x, crs: 'EPSG:2048' }
+ *   - lo19ToWgs84(y, x): [lng, lat] (EPSG:4326)
+ *   - formatLoDisplay(y, x): canonical statutory coordinate string
+ *   - isValidLo19(y, x): domain check for Cape Town municipal extent
  * ============================================================
  */
 
@@ -52,6 +45,7 @@ const F = 1.0 / 298.257223563; // flattening
 const B = A * (1.0 - F); // semi-minor axis
 const E2 = (A * A - B * B) / (A * A); // first eccentricity squared
 const E_PRIME2 = (A * A - B * B) / (B * B); // second eccentricity squared
+const N_COEFF = (A - B) / (A + B);
 
 /**
  * Transforms WGS84 [lng, lat] to Hartebeesthoek94 Lo19 (EPSG:2048).
