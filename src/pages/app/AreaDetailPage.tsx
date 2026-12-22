@@ -51,9 +51,16 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const AreaDetailPage = () => {
   const { areaId } = useParams();
+  const formattedArea = areaId
+    ? areaId.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    : null;
+  useRouteMeta({
+    title: formattedArea ? `${formattedArea} — Area Analysis — CapeWise GIS` : 'Area Analysis — CapeWise GIS',
+  });
   const [activeTab, setActiveTab] = useState('overview');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();

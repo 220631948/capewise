@@ -86,6 +86,7 @@ import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
 interface TenantSettingsPageProps {
@@ -93,6 +94,7 @@ interface TenantSettingsPageProps {
 }
 
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
+  useRouteMeta({ title: 'Organization Settings — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, updateProfile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
