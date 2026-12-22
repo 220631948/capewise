@@ -114,6 +114,21 @@ export function canManageRoles(raw: unknown): boolean {
   return normalizeRole(raw) === 'super_admin';
 }
 
+/**
+ * Billing & subscription management: viewing invoices, starting plan upgrades,
+ * and canceling recurring auto-renewal. Requires tenant_admin/owner (or super_admin)
+ * and, when an explicit permission list is supplied, the `manage_billing` permission.
+ */
+export function canManageBilling(rawRole: unknown, permissions?: readonly string[] | null): boolean {
+  const role = normalizeRole(rawRole);
+  if (role === 'super_admin') return true;
+  if (role !== 'tenant_admin') return false;
+  if (Array.isArray(permissions)) {
+    return permissions.includes('manage_billing') || permissions.includes('*:*:*');
+  }
+  return true;
+}
+
 /** Badge tone key consumed by team-directory UI role chips. */
 export type RoleBadgeTone = 'danger' | 'primary' | 'neutral';
 

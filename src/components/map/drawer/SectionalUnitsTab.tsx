@@ -169,6 +169,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     return () => window.removeEventListener('capewise:unit-selected', handler);
   }, []);
 
+  // No AuthProvider (e.g. standalone render): fail-closed to standard_user.
   const auth = useOptionalAuth();
   const role = auth?.role || 'standard_user';
   const sg26 =
@@ -178,8 +179,8 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     sg26: String(sg26 ?? ''),
     featureKey: ENTITLEMENT_FEATURE_KEY,
   });
-  const isProEntitled = entitlement.isEntitled;
-  const entitlementLoading = entitlement.isLoading;
+  const isProEntitled = auth ? entitlement.isEntitled : false;
+  const entitlementLoading = auth ? entitlement.isLoading : false;
 
   const tier = useMemo(() => deriveTier(role, isProEntitled), [role, isProEntitled]);
 
