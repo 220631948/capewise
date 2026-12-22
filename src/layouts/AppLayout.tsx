@@ -15,7 +15,6 @@
  *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
- *   - Route 'capewise:open-commercial-checkout' window events to /pilot with context
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -38,11 +37,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
- *     user is null (Sign in -> /sign-in, Create account -> /sign-up with
- *     state={{ from: location }}), hide the watchlist bell for guests, and pass
- *     onNavigate to close the mobile drawer on sidebar navigation.
- *   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
+*   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
 *     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
 *     onto primary-*. These were brand uses that read green only because the brand
 *     token used to be green; they are NOT status signals and must never map to
@@ -121,7 +116,6 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
-import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
@@ -137,6 +131,7 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
@@ -463,50 +458,50 @@ export const AppLayout = () => {
                 </Link>
               </div>
             ) : (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    aria-label="Open account menu"
-                  >
-                    {user?.photoURL ? (
-                      <img
-                        src={user.photoURL}
-                        alt={user.displayName || 'User profile'}
-                        className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
-                      />
-                    ) : (
-                      <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
-                        {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
-                      </span>
-                    )}
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
-                  <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
-                    <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
-                      {user?.displayName || user?.email || 'User'}
-                    </p>
-                    <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
-                      {user?.email || '—'}
-                    </p>
-                  </div>
-                  <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
-                    {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
-                  </div>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
-                    <span>Profile &amp; Settings</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
-                    <span>Sign Out Session</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  aria-label="Open account menu"
+                >
+                  {user?.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'User profile'}
+                      className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
+                    />
+                  ) : (
+                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                      {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+                    </span>
+                  )}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
+                <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
+                  <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
+                    {user?.displayName || user?.email || 'User'}
+                  </p>
+                  <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
+                    {user?.email || '—'}
+                  </p>
+                </div>
+                <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
+                  {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
+                  <span>Profile &amp; Settings</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
+                  <span>Sign Out Session</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             )}
           </div>
         </header>
