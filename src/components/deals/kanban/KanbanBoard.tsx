@@ -71,10 +71,9 @@ import { ArrowRight } from 'lucide-react';
 import { KanbanColumn } from './KanbanColumn';
 import { KanbanCard } from './KanbanCard';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
-import type { DealPriority, DealStage } from '@/types/domain';
-import type { Deal } from '@/hooks/useDeals';
+import type { DealPriority, DealRecord, DealStage } from '@/types/domain';
 
-type EnrichedDeal = Deal & {
+type EnrichedDeal = DealRecord & {
   zoning: string;
   floorFactor: number;
   capRate: number;
@@ -88,10 +87,10 @@ interface KanbanBoardProps {
   deals: EnrichedDeal[];
   filteredDeals?: EnrichedDeal[];
   onStageChange: (dealId: string, newStage: DealStage) => Promise<void> | void;
-  onLocate: (deal: Deal) => void;
+  onLocate: (deal: DealRecord) => void;
   onAdvance: (dealId: string, stage: DealStage) => void;
   onPrev: (dealId: string, stage: DealStage) => void;
-  onSelect?: (deal: Deal) => void;
+  onSelect?: (deal: DealRecord) => void;
   onBulkMove?: (fromStage: DealStage, toStage: DealStage, dealIds: string[]) => void;
   className?: string;
 }

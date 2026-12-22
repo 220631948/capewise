@@ -9,6 +9,11 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-21: Added static contract assertions for hardened tenant-scoped
+ *     write guards on /erfs, /source_catalog, /property_notes,
+ *     /field_observations, /property_leads, /propertyEnrichment, /placeCache,
+ *     super_admin-only /ai_configurations writes, and server-only
+ *     /tenants/{tenantId}/system_internal/quotaUsage writes (allow write: if false).
  *   - 2026-12-11: Added assertions for single canonical /gis_reports/{reportId}
  *     match block and super_admin-only /report_seals/{sealId} reads; wired
  *     into `npm run test:quality`.
@@ -284,5 +289,4 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
     );
   }
 });
-
 

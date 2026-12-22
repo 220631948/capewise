@@ -46,8 +46,8 @@
  *   - Enriched deal memo (yield, rates, FAR, CoCT monthly rates)
  *
  * DEPENDENCIES:
- *   - @/hooks/useDeals (Deal, useDeals) — tenantId persisted via createDeal/updateDealStage
- *   - @/types/domain (DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
+ *   - @/hooks/useDeals (useDeals) — tenantId persisted via createDeal/updateDealStage
+ *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
  *   - @/components/deals/kanban/KanbanBoard, KanbanColumn, KanbanCard (@dnd-kit drag + dropdown fallback)
  *   - @/components/deals/AddDealDialog
  *   - @/components/export/ExportChoiceDialog (ExportMode/ExportFormat)
@@ -104,10 +104,13 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useDeals, Deal } from '@/hooks/useDeals';
-import type { DealStage, DealPriority } from '@/types/domain';
+import { useDeals } from '@/hooks/useDeals';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
+import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
+import { CollectionStateView } from '@/components/ui/CollectionStateView';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
@@ -149,6 +152,7 @@ import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
 import { KanbanBoard } from '@/components/deals/kanban/KanbanBoard';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface PipelineStageConfig {
   id: DealStage;
@@ -173,7 +177,7 @@ export const PIPELINE_STAGES: PipelineStageConfig[] = [
   { id: 'lost', label: 'Closed Lost / Archived', badge: 'Closed Lost', color: 'text-state-error', border: 'border-state-error/30', bg: 'bg-state-error/10', text: 'text-state-error' },
 ];
 
-const FALLBACK_FIXTURE_DEALS: Deal[] = [
+const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   // P0 TRUST: deterministic DEMO fixtures — never present as production.
   // IDs preserved (deal-1029 etc.); UI must badge DEMO and suffix totals DEMO.
   { id: 'deal-1029', parcelId: 'wcgp-1029', projectName: '5 Retreat Road Acquisition', address: '5 Retreat Road, Cafda Village, Retreat', stage: 'valuation' as DealStage, priority: 'Medium' as DealPriority, value: 1450000, notes: 'Zoning: SR1 • Extent: 492m² • Est. Rates: R 499/mo (GV2025 Roll) • Floor Factor: 1.0', expectedCloseDate: '2026-10-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
@@ -204,7 +208,7 @@ function nextActionForStage(stage: DealStage): string {
   return map[stage] ?? 'Update stage';
 }
 
-function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<Deal & { monthlyRatesZar: number; value: number }> }) {
+function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }> }) {
   const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;
   const stageStats = stages.map(stg => {
     const items = enrichedDeals.filter(d => d.stage === stg.id);
@@ -244,11 +248,14 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
 }
 
 export default function DealsPage() {
-  const { deals, isLoading, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
+  useRouteMeta({ title: 'Deal Pipeline — CapeWise GIS' });
+  const { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user, claims } = useAuth();
   const tenantId = (claims?.tenantId as string | undefined) ?? ((user as unknown as { tenantId?: string })?.tenantId ?? null);
+  const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
+  const busyStageDealIdsRef = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('ALL');
@@ -258,7 +265,7 @@ export default function DealsPage() {
   const [isExportBusy, setIsExportBusy] = useState(false);
   const [sortField, setSortField] = useState<'projectName' | 'stage' | 'value' | 'yield' | 'rates' | 'priority'>('value');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [activeDossierDeal, setActiveDossierDeal] = useState<(Deal & {
+  const [activeDossierDeal, setActiveDossierDeal] = useState<(DealRecord & {
     zoning: string;
     floorFactor: number;
     capRate: number;
@@ -308,9 +315,12 @@ export default function DealsPage() {
       if (detail && detail.projectName) {
         try {
           await createDeal(detail);
-          fetchDeals();
+          await fetchDeals();
           toast({ title: 'Deal Created From Map', description: `Added "${detail.projectName}" to pipeline.` });
-        } catch (err) { console.warn('Auto-create deal failed:', err); }
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : 'Unable to persist deal.';
+          toast({ title: 'Failed to Create Deal', description: msg, variant: 'destructive' });
+        }
       }
     };
     window.addEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
@@ -318,12 +328,13 @@ export default function DealsPage() {
   }, [createDeal, fetchDeals, toast]);
 
   const baseDeals = useMemo(() => {
+    if (error) return [];
     if (deals && deals.length > 0) return deals;
     return FALLBACK_FIXTURE_DEALS;
-  }, [deals]);
+  }, [deals, error]);
 
-  // P0 TRUST: true when showing synthetic DEMO fixtures (no production deals).
-  const isUsingFixtures = !deals || deals.length === 0;
+  // P0 TRUST: true when showing synthetic DEMO fixtures (no production deals and no fetch error).
+  const isUsingFixtures = !error && (!deals || deals.length === 0);
 
   const enrichedDeals = useMemo(() => {
     return baseDeals.map(deal => {
@@ -406,18 +417,48 @@ export default function DealsPage() {
   }, [enrichedDeals, isUsingFixtures]);
 
   const handleUpdateStage = async (dealId: string, currentStage: DealStage, direction: 'next' | 'prev') => {
+    if (busyStageDealIdsRef.current.has(dealId)) return;
     const nextStage = direction === 'next' ? nextDealStage(currentStage) : prevDealStage(currentStage);
     if (!nextStage) return;
-    try { await updateDealStage(dealId, nextStage); toast({ title: 'Pipeline Stage Advanced', description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.` }); }
-    catch (err: unknown) { const msg = err instanceof Error ? err.message : 'Unable to persist stage change.'; toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' }); }
+    busyStageDealIdsRef.current.add(dealId);
+    setBusyStageDealIds(prev => new Set(prev).add(dealId));
+    try {
+      await updateDealStage(dealId, nextStage);
+      toast({ title: 'Pipeline Stage Advanced', description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to persist stage change.';
+      toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' });
+    } finally {
+      busyStageDealIdsRef.current.delete(dealId);
+      setBusyStageDealIds(prev => {
+        const next = new Set(prev);
+        next.delete(dealId);
+        return next;
+      });
+    }
   };
 
   const handleSetDirectStage = async (dealId: string, newStage: DealStage) => {
-    try { await updateDealStage(dealId, newStage); toast({ title: 'Stage Updated', description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.` }); }
-    catch (err: unknown) { const msg = err instanceof Error ? err.message : String(err); toast({ title: 'Update Failed', description: msg, variant: 'destructive' }); }
+    if (busyStageDealIdsRef.current.has(dealId)) return;
+    busyStageDealIdsRef.current.add(dealId);
+    setBusyStageDealIds(prev => new Set(prev).add(dealId));
+    try {
+      await updateDealStage(dealId, newStage);
+      toast({ title: 'Stage Updated', description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: 'Update Failed', description: msg, variant: 'destructive' });
+    } finally {
+      busyStageDealIdsRef.current.delete(dealId);
+      setBusyStageDealIds(prev => {
+        const next = new Set(prev);
+        next.delete(dealId);
+        return next;
+      });
+    }
   };
 
-  const handleLocateOnMap = (deal: Deal) => {
+  const handleLocateOnMap = (deal: DealRecord) => {
     const rawId = String(deal.parcelId || '').toLowerCase().trim();
     const cleanId = rawId.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
     const matched = CADASTRE_PARCELS_STORE.find(
@@ -534,29 +575,58 @@ export default function DealsPage() {
     });
   };
 
-  const handleBatchAdvance = async () => {
-    if (selectedDealIds.size === 0) return;
-    let count = 0;
-    for (const id of selectedDealIds) {
-      const deal = enrichedDeals.find(d => d.id === id);
-      if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
-        const next = nextDealStage(deal.stage as DealStage);
-        if (next) {
-          try {
-            await updateDealStage(id, next);
-            count++;
-          } catch (err) {
-            console.warn('Batch advance error for deal', id, err);
+  const { execute: handleBatchAdvance, isPending: isBatchAdvancing } = useAsyncAction(
+    async () => {
+      if (selectedDealIds.size === 0) return;
+      let succeeded = 0;
+      let failed = 0;
+      for (const id of selectedDealIds) {
+        const deal = enrichedDeals.find(d => d.id === id);
+        if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
+          const next = nextDealStage(deal.stage as DealStage);
+          if (next) {
+            try {
+              await updateDealStage(id, next);
+              succeeded++;
+            } catch {
+              failed++;
+            }
           }
         }
       }
-    }
-    toast({
-      title: 'Batch Advance Complete',
-      description: `Advanced ${count} deals to their subsequent stages.`
-    });
-    fetchDeals();
-  };
+
+      if (succeeded === 0 && failed > 0) {
+        toast({
+          title: 'Batch Advance Failed',
+          description: `0 deals advanced; ${failed} deal${failed === 1 ? '' : 's'} failed to update.`,
+          variant: 'destructive',
+        });
+      } else if (succeeded > 0 && failed > 0) {
+        toast({
+          title: 'Batch Advance Partially Complete',
+          description: `Advanced ${succeeded} deal${succeeded === 1 ? '' : 's'}; ${failed} failed.`,
+          variant: 'destructive',
+        });
+      } else if (succeeded > 0) {
+        toast({
+          title: 'Batch Advance Complete',
+          description: `Advanced ${succeeded} deal${succeeded === 1 ? '' : 's'} to their subsequent stages.`,
+        });
+      } else {
+        toast({
+          title: 'No Eligible Deals',
+          description: 'Selected deals are already in a terminal stage.',
+        });
+      }
+
+      if (succeeded > 0) {
+        await fetchDeals();
+      }
+    },
+    {
+      errorTitle: 'Batch Advance Failed',
+    },
+  );
 
   const handleBatchLocate = () => {
     const firstSelected = enrichedDeals.find(d => selectedDealIds.has(d.id));
@@ -673,7 +743,7 @@ export default function DealsPage() {
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{avgYield}% <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span></div><div className="text-[11px] text-state-warning mt-1 font-mono">Net of CoCT Rates & Services</div></div>
         </section>
 
-        <PipelineFunnel stages={PIPELINE_STAGES} enrichedDeals={enrichedDeals as unknown as Array<Deal & { monthlyRatesZar: number; value: number }>} />
+        <PipelineFunnel stages={PIPELINE_STAGES} enrichedDeals={enrichedDeals as unknown as Array<DealRecord & { monthlyRatesZar: number; value: number }>} />
 
         <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-surface-100 p-3 rounded-2xl border border-surface-200">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
@@ -715,11 +785,25 @@ export default function DealsPage() {
           </div>
         </div>
 
+        <CollectionStateView
+          isLoading={isLoading}
+          error={error}
+          onRetry={fetchDeals}
+          errorTitle="Failed to load deals"
+          loadingFallback={
+            <div className="space-y-4" role="status" aria-label="Loading deals">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-28 w-full rounded-2xl" />)}
+              </div>
+              <Skeleton className="h-64 w-full rounded-2xl" />
+            </div>
+          }
+        >
         {viewMode === 'kanban' && (
           <KanbanBoard
             stages={PIPELINE_STAGES}
-            deals={enrichedDeals as unknown as Array<Deal & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
-            filteredDeals={filteredDeals as unknown as Array<Deal & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            deals={enrichedDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
             onStageChange={handleSetDirectStage}
             onLocate={handleLocateOnMap}
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
@@ -846,10 +930,12 @@ export default function DealsPage() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
-                    onClick={handleBatchAdvance}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    onClick={() => handleBatchAdvance()}
+                    disabled={isBatchAdvancing}
+                    aria-busy={isBatchAdvancing}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Advance ({selectedDealIds.size}) →
+                    {isBatchAdvancing ? 'Advancing…' : `Advance (${selectedDealIds.size}) →`}
                   </button>
                   <button
                     type="button"
@@ -1066,8 +1152,9 @@ export default function DealsPage() {
                               <span className={cn('px-2 py-0.5 rounded text-[10px] font-mono font-bold border', stg.bg, stg.text, stg.border)}>{stg.badge}</span>
                               <select
                                 value={deal.stage}
+                                disabled={busyStageDealIds.has(deal.id)}
                                 onChange={e => handleSetDirectStage(deal.id, e.target.value as DealStage)}
-                                className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700"
+                                className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700 disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label={`Move ${deal.projectName} stage`}
                               >
                                 <option value={deal.stage} disabled>{stg.badge}</option>
@@ -1125,10 +1212,12 @@ export default function DealsPage() {
                               {deal.stage !== 'closed' && (
                                 <button
                                   type="button"
+                                  disabled={busyStageDealIds.has(deal.id)}
+                                  aria-busy={busyStageDealIds.has(deal.id)}
                                   onClick={() => handleUpdateStage(deal.id, deal.stage as DealStage, 'next')}
-                                  className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                  className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                  Advance →
+                                  {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
                                 </button>
                               )}
                             </div>
@@ -1142,6 +1231,7 @@ export default function DealsPage() {
             </div>
           </div>
         )}
+        </CollectionStateView>
       </div>
       <AddDealDialog isOpen={showAddModal} onClose={()=>setShowAddModal(false)} onSuccess={()=>fetchDeals()} />
       <DealDossierDrawer
@@ -1155,7 +1245,7 @@ export default function DealsPage() {
         onStageChange={async (id, newStage) => {
           await handleSetDirectStage(id, newStage);
         }}
-        onLocate={(dealRecord) => handleLocateOnMap(dealRecord as Deal)}
+        onLocate={(dealRecord) => handleLocateOnMap(dealRecord as DealRecord)}
       />
       <ExportChoiceDialog
         isOpen={isExportOpen}

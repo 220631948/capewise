@@ -34,6 +34,10 @@
  *   Input:  firestore.rules + fake principals + REST requests to the emulator
  *   Output: ALLOW|DENY lines with firestore.rules:NNN citations, SUMMARY tail
  * CHANGE NOTES:
+ *   - 2026-12-21: Added SCOPE 6 (cross-tenant write/re-parenting guards on
+ *     erfs, source_catalog, property_notes, field_observations, property_leads,
+ *     propertyEnrichment, placeCache), SCOPE 7 (ai_configurations super_admin
+ *     write restriction), and SCOPE 8 (monotonic quotaUsage client guard).
  *   - REST shapes are lower-level than the SDK: a rule that only fires on an
  *     SDK-specific path could diverge; the harness tests collection/document
  *     get+commit directly and flags suspected SDK-only divergence in comments.
@@ -188,9 +192,15 @@ async function runInner() {
       // REST), so its get/update assertions cannot be exercised offline. See skips.
       'audit_logs/log-1': { actorUid: 'u-super' },
       'tenants/tenant-A': { name: 'Tenant A' },
+      'tenants/tenant-B': { name: 'Tenant B' },
       'tenants/tenant-A/auditLogs/log-1': { actorUid: 'u-su-a' },
       'tenants/tenant-A/config/cfg-1': { k: 'v' },
-      'tenants/tenant-A/system_internal/quotaUsage': { used: 1 },
+      'tenants/tenant-A/system_internal/quotaUsage': {
+        [new Date().toISOString().split('T')[0]]: 10,
+        '2025-01-01': 42,
+        limit: 5000,
+        lastUpdatedAt: '2026-01-01T00:00:00.000Z',
+      },
       'verified_locations/loc-A': { verifiedBy: 'u-su-a' },
       // Adversarial doc for R-SEC-04: owned by u-su-a but tagged tenant-B.
       'deals/deal-mismatch': { ownerUid: 'u-su-a', tenantId: 'tenant-B' },
@@ -457,6 +467,8 @@ async function runInner() {
     WRITE('ai_configurations/default', P.TA_A, { provider: 'tampered' }, 'update'));
   await assert('DENY', 'ai_configurations/default update by standard_user', 'firestore.rules:481',
     WRITE('ai_configurations/default', P.SU_A, { provider: 'tampered' }, 'update'));
+  await assert('DENY', 'ai_configurations/default delete by tenant_admin', 'firestore.rules:481',
+    DEL('ai_configurations/default', P.TA_A));
   await assert('ALLOW', 'ai_configurations/default update by super_admin', 'firestore.rules:481',
     WRITE('ai_configurations/default', P.SUPER, { provider: 'Gemini Developer API', mode: 'cloud_only' }, 'update'));
 
