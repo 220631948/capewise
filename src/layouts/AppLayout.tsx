@@ -121,6 +121,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
@@ -136,7 +137,6 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
-import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
@@ -149,6 +149,7 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
+import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export const AppLayout = () => {
@@ -298,18 +299,18 @@ export const AppLayout = () => {
 
         <ImpersonationBanner />
 
-        {/* Workspace Restructure/Restriction Recovery Banner */}
+        {/* Workspace Access Recovery Banner */}
         {profileError && (
           <div className="bg-state-warning/40 backdrop-blur border-b border-state-warning/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-state-warning">
             <span className="flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-state-warning animate-pulse" />
-              Oops! Restricted workspace partition access detected: {profileError.replace(/"/g, '')}. We are safely retrying to synchronize.
+              We couldn't refresh your workspace permissions right now. Retrying automatically...
             </span>
             <button 
               onClick={() => window.location.reload()} 
               className="text-[10px] bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-state-warning transition-all cursor-pointer"
             >
-              Re-sync Session
+              Refresh Session
             </button>
           </div>
         )}
@@ -383,8 +384,11 @@ export const AppLayout = () => {
                   variant: !isOnline ? "destructive" : "default"
                 });
               }}
-              title="Connection status with geospatial providers (click to re-ping gateways)"
-              aria-label={!isOnline ? "Working offline — EPSG:4326" : isAnyOffline ? "Cached sync — EPSG:4326" : "Live sync — EPSG:4326"}
+              title="Connection status with geospatial providers (click to re-check map services)"
+              aria-label={
+                (!isOnline ? "Working offline" : isAnyOffline ? "Cached sync" : "Live sync") +
+                (isMapRoute ? " — EPSG:4326" : "")
+              }
             >
               {!isOnline ? (
                 <>
@@ -402,8 +406,12 @@ export const AppLayout = () => {
                   <span>Live sync</span>
                 </>
               )}
-              <span className="hidden lg:inline opacity-40" aria-hidden="true">|</span>
-              <span className="hidden lg:inline font-mono font-normal" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
+              {isMapRoute && (
+                <>
+                  <span className="hidden lg:inline opacity-40" aria-hidden="true">|</span>
+                  <span className="hidden lg:inline font-mono font-normal" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
+                </>
+              )}
             </button>
 
             {/* Global Light/Dark Theme Switcher */}
@@ -460,8 +468,8 @@ export const AppLayout = () => {
                       {user?.email || '—'}
                     </p>
                   </div>
-                  <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
-                    {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
+                  <div className="px-4 py-2 text-[11px] text-surface-500 dark:text-surface-400 border-b border-surface-200/50 dark:border-surface-800/50">
+                    {formatRoleLabel(profile?.role)} · {profile ? formatWorkspaceLabel({ tenantName: profile.tenantName, tenantId: profile.tenantId, fallback: 'Personal workspace' }) : 'Loading…'}
                   </div>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
@@ -471,7 +479,7 @@ export const AppLayout = () => {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
-                    <span>Sign Out Session</span>
+                    <span>Sign out</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

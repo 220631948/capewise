@@ -84,6 +84,7 @@ import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
 interface TenantSettingsPageProps {
   loadTenant?: typeof getTenant;
@@ -375,11 +376,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
-          <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-surface-200">
+          <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-semibold border border-surface-200">
             {isPersonalWorkspace ? 'Personal Workspace' : 'Organization Workspace'}
           </div>
-          <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-primary-100">
-            Tenant: {tenant?.id || profile?.tenantId || 'unassigned'}
+          <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-semibold border border-primary-100">
+            Workspace: {formatWorkspaceLabel({ tenantName: tenant?.name || profile?.tenantName, tenantId: tenant?.id || profile?.tenantId, fallback: 'Unassigned workspace' })}
           </div>
         </div>
       </div>
@@ -648,22 +649,37 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                   </div>
                 </div>
 
-                <div className="border-t border-surface-100 pt-5 space-y-1.5">
-                  <label htmlFor="tenant-geo-region" className="block text-xs font-bold uppercase tracking-wider text-surface-400">
-                    Geographic Region (Statutory Lock)
+                <div className="border-t border-surface-100 pt-5 space-y-2">
+                  <label htmlFor="tenant-geo-region" className="block text-xs font-bold uppercase tracking-wider text-surface-500">
+                    Geographic Region
                   </label>
                   <input 
                     id="tenant-geo-region"
                     name="tenantGeoRegion"
                     type="text" 
                     readOnly 
-                    value="Western Cape Municipality (CoCT Invariant EPSG:4326)"
-                    aria-label="Geographic Region (Statutory Lock)"
-                    className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-500 cursor-not-allowed font-mono"
+                    value="City of Cape Town & Western Cape (Municipal Standard)"
+                    aria-label="Geographic Region"
+                    className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-600 cursor-not-allowed"
                   />
-                  <span className="text-[10px] text-surface-400 block leading-relaxed">
-                    This workspace is anchored to standard CoCT Municipal structures. It is non-modifiable to enforce mathematical coordinate system properties.
+                  <span className="text-[11px] text-surface-500 block leading-relaxed">
+                    This workspace is anchored to City of Cape Town municipal property records and standard geographic coordinates.
                   </span>
+                  <details className="rounded-xl border border-surface-200 bg-surface-100/70 px-3.5 py-2.5 text-xs text-surface-600">
+                    <summary className="cursor-pointer font-semibold text-surface-700 select-none">
+                      Technical workspace details
+                    </summary>
+                    <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                      <div>
+                        <dt className="text-surface-500">Workspace ID</dt>
+                        <dd className="text-surface-800 break-all">{tenant?.id || profile?.tenantId || 'unassigned'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-surface-500">Coordinate Reference System</dt>
+                        <dd className="text-surface-800">EPSG:4326 (WGS84)</dd>
+                      </div>
+                    </dl>
+                  </details>
                 </div>
               </div>
             )}
@@ -689,9 +705,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                       <Lock className="w-4 h-4 text-state-success" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-state-success">System Invariant: Row-Level Isolation (RLS)</h4>
+                      <h4 className="text-xs font-bold text-state-success">Workspace Data Isolation</h4>
                       <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
-                        Multi-tenant boundaries are validated at the Firebase database level. Users cannot cross-request elements of adjacent tenant ids.
+                        Organization boundaries are enforced at the server level so members can only view and manage records belonging to their workspace.
                       </p>
                     </div>
                   </div>
