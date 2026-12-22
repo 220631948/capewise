@@ -19,6 +19,7 @@
  *   - Strict POPIA zero-PII presentation
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Removed ThemeToggle from dark-locked public verification page.
  *   - 2026-12-11: Guard verifiedAt formatting against Invalid Date, prevent failed inflight cache responses from populating verification state, and strip internal ADR-0022 / PBI-042 markers from UI copy.
  *   - 2026-11-07: Added id/name attributes to seal query and file upload inputs to satisfy accessibility standards.
  * ============================================================
@@ -27,7 +28,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -219,9 +219,6 @@ export const VerifyReportPage: React.FC = () => {
         
         {/* Header */}
         <div className="text-center space-y-3">
-          <div className="w-full flex justify-end mb-4">
-            <ThemeToggle variant="button" className="ml-auto" />
-          </div>
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-success-bg border border-state-success-border text-state-success text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
             Official Trust Verification Portal
