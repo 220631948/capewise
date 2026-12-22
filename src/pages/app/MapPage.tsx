@@ -2063,6 +2063,7 @@ export const MapPage = () => {
                       geometry: bufferedGeom,
                       privacy: 'private',
                       sourceRefs: [],
+                      projectId: activeProject?.id ?? null,
                       style: {
                          fillColor: '#818cf8',
                          fillOpacity: 0.2,
@@ -4931,7 +4932,7 @@ export const MapPage = () => {
 
         {showProjectPulse && (
           <Suspense fallback={null}>
-            <ProjectPulseLayer visible={showProjectPulse} />
+            <ProjectPulseLayer visible={showProjectPulse} projectId={activeProject?.id ?? null} />
           </Suspense>
         )}
         {showSuburbScan && (
