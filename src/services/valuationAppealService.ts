@@ -493,8 +493,7 @@ export class ValuationAppealService {
     const response = await fetch('/api/valuation/appeal/generate-packet', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        'x-tenant-id': payload.tenantId || 'capewise-default-tenant'
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload)
     });

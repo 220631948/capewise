@@ -456,9 +456,25 @@ async function main() {
 
   // --- Create Sample ERFs ---
   console.log("📍 Creating sample ERFs...");
+  const computeZ13PointBucket = (center) => {
+    if (!center || typeof center.lat !== "number" || typeof center.lng !== "number") return [];
+    const { lat, lng } = center;
+    if ((Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) || Math.abs(lat) > 85.05112878 || Math.abs(lng) > 180) {
+      return [];
+    }
+    const n = Math.pow(2, 13);
+    const x = Math.min(n - 1, Math.max(0, Math.floor(((lng + 180) / 360) * n)));
+    const latRad = (lat * Math.PI) / 180;
+    const y = Math.min(
+      n - 1,
+      Math.max(0, Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n))
+    );
+    return [`z13/${x}/${y}`];
+  };
   for (const erf of SAMPLE_ERFS) {
     await db.collection("erfs").doc(erf.id).set({
       ...erf,
+      spatialBuckets: computeZ13PointBucket(erf.center),
       updatedAt: now(),
       provenance: {
         sourceId: "seed-script",

@@ -19,7 +19,6 @@
  *   Types are re-exported from the canonical domain seam.
  *
  * KEY ELEMENTS:
- *   - Deal (deprecated alias -> DealRecord for backward compat)
  *   - DealStage, DealRecord (canonical, re-exported from domain.ts)
  *   - useDeals()
  *   - fetchDeals / createDeal / updateDeal / updateDealStage / deleteDeal
@@ -83,18 +82,13 @@ function saveSessionDeals(deals: DealRecord[]): void {
   }
 }
 
-/**
- * @deprecated Alias for backward compat — import DealRecord from @/types/domain for new code.
- * Inline 6-stage union kept only so older call sites type-check while migrating.
- */
-export type Deal = DealRecord;
 /** Canonical 10-stage pipeline — strict union, not string. */
 export type { DealStage, DealRecord } from '@/types/domain';
 
 export function useDeals() {
   const { user } = useAuth();
   const { activeProject } = useWorkspace();
-  const [deals, setDeals] = useState<Deal[]>([]);
+  const [deals, setDeals] = useState<DealRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -136,11 +130,11 @@ export function useDeals() {
         combinedMap.set(d.id, d);
       }
 
-      setDeals(Array.from(combinedMap.values()) as Deal[]);
+      setDeals(Array.from(combinedMap.values()));
     } catch (err: any) {
       console.warn('Error loading deals:', err);
       setError('Failed to load deals. Please check your connection and retry.');
-      setDeals(getSessionDeals() as Deal[]);
+      setDeals(getSessionDeals());
     } finally {
       setIsLoading(false);
     }

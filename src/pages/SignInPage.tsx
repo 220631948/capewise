@@ -70,6 +70,7 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignInPage = () => {
@@ -155,7 +156,7 @@ export const SignInPage = () => {
       case 'auth/user-not-found':
         return 'No account found. Check your spelling or register an organization first.';
       case 'auth/wrong-password':
-        return 'Incorrect security key. Check your spelling and try again.';
+        return AUTH_COPY.wrongPasswordError;
       case 'auth/invalid-email':
         return 'Invalid email address format. Check your spelling.';
       default:
@@ -226,8 +227,8 @@ export const SignInPage = () => {
           <div className="w-14 h-14 bg-surface-900/60 rounded-2xl flex items-center justify-center border border-surface-700/50 mb-5 backdrop-blur-xl shadow-[0_0_30px_rgba(14,152,217,0.15)] ring-1 ring-primary-500/20">
             <MapPin aria-hidden="true" className="h-6 w-6 text-primary-400 drop-shadow-[0_0_8px_rgba(14,152,217,0.5)]" />
           </div>
-          <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">Sign in to CapeWise</h1>
-          <p className="text-surface-200 text-sm font-light tracking-wide">Sign in to open your Cape Town property intelligence workspace.</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">{AUTH_COPY.signInTitle}</h1>
+          <p className="text-surface-200 text-sm font-light tracking-wide">{AUTH_COPY.signInSubtitle}</p>
         </div>
 
         <Card 
@@ -246,15 +247,15 @@ export const SignInPage = () => {
                 >
                   <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-state-error">
                     <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-state-error" />
-                    <span>Security Alert</span>
+                    <span>{AUTH_COPY.credentialAlertTitle}</span>
                   </div>
                   <p className="font-sans text-xs opacity-100">
-                    The security credentials input do not correspond to any active spatial profile in CapeWise registries. Please verify:
+                    {AUTH_COPY.credentialAlertBody}
                   </p>
                   <ul className="list-disc pl-4 space-y-1 text-xs font-mono opacity-100">
-                    <li>Is spelling of email address valid?</li>
-                    <li>Is CAPS lock engaged on security key?</li>
-                    <li>Is targeted Tenant ID context valid?</li>
+                    <li>Your email address spelling is correct</li>
+                    <li>Caps Lock is not turned on for your password</li>
+                    <li>Your workspace invitation or account is active</li>
                   </ul>
                   <div className="pt-1 flex items-center justify-between">
                     <span className="text-xs opacity-100 font-mono">CODE: AUTH_VERIFY</span>
@@ -263,7 +264,7 @@ export const SignInPage = () => {
                       onClick={openPasswordRecovery}
                       className="text-xs text-primary-400 hover:text-primary-300 font-bold transition-colors uppercase tracking-widest"
                     >
-                      Retrieve Key &rarr;
+                      {AUTH_COPY.credentialAlertResetLink} &rarr;
                     </button>
                   </div>
                 </div>
@@ -299,10 +300,10 @@ export const SignInPage = () => {
                 </div>
               </div>
               <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 flex items-center justify-center text-surface-50 min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-[0_0_20px_rgba(14,152,217,0.2)] hover:shadow-[0_0_30px_rgba(14,152,217,0.4)] transition-all active:scale-[0.98] border border-primary-400/20" disabled={isLoading || isGoogleLoading}>
-                {isLoading ? 'Signing in...' : 'Sign in'}
+                {isLoading ? AUTH_COPY.signInBusy : AUTH_COPY.signInAction}
               </Button>
               <div className="text-center">
-                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-200 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center">Forgot Security Key?</button>
+                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-200 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center">{AUTH_COPY.forgotPasswordLink}</button>
               </div>
             </form>
 
@@ -315,15 +316,15 @@ export const SignInPage = () => {
                 }}
               >
                 <DialogHeader className="space-y-3">
-                  <DialogTitle className="text-xl font-bold text-surface-50 tracking-tight font-display">Recover Security Key</DialogTitle>
+                  <DialogTitle className="text-xl font-bold text-surface-50 tracking-tight font-display">{AUTH_COPY.forgotPasswordTitle}</DialogTitle>
                   <DialogDescription className="text-surface-200 text-xs leading-relaxed font-sans">
-                    Enter your email address. If an account has been provisioned, we'll transmit key recovery instructions immediately.
+                    {AUTH_COPY.forgotPasswordDescription}
                   </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleForgotPassword} className="space-y-6 pt-2">
                    <div className="space-y-2">
-                     <label htmlFor="recovery-email" className="text-xs uppercase font-bold tracking-widest text-primary-400">Email Designation</label>
-                     <Input id="recovery-email" name="recoveryEmail" aria-label="Email Designation" type="email" placeholder="name@company.com" className="bg-surface-900/60 border-surface-700/50 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs placeholder:text-surface-600 focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
+                     <label htmlFor="recovery-email" className="text-xs uppercase font-bold tracking-widest text-primary-400">{AUTH_COPY.emailLabel}</label>
+                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" placeholder="name@company.com" className="bg-surface-900/60 border-surface-700/50 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs placeholder:text-surface-600 focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
                    </div>
                    
                    <AnimatePresence mode="wait">
@@ -337,7 +338,7 @@ export const SignInPage = () => {
                          className="p-3.5 bg-primary-950/30 border border-primary-500/30 rounded-xl text-xs text-primary-300 flex items-center gap-3"
                        >
                          <div aria-hidden="true" className="animate-spin rounded-full h-4 w-4 border-2 border-primary-400 border-t-transparent" />
-                         <span className="font-medium tracking-wide">Transmitting encrypted recovery link...</span>
+                         <span className="font-medium tracking-wide">{AUTH_COPY.forgotPasswordLoadingBanner}</span>
                        </motion.div>
                      )}
                      {forgotStatus === 'success' && (
@@ -351,8 +352,8 @@ export const SignInPage = () => {
                        >
                          <CheckCircle aria-hidden="true" className="h-4.5 w-4.5 text-state-success shrink-0" />
                          <div className="flex flex-col gap-0.5">
-                           <span className="font-bold tracking-wide text-surface-50">Transmission Successful</span>
-                           <span className="text-state-success/80 text-xs">Instructions dispatched! Please check your inbox.</span>
+                           <span className="font-bold tracking-wide text-surface-50">{AUTH_COPY.forgotPasswordSuccessTitle}</span>
+                           <span className="text-state-success/80 text-xs">{AUTH_COPY.forgotPasswordSuccessBody}</span>
                          </div>
                        </motion.div>
                      )}
@@ -366,13 +367,13 @@ export const SignInPage = () => {
                          className="p-3.5 bg-state-error/15 border border-state-error/30 rounded-xl text-xs text-state-error flex items-center gap-3"
                        >
                          <AlertCircle aria-hidden="true" className="h-4.5 w-4.5 text-state-error shrink-0" />
-                         <span className="font-semibold tracking-wide">Transmission failed. Verify your network or spelling.</span>
+                         <span className="font-semibold tracking-wide">{AUTH_COPY.forgotPasswordError}</span>
                        </motion.div>
                      )}
                    </AnimatePresence>
                    
                    <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-surface-50 min-h-[48px] font-bold rounded-xl shadow-lg shadow-primary-950 transition-all text-xs" disabled={forgotStatus === 'loading'}>
-                     {forgotStatus === 'loading' ? 'Encrypting Transmit...' : 'Send Recovery Instructions'}
+                     {forgotStatus === 'loading' ? AUTH_COPY.forgotPasswordSubmitting : AUTH_COPY.forgotPasswordSubmit}
                    </Button>
                 </form>
               </DialogContent>
@@ -419,13 +420,13 @@ export const SignInPage = () => {
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">
-              <Button variant="ghost" className="text-surface-200 hover:text-white min-h-[44px] text-xs font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
+              <Button variant="ghost" className="text-surface-200 hover:text-white min-h-[44px] text-xs font-bold uppercase tracking-widest px-4 hover:bg-transparent" asChild>
                 <Link to="/app/map">Guest Entry</Link>
               </Button>
             </div>
-            <div className="flex items-center justify-center gap-1.5 text-xs text-surface-200 uppercase tracking-[0.4em] font-mono font-bold mt-2">
+            <div className="flex items-center justify-center gap-1.5 text-xs text-surface-200 uppercase tracking-[0.2em] font-mono font-bold mt-2">
               <ShieldCheck aria-hidden="true" className="h-3 w-3 text-primary-500/50" />
-              <span>Encrypted Relay</span>
+              <span>{AUTH_COPY.secureConnectionBadge}</span>
             </div>
           </CardFooter>
         </Card>
