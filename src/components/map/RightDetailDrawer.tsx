@@ -1069,7 +1069,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   );
 };
 
-export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
+export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
   // Register with the overlay registry unconditionally (Rules of Hooks) so
   // keeping drawerMounted=true across close transitions never crashes React #310.
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
@@ -1150,4 +1150,6 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
       <RightDetailDrawerContent {...props} feature={props.feature} />
     </DrawerErrorBoundary>
   );
-};
+});
+
+RightDetailDrawer.displayName = 'RightDetailDrawer';
