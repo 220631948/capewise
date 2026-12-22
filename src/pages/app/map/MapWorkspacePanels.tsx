@@ -279,7 +279,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               onClick={() => setIsOpenDataModalOpen(true)}
               title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
               aria-label="Open Data — Open Data Portal Explorer"
-              className="flex-1 justify-center min-h-[44px] text-[11px] font-bold text-state-success hover:text-state-success flex items-center gap-1.5 cursor-pointer bg-state-success-bg hover:bg-state-success/20 dark:hover:bg-state-success/25 px-2.5 py-1.5 rounded-xl border border-state-success-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+              className="flex-1 justify-center min-h-[44px] text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1.5 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 hover:bg-primary-500/20 dark:hover:bg-primary-500/25 px-2.5 py-1.5 rounded-xl border border-primary-500/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
             >
               <Globe className="w-3.5 h-3.5 shrink-0" />
               <span>Open Data</span>
@@ -513,9 +513,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   variant="outline"
                   size="sm"
                   onClick={onToggleExportDialog}
-                  className="justify-start rounded-xl min-h-[44px] h-11 px-3.5 bg-surface-50 dark:bg-surface-800/60 border-surface-200/70 dark:border-surface-700/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-state-success shadow-xs flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="justify-start rounded-xl min-h-[44px] h-11 px-3.5 bg-surface-50 dark:bg-surface-800/60 border-surface-200/70 dark:border-surface-700/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400 shadow-xs flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
-                  <Download className="w-3.5 h-3.5 text-state-success shrink-0" />
+                  <Download className="w-3.5 h-3.5 text-primary-500 shrink-0" />
                   <span className="truncate">Export Data</span>
                 </Button>
                 <Button
@@ -525,11 +525,11 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   className={cn(
                     "justify-start rounded-xl min-h-[44px] h-11 px-3.5 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showCollaborationPanel
-                      ? "bg-state-error/10 text-state-error border-state-error/40 ring-1 ring-state-error/30"
-                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-state-error"
+                      ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
                   )}
                 >
-                  <Video className="w-3.5 h-3.5 text-state-error shrink-0" />
+                  <Video className="w-3.5 h-3.5 text-primary-500 shrink-0" />
                   <span className="truncate">Spatial Meet</span>
                 </Button>
                 <Button
@@ -569,7 +569,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                 className={cn(
                   "w-full text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   showPriceHeatmap
-                    ? "border-state-warning/60 text-state-warning bg-state-warning/10 shadow-xs ring-1 ring-state-warning/30"
+                    ? "border-state-warning/50 text-state-warning bg-state-warning/10 shadow-xs ring-1 ring-state-warning/30"
                     : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                 )}
               >
