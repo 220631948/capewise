@@ -50,6 +50,10 @@ regexes = [
     # and any future capewise_*_v1 / cw_*_v1 constants.
     '''capewise_.+_v1''',
     '''cw_.+''',
+    # src/services/analytics/ga4AnalyticsHelper.ts L52 — exported constant name
+    # imported alongside ANALYTICS_CONSENT_CACHE_KEY (generic-api-key false positive
+    # triggered after Prettier collapsed the multi-line import onto one line).
+    '''GA4_MEASUREMENT_ID_ENV''',
 ]
 
 paths = [
