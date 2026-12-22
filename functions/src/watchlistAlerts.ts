@@ -30,7 +30,8 @@
  *
  * DEPENDENCIES:
  *   - firebase-functions/v2/firestore (onDocumentCreated/Updated)
- *   - firebase-admin (Firestore, batch writes)
+ *   - firebase-admin/firestore (`Firestore` type)
+ *   - ./admin (`getAdminDb`)
  *
  * DATA FLOW:
  *   Input:
@@ -66,7 +67,8 @@
  * ============================================================
  */
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
-import * as admin from 'firebase-admin';
+import type { Firestore } from 'firebase-admin/firestore';
+import { getAdminDb } from './admin';
 
 export const WATCHED_PROPERTY_FIELDS = [
   'allotmentArea',
@@ -82,13 +84,6 @@ export const FIRESTORE_IN_QUERY_LIMIT = 30;
 export const MAX_CONCURRENT_CHUNK_QUERIES = 5;
 const FIRESTORE_GET_ALL_CHUNK_LIMIT = 100;
 const FIRESTORE_BATCH_WRITE_LIMIT = 500;
-
-function getFirestoreDb(): admin.firestore.Firestore {
-  if (!admin.apps.length) {
-    admin.initializeApp();
-  }
-  return admin.firestore();
-}
 
 export interface WatchlistFirestoreDoc {
   id: string;
@@ -143,7 +138,8 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-export function createFirestoreAdapter(db: admin.firestore.Firestore): WatchlistDbAdapter {
+
+function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
   return {
     getWatchlists: async () => {
       const snap = await db.collection('watchlists').get();
@@ -358,7 +354,7 @@ export async function checkWatchlists(
   propertyId: string,
   dbAdapter?: WatchlistDbAdapter
 ): Promise<Array<Record<string, unknown>>> {
-  const adapter = dbAdapter ?? createFirestoreAdapter(getFirestoreDb());
+  const adapter = dbAdapter ?? createFirestoreAdapter(getAdminDb());
 
   const propertyTenantId =
     typeof property.tenantId === 'string' ? property.tenantId.trim() : '';

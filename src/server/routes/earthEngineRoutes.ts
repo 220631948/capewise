@@ -26,12 +26,14 @@
  *
  * DEPENDENCIES:
  *   - express (RequestHandler)
+ *   - ../googleApiUrl.ts (resolveEarthEngineMapId, validateTileCoords, buildEarthEngineTileUrl)
+ *   - ../http/sendSafeError.ts
  *   - global fetch; env GOOGLE_EARTH_ENGINE_API, EE_SERVICE_ACCOUNT
  *
  * DATA FLOW:
  *   Input: unauthenticated HTTP GET; the tile route takes z/x/y params plus a
  *   layerOrYear (or layerId) segment.
- *   Output: JSON status/catalog, image/png tile bytes, or a structured 503/500.
+ *   Output: JSON status/catalog, image/png tile bytes, or a structured 400/503/500.
  *
  * CHANGE NOTES:
  *   - Status reports only the PRESENCE of credentials, never their value. The
@@ -40,6 +42,8 @@
  *     without a restart changes behavior exactly as before.
  *   - Year detection is /^\d{4}$/ on the first path segment; a non-year layer
  *     id passes through unchanged. `landsat-annual` alone defaults to 2024.
+ *   - Malformed layerOrYear/mapId or non-integer/out-of-range z/x/y are
+ *     rejected with HTTP 400 before checking credentials or calling fetch.
  *   - The unconfigured 503 returns before any fetch, so no request leaks out
  *     without a key.
  *
@@ -57,6 +61,12 @@
  */
 
 import { sendSafeError } from '../http/sendSafeError.ts';
+import {
+  GoogleApiValidationError,
+  resolveEarthEngineMapId,
+  validateTileCoords,
+  buildEarthEngineTileUrl,
+} from '../googleApiUrl.ts';
 import type { RequestHandler } from 'express';
 
 /** GET /api/earth-engine/status — credential presence, never credential value. */
@@ -129,10 +139,22 @@ export function createEarthEngineCatalogHandler(): RequestHandler {
  */
 export function createEarthEngineTileHandler(): RequestHandler {
   return async (req, res) => {
-    const layerOrYear = req.params.layerOrYear || req.params.layerId;
-    const { z, x, y } = req.params;
-    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
+    const rawLayerOrYear = req.params.layerOrYear || req.params.layerId;
+    let mapId: string;
+    let z: number;
+    let x: number;
+    let y: number;
+    try {
+      mapId = resolveEarthEngineMapId(rawLayerOrYear);
+      ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
+    } catch (err: any) {
+      if (err instanceof GoogleApiValidationError) {
+        return res.status(400).json({ error: err.message });
+      }
+      return res.status(400).json({ error: 'Invalid Earth Engine tile parameters.' });
+    }
 
+    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
     if (!apiKey) {
       return res.status(503).json({
         error: 'Google Earth Engine unconfigured on server',
@@ -142,15 +164,7 @@ export function createEarthEngineTileHandler(): RequestHandler {
     }
 
     try {
-      // Determine upstream map id / path based on layer
-      const layerKey = Array.isArray(layerOrYear) ? layerOrYear[0] : String(layerOrYear || '');
-      const mapId = /^\d{4}$/.test(layerKey)
-        ? `landsat-annual-${layerKey}`
-        : layerKey === 'landsat-annual'
-        ? 'landsat-annual-2024'
-        : layerKey;
-
-      const eeUrl = `https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/${mapId}/tiles/${z}/${x}/${y}?key=${apiKey}`;
+      const eeUrl = buildEarthEngineTileUrl({ mapId, z, x, y, apiKey });
       const imgRes = await fetch(eeUrl);
       if (!imgRes.ok) throw new Error(`EE API returned HTTP ${imgRes.status}`);
 

@@ -132,14 +132,19 @@ describe('VQ-007 — production error redaction', () => {
 
 describe('VQ-004 — tenant AI quota fails closed', () => {
   it('quota lookup failure returns 503 instead of spending a billed call', () => {
-    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
-    assert.match(src, /Tenant quota service unavailable/);
-    assert.match(src, /quotaUnavailable: true/);
+    const routeSrc = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const guardSrc = readRepoFile('src/server/quota/tenantQuotaGuard.ts');
+    assert.match(routeSrc, /checkTenantQuota\(/);
+    assert.match(routeSrc, /QUOTA_RESPONSES\.lookupUnavailable/);
+    assert.match(guardSrc, /Tenant quota service unavailable/);
   });
 
   it('quota increment failure withholds the AI response', () => {
-    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
-    assert.match(src, /Tenant quota could not be recorded/);
+    const routeSrc = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const guardSrc = readRepoFile('src/server/quota/tenantQuotaGuard.ts');
+    assert.match(routeSrc, /recordTenantQuotaCall\(/);
+    assert.match(routeSrc, /QUOTA_RESPONSES\.recordFailed/);
+    assert.match(guardSrc, /Tenant quota could not be recorded/);
   });
 });
 
@@ -210,7 +215,12 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
   });
 
   it('the live handler calls scrubObject(payload) BEFORE any model call', () => {
-    const block = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    const serverBlock = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    assert.match(serverBlock, /createGeminiHandler\(/, 'live /api/gemini route must mount createGeminiHandler');
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const block = src.slice(handlerStart, spatialStart);
     const scrubAt = block.indexOf('scrubObject(payload)');
     const modelAt = block.indexOf('generateContent');
     assert.ok(scrubAt >= 0, 'live /api/gemini handler no longer calls scrubObject(payload)');
@@ -219,7 +229,10 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
   });
 
   it('the live handler fails closed when scrubbing throws', () => {
-    const block = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const block = src.slice(handlerStart, spatialStart);
     assert.match(block, /could not be sanitised/);
     assert.match(block, /catch/);
   });
@@ -240,9 +253,16 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
   });
 
   it('uncapped free-text prompt fields are now bounded', () => {
-    const gemini = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    const serverGemini = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    assert.match(serverGemini, /createGeminiHandler\(/);
+    const serverSpatial = routeBlock(readRepoFile('server.ts'), "app.post('/api/spatial-analyze'");
+    assert.match(serverSpatial, /createSpatialAnalyzeHandler\(/);
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const gemini = src.slice(handlerStart, spatialStart);
     assert.match(gemini, /Prompt must be a string <= 8000 chars/);
-    const spatial = routeBlock(readRepoFile('server.ts'), "app.post('/api/spatial-analyze'");
+    const spatial = src.slice(spatialStart);
     assert.match(spatial, /userPrompt must be <= 4000 chars/);
   });
 
@@ -250,7 +270,10 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
   // which the `else if (action === 'chat')` branch above it already consumed -
   // so the cap was dead code for chat. The prompt cap MUST be a separate `if`.
   it('the prompt cap is reachable for chat, not swallowed by the chat branch', () => {
-    const gemini = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const gemini = src.slice(handlerStart, spatialStart);
     // Locate the cap by the error it returns, not by position: the same
     // `action === 'chat' || action === 'insights'` condition also appears in the
     // pre-existing auth gate and the model dispatch, where `else if` is correct.
@@ -307,3 +330,317 @@ describe('BL-01 follow-up — the field that actually carries the owner', () => 
     assert.ok(!serialised.includes('8001015009087'), 'id number survives into the prompt string');
   });
 });
+// CWE-269 — Admin target privilege checks (impersonate + force-password-reset)
+// ---------------------------------------------------------------------------
+
+describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
+  it('evaluateAdminTargetAccess blocks non-super-admin targeting super_admin, legacy superadmin, isSuperAdmin flag, higher tier, and null-to-null tenants', async () => {
+    const { evaluateAdminTargetAccess } = await import('../src/server/authGuard');
+
+    const tenantAdmin = { isSuperAdmin: false, role: 'tenant_admin', tenantId: 'tenant_shared' };
+    const owner = { isSuperAdmin: false, role: 'owner', tenantId: 'tenant_shared' };
+    const nullTenantAdmin = { isSuperAdmin: false, role: 'tenant_admin', tenantId: null };
+    const superAdmin = { isSuperAdmin: true, role: 'super_admin', tenantId: null };
+
+    // Same-tenant super_admin targets must be denied for tenant_admin and owner
+    for (const caller of [tenantAdmin, owner]) {
+      for (const targetClaims of [
+        { role: 'super_admin', tenantId: 'tenant_shared', isSuperAdmin: true },
+        { role: 'super_admin', tenantId: 'tenant_shared' },
+        { role: 'superadmin', tenantId: 'tenant_shared' },
+        { role: 'standard_user', tenantId: 'tenant_shared', isSuperAdmin: true },
+        { role: 'standard_user', tenantId: 'tenant_shared', superadmin: true },
+      ]) {
+        const res = evaluateAdminTargetAccess(caller, targetClaims, 'impersonate');
+        assert.equal(res.allowed, false);
+        if (!res.allowed) {
+          assert.equal(res.status, 403);
+          assert.equal(res.reason, 'target_super_admin');
+        }
+      }
+    }
+
+    // tenant_admin cannot target owner (higher privilege tier)
+    const tierRes = evaluateAdminTargetAccess(
+      tenantAdmin,
+      { role: 'owner', tenantId: 'tenant_shared' },
+      'impersonate'
+    );
+    assert.equal(tierRes.allowed, false);
+    if (!tierRes.allowed) {
+      assert.equal(tierRes.status, 403);
+      assert.equal(tierRes.reason, 'target_higher_privilege');
+    }
+
+    // Null-to-null tenantId must be denied for non-super-admin callers
+    const nullMatchRes = evaluateAdminTargetAccess(
+      nullTenantAdmin,
+      { role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      'reset password for'
+    );
+    assert.equal(nullMatchRes.allowed, false);
+    if (!nullMatchRes.allowed) {
+      assert.equal(nullMatchRes.status, 403);
+      assert.equal(nullMatchRes.reason, 'tenant_mismatch');
+    }
+
+    const nullStandardRes = evaluateAdminTargetAccess(
+      nullTenantAdmin,
+      { role: 'standard_user', tenantId: null },
+      'reset password for'
+    );
+    assert.equal(nullStandardRes.allowed, false);
+
+    // Cross-tenant target must be denied
+    const crossTenantRes = evaluateAdminTargetAccess(
+      tenantAdmin,
+      { role: 'standard_user', tenantId: 'tenant_other' },
+      'impersonate'
+    );
+    assert.equal(crossTenantRes.allowed, false);
+
+    // Same-tenant standard_user targets must succeed for tenant_admin and owner
+    assert.deepEqual(
+      evaluateAdminTargetAccess(
+        tenantAdmin,
+        { role: 'standard_user', tenantId: 'tenant_shared' },
+        'impersonate'
+      ),
+      { allowed: true }
+    );
+    assert.deepEqual(
+      evaluateAdminTargetAccess(
+        owner,
+        { role: 'standard_user', tenantId: 'tenant_shared' },
+        'impersonate'
+      ),
+      { allowed: true }
+    );
+
+    // super_admin callers can target any user across tenants
+    assert.deepEqual(
+      evaluateAdminTargetAccess(
+        superAdmin,
+        { role: 'super_admin', tenantId: 'tenant_shared', isSuperAdmin: true },
+        'impersonate'
+      ),
+      { allowed: true }
+    );
+  });
+
+  it('HTTP endpoints /api/impersonate, /api/auth/impersonate, and /api/admin/force-password-reset enforce target privilege checks', async () => {
+    const expressModule = await import('express');
+    const express = expressModule.default;
+    const http = await import('node:http');
+    const { createRequireAuth, createRequireRole } = await import('../src/server/authGuard');
+    const {
+      createImpersonateHandler,
+      createForcePasswordResetHandler,
+    } = await import('../src/server/routes/adminTargetHandlers');
+
+    const users: Record<
+      string,
+      { uid: string; email: string; customClaims: Record<string, unknown> }
+    > = {
+      'tenant-admin-1': {
+        uid: 'tenant-admin-1',
+        email: 'admin@shared.test',
+        customClaims: { role: 'tenant_admin', tenantId: 'tenant_shared' },
+      },
+      'owner-1': {
+        uid: 'owner-1',
+        email: 'owner@shared.test',
+        customClaims: { role: 'owner', tenantId: 'tenant_shared' },
+      },
+      'null-tenant-admin': {
+        uid: 'null-tenant-admin',
+        email: 'nulladmin@shared.test',
+        customClaims: { role: 'tenant_admin', tenantId: null },
+      },
+      'super-admin-1': {
+        uid: 'super-admin-1',
+        email: 'super@shared.test',
+        customClaims: { role: 'super_admin', tenantId: 'tenant_shared', isSuperAdmin: true },
+      },
+      'legacy-super-1': {
+        uid: 'legacy-super-1',
+        email: 'legacy@shared.test',
+        customClaims: { role: 'superadmin', tenantId: 'tenant_shared' },
+      },
+      'flag-super-1': {
+        uid: 'flag-super-1',
+        email: 'flag@shared.test',
+        customClaims: { role: 'standard_user', tenantId: 'tenant_shared', isSuperAdmin: true },
+      },
+      'null-super-1': {
+        uid: 'null-super-1',
+        email: 'nullsuper@platform.test',
+        customClaims: { role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      },
+      'standard-user-1': {
+        uid: 'standard-user-1',
+        email: 'user@shared.test',
+        customClaims: { role: 'standard_user', tenantId: 'tenant_shared' },
+      },
+    };
+
+    const sideEffects = {
+      impersonationLogs: [] as Array<{ adminUid: string; targetUid: string }>,
+      customTokens: [] as string[],
+      revokedUids: [] as string[],
+      resetLinks: [] as string[],
+    };
+
+    const authDeps = {
+      verifyToken: async (token: string) => {
+        const user = users[token];
+        if (!user) throw new Error('invalid token');
+        return { uid: user.uid, email: user.email } as any;
+      },
+      resolveIdentity: async (decoded: any) => {
+        const user = users[decoded.uid];
+        const claims = user?.customClaims ?? {};
+        const rawRole = typeof claims.role === 'string' ? claims.role : null;
+        const normalized = rawRole === 'superadmin' ? 'super_admin' : rawRole;
+        const isSuperAdmin =
+          claims.isSuperAdmin === true ||
+          normalized === 'super_admin';
+        return {
+          uid: decoded.uid,
+          email: decoded.email ?? null,
+          role: normalized,
+          tenantId: typeof claims.tenantId === 'string' ? claims.tenantId : null,
+          isSuperAdmin,
+        };
+      },
+    };
+
+    const impersonateHandler = createImpersonateHandler({
+      isInitialized: () => true,
+      getUser: async (uid) => {
+        const u = users[uid];
+        if (!u) throw new Error('not found');
+        return u;
+      },
+      logImpersonation: async (entry) => {
+        sideEffects.impersonationLogs.push(entry);
+      },
+      createCustomToken: async (uid) => {
+        const tok = `custom-token-for-${uid}`;
+        sideEffects.customTokens.push(tok);
+        return tok;
+      },
+    });
+
+    const forceResetHandler = createForcePasswordResetHandler({
+      isInitialized: () => true,
+      getUser: async (uid) => {
+        const u = users[uid];
+        if (!u) throw new Error('not found');
+        return u;
+      },
+      revokeRefreshTokens: async (uid) => {
+        sideEffects.revokedUids.push(uid);
+      },
+      generatePasswordResetLink: async (email) => {
+        const link = `https://example.test/reset?email=${encodeURIComponent(email)}`;
+        sideEffects.resetLinks.push(link);
+        return link;
+      },
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.post('/api/impersonate', createRequireAuth(authDeps), impersonateHandler);
+    app.post('/api/auth/impersonate', createRequireAuth(authDeps), impersonateHandler);
+    app.post(
+      '/api/admin/force-password-reset',
+      createRequireRole(['tenant_admin', 'owner'], authDeps),
+      forceResetHandler
+    );
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const postJson = async (endpoint: string, token: string, body: Record<string, unknown>) => {
+      const res = await fetch(`${baseUrl}${endpoint}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+
+    try {
+      // 1. tenant_admin and owner targeting same-tenant super_admin variants -> 403 on all 3 routes
+      for (const caller of ['tenant-admin-1', 'owner-1']) {
+        for (const target of ['super-admin-1', 'legacy-super-1', 'flag-super-1']) {
+          const imp1 = await postJson('/api/impersonate', caller, { targetUid: target });
+          assert.equal(imp1.status, 403, `${caller} -> ${target} on /api/impersonate must be 403`);
+
+          const imp2 = await postJson('/api/auth/impersonate', caller, { targetUid: target });
+          assert.equal(imp2.status, 403, `${caller} -> ${target} on /api/auth/impersonate must be 403`);
+
+          const rst = await postJson('/api/admin/force-password-reset', caller, { uid: target });
+          assert.equal(rst.status, 403, `${caller} -> ${target} on /api/admin/force-password-reset must be 403`);
+        }
+      }
+
+      // 2. Null-tenant caller targeting null-tenant super_admin -> 403
+      const nullReset = await postJson('/api/admin/force-password-reset', 'null-tenant-admin', {
+        uid: 'null-super-1',
+      });
+      assert.equal(nullReset.status, 403);
+
+      // Verify zero side effects occurred during all denied requests
+      assert.equal(sideEffects.impersonationLogs.length, 0);
+      assert.equal(sideEffects.customTokens.length, 0);
+      assert.equal(sideEffects.revokedUids.length, 0);
+      assert.equal(sideEffects.resetLinks.length, 0);
+
+      // 3. Same-tenant standard_user targets continue to succeed for tenant_admin and owner
+      for (const caller of ['tenant-admin-1', 'owner-1']) {
+        const imp1 = await postJson('/api/impersonate', caller, { targetUid: 'standard-user-1' });
+        assert.equal(imp1.status, 200);
+        assert.equal(imp1.body.customToken, 'custom-token-for-standard-user-1');
+
+        const imp2 = await postJson('/api/auth/impersonate', caller, {
+          targetUid: 'standard-user-1',
+        });
+        assert.equal(imp2.status, 200);
+
+        const rst = await postJson('/api/admin/force-password-reset', caller, {
+          uid: 'standard-user-1',
+        });
+        assert.equal(rst.status, 200);
+        assert.equal(rst.body.success, true);
+        assert.ok(typeof rst.body.resetLink === 'string');
+      }
+
+      // 4. super_admin caller continues to succeed against any target
+      const superImp = await postJson('/api/impersonate', 'super-admin-1', {
+        targetUid: 'null-super-1',
+      });
+      assert.equal(superImp.status, 200);
+
+      const superRst = await postJson('/api/admin/force-password-reset', 'super-admin-1', {
+        uid: 'null-super-1',
+      });
+      assert.equal(superRst.status, 200);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('server.ts wires impersonateHandler and force-password-reset through adminTargetHandlers', () => {
+    const src = readRepoFile('server.ts');
+    assert.match(src, /createImpersonateHandler/);
+    assert.match(src, /createForcePasswordResetHandler/);
+  });
+});
+
