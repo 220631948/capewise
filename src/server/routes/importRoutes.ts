@@ -235,7 +235,26 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     const layerId = `import-layer-${job.jobId}`;
     if (validFeatures.length > 0) {
-      await db.collection('imported_geojson').doc(layerId).set({
+      const layerDocRef = db.collection('imported_geojson').doc(layerId);
+      for (let start = 0; start < validFeatures.length; start += FIRESTORE_BATCH_LIMIT) {
+        const slice = validFeatures.slice(start, start + FIRESTORE_BATCH_LIMIT);
+        const batch = db.batch();
+        slice.forEach((f, offset) => {
+          const idx = start + offset;
+          batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
+            id: `f-${idx}`,
+            type: f.type,
+            geometry: f.geometry,
+            properties: f.properties ?? {},
+            feature: f,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      }
+
+      // Parent doc last so live snapshot listeners never read a partial layer.
+      await layerDocRef.set({
         id: layerId,
         ownerId: job.ownerId,
         tenantId: job.tenantId,
@@ -245,29 +264,12 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         jobId: job.jobId,
         featureCount: validFeatures.length,
         status: 'processed',
+        featuresReady: true,
+        featuresVersion: 1,
+        featuresUpdatedAt: FieldValue.serverTimestamp(),
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
-
-      for (let start = 0; start < validFeatures.length; start += FIRESTORE_BATCH_LIMIT) {
-        const slice = validFeatures.slice(start, start + FIRESTORE_BATCH_LIMIT);
-        const batch = db.batch();
-        slice.forEach((f, offset) => {
-          const idx = start + offset;
-          batch.set(
-            db.collection('imported_geojson').doc(layerId).collection('features').doc(`f-${idx}`),
-            {
-              id: `f-${idx}`,
-              type: f.type,
-              geometry: f.geometry,
-              properties: f.properties ?? {},
-              feature: f,
-              createdAt: FieldValue.serverTimestamp(),
-            },
-          );
-        });
-        await batch.commit();
-      }
 
       job.resultLayerId = layerId;
     }
