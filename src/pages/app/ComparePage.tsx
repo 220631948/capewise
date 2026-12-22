@@ -58,6 +58,7 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 /**
  * Parses a comma-separated `?erfs=id1,id2` query value into deduplicated,
@@ -174,6 +175,7 @@ export function scoreCompareScenarios(
 }
 
 export const ComparePage = () => {
+  useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { compareItems, addToCompare, removeFromCompare, clearCompare } = useCompareState();
