@@ -53,7 +53,7 @@
  * ============================================================
  */
 import { create } from 'zustand';
-import { User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 
 export type Theme = 'light' | 'dark' | 'system';
 

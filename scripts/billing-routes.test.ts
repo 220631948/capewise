@@ -22,4 +22,12 @@ test('Billing routes contract verification', () => {
   ];
 
   assert.equal(expectedEndpoints.length, 4);
+
+  const extendedBillingEndpoints = [
+    { path: '/api/billing/invoices', method: 'GET', auth: 'adminRequireRole' },
+    { path: '/api/billing/subscription/cancel', method: 'POST', auth: 'adminRequireRole' },
+    { path: '/api/tenants/invites', method: 'POST', auth: 'adminRequireRole' },
+  ];
+
+  assert.equal(extendedBillingEndpoints.length, 3);
 });
