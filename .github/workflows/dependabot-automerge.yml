@@ -7,22 +7,24 @@
 #   green build. Major bumps are always left for human review.
 #
 # RESPONSIBILITIES:
-#   - Detect dependabot actor + semver patch/minor from PR title
-#   - Enable --auto squash merge (checks still enforced)
+#   - Detect dependabot actor + master/main base branch
+#   - Skip PRs carrying `do-not-merge` or `manual-review` labels
+#   - Detect semver patch/minor from PR title
+#   - Enable --auto squash merge with explicit --repo (no checkout)
 #
 # ARCHITECTURE ROLE:
 #   Reduces review toil evidenced by the standing dependabot queue;
 #   complements the Protect Default Branch ruleset (never bypasses).
 #
 # KEY ELEMENTS:
-#   - jobs.automerge (actor gate + semver gate + gh pr merge --auto)
+#   - jobs.automerge (actor + base + label + semver gates + gh pr merge --auto)
 #
 # DEPENDENCIES:
-#   - gh CLI (preinstalled on ubuntu-latest runners)
+#   - gh CLI and jq (preinstalled on ubuntu-latest runners)
 #
 # DATA FLOW:
 #   Input:
-#     pull_request event (dependabot actor only)
+#     pull_request event (dependabot actor targeting master/main)
 #   Output:
 #     Auto-merge enabled flag, or skip log line
 #
@@ -30,9 +32,11 @@
 #   - Group-update titles ("with N updates") carry no versions and
 #     are skipped by construction
 #   - Uses pull_request (not pull_request_target): branches are in-repo
+#   - Passes --repo to gh pr merge so no git checkout is required
 #
 # AI AGENT NOTES:
 #   - Never widen to major bumps or non-bot actors without a PR review
+#   - Never add --admin to gh pr merge
 # ============================================================
 name: Dependabot Automerge
 
@@ -42,6 +46,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -50,7 +55,10 @@ concurrency:
 jobs:
   automerge:
     name: Auto-merge patch/minor bot updates
-    if: github.actor == 'dependabot[bot]'
+    if: >
+      github.actor == 'dependabot[bot]' &&
+      (github.event.pull_request.base.ref == 'master' ||
+       github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -62,7 +70,29 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          LABELS_JSON: ${{ toJson(github.event.pull_request.labels) }}
         run: |
+          if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            echo "::warning::Base branch is '$BASE_REF', not master/main. Skipping auto-merge."
+            exit 0
+          fi
+
+          if ! printf '%s\n' "$LABELS_JSON" | jq -e 'type == "array"' > /dev/null 2>&1; then
+            echo "::warning::Unable to parse PR labels JSON. Skipping auto-merge."
+            exit 0
+          fi
+
+          if printf '%s\n' "$LABELS_JSON" | jq -e 'any(.name == "do-not-merge")' > /dev/null; then
+            echo "::warning::Label 'do-not-merge' present. Skipping auto-merge."
+            exit 0
+          fi
+
+          if printf '%s\n' "$LABELS_JSON" | jq -e 'any(.name == "manual-review")' > /dev/null; then
+            echo "::warning::Label 'manual-review' present. Skipping auto-merge."
+            exit 0
+          fi
+
           if [[ "$PR_TITLE" =~ bump\ .*\ from\ ([0-9]+)\.([0-9]+)\.[0-9]+.*\ to\ ([0-9]+)\.([0-9]+)\.[0-9]+ ]]; then
             from_major="${BASH_REMATCH[1]}"
             from_minor="${BASH_REMATCH[2]}"
@@ -70,7 +100,10 @@ jobs:
             to_minor="${BASH_REMATCH[4]}"
             if [[ "$from_major" == "$to_major" ]]; then
               echo "Patch/minor bot update ($from_major.$from_minor -> $to_major.$to_minor); enabling auto-merge."
-              gh pr merge "$PR_NUMBER" --auto --squash
+              gh pr merge "$PR_NUMBER" \
+                --repo "${{ github.repository }}" \
+                --auto \
+                --squash
               exit 0
             fi
             echo "Major bump detected; leaving for human review."

@@ -300,7 +300,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { recordMapActivity } from "@/components/map/RecentActivityPanel";
+import { recordMapActivity } from "@/components/map/RecentActivityUtils";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 import {
@@ -349,12 +349,13 @@ import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
-import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
+import { useErfSearch } from "@/hooks/useErfSearch";
 import { AnimatePresence, motion } from "motion/react";
 import { type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useAnnotations, type Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps, type SavedMap } from "@/hooks/useSavedMaps";
 import { RailBookmarksPanel } from "@/components/map/rail/RailBookmarksPanel";
@@ -380,7 +381,7 @@ import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
-import type { RecentActivity } from "@/components/map/RecentActivityPanel";
+import type { RecentActivity } from "@/components/map/RecentActivityUtils";
 
 
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
@@ -458,7 +459,7 @@ const turf = {
 import { cn } from "@/lib/utils";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
-import { assertValidLngLat } from "@/types/domain";
+import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
@@ -1366,7 +1367,7 @@ export const MapPage = () => {
           .then((record) => {
             if (cancelled) return;
             if (record) {
-              setSelectedErf(record as ErfRecord);
+              setSelectedErf(record as ParcelRecord);
               setDrawerOpen(true);
               if (mapRef.current && record.center) {
                 mapRef.current.flyTo({
@@ -1792,7 +1793,7 @@ export const MapPage = () => {
         zoning: String(props.ZONING || props.zoning || 'Unzoned'),
         extentSqm: Number(props.EXTENT || props.extentSqm || props['SHAPE.STArea()'] || 0),
         valuationZar: Number(props.VALUATION || props.valuationZar || props.lastValuation || 0),
-      } as unknown as ErfRecord;
+      } as unknown as ParcelRecord;
     });
   }, [spatialSelection.selectedFeatures]);
 
@@ -2660,10 +2661,10 @@ export const MapPage = () => {
             const snap = await getDocs(q);
             if (options?.isCancelled?.()) return;
             if (!snap.empty) {
-              setSelectedErf(snap.docs[0].data() as ErfRecord);
+              setSelectedErf(snap.docs[0].data() as ParcelRecord);
             } else {
               const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
-              if (match) setSelectedErf(match as unknown as ErfRecord);
+              if (match) setSelectedErf(match as unknown as ParcelRecord);
             }
           } catch {
             // ignore lookup errors
@@ -2839,7 +2840,7 @@ export const MapPage = () => {
           (p) => p.id === parcelLookupId || p.erfNumber === parcelLookupId,
         );
         if (matched?.center) {
-          setSelectedErf(matched as unknown as ErfRecord);
+          setSelectedErf(matched as unknown as ParcelRecord);
           setDrawerOpen(true);
           mapRef.current?.flyTo({
             center: [matched.center.lng, matched.center.lat],
@@ -2873,12 +2874,12 @@ export const MapPage = () => {
 
   const compareItemsRef = useRef(compareItems);
   compareItemsRef.current = compareItems;
-  const zoomToErfPolygonRef = useRef<(erf: ErfRecord) => void>(() => {});
+  const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
 
   // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
     const stateA = location.state as {
-      focusErf?: ErfRecord;
+      focusErf?: ParcelRecord;
       focusDrawing?: Drawing;
       savedMapId?: string;
       showBuffer?: boolean;
@@ -2929,7 +2930,7 @@ export const MapPage = () => {
           const snap = await getDocs(q);
           if (cancelled) return;
           if (!snap.empty) {
-            const data = snap.docs[0].data() as ErfRecord;
+            const data = snap.docs[0].data() as ParcelRecord;
             setSelectedErf(data);
             if (data.center) {
               mapRef.current?.flyTo({
@@ -2984,10 +2985,10 @@ export const MapPage = () => {
                 const snap = await getDocs(q);
                 if (cancelled) return;
                 if (!snap.empty) {
-                  setSelectedErf(snap.docs[0].data() as ErfRecord);
+                  setSelectedErf(snap.docs[0].data() as ParcelRecord);
                 } else {
                   const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
-                  if (match) setSelectedErf(match as unknown as ErfRecord);
+                  if (match) setSelectedErf(match as unknown as ParcelRecord);
                 }
               } catch {
                 // ignore lookup errors
@@ -3579,41 +3580,57 @@ export const MapPage = () => {
     return () => window.removeEventListener('keydown', h);
   }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
 
+  const { execute: executeDeleteDrawing, isPending: isDeletingDrawing } = useAsyncAction(
+    async (drawingId: string) => {
+      await deleteDrawing(drawingId);
+      drawRef.current?.delete(drawingId);
+      setSelectedDrawingId(null);
+      setConfirmDialog(prev => ({ ...prev, open: false }));
+    },
+    {
+      errorTitle: 'Failed to Delete Drawing',
+    },
+  );
+
   const handleDeleteDrawing = async () => {
-    if (selectedDrawingId) {
+    if (selectedDrawingId && !isDeletingDrawing) {
+      const targetDrawingId = selectedDrawingId;
       setConfirmDialog({
         open: true,
         title: 'Delete Drawing',
         description: 'Are you sure you want to delete this drawing? This action cannot be undone.',
         onConfirm: async () => {
-          await deleteDrawing(selectedDrawingId);
-          drawRef.current?.delete(selectedDrawingId);
-          setSelectedDrawingId(null);
+          await executeDeleteDrawing(targetDrawingId);
         },
       });
     }
   };
 
-  const handleSaveDrawingProps = async () => {
-    if (selectedDrawingId && editingDrawing) {
-      await updateDrawing(selectedDrawingId, {
-        title: editingDrawing.title,
-        style: editingDrawing.style,
-        projectId: editingDrawing.projectId,
-        imageUrl: editingDrawing.imageUrl,
-      });
-      // Update properties in MapboxDraw for immediate visual feedback
-      drawRef.current?.setFeatureProperty(
-        selectedDrawingId,
-        "user_title",
-        editingDrawing.title,
-      );
-      Object.entries(editingDrawing.style).forEach(([k, v]) => {
-        drawRef.current?.setFeatureProperty(selectedDrawingId, `user_${k}`, v);
-      });
-      setShowStyleEditor(false);
-    }
-  };
+  const { execute: handleSaveDrawingProps } = useAsyncAction(
+    async () => {
+      if (selectedDrawingId && editingDrawing) {
+        await updateDrawing(selectedDrawingId, {
+          title: editingDrawing.title,
+          style: editingDrawing.style,
+          projectId: editingDrawing.projectId,
+          imageUrl: editingDrawing.imageUrl,
+        });
+        // Update properties in MapboxDraw for immediate visual feedback
+        drawRef.current?.setFeatureProperty(
+          selectedDrawingId,
+          "user_title",
+          editingDrawing.title,
+        );
+        Object.entries(editingDrawing.style).forEach(([k, v]) => {
+          drawRef.current?.setFeatureProperty(selectedDrawingId, `user_${k}`, v);
+        });
+        setShowStyleEditor(false);
+      }
+    },
+    {
+      errorTitle: 'Failed to Save Drawing',
+    },
+  );
 
   const handleSaveAnnotation = async (data: any) => {
     if (selectedDrawingId || selectedErf) {
@@ -3745,7 +3762,7 @@ export const MapPage = () => {
     }
   };
 
-  const zoomToErfPolygon = (erf: ErfRecord) => {
+  const zoomToErfPolygon = (erf: ParcelRecord) => {
     if (!erf) return;
     const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
     if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
@@ -6768,11 +6785,14 @@ export const MapPage = () => {
       </Suspense>
       <ConfirmDialog
         open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        onOpenChange={(open) => {
+          if (!isDeletingDrawing) setConfirmDialog(prev => ({ ...prev, open }));
+        }}
         title={confirmDialog.title}
         description={confirmDialog.description}
         confirmText="Delete"
         variant="destructive"
+        isLoading={isDeletingDrawing}
         onConfirm={confirmDialog.onConfirm}
       />
       </div>
