@@ -44,6 +44,9 @@
 #     existing step could see the debris merge 0a781224 left on a default branch.
 #   - 2026-12-21: pinned firebase-tools@15.40.0 for Temurin JDK 21 compatibility
 #     (firebase-tools@16.0.0+ requires Java 25+).
+#   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
+#     (actionlint + zizmor) to validate so unsafe interpolations, syntax errors,
+#     and overly broad permissions are blocked by CI & Security Checks.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -152,6 +155,23 @@ jobs:
       # Redaction is on, so findings never print values.
       - name: Security gate (working tree)
         run: bash scripts/quality/security-gate.sh --dir .
+
+      # Workflow security & syntax linting (actionlint + zizmor). Fails closed on
+      # non-zero exit codes so template injection, static heredocs, syntax errors,
+      # and overly broad workflow permissions cannot regress into trunk.
+      - name: Lint GitHub Actions workflows (actionlint + zizmor)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTIONLINT_VERSION="1.7.12"
+          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            | tar -xz -C /tmp actionlint
+          /tmp/actionlint
+          if command -v uvx >/dev/null 2>&1; then
+            uvx --from zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+          else
+            pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+          fi
 
   gate:
     name: CI & Security Checks
