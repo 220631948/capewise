@@ -63,6 +63,9 @@
 #     $GITHUB_OUTPUT with randomized per-step delimiters and
 #     moved all steps.pr_meta.outputs.* references in run blocks
 #     to step-level env bindings.
+#   - Eligibility checks consolidated into a single fail-closed
+#     step (`eligibility`) using exact JSON label membership and
+#     step env variables; concurrency keyed by PR number.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -93,7 +96,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -139,9 +142,9 @@ jobs:
           HEAD_SHA=$(echo "$PR_JSON" | jq -r '.headRefOid')
           BASE_REF=$(echo "$PR_JSON" | jq -r '.baseRefName')
           MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
-          LABELS=$(echo "$PR_JSON" | jq -r '[.labels[].name] | join(",")')
+          LABELS_JSON=$(echo "$PR_JSON" | jq -c '[.labels[].name]')
 
-          PR_JSON_EOF="EOF_$(openssl rand -hex 16)"
+          # Changed file paths for security classification
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '[.files[].path] | join("\n")')
           CHANGED_FILES_EOF="EOF_$(openssl rand -hex 16)"
           {
@@ -150,10 +153,7 @@ jobs:
             echo "head_sha=$HEAD_SHA"
             echo "base_ref=$BASE_REF"
             echo "mergeable=$MERGEABLE"
-            echo "labels=$LABELS"
-            echo "pr_json<<${PR_JSON_EOF}"
-            printf '%s\n' "$PR_JSON"
-            echo "${PR_JSON_EOF}"
+            echo "labels_json=$LABELS_JSON"
             echo "skip=false"
             echo "changed_files<<${CHANGED_FILES_EOF}"
             printf '%s\n' "$CHANGED_FILES"
@@ -167,59 +167,61 @@ jobs:
           echo "Skipping: no PR number to process."
           exit 0
 
-      - name: Gate — PR must be open
+      - name: Gate — evaluate PR eligibility
+        id: eligibility
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
         env:
           PR_STATE: ${{ steps.pr_meta.outputs.state }}
+          LABELS_JSON: ${{ steps.pr_meta.outputs.labels_json }}
+          BASE_REF: ${{ steps.pr_meta.outputs.base_ref }}
         run: |
+          # Fail closed: every gate failure writes eligible=false and exits early.
           if [[ "$PR_STATE" != "OPEN" ]]; then
             echo "PR is not open (state: $PR_STATE). Skipping."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-      - name: Gate — auto-merge label must be present
-        if: steps.pr_meta.outputs.skip != 'true'
-        shell: bash
-        env:
-          LABELS: ${{ steps.pr_meta.outputs.labels }}
-        run: |
-          if ! echo "$LABELS" | grep -q "auto-merge"; then
+          if ! printf '%s\n' "$LABELS_JSON" | jq -e 'type == "array"' > /dev/null 2>&1; then
+            echo "::warning::Unable to parse PR labels JSON. Aborting auto-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! printf '%s\n' "$LABELS_JSON" | jq -e 'any(. == "auto-merge")' > /dev/null; then
             echo "Label 'auto-merge' not present. This PR is not managed by auto-merge workflow."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "✓ auto-merge label present"
 
-      - name: Gate — blocking labels must not be present
-        if: steps.pr_meta.outputs.skip != 'true'
-        shell: bash
-        env:
-          LABELS: ${{ steps.pr_meta.outputs.labels }}
-        run: |
-          if echo "$LABELS" | grep -q "do-not-merge"; then
+          if printf '%s\n' "$LABELS_JSON" | jq -e 'any(. == "do-not-merge")' > /dev/null; then
             echo "::warning::Label 'do-not-merge' present. Aborting auto-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if echo "$LABELS" | grep -q "manual-review"; then
+
+          if printf '%s\n' "$LABELS_JSON" | jq -e 'any(. == "manual-review")' > /dev/null; then
             echo "::warning::Label 'manual-review' present. Aborting auto-merge. Human review required."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "✓ No blocking labels"
 
-      - name: Gate — base branch must be master or main
-        if: steps.pr_meta.outputs.skip != 'true'
-        shell: bash
-        env:
-          BASE: ${{ steps.pr_meta.outputs.base_ref }}
-        run: |
-          if [[ "$BASE" != "master" && "$BASE" != "main" ]]; then
-            echo "::warning::Base branch is '$BASE', not master/main. Skipping auto-merge."
+          if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+            echo "::warning::Base branch is '$BASE_REF', not master/main. Skipping auto-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "✓ Base branch: $BASE"
+          echo "✓ Base branch: $BASE_REF"
+
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
 
       - name: Security classification — detect sensitive path changes
-        if: steps.pr_meta.outputs.skip != 'true'
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true'
         id: security_gate
         shell: bash
         env:
@@ -250,8 +252,9 @@ jobs:
           )
 
           while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
             for pattern in "${SENSITIVE_PATTERNS[@]}"; do
-              if echo "$file" | grep -qi "$pattern"; then
+              if printf '%s\n' "$file" | grep -qiF -- "$pattern"; then
                 HIGH_RISK=true
                 RISK_REASON="File matches sensitive pattern '$pattern': $file"
                 break 2
@@ -282,7 +285,8 @@ jobs:
       - name: Promote draft to ready-for-review
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
-          steps.security_gate.outputs.high_risk != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false' &&
           steps.pr_meta.outputs.is_draft == 'true'
         shell: bash
         env:
@@ -316,7 +320,8 @@ jobs:
       - name: Gate — PR must not be draft at this point
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
-          steps.security_gate.outputs.high_risk != 'true'
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false'
         shell: bash
         env:
           IS_DRAFT: ${{ steps.pr_meta.outputs.is_draft }}
@@ -330,7 +335,8 @@ jobs:
       - name: Check CI status
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
-          steps.security_gate.outputs.high_risk != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false' &&
           steps.pr_meta.outputs.is_draft == 'false'
         id: ci_status
         shell: bash
@@ -370,7 +376,8 @@ jobs:
       - name: Enable native GitHub auto-merge
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
-          steps.security_gate.outputs.high_risk != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false' &&
           steps.pr_meta.outputs.is_draft == 'false' &&
           steps.ci_status.outputs.ci_passed == 'true'
         shell: bash

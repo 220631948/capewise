@@ -14,6 +14,9 @@
 # CHANGE NOTES:
 #   - 2026-12-21: initial zizmor configuration for fail-closed CI
 #     workflow linting.
+#   - 2026-12-22: updated dependabot-automerge.yml bot-conditions line
+#     number (53 -> 59) and removed stale auto-merge-rebase.yml ignore
+#     after upstream master consolidated automerge workflows.
 # ============================================================
 
 rules:
@@ -40,9 +43,4 @@ rules:
   # Keep bot-conditions enabled globally; ignore only the pre-existing dependabot check.
   bot-conditions:
     ignore:
-      - dependabot-automerge.yml:53
-
-  # Keep dangerous-triggers enabled globally; ignore only the pre-existing issue_comment trigger.
-  dangerous-triggers:
-    ignore:
-      - auto-merge-rebase.yml:18
+      - dependabot-automerge.yml:59

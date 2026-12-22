@@ -23,6 +23,8 @@
 #   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
 #   - npm pinned to 11.14.1 in the install step: runner-bundled npm 10.9.9 cannot
 #     resolve this lockfile (`npm ci` fails EUSAGE, Missing: esbuild@0.18.20)
+#   - firebase-tools pinned to 15.40.0 in the emulator step: firebase-tools@16+
+#     drops Java < 25 support and exits 1 under Temurin JDK 21
 #   - gitleaks/gitleaks-action@v2
 #
 # DATA FLOW:
@@ -40,6 +42,8 @@
 #   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added to validate. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
+#   - 2026-12-21: pinned firebase-tools@15.40.0 for Temurin JDK 21 compatibility
+#     (firebase-tools@16.0.0+ requires Java 25+).
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to validate so unsafe interpolations, syntax errors,
 #     and overly broad permissions are blocked by CI & Security Checks.
