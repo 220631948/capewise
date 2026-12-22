@@ -64,6 +64,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
+ *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
+ *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
+ *     misses share one DNS lookup, upstream fetch, and proxyLimiter token,
+ *     abort only when all waiters disconnect, and stream validated raw JSON
+ *     directly via res.send without JSON.stringify re-serialization.
  *   - 2026-12-21 (entitlement hardening): removed hardcoded HMAC fallback secret in
  *     getPaymentGatewayService (delegating to buildPaymentGatewayService so billing
  *     routes return 503 when unconfigured), bound entitlement tokens to requester
@@ -275,6 +281,14 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
+import {
+  createProxyHandlers,
+  ProxyLruCache,
+  DEFAULT_PROXY_CACHE_MAX_ENTRIES,
+  DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
+  DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
+  DEFAULT_PROXY_CACHE_TTL_MS,
+} from './src/server/http/proxyCoordinator.ts';
 import {
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
@@ -1057,254 +1071,44 @@ async function startServer() {
   }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-  // In-memory LRU cache for proxied GeoJSON & vector tiles (Decision D-03)
-  interface CachedProxyItem {
-    contentType: string;
-    body: string;
-    expiresAt: number;
-  }
-  const proxyLruCache = new Map<string, CachedProxyItem>();
-  const PROXY_CACHE_MAX = 300;
-  const PROXY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-
-  // A cached GET must not cost a limiter token: the limiter is per-IP and this
-  // proxy is public, so token spend belongs to requests that reach upstream.
-  app.all('/api/proxy', (req, res, next) => {
-    if (req.method !== 'GET') return next();
-    const url = (req.query.url || req.body.url) as string;
-    const cached = url ? proxyLruCache.get(url) : undefined;
-    if (cached && Date.now() < cached.expiresAt) {
-      res.setHeader('content-type', cached.contentType);
-      res.setHeader('x-capewise-cache', 'HIT');
-      return res.send(cached.body);
-    }
-    next();
-  }, proxyLimiter, async (req, res) => {
-    const url = (req.query.url || req.body.url) as string;
-    console.log(`[PROXY] Requesting: ${url}`);
-    if (!url) return res.status(400).json({ error: "Missing url parameter" });
-
-    // A closed tab must stop upstream work; otherwise the proxy keeps spending
-    // its per-IP budget on a response nobody will read.
-    const clientAbort = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) clientAbort.abort();
-    });
-
-    try {
-      const parsedUrl = new URL(url);
-      
-      // Enforce HTTPS only
-      if (parsedUrl.protocol !== 'https:') {
-        console.warn(`[PROXY] Blocked non-HTTPS URL: ${url}`);
-        return res.status(403).json({ error: "Only HTTPS URLs are allowed", features: [], fallback: true });
-      }
-
-      // Exact-host allowlist (no wildcard suffix matching)
-      const allowedDomains = new Set([
-        'gis.westerncape.gov.za',
-        'citymaps.capetown.gov.za',
-        'services6.arcgis.com',
-        'esapqa.capetown.gov.za',
-        'opendata.arcgis.com',
-        'nominatim.openstreetmap.org',
-        'overpass-api.de',
-        'overpass.kumi.systems',
-        'api.opencagedata.com',
-        'earth-search.aws.element84.com',
-        'planetarycomputer.microsoft.com',
-        'api.open-meteo.com',
-        'air-quality-api.open-meteo.com',
-        'api.openaq.org',
-        'earthquake.usgs.gov',
-        'firms.modaps.eosdis.nasa.gov',
-        'tiles.openfreemap.org',
-        'demotiles.maplibre.org',
-        'basemaps.cartocdn.com',
-        's3.amazonaws.com',
-      ]);
-      
-      if (!allowedDomains.has(parsedUrl.hostname)) {
-        console.warn(`[PROXY] Blocked non-allowlisted domain: ${parsedUrl.hostname}`);
-        return res.status(403).json({ error: `Domain not allowlisted: ${parsedUrl.hostname}`, features: [], fallback: true });
-      }
-      if (parsedUrl.username || parsedUrl.password) {
-        return res.status(403).json({ error: "Credentials in proxied URL forbidden", features: [], fallback: true });
-      }
-
-      // Block private / loopback / link-local IPs via DNS resolution
-      const { lookup } = await import('dns/promises');
-      const { address, family } = await lookup(parsedUrl.hostname);
-      const ip = address;
-      const isPrivate = 
-        ip.startsWith('10.') ||
-        ip.startsWith('192.168.') ||
-        ip.match(/^172\.(1[6-9]|2[0-9]|3[0-1])\./) ||
-        ip === '127.0.0.1' ||
-        ip === '::1' ||
-        ip.startsWith('169.254.') || // link-local
-        ip.startsWith('100.64.') || // CGNAT
-        (family === 6 && ip.startsWith('fc00:')) || // ULA
-        (family === 6 && ip.startsWith('fe80:')); // link-local IPv6
-      if (isPrivate) {
-        console.warn(`[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${ip}`);
-        return res.status(403).json({ error: "Private IP destinations are not allowed", features: [], fallback: true });
-      }
-
-      const fetchOptions: RequestInit = {
-        method: req.method,
-        headers: {
-          'Accept': 'application/json, text/plain, */*',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-        },
-        // Do not follow redirects
-        redirect: 'manual',
-      };
-
-      if (req.method === 'POST') {
-        const contentType = req.headers['content-type'];
-        if (contentType) {
-          (fetchOptions.headers as any)['Content-Type'] = contentType;
-        }
-        // Forward body if it exists
-        if (req.body) {
-          if (contentType?.includes('application/x-www-form-urlencoded')) {
-            if (typeof req.body === 'object') {
-              const bodyParams = new URLSearchParams();
-              for (const [k, v] of Object.entries(req.body)) {
-                if (k !== 'url' && v !== undefined && v !== null) {
-                  bodyParams.append(k, String(v));
-                }
-              }
-              fetchOptions.body = bodyParams.toString();
-            } else {
-              fetchOptions.body = String(req.body);
-            }
-          } else if (contentType?.includes('application/json')) {
-            const bodyCopy = typeof req.body === 'object' ? { ...req.body } : req.body;
-            if (typeof bodyCopy === 'object' && bodyCopy.url) {
-              delete bodyCopy.url;
-            }
-            fetchOptions.body = JSON.stringify(bodyCopy);
-          } else {
-            fetchOptions.body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-          }
-        }
-      }
-
-      let response: any;
-      // Kept until the body is read: the per-attempt timeout must cover the
-      // whole response, not just the headers.
-      let responseTimeout: ReturnType<typeof setTimeout> | undefined;
-      const attempts = 3;
-      let delayMs = 1000;
-      for (let attempt = 1; attempt <= attempts; attempt++) {
-        // Fresh 10s timeout per attempt: a signal created once before the loop
-        // would already be spent by the time retry 2 starts.
-        const attemptAbort = new AbortController();
-        const abortAttempt = () => attemptAbort.abort();
-        const timeout = setTimeout(abortAttempt, 10000);
-        clientAbort.signal.addEventListener('abort', abortAttempt, { once: true });
-        try {
-          response = await fetch(url, { ...fetchOptions, signal: attemptAbort.signal });
-          // If 503 (Service Unavailable) or 502, retry with exponential backoff
-          if ((response.status === 503 || response.status === 502) && attempt < attempts) {
-            console.warn(`[PROXY] Upstream status ${response.status} for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
-            clearTimeout(timeout);
-            await new Promise(resolve => setTimeout(resolve, delayMs));
-            delayMs *= 2;
-            continue;
-          }
-          responseTimeout = timeout;
-          break;
-        } catch (fetchErr: any) {
-          clearTimeout(timeout);
-          if (clientAbort.signal.aborted) return;
-          if (attempt === attempts) throw fetchErr;
-          console.warn(`[PROXY] Fetch connection error for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
-          await new Promise(resolve => setTimeout(resolve, delayMs));
-          delayMs *= 2;
-        }
-      }
-
-      if (clientAbort.signal.aborted) return;
-      
-      // Handle redirects manually (we set redirect: 'manual')
-      if (response.status >= 300 && response.status < 400) {
-        console.warn(`[PROXY] Upstream redirect (${response.status}) for ${url} - not following`);
-        return res.status(400).json({ error: "Upstream redirect not followed", features: [], fallback: true });
-      }
-
-      const headersToCopy = ['content-type', 'cache-control', 'expires'];
-      headersToCopy.forEach(h => {
-        const val = response.headers.get(h);
-        if (val) res.setHeader(h, val);
-      });
-
-      const responseContentType = response.headers.get('content-type') || '';
-      let responseText: string;
-      try {
-        responseText = await response.text();
-      } finally {
-        clearTimeout(responseTimeout);
-      }
-
-      if (!response.ok) {
-        console.warn(`[PROXY] Upstream status ${response.status} for ${url}`);
-        return res.status(200).json({ error: `Upstream status ${response.status}`, features: [], fallback: true });
-      }
-
-      const clientPrefersJson = 
-        req.headers.accept?.includes('application/json') ||
-        req.headers.accept === '*/*' ||
-        url.includes('f=json') ||
-        url.includes('f=pjson') ||
-        url.includes('f=geojson') ||
-        (typeof req.body === 'object' && (req.body?.f === 'json' || req.body?.f === 'geojson'));
-      const isContentJson = responseContentType.includes('application/json') || responseContentType.includes('application/geo+json');
-
-      if (isContentJson) {
-        try {
-          const parsed = JSON.parse(responseText);
-          if (req.method === 'GET' && responseText.length < 5000000) {
-            if (proxyLruCache.size >= PROXY_CACHE_MAX) {
-              const firstKey = proxyLruCache.keys().next().value;
-              if (firstKey) proxyLruCache.delete(firstKey);
-            }
-            proxyLruCache.set(url, {
-              contentType: responseContentType,
-              body: responseText,
-              expiresAt: Date.now() + PROXY_CACHE_TTL_MS
-            });
-          }
-          res.setHeader('x-capewise-cache', 'MISS');
-          res.json(parsed);
-        } catch (e: any) {
-          console.warn(`[PROXY] Failed to parse JSON from ${url}. Returning fallback.`);
-          res.status(200).json({ 
-            error: "Failed to parse JSON response from upstream service.",
-            features: [],
-            fallback: true
-          });
-        }
-      } else if (clientPrefersJson) {
-        console.warn(`[PROXY] Expected JSON from upstream but got ${responseContentType} for ${url}. Returning fallback.`);
-        res.status(200).json({
-          error: `Expected JSON from upstream but got Content-Type: ${responseContentType}`,
-          features: [],
-          fallback: true
-        });
-      } else {
-        res.send(responseText);
-      }
-    } catch (err: any) {
-      if (clientAbort.signal.aborted) return;
-      console.warn("[PROXY_WARN] Upstream fetch unavailable:", err.message, url);
-      // The upstream host/driver detail stays in the server log above; a
-      // degraded 200 must not relay it to the client.
-      res.status(200).json({ error: 'Upstream data unavailable', features: [], fallback: true });
-    }
+  // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
+  // Exact-host allowlist (no wildcard suffix matching)
+  const allowedDomains = new Set([
+    'gis.westerncape.gov.za',
+    'citymaps.capetown.gov.za',
+    'services6.arcgis.com',
+    'esapqa.capetown.gov.za',
+    'opendata.arcgis.com',
+    'nominatim.openstreetmap.org',
+    'overpass-api.de',
+    'overpass.kumi.systems',
+    'api.opencagedata.com',
+    'earth-search.aws.element84.com',
+    'planetarycomputer.microsoft.com',
+    'api.open-meteo.com',
+    'air-quality-api.open-meteo.com',
+    'api.openaq.org',
+    'earthquake.usgs.gov',
+    'firms.modaps.eosdis.nasa.gov',
+    'tiles.openfreemap.org',
+    'demotiles.maplibre.org',
+    'basemaps.cartocdn.com',
+    's3.amazonaws.com',
+  ]);
+  const proxyLruCache = new ProxyLruCache({
+    maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
+    maxTotalBytes: DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
+    maxEntryBytes: DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
+    ttlMs: DEFAULT_PROXY_CACHE_TTL_MS,
   });
+  const { preLimiterMiddleware: proxyPreLimiter, proxyHandler } = createProxyHandlers({
+    allowedDomains,
+    cache: proxyLruCache,
+  });
+
+  // A cached GET or coalesced waiter on an already-validated GET URL must not
+  // cost an extra limiter token: token spend belongs to shared upstream work.
+  app.all('/api/proxy', proxyPreLimiter, proxyLimiter, proxyHandler);
 
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /
