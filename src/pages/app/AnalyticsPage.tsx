@@ -79,6 +79,7 @@ import {
   Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
 
@@ -1143,54 +1144,55 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-surface-200 mt-6 shrink-0 gap-6">
-          <button
-            id="tab-market-analytics"
-            onClick={() => setActiveTab('market')}
-            className={`px-5 py-3 font-semibold text-sm border-b-2 transition-all flex items-center gap-2 font-sans ${
-              activeTab === 'market' 
-                ? "border-primary-600 text-primary-600 font-bold" 
-                : "border-transparent text-surface-500 hover:text-surface-800 hover:border-surface-300"
-            }`}
+        <Tabs
+          value={activeTab}
+          activationMode="manual"
+          onValueChange={(value) => {
+            const next = value as 'market' | 'bigquery' | 'python';
+            setActiveTab(next);
+            if (next === 'bigquery' && bqRows.length === 0) {
+              handleRunBqQuery();
+            }
+          }}
+          className="space-y-6"
+        >
+          <TabsList
+            variant="underline"
+            aria-label="Analytics views"
+            className="mt-6 shrink-0 gap-6"
           >
-            <TrendingUp className="w-4 h-4" /> Property Market Intelligence
-          </button>
-          <button
-            id="tab-bigquery-sql"
-            onClick={() => {
-              setActiveTab('bigquery');
-              if (bqRows.length === 0) {
-                 handleRunBqQuery();
-              }
-            }}
-            className={`px-5 py-3 font-semibold text-sm border-b-2 transition-all flex items-center gap-2 font-sans ${
-              activeTab === 'bigquery' 
-                ? "border-primary-600 text-primary-600 font-bold" 
-                : "border-transparent text-surface-500 hover:text-surface-800 hover:border-surface-300"
-            }`}
-          >
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
-            </span>
-            <Database className="w-4 h-4 text-primary-600" />
-            BigQuery Spatial SQL Studio
-          </button>
-          <button
-            id="tab-python-sandbox"
-            onClick={() => setActiveTab('python')}
-            className={`px-5 py-3 font-semibold text-sm border-b-2 transition-all flex items-center gap-2 font-sans ${
-              activeTab === 'python' 
-                ? "border-primary-600 text-primary-600 font-bold" 
-                : "border-transparent text-surface-500 hover:text-surface-800 hover:border-surface-300"
-            }`}
-          >
-            <Code2 className="w-4 h-4 text-primary-500" /> Jupyter Python Workbench
-          </button>
-        </div>
+            <TabsTrigger
+              variant="underline"
+              value="market"
+              id="tab-market-analytics"
+              className="px-5 py-3 font-semibold text-sm font-sans data-[state=active]:font-bold"
+            >
+              <TrendingUp aria-hidden="true" className="w-4 h-4" /> Property Market Intelligence
+            </TabsTrigger>
+            <TabsTrigger
+              variant="underline"
+              value="bigquery"
+              id="tab-bigquery-sql"
+              className="px-5 py-3 font-semibold text-sm font-sans data-[state=active]:font-bold"
+            >
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
+              </span>
+              <Database aria-hidden="true" className="w-4 h-4 text-primary-600" />
+              BigQuery Spatial SQL Studio
+            </TabsTrigger>
+            <TabsTrigger
+              variant="underline"
+              value="python"
+              id="tab-python-sandbox"
+              className="px-5 py-3 font-semibold text-sm font-sans data-[state=active]:font-bold"
+            >
+              <Code2 aria-hidden="true" className="w-4 h-4 text-primary-500" /> Jupyter Python Workbench
+            </TabsTrigger>
+          </TabsList>
 
-        {activeTab === 'market' ? (
-          <>
+          <TabsContent value="market" className="mt-0 space-y-6">
             {/* Region Title Flag. NOTE: the gradient must use fixed-literal primary-*
                  tokens, not surface-*. The .dark block (src/index.css:339) INVERTS the
                  surface scale (--surface-900: #F8FAFC), so a from-surface-900 gradient
@@ -1572,8 +1574,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             <span>AI Analyst insights are synthesized using combined deeds registers, general valuations (GV2022 dataset), and spatial indicators. Verification remains the client's agency.</span>
           </div>
         </div>
-          </>
-        ) : activeTab === 'bigquery' ? (
+          </TabsContent>
+
+          <TabsContent value="bigquery" className="mt-0">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
             {/* Left Sidebar - Templates */}
             <div className="lg:col-span-4 space-y-4">
@@ -1785,7 +1788,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
             </div>
           </div>
-        ) : (
+          </TabsContent>
+
+          <TabsContent value="python" className="mt-0">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
             {/* Left Sidebar - Configurations & Downloads */}
             <div className="lg:col-span-4 space-y-4">
@@ -2010,7 +2015,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
             </div>
           </div>
-        )}
+          </TabsContent>
+        </Tabs>
       </div>
     </div>
   );
