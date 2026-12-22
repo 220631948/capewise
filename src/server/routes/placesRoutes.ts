@@ -12,7 +12,10 @@
  *   - Proxy Google Places nearby search, text search and place details
  *   - Enforce EPSG:4326 [longitude, latitude] ordering and Null-Island rejection
  *   - Apply radius allowlist ({800, 1500, 3000}) and category request budget
- *   - Tenant-scoped Firestore placeCache with TTL (non-blocking failures)
+ *   - Per-category tenant-scoped Firestore placeCache with batched db.getAll /
+ *     write batches, legacy combined-key read fallback, and 30-day TTL (non-blocking)
+ *   - Bounded in-flight category fetch coalescing and bounded parallel worker pool
+ *     with AbortController cancellation on HTTP 429 or network errors
  *   - Fixture mode (x-places-fixture / PLACES_FIXTURE_MODE) for recorded Cape Town POIs
  *   - Structured NeighborhoodErrorResponse contracts with traceId
  *
@@ -47,6 +50,12 @@
  *   - 2026-12-21: Removed x-tenant-id header trust; placeCache keys now bind
  *     strictly to Bearer-verified decoded.tenantId || decoded.uid (or 'default')
  *     and sanitize tenantId before Firestore document ID interpolation.
+ *   - 2026-12-21: Replaced 9-request serial nearbySearch waterfall and combined
+ *     cache key with per-category placeCache documents (batched db.getAll with
+ *     legacy combined-key read fallback, batched 30-day TTL writes), bounded
+ *     in-flight coalescing map, and bounded parallel worker pool (default
+ *     concurrency 3, configurable via PLACES_NEARBY_CONCURRENCY or deps) with
+ *     AbortController cancellation and partial-success persistence.
  *
  * AI AGENT NOTES:
  *   - Invariant: Never add requireAuth to these routes — they are intentionally
@@ -58,7 +67,7 @@
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import {
   CATEGORY_PLACE_TYPES,
   NEARBY_FIELD_MASK,
@@ -75,8 +84,191 @@ import {
 } from '../../services/neighborhood/fixtures.ts';
 import type { PlaceRecord, NeighborhoodErrorResponse } from '../../types/neighborhood.ts';
 
+export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
+const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_IN_FLIGHT_CATEGORY_FETCHES = 1000;
+
+type CategoryFetchOutcome =
+  | { status: 'ok'; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }
+  | { status: 'non_ok'; category: AmenityCategory; httpStatus: number; places: PlaceRecord[] }
+  | { status: 'quota_exceeded'; category: AmenityCategory }
+  | { status: 'network_error'; category: AmenityCategory; error: Error };
+
+interface CachedCategoryLookupResult {
+  hits: Map<AmenityCategory, PlaceRecord[]>;
+  provider: 'google-places' | 'osm';
+  fetchedAt?: string;
+}
+
+interface PendingCategoryTask {
+  category: AmenityCategory;
+  cacheKey: string;
+  promise: Promise<CategoryFetchOutcome>;
+  resolve: (outcome: CategoryFetchOutcome) => void;
+  settled: boolean;
+}
+
+export function buildCategoryCacheKey(
+  tenantId: string,
+  safeParcelId: string,
+  radiusMeters: number,
+  category: AmenityCategory
+): string {
+  const safeTenantId = tenantId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `tenant_${safeTenantId}_parcel_${safeParcelId}_r${radiusMeters}_category_${category}`;
+}
+
+function computeStraightLineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const dLat = (lat2 - lat1) * (Math.PI / 180);
+  const dLon = (lon2 - lon1) * (Math.PI / 180);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(6371008.8 * c);
+}
+
+async function readCachedCategories(
+  db: Firestore,
+  tenantId: string,
+  safeParcelId: string,
+  numRadius: number,
+  uniqueCategories: AmenityCategory[],
+  legacyCombinedKey: string
+): Promise<CachedCategoryLookupResult> {
+  const hits = new Map<AmenityCategory, PlaceRecord[]>();
+  let provider: 'google-places' | 'osm' = 'google-places';
+  let fetchedAt: string | undefined;
+
+  if (uniqueCategories.length === 0) {
+    return { hits, provider, fetchedAt };
+  }
+
+  try {
+    const collection = db.collection('placeCache');
+    const legacyRef = collection.doc(legacyCombinedKey);
+    const categoryRefs = uniqueCategories.map((cat) =>
+      collection.doc(buildCategoryCacheKey(tenantId, safeParcelId, numRadius, cat))
+    );
+    const allRefs = [legacyRef, ...categoryRefs];
+
+    const snaps = typeof db.getAll === 'function'
+      ? await db.getAll(...allRefs)
+      : await Promise.all(allRefs.map((ref) => ref.get()));
+
+    const now = Date.now();
+    for (let i = 0; i < uniqueCategories.length; i++) {
+      const cat = uniqueCategories[i];
+      const snap = snaps[i + 1];
+      if (snap?.exists) {
+        const data = snap.data();
+        if (data && data.expiresAt > now && Array.isArray(data.places)) {
+          hits.set(cat, data.places as PlaceRecord[]);
+          if (data.provider === 'google-places' || data.provider === 'osm') {
+            provider = data.provider;
+          }
+          if (typeof data.fetchedAt === 'string' && (!fetchedAt || data.fetchedAt > fetchedAt)) {
+            fetchedAt = data.fetchedAt;
+          }
+        }
+      }
+    }
+
+    if (hits.size < uniqueCategories.length) {
+      const legacySnap = snaps[0];
+      if (legacySnap?.exists) {
+        const legacyData = legacySnap.data();
+        if (legacyData && legacyData.expiresAt > now && Array.isArray(legacyData.places)) {
+          const legacyPlaces = legacyData.places as PlaceRecord[];
+          const legacyByCategory = new Map<AmenityCategory, PlaceRecord[]>();
+          for (const place of legacyPlaces) {
+            const targetCategory = place.category ?? (uniqueCategories.length === 1 ? uniqueCategories[0] : undefined);
+            if (!targetCategory) {
+              continue;
+            }
+            const list = legacyByCategory.get(targetCategory);
+            if (list) {
+              list.push(place);
+            } else {
+              legacyByCategory.set(targetCategory, [place]);
+            }
+          }
+          for (const cat of uniqueCategories) {
+            if (!hits.has(cat)) {
+              hits.set(cat, legacyByCategory.get(cat) ?? []);
+            }
+          }
+          if (legacyData.provider === 'google-places' || legacyData.provider === 'osm') {
+            provider = legacyData.provider;
+          }
+          if (typeof legacyData.fetchedAt === 'string' && (!fetchedAt || legacyData.fetchedAt > fetchedAt)) {
+            fetchedAt = legacyData.fetchedAt;
+          }
+        }
+      }
+    }
+  } catch {
+    // Cache read failure is non-blocking
+  }
+
+  return { hits, provider, fetchedAt };
+}
+
+async function persistSucceededCategories(
+  db: Firestore | null,
+  tenantId: string,
+  safeParcelId: string,
+  numRadius: number,
+  provider: 'google-places' | 'osm',
+  entries: Array<{ cacheKey: string; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }>
+): Promise<void> {
+  if (!db || entries.length === 0) {
+    return;
+  }
+  try {
+    const expiresAt = Date.now() + PLACE_CACHE_TTL_MS;
+    const collection = db.collection('placeCache');
+    if (typeof db.batch === 'function') {
+      const batch = db.batch();
+      for (const entry of entries) {
+        batch.set(collection.doc(entry.cacheKey), {
+          tenantId,
+          parcelId: safeParcelId,
+          radiusMeters: numRadius,
+          category: entry.category,
+          places: entry.places,
+          provider,
+          fetchedAt: entry.fetchedAt,
+          expiresAt,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    } else {
+      await Promise.all(
+        entries.map((entry) =>
+          collection.doc(entry.cacheKey).set({
+            tenantId,
+            parcelId: safeParcelId,
+            radiusMeters: numRadius,
+            category: entry.category,
+            places: entry.places,
+            provider,
+            fetchedAt: entry.fetchedAt,
+            expiresAt,
+            createdAt: FieldValue.serverTimestamp(),
+          })
+        )
+      );
+    }
+  } catch (cacheWriteErr) {
+    console.warn("[CACHE] placeCache write skipped:", cacheWriteErr);
+  }
+}
+
 export interface PlacesRouteDependencies {
-  getDb: () => import('firebase-admin/firestore').Firestore | null;
+  getDb: () => Firestore | null;
   adminApp: {
     auth: () => {
       verifyIdToken: (token: string) => Promise<{ tenantId?: string; uid?: string }>;
@@ -84,6 +276,17 @@ export interface PlacesRouteDependencies {
   };
   /** Applied per route to preserve the original one-route middleware scope. */
   mapsLimiter: RequestHandler;
+  /** Optional concurrency cap for category lookups in POST /api/places/nearbySearch (defaults to 3). */
+  nearbySearchConcurrency?: number;
+}
+
+function resolveNearbySearchConcurrency(configured?: number): number {
+  const envVal = process.env.PLACES_NEARBY_CONCURRENCY;
+  const raw = configured ?? (envVal !== undefined && envVal.trim() !== '' ? Number(envVal) : DEFAULT_NEARBY_SEARCH_CONCURRENCY);
+  if (!Number.isFinite(raw) || raw < 1) {
+    return DEFAULT_NEARBY_SEARCH_CONCURRENCY;
+  }
+  return Math.floor(raw);
 }
 
 function sanitizePlacesTenantId(raw: unknown): string {
@@ -116,6 +319,7 @@ async function resolvePlacesTenantId(
 }
 
 export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies): void {
+  const inFlightCategoryFetches = new Map<string, Promise<CategoryFetchOutcome>>();
 
   // ---------------------------------------------------------------------------
   // GET /api/places/nearby — Google Places API (New) Search Nearby proxy
@@ -339,39 +543,42 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         });
       }
 
+      const uniqueCategories = Array.from(new Set(requestedCategories));
       const catHash = requestedCategories.slice().sort().join(',');
       const safeParcelId = parcelId ? String(parcelId).replace(/[^a-zA-Z0-9_-]/g, '_') : `${lon.toFixed(4)}_${lat.toFixed(4)}`;
-      const cacheDocKey = `tenant_${tenantId}_parcel_${safeParcelId}_r${numRadius}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
+      const legacyCombinedKey = `tenant_${tenantId}_parcel_${safeParcelId}_r${numRadius}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
 
       const db = deps.getDb();
-      if (db) {
-        try {
-          const cachedSnap = await db.collection('placeCache').doc(cacheDocKey).get();
-          if (cachedSnap.exists) {
-            const data = cachedSnap.data();
-            if (data && data.expiresAt > Date.now() && Array.isArray(data.places)) {
-              res.setHeader('content-type', 'application/json');
-              res.setHeader('x-places-cache', 'HIT');
-              res.setHeader('x-trace-id', traceId);
-              return res.json({
-                places: data.places,
-                totalCount: data.places.length,
-                radiusMeters: numRadius,
-                center: [lon, lat],
-                provider: data.provider || 'google-places',
-                cached: true,
-                fetchedAt: data.fetchedAt,
-                traceId,
-              });
-            }
-          }
-        } catch {
-          // Cache read failure is non-blocking
+      const cacheLookup: CachedCategoryLookupResult = db
+        ? await readCachedCategories(db, tenantId, safeParcelId, numRadius, uniqueCategories, legacyCombinedKey)
+        : { hits: new Map<AmenityCategory, PlaceRecord[]>(), provider: 'google-places' };
+
+      const cachedByCategory = cacheLookup.hits;
+      const missedCategories = uniqueCategories.filter((cat) => !cachedByCategory.has(cat));
+
+      if (uniqueCategories.length > 0 && missedCategories.length === 0) {
+        const cachedPlaces: PlaceRecord[] = [];
+        for (const cat of requestedCategories) {
+          const catPlaces = cachedByCategory.get(cat) ?? [];
+          cachedPlaces.push(...catPlaces.slice(0, effectiveMaxResults));
         }
+        res.setHeader('content-type', 'application/json');
+        res.setHeader('x-places-cache', 'HIT');
+        res.setHeader('x-places-provider', cacheLookup.provider);
+        res.setHeader('x-trace-id', traceId);
+        return res.json({
+          places: cachedPlaces,
+          totalCount: cachedPlaces.length,
+          radiusMeters: numRadius,
+          center: [lon, lat],
+          provider: cacheLookup.provider,
+          cached: true,
+          fetchedAt: cacheLookup.fetchedAt,
+          traceId,
+        });
       }
 
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      const places: PlaceRecord[] = [];
       const provider: 'google-places' | 'osm' = 'google-places';
 
       if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -385,108 +592,230 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(503).json(errPayload);
       }
 
-      try {
-        for (const cat of requestedCategories) {
-          const tableATypes = CATEGORY_PLACE_TYPES[cat] as readonly string[];
-          const body: Record<string, unknown> = {
-            locationRestriction: {
-              circle: {
-                center: { latitude: lat, longitude: lon },
-                radius: numRadius,
-              },
-            },
-            maxResultCount: effectiveMaxResults,
-            includedTypes: tableATypes,
-          };
+      const categoryPromises = new Map<AmenityCategory, Promise<CategoryFetchOutcome>>();
+      const ownedTasks: PendingCategoryTask[] = [];
 
-          const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Goog-Api-Key': apiKey,
-              'X-Goog-FieldMask': NEARBY_FIELD_MASK,
-            },
-            body: JSON.stringify(body),
-          });
+      // Synchronously partition missed categories into coalesced vs owned fetches
+      // so concurrent requests coalesce onto all queued categories immediately.
+      for (const cat of missedCategories) {
+        const cacheKey = buildCategoryCacheKey(tenantId, safeParcelId, numRadius, cat);
+        const existing = inFlightCategoryFetches.get(cacheKey);
+        if (existing) {
+          categoryPromises.set(cat, existing);
+          continue;
+        }
 
-          if (gRes.status === 429) {
-            const errPayload: NeighborhoodErrorResponse = {
-              error: "Google Maps Platform quota exceeded.",
-              code: 'provider_quota_exceeded',
-              statusCode: 429,
-              traceId,
-            };
-            return res.status(429).json(errPayload);
+        let resolveOutcome!: (outcome: CategoryFetchOutcome) => void;
+        const rawPromise = new Promise<CategoryFetchOutcome>((resolve) => {
+          resolveOutcome = resolve;
+        });
+        const trackedPromise = rawPromise.finally(() => {
+          if (inFlightCategoryFetches.get(cacheKey) === trackedPromise) {
+            inFlightCategoryFetches.delete(cacheKey);
           }
+        });
 
-          if (gRes.ok) {
-            const gData = await gRes.json();
-            const rawPlaces = gData.places || [];
-            for (const p of rawPlaces) {
-              const pLat = p.location?.latitude ?? lat;
-              const pLon = p.location?.longitude ?? lon;
+        if (inFlightCategoryFetches.size < MAX_IN_FLIGHT_CATEGORY_FETCHES) {
+          inFlightCategoryFetches.set(cacheKey, trackedPromise);
+        }
 
-              const dLat = (pLat - lat) * (Math.PI / 180);
-              const dLon = (pLon - lon) * (Math.PI / 180);
-              const a =
-                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(lat * (Math.PI / 180)) * Math.cos(pLat * (Math.PI / 180)) *
-                Math.sin(dLon / 2) * Math.sin(dLon / 2);
-              const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-              const straightLineDist = Math.round(6371008.8 * c);
-
-              places.push({
-                id: p.id,
-                name: p.displayName?.text || 'Nearby Place',
-                category: cat,
-                primaryType: p.primaryType,
-                types: p.types || [],
-                formattedAddress: p.formattedAddress,
-                location: [pLon, pLat],
-                straightLineDistanceMeters: straightLineDist,
-                routeDistanceMeters: null,
-                routeDurationMinutes: null,
-                routeUnavailableReason: 'routes_api_unconfigured',
-                source: 'google-places',
-                tier: 'provider',
-                fetchedAt: new Date().toISOString(),
-              });
+        const task: PendingCategoryTask = {
+          category: cat,
+          cacheKey,
+          promise: trackedPromise,
+          resolve: (outcome) => {
+            if (!task.settled) {
+              task.settled = true;
+              resolveOutcome(outcome);
             }
-          } else {
-            console.warn(`[PLACES-NEW] Category ${cat} returned HTTP ${gRes.status}`);
+          },
+          settled: false,
+        };
+
+        ownedTasks.push(task);
+        categoryPromises.set(cat, trackedPromise);
+      }
+
+      if (ownedTasks.length > 0) {
+        const abortController = new AbortController();
+        let nextIndex = 0;
+        let fatalFailure: { kind: 'quota_exceeded' } | { kind: 'network_error'; error: Error } | null = null;
+
+        const makeAbortedOutcome = (cat: AmenityCategory): CategoryFetchOutcome => {
+          if (fatalFailure?.kind === 'quota_exceeded') {
+            return { status: 'quota_exceeded', category: cat };
+          }
+          return {
+            status: 'network_error',
+            category: cat,
+            error: fatalFailure?.kind === 'network_error' ? fatalFailure.error : new Error('Upstream request aborted'),
+          };
+        };
+
+        const runWorker = async (): Promise<void> => {
+          while (nextIndex < ownedTasks.length) {
+            const task = ownedTasks[nextIndex++];
+            if (abortController.signal.aborted) {
+              task.resolve(makeAbortedOutcome(task.category));
+              continue;
+            }
+
+            const cat = task.category;
+            const tableATypes = CATEGORY_PLACE_TYPES[cat] as readonly string[];
+            const requestBody: Record<string, unknown> = {
+              locationRestriction: {
+                circle: {
+                  center: { latitude: lat, longitude: lon },
+                  radius: numRadius,
+                },
+              },
+              maxResultCount: effectiveMaxResults,
+              includedTypes: tableATypes,
+            };
+
+            try {
+              const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Goog-Api-Key': apiKey,
+                  'X-Goog-FieldMask': NEARBY_FIELD_MASK,
+                },
+                body: JSON.stringify(requestBody),
+                signal: abortController.signal,
+              });
+
+              if (gRes.status === 429) {
+                if (!fatalFailure) {
+                  fatalFailure = { kind: 'quota_exceeded' };
+                }
+                abortController.abort();
+                task.resolve({ status: 'quota_exceeded', category: cat });
+                continue;
+              }
+
+              if (gRes.ok) {
+                const gData = await gRes.json();
+                const rawPlaces = Array.isArray(gData?.places) ? gData.places : [];
+                const fetchedAt = new Date().toISOString();
+                const catPlaces: PlaceRecord[] = [];
+                for (const p of rawPlaces) {
+                  const pLat = p.location?.latitude ?? lat;
+                  const pLon = p.location?.longitude ?? lon;
+                  const straightLineDist = computeStraightLineMeters(lat, lon, pLat, pLon);
+
+                  catPlaces.push({
+                    id: p.id,
+                    name: p.displayName?.text || 'Nearby Place',
+                    category: cat,
+                    primaryType: p.primaryType,
+                    types: p.types || [],
+                    formattedAddress: p.formattedAddress,
+                    location: [pLon, pLat],
+                    straightLineDistanceMeters: straightLineDist,
+                    routeDistanceMeters: null,
+                    routeDurationMinutes: null,
+                    routeUnavailableReason: 'routes_api_unconfigured',
+                    source: 'google-places',
+                    tier: 'provider',
+                    fetchedAt,
+                  });
+                }
+                task.resolve({ status: 'ok', category: cat, places: catPlaces, fetchedAt });
+              } else {
+                console.warn(`[PLACES-NEW] Category ${cat} returned HTTP ${gRes.status}`);
+                task.resolve({ status: 'non_ok', category: cat, httpStatus: gRes.status, places: [] });
+              }
+            } catch (upstreamErr: unknown) {
+              if (abortController.signal.aborted && fatalFailure) {
+                task.resolve(makeAbortedOutcome(cat));
+              } else {
+                const errObj = upstreamErr instanceof Error ? upstreamErr : new Error(String(upstreamErr));
+                if (!fatalFailure) {
+                  fatalFailure = { kind: 'network_error', error: errObj };
+                }
+                abortController.abort();
+                task.resolve({ status: 'network_error', category: cat, error: errObj });
+              }
+            }
+          }
+        };
+
+        const concurrencyLimit = resolveNearbySearchConcurrency(deps.nearbySearchConcurrency);
+        const workerCount = Math.min(concurrencyLimit, ownedTasks.length);
+        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+        // Safety net: ensure every owned task is settled so no in-flight entry can leak.
+        for (const task of ownedTasks) {
+          if (!task.settled) {
+            task.resolve(makeAbortedOutcome(task.category));
           }
         }
-      } catch (upstreamErr: any) {
-        console.error('[PLACES-NEW] Upstream network error:', upstreamErr);
+      }
+
+      const [ownedOutcomes, allMissedOutcomes] = await Promise.all([
+        Promise.all(ownedTasks.map((t) => t.promise)),
+        Promise.all(missedCategories.map((cat) => categoryPromises.get(cat)!)),
+      ]);
+
+      // Persist all owned categories that succeeded (even if another category failed with 429/network error).
+      // Never cache non-OK HTTP statuses or failed categories.
+      const succeededToPersist: Array<{ cacheKey: string; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }> = [];
+      for (let i = 0; i < ownedTasks.length; i++) {
+        const outcome = ownedOutcomes[i];
+        if (outcome.status === 'ok') {
+          succeededToPersist.push({
+            cacheKey: ownedTasks[i].cacheKey,
+            category: outcome.category,
+            places: outcome.places,
+            fetchedAt: outcome.fetchedAt,
+          });
+        }
+      }
+      await persistSucceededCategories(db, tenantId, safeParcelId, numRadius, provider, succeededToPersist);
+
+      // Check for fatal upstream errors across both owned and coalesced outcomes.
+      const quotaOutcome = allMissedOutcomes.find((o) => o.status === 'quota_exceeded');
+      if (quotaOutcome) {
+        const errPayload: NeighborhoodErrorResponse = {
+          error: "Google Maps Platform quota exceeded.",
+          code: 'provider_quota_exceeded',
+          statusCode: 429,
+          traceId,
+        };
+        return res.status(429).json(errPayload);
+      }
+
+      const networkOutcome = allMissedOutcomes.find(
+        (o): o is Extract<CategoryFetchOutcome, { status: 'network_error' }> => o.status === 'network_error'
+      );
+      if (networkOutcome) {
+        console.error('[PLACES-NEW] Upstream network error:', networkOutcome.error);
         const errPayload: NeighborhoodErrorResponse = {
           error: "Failed to connect to Google Places API (New).",
           code: 'provider_error',
-          details: upstreamErr.message,
+          details: networkOutcome.error.message,
           statusCode: 502,
           traceId,
         };
         return res.status(502).json(errPayload);
       }
 
-      if (db && places.length > 0) {
-        try {
-          await db.collection('placeCache').doc(cacheDocKey).set({
-            tenantId,
-            parcelId: safeParcelId,
-            radiusMeters: numRadius,
-            categories: requestedCategories,
-            places,
-            provider,
-            fetchedAt: new Date().toISOString(),
-            expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        } catch (cacheWriteErr) {
-          console.warn("[CACHE] placeCache write skipped:", cacheWriteErr);
+      const fetchedByCategory = new Map<AmenityCategory, PlaceRecord[]>();
+      for (const outcome of allMissedOutcomes) {
+        if (outcome.status === 'ok' || outcome.status === 'non_ok') {
+          fetchedByCategory.set(outcome.category, outcome.places);
         }
       }
 
+      const places: PlaceRecord[] = [];
+      for (const cat of requestedCategories) {
+        const catPlaces = cachedByCategory.get(cat) ?? fetchedByCategory.get(cat) ?? [];
+        places.push(...catPlaces.slice(0, effectiveMaxResults));
+      }
+
       res.setHeader('content-type', 'application/json');
+      res.setHeader('x-places-cache', cachedByCategory.size > 0 ? 'PARTIAL' : 'MISS');
       res.setHeader('x-places-provider', provider);
       res.setHeader('x-trace-id', traceId);
       return res.json({

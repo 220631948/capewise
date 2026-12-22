@@ -98,7 +98,7 @@ test('MapWorkspacePanels renders expanded GIS Lookup header and accordions when 
   assert.ok(html.includes('Universal GIS Lookup'));
   assert.ok(html.includes('Open Data'));
   assert.ok(html.includes('Table View'));
-  assert.ok(html.includes('Search addresses, erven, layers'));
+  assert.strictEqual(html.includes('Search addresses, erven, layers'), false);
   assert.ok(html.includes('Active Layers &amp; Stylers'));
   assert.ok(html.includes('Advanced GIS Filters'));
   assert.ok(html.includes('System &amp; Intelligence'));
