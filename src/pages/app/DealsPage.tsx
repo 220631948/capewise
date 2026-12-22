@@ -46,8 +46,8 @@
  *   - Enriched deal memo (yield, rates, FAR, CoCT monthly rates)
  *
  * DEPENDENCIES:
- *   - @/hooks/useDeals (Deal, useDeals) — tenantId persisted via createDeal/updateDealStage
- *   - @/types/domain (DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
+ *   - @/hooks/useDeals (useDeals) — tenantId persisted via createDeal/updateDealStage
+ *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
  *   - @/components/deals/kanban/KanbanBoard, KanbanColumn, KanbanCard (@dnd-kit drag + dropdown fallback)
  *   - @/components/deals/AddDealDialog
  *   - @/components/export/ExportChoiceDialog (ExportMode/ExportFormat)
@@ -104,10 +104,13 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useDeals, Deal } from '@/hooks/useDeals';
-import type { DealStage, DealPriority } from '@/types/domain';
+import { useDeals } from '@/hooks/useDeals';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
+import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
+import { CollectionStateView } from '@/components/ui/CollectionStateView';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
@@ -257,7 +260,7 @@ export const PIPELINE_STAGES: PipelineStageConfig[] = [
   },
 ];
 
-const FALLBACK_FIXTURE_DEALS: Deal[] = [
+const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   // P0 TRUST: deterministic DEMO fixtures — never present as production.
   // IDs preserved (deal-1029 etc.); UI must badge DEMO and suffix totals DEMO.
   {
@@ -380,7 +383,7 @@ function PipelineFunnel({
   enrichedDeals,
 }: {
   stages: PipelineStageConfig[];
-  enrichedDeals: Array<Deal & { monthlyRatesZar: number; value: number }>;
+  enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }>;
 }) {
   const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;
   const stageStats = stages.map((stg) => {
@@ -448,7 +451,8 @@ function PipelineFunnel({
 }
 
 export default function DealsPage() {
-  const { deals, isLoading, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
+  const { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal } =
+    useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user, claims } = useAuth();
@@ -456,6 +460,8 @@ export default function DealsPage() {
     (claims?.tenantId as string | undefined) ??
     (user as unknown as { tenantId?: string })?.tenantId ??
     null;
+  const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
+  const busyStageDealIdsRef = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('ALL');
@@ -468,7 +474,7 @@ export default function DealsPage() {
   >('value');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [activeDossierDeal, setActiveDossierDeal] = useState<
-    | (Deal & {
+    | (DealRecord & {
         zoning: string;
         floorFactor: number;
         capRate: number;
@@ -521,13 +527,14 @@ export default function DealsPage() {
       if (detail && detail.projectName) {
         try {
           await createDeal(detail);
-          fetchDeals();
+          await fetchDeals();
           toast({
             title: 'Deal Created From Map',
             description: `Added "${detail.projectName}" to pipeline.`,
           });
-        } catch (err) {
-          console.warn('Auto-create deal failed:', err);
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : 'Unable to persist deal.';
+          toast({ title: 'Failed to Create Deal', description: msg, variant: 'destructive' });
         }
       }
     };
@@ -537,12 +544,13 @@ export default function DealsPage() {
   }, [createDeal, fetchDeals, toast]);
 
   const baseDeals = useMemo(() => {
+    if (error) return [];
     if (deals && deals.length > 0) return deals;
     return FALLBACK_FIXTURE_DEALS;
-  }, [deals]);
+  }, [deals, error]);
 
-  // P0 TRUST: true when showing synthetic DEMO fixtures (no production deals).
-  const isUsingFixtures = !deals || deals.length === 0;
+  // P0 TRUST: true when showing synthetic DEMO fixtures (no production deals and no fetch error).
+  const isUsingFixtures = !error && (!deals || deals.length === 0);
 
   const enrichedDeals = useMemo(() => {
     return baseDeals.map((deal) => {
@@ -678,9 +686,12 @@ export default function DealsPage() {
     currentStage: DealStage,
     direction: 'next' | 'prev'
   ) => {
+    if (busyStageDealIdsRef.current.has(dealId)) return;
     const nextStage =
       direction === 'next' ? nextDealStage(currentStage) : prevDealStage(currentStage);
     if (!nextStage) return;
+    busyStageDealIdsRef.current.add(dealId);
+    setBusyStageDealIds((prev) => new Set(prev).add(dealId));
     try {
       await updateDealStage(dealId, nextStage);
       toast({
@@ -690,10 +701,20 @@ export default function DealsPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to persist stage change.';
       toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' });
+    } finally {
+      busyStageDealIdsRef.current.delete(dealId);
+      setBusyStageDealIds((prev) => {
+        const next = new Set(prev);
+        next.delete(dealId);
+        return next;
+      });
     }
   };
 
   const handleSetDirectStage = async (dealId: string, newStage: DealStage) => {
+    if (busyStageDealIdsRef.current.has(dealId)) return;
+    busyStageDealIdsRef.current.add(dealId);
+    setBusyStageDealIds((prev) => new Set(prev).add(dealId));
     try {
       await updateDealStage(dealId, newStage);
       toast({
@@ -703,10 +724,17 @@ export default function DealsPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       toast({ title: 'Update Failed', description: msg, variant: 'destructive' });
+    } finally {
+      busyStageDealIdsRef.current.delete(dealId);
+      setBusyStageDealIds((prev) => {
+        const next = new Set(prev);
+        next.delete(dealId);
+        return next;
+      });
     }
   };
 
-  const handleLocateOnMap = (deal: Deal) => {
+  const handleLocateOnMap = (deal: DealRecord) => {
     const rawId = String(deal.parcelId || '')
       .toLowerCase()
       .trim();
@@ -840,29 +868,58 @@ export default function DealsPage() {
     });
   };
 
-  const handleBatchAdvance = async () => {
-    if (selectedDealIds.size === 0) return;
-    let count = 0;
-    for (const id of selectedDealIds) {
-      const deal = enrichedDeals.find((d) => d.id === id);
-      if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
-        const next = nextDealStage(deal.stage as DealStage);
-        if (next) {
-          try {
-            await updateDealStage(id, next);
-            count++;
-          } catch (err) {
-            console.warn('Batch advance error for deal', id, err);
+  const { execute: handleBatchAdvance, isPending: isBatchAdvancing } = useAsyncAction(
+    async () => {
+      if (selectedDealIds.size === 0) return;
+      let succeeded = 0;
+      let failed = 0;
+      for (const id of selectedDealIds) {
+        const deal = enrichedDeals.find((d) => d.id === id);
+        if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
+          const next = nextDealStage(deal.stage as DealStage);
+          if (next) {
+            try {
+              await updateDealStage(id, next);
+              succeeded++;
+            } catch {
+              failed++;
+            }
           }
         }
       }
+
+      if (succeeded === 0 && failed > 0) {
+        toast({
+          title: 'Batch Advance Failed',
+          description: `0 deals advanced; ${failed} deal${failed === 1 ? '' : 's'} failed to update.`,
+          variant: 'destructive',
+        });
+      } else if (succeeded > 0 && failed > 0) {
+        toast({
+          title: 'Batch Advance Partially Complete',
+          description: `Advanced ${succeeded} deal${succeeded === 1 ? '' : 's'}; ${failed} failed.`,
+          variant: 'destructive',
+        });
+      } else if (succeeded > 0) {
+        toast({
+          title: 'Batch Advance Complete',
+          description: `Advanced ${succeeded} deal${succeeded === 1 ? '' : 's'} to their subsequent stages.`,
+        });
+      } else {
+        toast({
+          title: 'No Eligible Deals',
+          description: 'Selected deals are already in a terminal stage.',
+        });
+      }
+
+      if (succeeded > 0) {
+        await fetchDeals();
+      }
+    },
+    {
+      errorTitle: 'Batch Advance Failed',
     }
-    toast({
-      title: 'Batch Advance Complete',
-      description: `Advanced ${count} deals to their subsequent stages.`,
-    });
-    fetchDeals();
-  };
+  );
 
   const handleBatchLocate = () => {
     const firstSelected = enrichedDeals.find((d) => selectedDealIds.has(d.id));
@@ -1115,7 +1172,9 @@ export default function DealsPage() {
         <PipelineFunnel
           stages={PIPELINE_STAGES}
           enrichedDeals={
-            enrichedDeals as unknown as Array<Deal & { monthlyRatesZar: number; value: number }>
+            enrichedDeals as unknown as Array<
+              DealRecord & { monthlyRatesZar: number; value: number }
+            >
           }
         />
 
@@ -1226,693 +1285,715 @@ export default function DealsPage() {
           </div>
         </div>
 
-        {viewMode === 'kanban' && (
-          <KanbanBoard
-            stages={PIPELINE_STAGES}
-            deals={
-              enrichedDeals as unknown as Array<
-                Deal & {
-                  zoning: string;
-                  floorFactor: number;
-                  capRate: number;
-                  monthlyRatesZar: number;
-                  netAnnualYield: number;
-                  priority: DealPriority;
-                }
-              >
-            }
-            filteredDeals={
-              filteredDeals as unknown as Array<
-                Deal & {
-                  zoning: string;
-                  floorFactor: number;
-                  capRate: number;
-                  monthlyRatesZar: number;
-                  netAnnualYield: number;
-                  priority: DealPriority;
-                }
-              >
-            }
-            onStageChange={handleSetDirectStage}
-            onLocate={handleLocateOnMap}
-            onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
-            onPrev={(id, stage) => handleUpdateStage(id, stage, 'prev')}
-            onSelect={(deal) => setActiveDossierDeal(deal as any)}
-            onBulkMove={(_from, to, ids) => ids.forEach((id) => handleSetDirectStage(id, to))}
-          />
-        )}
-
-        {viewMode === 'table' && (
-          <div className="space-y-3">
-            {/* Grid Control Bar: Density, Column Visibility, Summary */}
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-100 border border-surface-200 rounded-2xl px-4 py-2.5 backdrop-blur-md">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-mono text-surface-500 uppercase tracking-wider">
-                  Density:
-                </span>
-                <div
-                  className="inline-flex rounded-xl bg-surface-100 p-0.5 border border-surface-200"
-                  role="group"
-                  aria-label="Row density"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setDensity('standard')}
-                    className={cn(
-                      'min-h-[36px] px-2.5 py-1 text-xs rounded-lg font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                      density === 'standard'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'text-surface-500 hover:text-surface-900'
-                    )}
-                    aria-pressed={density === 'standard'}
-                  >
-                    Standard
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDensity('compact')}
-                    className={cn(
-                      'min-h-[36px] px-2.5 py-1 text-xs rounded-lg font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                      density === 'compact'
-                        ? 'bg-primary-600 text-white shadow-xs'
-                        : 'text-surface-500 hover:text-surface-900'
-                    )}
-                    aria-pressed={density === 'compact'}
-                  >
-                    Compact
-                  </button>
-                </div>
+        <CollectionStateView
+          isLoading={isLoading}
+          error={error}
+          onRetry={fetchDeals}
+          errorTitle="Failed to load deals"
+          loadingFallback={
+            <div className="space-y-4" role="status" aria-label="Loading deals">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((i) => (
+                  <Skeleton key={i} className="h-28 w-full rounded-2xl" />
+                ))}
               </div>
-
-              <div className="flex items-center gap-3">
-                {/* Column Visibility Menu */}
-                <div className="relative" ref={colMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => setIsColMenuOpen((v) => !v)}
-                    aria-label="Toggle column visibility"
-                    aria-expanded={isColMenuOpen}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 border border-surface-200 hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-surface-700 hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <Columns3 className="h-3.5 w-3.5 text-primary-400" aria-hidden />
-                    <span>Columns</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-surface-100 text-surface-700 font-bold">
-                      {Object.values(visibleColumns).filter(Boolean).length}/8
-                    </span>
-                  </button>
-
-                  {isColMenuOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
-                      <div className="flex items-center justify-between border-b border-surface-200 pb-2">
-                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-700">
-                          Visible Columns
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVisibleColumns({
-                              address: true,
-                              stage: true,
-                              priority: true,
-                              valuation: true,
-                              rates: true,
-                              yield: true,
-                              assignee: true,
-                              targetDate: true,
-                            })
-                          }
-                          className="text-[10px] text-primary-400 hover:text-primary-300 font-mono"
-                        >
-                          Reset
-                        </button>
-                      </div>
-                      <div className="space-y-1.5 text-xs">
-                        {[
-                          { key: 'address', label: 'Address & Erf' },
-                          { key: 'stage', label: 'Stage' },
-                          { key: 'priority', label: 'Priority' },
-                          { key: 'valuation', label: 'Valuation (ZAR)' },
-                          { key: 'rates', label: 'Rates / mo' },
-                          { key: 'yield', label: 'Net Yield' },
-                          { key: 'assignee', label: 'Assignee / Owner' },
-                          { key: 'targetDate', label: 'Target Date' },
-                        ].map(({ key, label }) => (
-                          <label
-                            key={key}
-                            className="flex items-center gap-2 cursor-pointer text-surface-700 hover:text-surface-900 select-none py-0.5"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={visibleColumns[key as DealColumnKey]}
-                              onChange={() => toggleColumn(key as DealColumnKey)}
-                              className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5"
-                            />
-                            <span className="text-xs">{label}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="text-[11px] font-mono text-surface-500">
-                  Showing <span className="text-surface-900 font-bold">{sortedDeals.length}</span>{' '}
-                  of {enrichedDeals.length}
-                </div>
-              </div>
+              <Skeleton className="h-64 w-full rounded-2xl" />
             </div>
+          }
+        >
+          {viewMode === 'kanban' && (
+            <KanbanBoard
+              stages={PIPELINE_STAGES}
+              deals={
+                enrichedDeals as unknown as Array<
+                  DealRecord & {
+                    zoning: string;
+                    floorFactor: number;
+                    capRate: number;
+                    monthlyRatesZar: number;
+                    netAnnualYield: number;
+                    priority: DealPriority;
+                  }
+                >
+              }
+              filteredDeals={
+                filteredDeals as unknown as Array<
+                  DealRecord & {
+                    zoning: string;
+                    floorFactor: number;
+                    capRate: number;
+                    monthlyRatesZar: number;
+                    netAnnualYield: number;
+                    priority: DealPriority;
+                  }
+                >
+              }
+              onStageChange={handleSetDirectStage}
+              onLocate={handleLocateOnMap}
+              onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
+              onPrev={(id, stage) => handleUpdateStage(id, stage, 'prev')}
+              onSelect={(deal) => setActiveDossierDeal(deal as any)}
+              onBulkMove={(_from, to, ids) => ids.forEach((id) => handleSetDirectStage(id, to))}
+            />
+          )}
 
-            {/* Batch Action Bar */}
-            {selectedDealIds.size > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-primary-950/40 border border-primary-500/40 rounded-2xl px-4 py-2.5 backdrop-blur-md shadow-lg animate-in fade-in duration-200">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-[11px] font-mono font-bold text-surface-900">
-                    {selectedDealIds.size}
+          {viewMode === 'table' && (
+            <div className="space-y-3">
+              {/* Grid Control Bar: Density, Column Visibility, Summary */}
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-100 border border-surface-200 rounded-2xl px-4 py-2.5 backdrop-blur-md">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono text-surface-500 uppercase tracking-wider">
+                    Density:
                   </span>
-                  <span className="text-xs font-mono font-semibold text-primary-200">
-                    deal{selectedDealIds.size === 1 ? '' : 's'} selected
-                  </span>
+                  <div
+                    className="inline-flex rounded-xl bg-surface-100 p-0.5 border border-surface-200"
+                    role="group"
+                    aria-label="Row density"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setDensity('standard')}
+                      className={cn(
+                        'min-h-[36px] px-2.5 py-1 text-xs rounded-lg font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                        density === 'standard'
+                          ? 'bg-primary-600 text-white shadow-xs'
+                          : 'text-surface-500 hover:text-surface-900'
+                      )}
+                      aria-pressed={density === 'standard'}
+                    >
+                      Standard
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDensity('compact')}
+                      className={cn(
+                        'min-h-[36px] px-2.5 py-1 text-xs rounded-lg font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                        density === 'compact'
+                          ? 'bg-primary-600 text-white shadow-xs'
+                          : 'text-surface-500 hover:text-surface-900'
+                      )}
+                      aria-pressed={density === 'compact'}
+                    >
+                      Compact
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={handleBatchAdvance}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    Advance ({selectedDealIds.size}) →
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleBatchLocate}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <MapIcon className="h-3.5 w-3.5 text-primary-400" aria-hidden /> View on Map
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsExportOpen(true)}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <Download className="h-3.5 w-3.5 text-state-success" aria-hidden /> Export (
-                    {selectedDealIds.size})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDealIds(new Set())}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl text-surface-500 hover:text-surface-900 font-mono text-xs px-2.5 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden /> Deselect
-                  </button>
+                <div className="flex items-center gap-3">
+                  {/* Column Visibility Menu */}
+                  <div className="relative" ref={colMenuRef}>
+                    <button
+                      type="button"
+                      onClick={() => setIsColMenuOpen((v) => !v)}
+                      aria-label="Toggle column visibility"
+                      aria-expanded={isColMenuOpen}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 border border-surface-200 hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-surface-700 hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <Columns3 className="h-3.5 w-3.5 text-primary-400" aria-hidden />
+                      <span>Columns</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-surface-100 text-surface-700 font-bold">
+                        {Object.values(visibleColumns).filter(Boolean).length}/8
+                      </span>
+                    </button>
+
+                    {isColMenuOpen && (
+                      <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
+                        <div className="flex items-center justify-between border-b border-surface-200 pb-2">
+                          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-700">
+                            Visible Columns
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVisibleColumns({
+                                address: true,
+                                stage: true,
+                                priority: true,
+                                valuation: true,
+                                rates: true,
+                                yield: true,
+                                assignee: true,
+                                targetDate: true,
+                              })
+                            }
+                            className="text-[10px] text-primary-400 hover:text-primary-300 font-mono"
+                          >
+                            Reset
+                          </button>
+                        </div>
+                        <div className="space-y-1.5 text-xs">
+                          {[
+                            { key: 'address', label: 'Address & Erf' },
+                            { key: 'stage', label: 'Stage' },
+                            { key: 'priority', label: 'Priority' },
+                            { key: 'valuation', label: 'Valuation (ZAR)' },
+                            { key: 'rates', label: 'Rates / mo' },
+                            { key: 'yield', label: 'Net Yield' },
+                            { key: 'assignee', label: 'Assignee / Owner' },
+                            { key: 'targetDate', label: 'Target Date' },
+                          ].map(({ key, label }) => (
+                            <label
+                              key={key}
+                              className="flex items-center gap-2 cursor-pointer text-surface-700 hover:text-surface-900 select-none py-0.5"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={visibleColumns[key as DealColumnKey]}
+                                onChange={() => toggleColumn(key as DealColumnKey)}
+                                className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5"
+                              />
+                              <span className="text-xs">{label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="text-[11px] font-mono text-surface-500">
+                    Showing <span className="text-surface-900 font-bold">{sortedDeals.length}</span>{' '}
+                    of {enrichedDeals.length}
+                  </div>
                 </div>
               </div>
-            )}
 
-            <div className="bg-surface-100 border border-surface-200 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
-              <div className="overflow-auto max-h-[70vh]">
-                <table className="w-full text-left text-xs tabular-nums">
-                  <caption className="sr-only">
-                    Property acquisition deals with stage, priority, valuation, monthly rates,
-                    yield, owner and target date. Activate column headers to sort.
-                  </caption>
-                  <thead className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
-                    <tr>
-                      <th scope="col" className="py-3 px-3 w-12 text-center">
-                        <input
-                          type="checkbox"
-                          checked={
-                            selectedDealIds.size === filteredDeals.length &&
-                            filteredDeals.length > 0
+              {/* Batch Action Bar */}
+              {selectedDealIds.size > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-primary-950/40 border border-primary-500/40 rounded-2xl px-4 py-2.5 backdrop-blur-md shadow-lg animate-in fade-in duration-200">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-[11px] font-mono font-bold text-surface-900">
+                      {selectedDealIds.size}
+                    </span>
+                    <span className="text-xs font-mono font-semibold text-primary-200">
+                      deal{selectedDealIds.size === 1 ? '' : 's'} selected
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleBatchAdvance()}
+                      disabled={isBatchAdvancing}
+                      aria-busy={isBatchAdvancing}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isBatchAdvancing ? 'Advancing…' : `Advance (${selectedDealIds.size}) →`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleBatchLocate}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <MapIcon className="h-3.5 w-3.5 text-primary-400" aria-hidden /> View on Map
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsExportOpen(true)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <Download className="h-3.5 w-3.5 text-state-success" aria-hidden /> Export (
+                      {selectedDealIds.size})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDealIds(new Set())}
+                      className="inline-flex min-h-[38px] items-center gap-1 rounded-xl text-surface-500 hover:text-surface-900 font-mono text-xs px-2.5 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden /> Deselect
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-surface-100 border border-surface-200 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
+                <div className="overflow-auto max-h-[70vh]">
+                  <table className="w-full text-left text-xs tabular-nums">
+                    <caption className="sr-only">
+                      Property acquisition deals with stage, priority, valuation, monthly rates,
+                      yield, owner and target date. Activate column headers to sort.
+                    </caption>
+                    <thead className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
+                      <tr>
+                        <th scope="col" className="py-3 px-3 w-12 text-center">
+                          <input
+                            type="checkbox"
+                            checked={
+                              selectedDealIds.size === filteredDeals.length &&
+                              filteredDeals.length > 0
+                            }
+                            ref={(el) => {
+                              if (el) {
+                                el.indeterminate =
+                                  selectedDealIds.size > 0 &&
+                                  selectedDealIds.size < filteredDeals.length;
+                              }
+                            }}
+                            onChange={handleToggleSelectAll}
+                            aria-label="Select all deals in current view"
+                            className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-4 w-4 cursor-pointer"
+                          />
+                        </th>
+                        <th
+                          scope="col"
+                          aria-sort={
+                            sortField === 'projectName'
+                              ? sortOrder === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
                           }
-                          ref={(el) => {
-                            if (el) {
-                              el.indeterminate =
-                                selectedDealIds.size > 0 &&
-                                selectedDealIds.size < filteredDeals.length;
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSortField('projectName');
+                              setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
                             }
                           }}
-                          onChange={handleToggleSelectAll}
-                          aria-label="Select all deals in current view"
-                          className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-4 w-4 cursor-pointer"
-                        />
-                      </th>
-                      <th
-                        scope="col"
-                        aria-sort={
-                          sortField === 'projectName'
-                            ? sortOrder === 'asc'
-                              ? 'ascending'
-                              : 'descending'
-                            : 'none'
-                        }
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
+                          className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
+                          onClick={() => {
                             setSortField('projectName');
                             setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                          }
-                        }}
-                        className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                        onClick={() => {
-                          setSortField('projectName');
-                          setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                        }}
-                      >
-                        <div className="inline-flex items-center gap-1">
-                          <span>Project / Opportunity</span>
-                          {sortField === 'projectName' ? (
-                            sortOrder === 'asc' ? (
-                              <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                          }}
+                        >
+                          <div className="inline-flex items-center gap-1">
+                            <span>Project / Opportunity</span>
+                            {sortField === 'projectName' ? (
+                              sortOrder === 'asc' ? (
+                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                              )
                             ) : (
-                              <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                            )
-                          ) : (
-                            <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                          )}
-                        </div>
-                      </th>
-                      {visibleColumns.address && (
-                        <th scope="col" className="py-3 px-4">
-                          Address & Erf
+                              <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
+                            )}
+                          </div>
                         </th>
-                      )}
-                      {visibleColumns.stage && (
-                        <th
-                          scope="col"
-                          aria-sort={
-                            sortField === 'stage'
-                              ? sortOrder === 'asc'
-                                ? 'ascending'
-                                : 'descending'
-                              : 'none'
-                          }
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
+                        {visibleColumns.address && (
+                          <th scope="col" className="py-3 px-4">
+                            Address & Erf
+                          </th>
+                        )}
+                        {visibleColumns.stage && (
+                          <th
+                            scope="col"
+                            aria-sort={
+                              sortField === 'stage'
+                                ? sortOrder === 'asc'
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none'
+                            }
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSortField('stage');
+                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                              }
+                            }}
+                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
+                            onClick={() => {
                               setSortField('stage');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                            }
-                          }}
-                          className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => {
-                            setSortField('stage');
-                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                          }}
-                        >
-                          <div className="inline-flex items-center gap-1">
-                            <span>Stage</span>
-                            {sortField === 'stage' ? (
-                              sortOrder === 'asc' ? (
-                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                            }}
+                          >
+                            <div className="inline-flex items-center gap-1">
+                              <span>Stage</span>
+                              {sortField === 'stage' ? (
+                                sortOrder === 'asc' ? (
+                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                                )
                               ) : (
-                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                              )
-                            ) : (
-                              <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                            )}
-                          </div>
-                        </th>
-                      )}
-                      {visibleColumns.priority && (
-                        <th
-                          scope="col"
-                          aria-sort={
-                            sortField === 'priority'
-                              ? sortOrder === 'asc'
-                                ? 'ascending'
-                                : 'descending'
-                              : 'none'
-                          }
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
+                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                        )}
+                        {visibleColumns.priority && (
+                          <th
+                            scope="col"
+                            aria-sort={
+                              sortField === 'priority'
+                                ? sortOrder === 'asc'
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none'
+                            }
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSortField('priority');
+                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                              }
+                            }}
+                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
+                            onClick={() => {
                               setSortField('priority');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                            }
-                          }}
-                          className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => {
-                            setSortField('priority');
-                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                          }}
-                        >
-                          <div className="inline-flex items-center gap-1">
-                            <span>Priority</span>
-                            {sortField === 'priority' ? (
-                              sortOrder === 'asc' ? (
-                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                            }}
+                          >
+                            <div className="inline-flex items-center gap-1">
+                              <span>Priority</span>
+                              {sortField === 'priority' ? (
+                                sortOrder === 'asc' ? (
+                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                                )
                               ) : (
-                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                              )
-                            ) : (
-                              <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                            )}
-                          </div>
-                        </th>
-                      )}
-                      {visibleColumns.valuation && (
-                        <th
-                          scope="col"
-                          aria-sort={
-                            sortField === 'value'
-                              ? sortOrder === 'asc'
-                                ? 'ascending'
-                                : 'descending'
-                              : 'none'
-                          }
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
+                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                        )}
+                        {visibleColumns.valuation && (
+                          <th
+                            scope="col"
+                            aria-sort={
+                              sortField === 'value'
+                                ? sortOrder === 'asc'
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none'
+                            }
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSortField('value');
+                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                              }
+                            }}
+                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
+                            onClick={() => {
                               setSortField('value');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                            }
-                          }}
-                          className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => {
-                            setSortField('value');
-                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                          }}
-                        >
-                          <div className="inline-flex items-center gap-1">
-                            <span>Valuation (ZAR)</span>
-                            {sortField === 'value' ? (
-                              sortOrder === 'asc' ? (
-                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                            }}
+                          >
+                            <div className="inline-flex items-center gap-1">
+                              <span>Valuation (ZAR)</span>
+                              {sortField === 'value' ? (
+                                sortOrder === 'asc' ? (
+                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                                )
                               ) : (
-                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                              )
-                            ) : (
-                              <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                            )}
-                          </div>
-                        </th>
-                      )}
-                      {visibleColumns.rates && (
-                        <th
-                          scope="col"
-                          aria-sort={
-                            sortField === 'rates'
-                              ? sortOrder === 'asc'
-                                ? 'ascending'
-                                : 'descending'
-                              : 'none'
-                          }
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
+                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                        )}
+                        {visibleColumns.rates && (
+                          <th
+                            scope="col"
+                            aria-sort={
+                              sortField === 'rates'
+                                ? sortOrder === 'asc'
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none'
+                            }
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSortField('rates');
+                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                              }
+                            }}
+                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
+                            onClick={() => {
                               setSortField('rates');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                            }
-                          }}
-                          className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => {
-                            setSortField('rates');
-                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                          }}
-                        >
-                          <div className="inline-flex items-center gap-1">
-                            <span>Rates / mo</span>
-                            {sortField === 'rates' ? (
-                              sortOrder === 'asc' ? (
-                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                            }}
+                          >
+                            <div className="inline-flex items-center gap-1">
+                              <span>Rates / mo</span>
+                              {sortField === 'rates' ? (
+                                sortOrder === 'asc' ? (
+                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                                )
                               ) : (
-                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                              )
-                            ) : (
-                              <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                            )}
-                          </div>
-                        </th>
-                      )}
-                      {visibleColumns.yield && (
-                        <th
-                          scope="col"
-                          aria-sort={
-                            sortField === 'yield'
-                              ? sortOrder === 'asc'
-                                ? 'ascending'
-                                : 'descending'
-                              : 'none'
-                          }
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
+                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                        )}
+                        {visibleColumns.yield && (
+                          <th
+                            scope="col"
+                            aria-sort={
+                              sortField === 'yield'
+                                ? sortOrder === 'asc'
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none'
+                            }
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSortField('yield');
+                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
+                              }
+                            }}
+                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
+                            onClick={() => {
                               setSortField('yield');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                            }
-                          }}
-                          className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => {
-                            setSortField('yield');
-                            setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                          }}
-                        >
-                          <div className="inline-flex items-center gap-1">
-                            <span>Net Yield</span>
-                            {sortField === 'yield' ? (
-                              sortOrder === 'asc' ? (
-                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                              )
-                            ) : (
-                              <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                            )}
-                          </div>
-                        </th>
-                      )}
-                      {visibleColumns.assignee && (
-                        <th scope="col" className="py-3 px-4">
-                          Assignee / Owner
-                        </th>
-                      )}
-                      {visibleColumns.targetDate && (
-                        <th scope="col" className="py-3 px-4">
-                          Target Date
-                        </th>
-                      )}
-                      <th scope="col" className="py-3 px-4 text-right">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-surface-200/60">
-                    {sortedDeals.length === 0 ? (
-                      <tr>
-                        <td colSpan={11} className="py-12 text-center text-surface-600 font-mono">
-                          No transactions match your search filter criteria.
-                        </td>
-                      </tr>
-                    ) : (
-                      sortedDeals.map((deal, idx) => {
-                        const stg =
-                          PIPELINE_STAGES.find((s) => s.id === deal.stage) || PIPELINE_STAGES[0];
-                        const assignee = (deal.assignedTo ?? []).join(', ') || deal.ownerUid;
-                        const isSelected = selectedDealIds.has(deal.id);
-                        const rowPadding = density === 'compact' ? 'py-1.5 px-3' : 'py-3 px-4';
-                        const fontSize = density === 'compact' ? 'text-[11px]' : 'text-xs';
-
-                        return (
-                          <tr
-                            key={deal.id}
-                            onClick={(e) => {
-                              if ((e.target as HTMLElement).closest('button, a, input, select'))
-                                return;
-                              setActiveDossierDeal(deal as any);
                             }}
-                            className={cn(
-                              'transition-colors cursor-pointer',
-                              isSelected
-                                ? 'bg-primary-950/30 hover:bg-primary-950/50'
-                                : 'hover:bg-surface-200/50'
-                            )}
                           >
-                            <td
+                            <div className="inline-flex items-center gap-1">
+                              <span>Net Yield</span>
+                              {sortField === 'yield' ? (
+                                sortOrder === 'asc' ? (
+                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
+                                )
+                              ) : (
+                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                        )}
+                        {visibleColumns.assignee && (
+                          <th scope="col" className="py-3 px-4">
+                            Assignee / Owner
+                          </th>
+                        )}
+                        {visibleColumns.targetDate && (
+                          <th scope="col" className="py-3 px-4">
+                            Target Date
+                          </th>
+                        )}
+                        <th scope="col" className="py-3 px-4 text-right">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-surface-200/60">
+                      {sortedDeals.length === 0 ? (
+                        <tr>
+                          <td colSpan={11} className="py-12 text-center text-surface-600 font-mono">
+                            No transactions match your search filter criteria.
+                          </td>
+                        </tr>
+                      ) : (
+                        sortedDeals.map((deal, idx) => {
+                          const stg =
+                            PIPELINE_STAGES.find((s) => s.id === deal.stage) || PIPELINE_STAGES[0];
+                          const assignee = (deal.assignedTo ?? []).join(', ') || deal.ownerUid;
+                          const isSelected = selectedDealIds.has(deal.id);
+                          const rowPadding = density === 'compact' ? 'py-1.5 px-3' : 'py-3 px-4';
+                          const fontSize = density === 'compact' ? 'text-[11px]' : 'text-xs';
+
+                          return (
+                            <tr
+                              key={deal.id}
+                              onClick={(e) => {
+                                if ((e.target as HTMLElement).closest('button, a, input, select'))
+                                  return;
+                                setActiveDossierDeal(deal as any);
+                              }}
                               className={cn(
-                                rowPadding,
-                                'w-12 text-center font-mono text-surface-600 text-[11px]'
+                                'transition-colors cursor-pointer',
+                                isSelected
+                                  ? 'bg-primary-950/30 hover:bg-primary-950/50'
+                                  : 'hover:bg-surface-200/50'
                               )}
                             >
-                              <div className="flex items-center justify-center gap-1">
-                                <input
-                                  type="checkbox"
-                                  checked={isSelected}
-                                  onChange={() => handleToggleSelectDeal(deal.id)}
-                                  aria-label={`Select deal ${deal.projectName}`}
-                                  className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 cursor-pointer"
-                                />
-                                <span className="text-[10px] text-surface-600 w-4 text-right">
-                                  {idx + 1}
-                                </span>
-                              </div>
-                            </td>
-                            <td
-                              className={cn(
-                                rowPadding,
-                                'font-bold text-surface-700 font-display',
-                                fontSize
-                              )}
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <GripVertical
-                                  className="h-3.5 w-3.5 text-surface-600"
-                                  aria-hidden
-                                />
-                                {deal.projectName}
-                              </div>
-                              {deal.notes && (
-                                <div className="text-[10px] text-surface-500 font-normal font-sans truncate max-w-xs">
-                                  {deal.notes}
+                              <td
+                                className={cn(
+                                  rowPadding,
+                                  'w-12 text-center font-mono text-surface-600 text-[11px]'
+                                )}
+                              >
+                                <div className="flex items-center justify-center gap-1">
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => handleToggleSelectDeal(deal.id)}
+                                    aria-label={`Select deal ${deal.projectName}`}
+                                    className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 cursor-pointer"
+                                  />
+                                  <span className="text-[10px] text-surface-600 w-4 text-right">
+                                    {idx + 1}
+                                  </span>
                                 </div>
+                              </td>
+                              <td
+                                className={cn(
+                                  rowPadding,
+                                  'font-bold text-surface-700 font-display',
+                                  fontSize
+                                )}
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  <GripVertical
+                                    className="h-3.5 w-3.5 text-surface-600"
+                                    aria-hidden
+                                  />
+                                  {deal.projectName}
+                                </div>
+                                {deal.notes && (
+                                  <div className="text-[10px] text-surface-500 font-normal font-sans truncate max-w-xs">
+                                    {deal.notes}
+                                  </div>
+                                )}
+                                <div className="text-[10px] text-surface-600 font-mono mt-0.5">
+                                  Next: {nextActionForStage(deal.stage as DealStage)}
+                                </div>
+                              </td>
+                              {visibleColumns.address && (
+                                <td
+                                  className={cn(rowPadding, 'text-surface-700 font-mono', fontSize)}
+                                >
+                                  <span className="text-primary-400">[{deal.parcelId}]</span>{' '}
+                                  {deal.address || 'Cape Town Metro'}
+                                </td>
                               )}
-                              <div className="text-[10px] text-surface-600 font-mono mt-0.5">
-                                Next: {nextActionForStage(deal.stage as DealStage)}
-                              </div>
-                            </td>
-                            {visibleColumns.address && (
-                              <td
-                                className={cn(rowPadding, 'text-surface-700 font-mono', fontSize)}
-                              >
-                                <span className="text-primary-400">[{deal.parcelId}]</span>{' '}
-                                {deal.address || 'Cape Town Metro'}
-                              </td>
-                            )}
-                            {visibleColumns.stage && (
-                              <td className={rowPadding}>
-                                <span
-                                  className={cn(
-                                    'px-2 py-0.5 rounded text-[10px] font-mono font-bold border',
-                                    stg.bg,
-                                    stg.text,
-                                    stg.border
-                                  )}
-                                >
-                                  {stg.badge}
-                                </span>
-                                <select
-                                  value={deal.stage}
-                                  onChange={(e) =>
-                                    handleSetDirectStage(deal.id, e.target.value as DealStage)
-                                  }
-                                  className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700"
-                                  aria-label={`Move ${deal.projectName} stage`}
-                                >
-                                  <option value={deal.stage} disabled>
+                              {visibleColumns.stage && (
+                                <td className={rowPadding}>
+                                  <span
+                                    className={cn(
+                                      'px-2 py-0.5 rounded text-[10px] font-mono font-bold border',
+                                      stg.bg,
+                                      stg.text,
+                                      stg.border
+                                    )}
+                                  >
                                     {stg.badge}
-                                  </option>
-                                  {PIPELINE_STAGES.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                      {s.badge}
+                                  </span>
+                                  <select
+                                    value={deal.stage}
+                                    disabled={busyStageDealIds.has(deal.id)}
+                                    onChange={(e) =>
+                                      handleSetDirectStage(deal.id, e.target.value as DealStage)
+                                    }
+                                    className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    aria-label={`Move ${deal.projectName} stage`}
+                                  >
+                                    <option value={deal.stage} disabled>
+                                      {stg.badge}
                                     </option>
-                                  ))}
-                                </select>
-                              </td>
-                            )}
-                            {visibleColumns.priority && (
-                              <td className={rowPadding}>
-                                <span
+                                    {PIPELINE_STAGES.map((s) => (
+                                      <option key={s.id} value={s.id}>
+                                        {s.badge}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                              )}
+                              {visibleColumns.priority && (
+                                <td className={rowPadding}>
+                                  <span
+                                    className={cn(
+                                      'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border',
+                                      deal.priority === 'High'
+                                        ? 'bg-state-error/20 text-state-error border-state-error/30'
+                                        : deal.priority === 'Medium'
+                                          ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
+                                          : 'bg-surface-200 text-surface-700 border-surface-400'
+                                    )}
+                                  >
+                                    {deal.priority}
+                                  </span>
+                                </td>
+                              )}
+                              {visibleColumns.valuation && (
+                                <td
                                   className={cn(
-                                    'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border',
-                                    deal.priority === 'High'
-                                      ? 'bg-state-error/20 text-state-error border-state-error/30'
-                                      : deal.priority === 'Medium'
-                                        ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
-                                        : 'bg-surface-200 text-surface-700 border-surface-400'
+                                    rowPadding,
+                                    'font-mono font-bold text-state-success',
+                                    fontSize
                                   )}
                                 >
-                                  {deal.priority}
-                                </span>
-                              </td>
-                            )}
-                            {visibleColumns.valuation && (
-                              <td
-                                className={cn(
-                                  rowPadding,
-                                  'font-mono font-bold text-state-success',
-                                  fontSize
-                                )}
-                              >
-                                {formatZar(deal.value)}
-                              </td>
-                            )}
-                            {visibleColumns.rates && (
-                              <td
-                                className={cn(rowPadding, 'font-mono text-primary-400', fontSize)}
-                              >
-                                {formatZar(deal.monthlyRatesZar)}/mo
-                              </td>
-                            )}
-                            {visibleColumns.yield && (
-                              <td
-                                className={cn(
-                                  rowPadding,
-                                  'font-mono text-state-warning font-semibold',
-                                  fontSize
-                                )}
-                              >
-                                {deal.netAnnualYield}%
-                              </td>
-                            )}
-                            {visibleColumns.assignee && (
-                              <td
-                                className={cn(rowPadding, 'font-mono text-surface-500', fontSize)}
-                              >
-                                {assignee}
-                              </td>
-                            )}
-                            {visibleColumns.targetDate && (
-                              <td
-                                className={cn(rowPadding, 'font-mono text-surface-500', fontSize)}
-                              >
-                                {deal.expectedCloseDate ? String(deal.expectedCloseDate) : '—'}
-                              </td>
-                            )}
-                            <td className={cn(rowPadding, 'text-right')}>
-                              <div className="flex items-center justify-end gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleLocateOnMap(deal)}
-                                  className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                  {formatZar(deal.value)}
+                                </td>
+                              )}
+                              {visibleColumns.rates && (
+                                <td
+                                  className={cn(rowPadding, 'font-mono text-primary-400', fontSize)}
                                 >
-                                  <MapIcon className="h-3 w-3" aria-hidden /> Map
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveDossierDeal(deal as any)}
-                                  className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                                  title="Open Deal Intelligence Dossier"
+                                  {formatZar(deal.monthlyRatesZar)}/mo
+                                </td>
+                              )}
+                              {visibleColumns.yield && (
+                                <td
+                                  className={cn(
+                                    rowPadding,
+                                    'font-mono text-state-warning font-semibold',
+                                    fontSize
+                                  )}
                                 >
-                                  <FileText className="h-3 w-3" aria-hidden /> Dossier
-                                </button>
-                                {deal.stage !== 'closed' && (
+                                  {deal.netAnnualYield}%
+                                </td>
+                              )}
+                              {visibleColumns.assignee && (
+                                <td
+                                  className={cn(rowPadding, 'font-mono text-surface-500', fontSize)}
+                                >
+                                  {assignee}
+                                </td>
+                              )}
+                              {visibleColumns.targetDate && (
+                                <td
+                                  className={cn(rowPadding, 'font-mono text-surface-500', fontSize)}
+                                >
+                                  {deal.expectedCloseDate ? String(deal.expectedCloseDate) : '—'}
+                                </td>
+                              )}
+                              <td className={cn(rowPadding, 'text-right')}>
+                                <div className="flex items-center justify-end gap-2">
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      handleUpdateStage(deal.id, deal.stage as DealStage, 'next')
-                                    }
-                                    className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                    onClick={() => handleLocateOnMap(deal)}
+                                    className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                                   >
-                                    Advance →
+                                    <MapIcon className="h-3 w-3" aria-hidden /> Map
                                   </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveDossierDeal(deal as any)}
+                                    className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                    title="Open Deal Intelligence Dossier"
+                                  >
+                                    <FileText className="h-3 w-3" aria-hidden /> Dossier
+                                  </button>
+                                  {deal.stage !== 'closed' && (
+                                    <button
+                                      type="button"
+                                      disabled={busyStageDealIds.has(deal.id)}
+                                      aria-busy={busyStageDealIds.has(deal.id)}
+                                      onClick={() =>
+                                        handleUpdateStage(deal.id, deal.stage as DealStage, 'next')
+                                      }
+                                      className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                      {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </CollectionStateView>
       </div>
       <AddDealDialog
         isOpen={showAddModal}
@@ -1930,7 +2011,7 @@ export default function DealsPage() {
         onStageChange={async (id, newStage) => {
           await handleSetDirectStage(id, newStage);
         }}
-        onLocate={(dealRecord) => handleLocateOnMap(dealRecord as Deal)}
+        onLocate={(dealRecord) => handleLocateOnMap(dealRecord as DealRecord)}
       />
       <ExportChoiceDialog
         isOpen={isExportOpen}

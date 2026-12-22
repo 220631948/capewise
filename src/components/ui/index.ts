@@ -59,6 +59,7 @@ export {
   DialogDescription,
 } from './Dialog';
 export { ErrorState } from './ErrorState';
+export { CollectionStateView } from './CollectionStateView';
 export { Badge } from './Badge';
 export { Skeleton } from './Skeleton';
 export { ProvenanceCard } from './ProvenanceCard';

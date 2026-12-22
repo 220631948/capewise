@@ -22,7 +22,7 @@
  *   - SuperAdmin barrier screen
  *
  * DEPENDENCIES:
- *   - react-map-gl/maplibre (Map, NavigationControl)
+ *   - react-map-gl/maplibre (Map)
  *   - @/contexts/WorkspaceContext, ThemeContext, useProfile
  *   - @/utils/webgl (isWebGL2Available)
  *   - lucide-react icons
@@ -39,6 +39,7 @@
  *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
  *     + pmtiles protocol init in this lazy route chunk (entry is config-free).
  *   - 2026-10-26: Replaced surface-950 with neutral tokens to prevent dark mode white inversion and enforce WCAG contrast.
+ *   - 2026-12-21: Collapsed mobile explorer/hotspot cards into a bottom sheet (<640px) and removed duplicate native NavigationControl.
  *
  * AI AGENT NOTES:
  *   - Uses MapLibre GL map instance; no Google Maps dependency.
@@ -143,6 +144,7 @@ export const Map3DPage: React.FC = () => {
   });
 
   const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
+  const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
 
   if (isSuperAdmin && browseMode !== 'general') {
     return (
@@ -199,6 +201,7 @@ export const Map3DPage: React.FC = () => {
       heading: vp.heading,
       range: vp.range,
     });
+    setIsMobileSheetOpen(false);
   };
 
   const handleZoom = (factor: number) => {
@@ -314,6 +317,8 @@ export const Map3DPage: React.FC = () => {
             icon={<Globe className="h-4 w-4 text-primary-500" />}
             desktopZone="top-left"
             defaultMobileOpen={false}
+            mobileOpen={isMobileSheetOpen}
+            onMobileOpenChange={setIsMobileSheetOpen}
           >
             {/* Main Context Card */}
             <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
@@ -335,6 +340,7 @@ export const Map3DPage: React.FC = () => {
                       key={mode}
                       type="button"
                       onClick={() => setMapMode(mode)}
+                      aria-pressed={mapMode === mode}
                       className={`min-h-[44px] sm:min-h-[36px] text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                         mapMode === mode
                           ? 'bg-primary-600 text-surface-50 dark:bg-primary-600 dark:text-surface-900'

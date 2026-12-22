@@ -51,7 +51,7 @@
  *   - validate org name before saving; error surfaced via errorMsg state
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { getTenant, updateTenant } from '@/lib/tenancy';
@@ -76,6 +76,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ui/ErrorState';
 import { Switch } from '@/components/ui/Switch';
 import {
   MapsDiagnostics,
@@ -147,49 +148,61 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   // Success alert
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { toast } = useToast();
   const [keyToRevoke, setKeyToRevoke] = useState<ApiKey | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const isMountedRef = useRef(true);
 
   // Maps Ingress Diagnostics state
   const [mapsEvents, setMapsEvents] = useState<MapsDiagnosticEvent[]>([]);
 
-  useEffect(() => {
-    let isMounted = true;
-    async function loadData() {
-      if (profile?.tenantId) {
-        try {
-          const t = await loadTenant(profile.tenantId);
-          if (!isMounted) return;
-          setTenant(t);
-          setOrgName(t?.name || '');
-        } catch (e: any) {
-          console.error('Error loading tenant', e);
-        }
-      }
-      if (isMounted) {
-        setLoading(false);
+  const loadTenantData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    if (profile?.tenantId) {
+      try {
+        const t = await loadTenant(profile.tenantId);
+        if (!isMountedRef.current) return;
+        setTenant(t);
+        setOrgName(t?.name || '');
+      } catch (e: unknown) {
+        console.error('Error loading tenant', e);
+        if (!isMountedRef.current) return;
+        const message =
+          e instanceof Error && e.message
+            ? e.message
+            : 'Unable to load organization settings. Please retry.';
+        setTenant(null);
+        setLoadError(message);
       }
     }
-    loadData();
+    if (isMountedRef.current) {
+      setLoading(false);
+    }
+  }, [profile?.tenantId, loadTenant]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    void loadTenantData();
 
     // Load map diagnostics
     setMapsEvents(MapsDiagnostics.getEvents());
     const unsubscribeDiagnostics = subscribeMapsDiagnostics(() => {
-      if (isMounted) {
+      if (isMountedRef.current) {
         setMapsEvents(MapsDiagnostics.getEvents());
       }
     });
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
       unsubscribeDiagnostics();
     };
-  }, [profile?.tenantId, loadTenant]);
+  }, [loadTenantData]);
 
   const isPersonalWorkspace = (tenant?.workspaceType || profile?.workspaceType) === 'personal';
 
   const handleSave = async () => {
-    if (!profile?.tenantId) return;
+    if (!profile?.tenantId || loadError) return;
     if (!orgName.trim()) {
       setErrorMsg('Organization Name is required.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -228,7 +241,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   };
 
   const handleUpgradeToOrganization = async () => {
-    if (!profile?.tenantId) return;
+    if (!profile?.tenantId || loadError) return;
     const trimmedName = orgName.trim();
     if (!trimmedName) {
       setErrorMsg('Enter an organization name before upgrading your workspace.');
@@ -269,7 +282,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
   const handleCreateApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newKeyName.trim()) return;
+    if (!newKeyName.trim() || loadError) return;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -399,6 +412,16 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       </div>
 
       {/* Visual Feedback Alerts */}
+      {loadError && (
+        <ErrorState
+          title="Failed to load organization settings"
+          error={loadError}
+          onRetry={() => {
+            void loadTenantData();
+          }}
+        />
+      )}
+
       {successMsg && (
         <div
           role="status"
@@ -575,7 +598,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <Button
                       type="button"
                       onClick={handleUpgradeToOrganization}
-                      disabled={upgrading || !orgName.trim()}
+                      disabled={upgrading || !orgName.trim() || Boolean(loadError)}
                       className="min-h-[44px] shrink-0 bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-bold px-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
@@ -1024,6 +1047,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <Button
                     type="submit"
                     size="sm"
+                    disabled={saving || Boolean(loadError)}
                     className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4"
                   >
                     Create Token
@@ -1269,7 +1293,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
               type="button"
               variant="outline"
               onClick={resetChanges}
-              disabled={saving}
+              disabled={saving || Boolean(loadError)}
               className="text-xs font-bold cursor-pointer hover:bg-surface-200"
             >
               Cancel
@@ -1277,7 +1301,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             <Button
               type="button"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || Boolean(loadError)}
               className="bg-primary-600 text-white hover:bg-primary-700 text-xs font-semibold tracking-wide shadow-lg shadow-primary-600/20 cursor-pointer"
             >
               {saving ? (

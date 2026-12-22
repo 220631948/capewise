@@ -423,3 +423,30 @@ test('invite.ts mergeInviteCustomClaims handles empty customClaims and defaults 
   });
   assert.deepEqual(writtenClaims, merged);
 });
+
+test('functions/src/ uses modular Firebase SDK subpath imports without root namespace imports', () => {
+  const functionsSrcDir = path.resolve('functions/src');
+  const tsFiles = fs
+    .readdirSync(functionsSrcDir)
+    .filter((entry) => entry.endsWith('.ts'))
+    .sort();
+
+  assert.ok(tsFiles.length > 0, 'expected TypeScript source files in functions/src/');
+
+  const rootAdminImportPattern = /(?:from\s+|require\(\s*)['"]firebase-admin['"]/;
+  const rootFunctionsImportPattern = /(?:from\s+|require\(\s*)['"]firebase-functions['"]/;
+
+  for (const file of tsFiles) {
+    const content = fs.readFileSync(path.join(functionsSrcDir, file), 'utf8');
+    assert.equal(
+      rootAdminImportPattern.test(content),
+      false,
+      `functions/src/${file} must not import the root 'firebase-admin' namespace`
+    );
+    assert.equal(
+      rootFunctionsImportPattern.test(content),
+      false,
+      `functions/src/${file} must not import the root 'firebase-functions' namespace`
+    );
+  }
+});

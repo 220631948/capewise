@@ -30,14 +30,14 @@
  * DEPENDENCIES:
  *   - react, lucide-react (Layers, Download, Plus, Trash2, X, Scale)
  *   - @/lib/utils (cn)
- *   - @/hooks/useErfSearch (ErfRecord)
+ *   - @/types/domain (ParcelRecord)
  *   - @/utils/formatters (formatZar, formatExtent)
  *   - @/contexts/CompareContext (useCompareState)
  *   - @/components/ui/useToast (useToast)
  *
  * DATA FLOW:
  *   Input:
- *     selectedParcels: ErfRecord[], onSelectParcel, onRemoveParcel, onClearAll,
+ *     selectedParcels: ParcelRecord[], onSelectParcel, onRemoveParcel, onClearAll,
  *     onBulkExport, onBulkAddDeal, onLaunchSiteAssembly.
  *   Output:
  *     Aggregate analytics display, portfolio action triggers, and
@@ -69,16 +69,16 @@
 import React, { useCallback, useMemo } from 'react';
 import { Download, Plus, Trash2, Layers, Scale, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import { formatZar, formatExtent } from '@/utils/formatters';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { useToast } from '@/components/ui/useToast';
 
 export interface MultiParcelPortfolioSummaryProps {
-  /** Array of selected ErfRecords */
-  selectedParcels: ErfRecord[];
+  /** Array of selected ParcelRecords */
+  selectedParcels: ParcelRecord[];
   /** Center and inspect a specific parcel */
-  onSelectParcel?: (parcel: ErfRecord) => void;
+  onSelectParcel?: (parcel: ParcelRecord) => void;
   /** Deselect an individual parcel from selection */
   onRemoveParcel?: (erfNumber: string) => void;
   /** Clear entire selection */

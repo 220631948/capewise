@@ -23,7 +23,7 @@
  *
  * DEPENDENCIES:
  *   - @turf/helpers (point), @turf/buffer (buffer)
- *   - ErfRecord type from '@/hooks/useErfSearch'
+ *   - ParcelRecord type from '@/types/domain'
  *
  * DATA FLOW:
  *   Input:
@@ -42,7 +42,7 @@
  *   - Deterministic offsets and area selection use the erf number modulo operations.
  * ============================================================
  */
-import { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import buffer from '@turf/buffer';
 import { point } from '@turf/helpers';
 
@@ -239,7 +239,7 @@ export function searchMunicipalAreas(query: string): MunicipalAreaCode[] {
  * cadastral record exists. The record is a navigation affordance, not a real
  * parcel lookup — synthetic status tags and provenance fields make that explicit.
  */
-export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): ErfRecord {
+export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): ParcelRecord {
   // Find matching area code or default to City Bowl
   let targetArea = CAPE_TOWN_MUNICIPAL_AREAS[0];
   if (areaHint) {

@@ -18,6 +18,9 @@ import {
   MockPaymentProvider,
   PayFastPaymentProvider,
   StripePaymentProvider,
+  buildPaymentGatewayService,
+  doesEntitlementTokenMatchRequest,
+  doesProfileCover,
   resolvePaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
@@ -300,10 +303,81 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     assert.ok(signature && signature.length === 32, 'MD5 signature must be 32 hex chars');
   });
 
+  test('10a. PayFast Webhook Signature: fails closed when passphrase is omitted or whitespace-only', async () => {
+    const unsignedPayload = {
+      m_payment_id: 'ord_pf_no_passphrase',
+      payment_status: 'COMPLETE',
+      amount_gross: '199.00',
+    };
+
+    const providerWithoutPassphrase = new PayFastPaymentProvider({
+      merchantId: '10000100',
+      merchantKey: '46f0cd694581a',
+      isSandbox: true,
+    });
+    assert.equal(await providerWithoutPassphrase.verifyWebhook({}, unsignedPayload), false);
+
+    const providerEmptyPassphrase = new PayFastPaymentProvider({
+      merchantId: '10000100',
+      merchantKey: '46f0cd694581a',
+      passphrase: '   ',
+      isSandbox: true,
+    });
+    assert.equal(await providerEmptyPassphrase.verifyWebhook({}, unsignedPayload), false);
+  });
+
+  test('10b. PayFast Webhook Signature: accepts valid signed payload and rejects tampered or malformed signatures', async () => {
+    const passphrase = 'test_passphrase_secret';
+    const pfProvider = new PayFastPaymentProvider({
+      merchantId: '10000100',
+      merchantKey: '46f0cd694581a',
+      passphrase,
+      isSandbox: true,
+    });
+
+    const fields = {
+      m_payment_id: 'ord_pf_signed_1',
+      payment_status: 'COMPLETE',
+      amount_gross: '199.00',
+      item_name: 'CapeWise Factual Snapshot',
+    };
+    const pfParamString =
+      Object.keys(fields)
+        .sort()
+        .map(
+          (k) =>
+            `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`
+        )
+        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+    const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
+
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }),
+      true
+    );
+
+    // Tampered signature (same length)
+    const tamperedSignature = (validSignature[0] === 'a' ? 'b' : 'a') + validSignature.slice(1);
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: tamperedSignature }),
+      false
+    );
+
+    // Odd-length / non-string / missing signatures must return false without throwing
+    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: 'abc' }), false);
+    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: 12345 as any }), false);
+    assert.equal(await pfProvider.verifyWebhook({}, { ...fields }), false);
+    assert.equal(await pfProvider.verifyWebhook({}, null), false);
+  });
+
   describe('PBI-039 StripePaymentProvider', () => {
     const stripeSecretKey = 'test_fake_stripe_secret_for_unit_testing_only';
+    const stripeWebhookSecret = 'test_fake_stripe_webhook_secret_for_unit_testing_only';
 
-    const stripeProvider = new StripePaymentProvider({ secretKey: stripeSecretKey });
+    const stripeProvider = new StripePaymentProvider({
+      secretKey: stripeSecretKey,
+      webhookSecret: stripeWebhookSecret,
+    });
 
     // Mock fetch for Stripe API calls
     const originalFetch = globalThis.fetch;
@@ -354,7 +428,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(session.checkoutUrl.includes('checkout.stripe.com'), true);
     });
 
-    test('12. Stripe Webhook Signature: verifies valid v1 signature', async () => {
+    test('12. Stripe Webhook Signature: verifies valid v1 signature with webhookSecret and rejects API-key signature', async () => {
       const timestamp = Math.floor(Date.now() / 1000).toString();
       const payload = JSON.stringify({
         id: 'evt_1234567890',
@@ -372,13 +446,93 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
 
       const signedPayload = `${timestamp}.${payload}`;
       const expectedSignature = crypto
-        .createHmac('sha256', stripeSecretKey)
+        .createHmac('sha256', stripeWebhookSecret)
         .update(signedPayload)
         .digest('hex');
       const headers = { 'stripe-signature': `t=${timestamp},v1=${expectedSignature}` };
 
       const isValid = await stripeProvider.verifyWebhook(headers, payload);
       assert.equal(isValid, true, 'Valid Stripe webhook signature should verify');
+
+      // Signature generated with API secretKey instead of webhookSecret must be rejected
+      const wrongKeySignature = crypto
+        .createHmac('sha256', stripeSecretKey)
+        .update(signedPayload)
+        .digest('hex');
+      const wrongKeyValid = await stripeProvider.verifyWebhook(
+        { 'stripe-signature': `t=${timestamp},v1=${wrongKeySignature}` },
+        payload
+      );
+      assert.equal(
+        wrongKeyValid,
+        false,
+        'Signature signed with STRIPE_SECRET_KEY must be rejected'
+      );
+    });
+
+    test('12a. Stripe Webhook Signature: fails closed when webhookSecret is omitted or whitespace-only', async () => {
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const payload = JSON.stringify({ id: 'evt_no_secret', object: 'event' });
+      const signedPayload = `${timestamp}.${payload}`;
+      const apiKeySig = crypto
+        .createHmac('sha256', stripeSecretKey)
+        .update(signedPayload)
+        .digest('hex');
+      const headers = { 'stripe-signature': `t=${timestamp},v1=${apiKeySig}` };
+
+      const noWebhookSecretProvider = new StripePaymentProvider({ secretKey: stripeSecretKey });
+      assert.equal(await noWebhookSecretProvider.verifyWebhook(headers, payload), false);
+
+      const blankWebhookSecretProvider = new StripePaymentProvider({
+        secretKey: stripeSecretKey,
+        webhookSecret: '   ',
+      });
+      assert.equal(await blankWebhookSecretProvider.verifyWebhook(headers, payload), false);
+    });
+
+    test('12b. Stripe Webhook Signature: rejects stale (>5 min), future (>5 min), and malformed timestamps', async () => {
+      const payload = JSON.stringify({ id: 'evt_stale_ts', object: 'event' });
+
+      const staleTimestamp = (Math.floor(Date.now() / 1000) - 301).toString();
+      const staleSig = crypto
+        .createHmac('sha256', stripeWebhookSecret)
+        .update(`${staleTimestamp}.${payload}`)
+        .digest('hex');
+      assert.equal(
+        await stripeProvider.verifyWebhook(
+          { 'stripe-signature': `t=${staleTimestamp},v1=${staleSig}` },
+          payload
+        ),
+        false,
+        'Timestamp older than 5 minutes must be rejected'
+      );
+
+      const futureTimestamp = (Math.floor(Date.now() / 1000) + 301).toString();
+      const futureSig = crypto
+        .createHmac('sha256', stripeWebhookSecret)
+        .update(`${futureTimestamp}.${payload}`)
+        .digest('hex');
+      assert.equal(
+        await stripeProvider.verifyWebhook(
+          { 'stripe-signature': `t=${futureTimestamp},v1=${futureSig}` },
+          payload
+        ),
+        false,
+        'Timestamp more than 5 minutes in the future must be rejected'
+      );
+
+      const nonNumericSig = crypto
+        .createHmac('sha256', stripeWebhookSecret)
+        .update(`notanumber.${payload}`)
+        .digest('hex');
+      assert.equal(
+        await stripeProvider.verifyWebhook(
+          { 'stripe-signature': `t=notanumber,v1=${nonNumericSig}` },
+          payload
+        ),
+        false,
+        'Non-numeric timestamp must be rejected'
+      );
     });
 
     test('13. Stripe Webhook Signature: rejects invalid signature', async () => {
@@ -469,6 +623,150 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
           );
           return true;
         }
+      );
+    });
+  });
+
+  describe('Secret Fail-Closed & Entitlement Token Claim Binding', () => {
+    test('20. buildPaymentGatewayService returns null when no HMAC secret is configured', () => {
+      const svc = buildPaymentGatewayService(mockDb as any, {});
+      assert.equal(
+        svc,
+        null,
+        'Must fail closed when PAYMENT_HMAC_SECRET and COMMERCIAL_SECRET_KEY are unset'
+      );
+
+      const svcWithPaymentSecret = buildPaymentGatewayService(mockDb as any, {
+        PAYMENT_HMAC_SECRET: 'strong-test-secret',
+      });
+      assert.ok(svcWithPaymentSecret instanceof PaymentGatewayService);
+
+      const svcWithCommercialSecret = buildPaymentGatewayService(mockDb as any, {
+        COMMERCIAL_SECRET_KEY: 'strong-commercial-secret',
+      });
+      assert.ok(svcWithCommercialSecret instanceof PaymentGatewayService);
+    });
+
+    test('21. doesProfileCover enforces tier hierarchy and fails closed on unknown tiers', () => {
+      assert.equal(doesProfileCover('TIER_1_FACTUAL', 'TIER_1_FACTUAL'), true);
+      assert.equal(doesProfileCover('TIER_2_FEASIBILITY', 'TIER_1_FACTUAL'), true);
+      assert.equal(doesProfileCover('TIER_2_FEASIBILITY', 'TIER_2_FEASIBILITY'), true);
+      assert.equal(doesProfileCover('TIER_1_FACTUAL', 'TIER_2_FEASIBILITY'), false);
+      assert.equal(doesProfileCover(undefined, 'TIER_1_FACTUAL'), false);
+      assert.equal(doesProfileCover('TIER_1_FACTUAL', undefined), false);
+      assert.equal(doesProfileCover('UNKNOWN_TIER', 'TIER_1_FACTUAL'), false);
+      assert.equal(doesProfileCover('TIER_2_FEASIBILITY', 'UNKNOWN_TIER'), false);
+    });
+
+    test('22. doesEntitlementTokenMatchRequest binds uid/buyerEmail, sg26, and profile', () => {
+      const token = gateway.issueEntitlementToken({
+        sealId: 'seal_bind_1',
+        buyerEmail: 'usera@example.com',
+        uid: 'user-a',
+        sg26: 'C0160000000000010000000000',
+        profile: 'TIER_1_FACTUAL',
+      });
+      const verified = gateway.verifyEntitlementToken(token);
+      assert.equal(verified.valid, true);
+
+      // Exact match succeeds
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        true
+      );
+
+      // Cross-user uid mismatch fails even if email matches
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-b',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Cross-parcel sg26 mismatch fails
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000999999999999',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Missing request sg26 fails
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: undefined,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Tier upgrade replay fails
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_2_FEASIBILITY',
+        }),
+        false
+      );
+
+      // Email-only token (no uid) matches case-insensitively and rejects other emails
+      const emailOnlyToken = gateway.issueEntitlementToken({
+        sealId: 'seal_bind_2',
+        buyerEmail: 'Buyer@Example.com',
+        sg26: 'C0160000000000010000000000',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      const verifiedEmailOnly = gateway.verifyEntitlementToken(emailOnlyToken);
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedEmailOnly, {
+          uid: 'some-uid',
+          buyerEmail: '  buyer@example.com ',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        true
+      );
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedEmailOnly, {
+          uid: 'some-uid',
+          buyerEmail: 'other@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Unbound token without sg26 fails
+      const unboundToken = gateway.issueEntitlementToken({
+        sealId: 'seal_bind_3',
+        buyerEmail: 'usera@example.com',
+        uid: 'user-a',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      const verifiedUnbound = gateway.verifyEntitlementToken(unboundToken);
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedUnbound, {
+          uid: 'user-a',
+          buyerEmail: 'usera@example.com',
+          sg26: 'C0160000000000010000000000',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
       );
     });
   });

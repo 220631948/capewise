@@ -65,7 +65,7 @@ import {
   CADASTRE_PARCELS_STORE,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { PropertySpatialContextService } from '../services/geospatialProviders/PropertySpatialContextService.ts';
+import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,

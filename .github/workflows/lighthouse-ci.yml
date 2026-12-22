@@ -77,6 +77,9 @@
 #     (Lighthouse 13.6.0 against the same commit and flags scored 0.97
 #     performance / 1.00 accessibility), so this change removes proven fragilities
 #     rather than claiming a verified root-cause fix.
+#   - 2026-12-21: removed unused top-level `checks: write` and
+#     `pull-requests: write` permissions to enforce least-privilege read-only
+#     workflow defaults.
 #
 # AI AGENT NOTES:
 #   - Keep Node version in sync with ci.yml (22).
@@ -100,8 +103,6 @@ on:
 permissions:
   contents: read
   actions: read
-  checks: write
-  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -142,14 +143,14 @@ jobs:
           # Start server in background
           nohup node dist/server.cjs > server.log 2>&1 &
           SERVER_PID=$!
-          echo "SERVER_PID=$SERVER_PID" >> $GITHUB_ENV
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
           # Probe /api/health, not "/". The SPA fallback can legitimately answer
           # non-2xx for "/" while the API is healthy, and `curl -f` treats that as
           # a dead server, failing the job before a single measurement runs.
           # 127.0.0.1 rather than localhost: server.ts listens on 0.0.0.0 (IPv4
           # only) while /etc/hosts maps localhost to ::1, so a client that prefers
           # IPv6 gets connection-refused on an otherwise healthy server.
-          for i in {1..30}; do
+          for _ in {1..30}; do
             if curl -sf http://127.0.0.1:3001/api/health >/dev/null; then
               echo "Server ready"
               break
@@ -159,7 +160,7 @@ jobs:
           if ! curl -sf http://127.0.0.1:3001/api/health >/dev/null; then
             echo "Server failed to start"
             cat server.log
-            kill $SERVER_PID
+            kill "$SERVER_PID"
             exit 1
           fi
 
@@ -253,7 +254,7 @@ jobs:
         if: always()
         run: |
           if [ -n "$SERVER_PID" ]; then
-            kill $SERVER_PID 2>/dev/null || true
+            kill "$SERVER_PID" 2>/dev/null || true
           fi
 
   aggregate:
@@ -350,4 +351,4 @@ jobs:
 
       - name: Post budget report as job summary
         run: |
-          cat budget-report.md >> $GITHUB_STEP_SUMMARY
+          cat budget-report.md >> "$GITHUB_STEP_SUMMARY"

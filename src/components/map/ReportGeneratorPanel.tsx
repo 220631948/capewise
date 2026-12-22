@@ -22,7 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - ReportGeneratorPanel (default component)
- *   - Props: feature (Partial<ErfRecord>), className?
+ *   - Props: feature (Partial<ParcelRecord>), className?
  *
  * DEPENDENCIES:
  *   - geminiService (generateAdvancedReport)
@@ -32,7 +32,7 @@
  *
  * DATA FLOW:
  *   Input:
- *     Partial ErfRecord with erfNumber, allotmentArea, zoning,
+ *     Partial ParcelRecord with erfNumber, allotmentArea, zoning,
  *     lastValuation, and center lat/lng.
  *   Output:
  *     Gemini markdown report rendered inline; optional PDF export.
@@ -62,12 +62,12 @@ import React, { useState } from 'react';
 import { Loader2, Network, Search, FileDown } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { geminiService } from '@/services/geminiService';
-import { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import ReactMarkdown from 'react-markdown';
 import { cn } from '@/lib/utils';
 
 interface ReportGeneratorPanelProps {
-  feature: Partial<ErfRecord>;
+  feature: Partial<ParcelRecord>;
   className?: string;
 }
 

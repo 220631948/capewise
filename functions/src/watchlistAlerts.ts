@@ -30,7 +30,8 @@
  *
  * DEPENDENCIES:
  *   - firebase-functions/v2/firestore (onDocumentCreated/Updated)
- *   - firebase-admin (Firestore, batch writes)
+ *   - firebase-admin/firestore (`Firestore` type)
+ *   - ./admin (`getAdminDb`)
  *
  * DATA FLOW:
  *   Input:
@@ -61,14 +62,8 @@
  * ============================================================
  */
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
-import * as admin from 'firebase-admin';
-
-function getFirestoreDb(): admin.firestore.Firestore {
-  if (!admin.apps.length) {
-    admin.initializeApp();
-  }
-  return admin.firestore();
-}
+import type { Firestore } from 'firebase-admin/firestore';
+import { getAdminDb } from './admin';
 
 export interface WatchlistFirestoreDoc {
   id: string;
@@ -87,7 +82,7 @@ export interface WatchlistDbAdapter {
   commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
 }
 
-function createFirestoreAdapter(db: admin.firestore.Firestore): WatchlistDbAdapter {
+function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
   return {
     getWatchlists: async () => {
       const snap = await db.collection('watchlists').get();
@@ -121,7 +116,7 @@ export async function checkWatchlists(
   propertyId: string,
   dbAdapter?: WatchlistDbAdapter
 ): Promise<Array<Record<string, unknown>>> {
-  const adapter = dbAdapter ?? createFirestoreAdapter(getFirestoreDb());
+  const adapter = dbAdapter ?? createFirestoreAdapter(getAdminDb());
 
   // Preserve existing ownerUid-scoped watchlists (do NOT query .where('tenantId', ...))
   const watchlistDocs = await adapter.getWatchlists();

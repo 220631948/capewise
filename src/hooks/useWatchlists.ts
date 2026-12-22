@@ -50,7 +50,7 @@
  *     read/write on /watchlists).
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { collection, query, where, doc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { setDoc, updateDoc } from '../lib/safeFirestore';
@@ -88,29 +88,54 @@ export function useWatchlists() {
   const [watchlists, setWatchlists] = useState<Watchlist[]>([]);
   const [matchLogs, setMatchLogs] = useState<MatchLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const retry = useCallback(() => {
+    setError(null);
+    setIsLoading(true);
+    setRetryCount((prev) => prev + 1);
+  }, []);
 
   useEffect(() => {
     if (!user) {
       setWatchlists([]);
       setMatchLogs([]);
+      setError(null);
       setIsLoading(false);
       return;
     }
+
+    setIsLoading(true);
+    setError(null);
 
     const qw = query(collection(db, 'watchlists'), where('ownerUid', '==', user.uid));
 
     const qm = query(collection(db, 'match_logs'), where('ownerUid', '==', user.uid));
 
     const unsubs: (() => void)[] = [];
+    let watchlistsReady = false;
+    let matchLogsReady = false;
+
+    const finishIfReady = () => {
+      if (watchlistsReady && matchLogsReady) {
+        setIsLoading(false);
+      }
+    };
 
     unsubs.push(
       onSnapshot(
         qw,
         (snap) => {
           setWatchlists(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Watchlist));
+          watchlistsReady = true;
+          finishIfReady();
         },
         (err) => {
           console.warn('Watchlists listener error:', err.message);
+          setError(err.message || 'Failed to load watchlists. Please try again.');
+          watchlistsReady = true;
+          setIsLoading(false);
         }
       )
     );
@@ -120,10 +145,15 @@ export function useWatchlists() {
         qm,
         (snap) => {
           setMatchLogs(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as MatchLog));
-          setIsLoading(false);
+          matchLogsReady = true;
+          finishIfReady();
         },
         (err) => {
           console.warn('Match logs listener error:', err.message);
+          setError(
+            (prev) => prev || err.message || 'Failed to load match alerts. Please try again.'
+          );
+          matchLogsReady = true;
           setIsLoading(false);
         }
       )
@@ -132,7 +162,7 @@ export function useWatchlists() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [user]);
+  }, [user, retryCount]);
 
   const createWatchlist = async (
     name: string,
@@ -205,9 +235,9 @@ export function useWatchlists() {
     try {
       await deleteDoc(doc(db, 'watchlists', id));
     } catch (err) {
-      // Rollback: restore removed entry
+      // Rollback: restore previous snapshot
       if (removed) {
-        setWatchlists([...prev, removed]);
+        setWatchlists(prev);
       }
       throw err;
     }
@@ -222,6 +252,8 @@ export function useWatchlists() {
     watchlists,
     matchLogs,
     isLoading,
+    error,
+    retry,
     createWatchlist,
     updateWatchlist,
     deleteWatchlist,

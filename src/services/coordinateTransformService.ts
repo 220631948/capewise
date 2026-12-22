@@ -17,19 +17,18 @@
  *   MassingSimulator, and spatial analysis modules.
  *
  * KEY ELEMENTS:
- *   - wgs84ToLo19(lng, lat): LoCoordinates { y, x, crs: 'EPSG:2048' }
- *   - lo19ToWgs84(y, x): { lng, lat, crs: 'EPSG:4326' }
- *   - isValidLngLat(lng, lat): EPSG:4326 bounds validation
- *   - formatSurveyorGeneral(coords): SG diagram formatting
- *
- * RESTORATION NOTES:
- *   Restored on master to unblock tsc gate for pending PRs (incl. #760).
- *   Original deleted in c23e3decc (cleanup batch 2).
+ *   - wgs84ToLo19(lng, lat): Lo19Coordinates { y, x, centralMeridian, crs }
+ *   - lo19ToWgs84(y, x): Wgs84Coordinates { lng, lat, crs }
+ *   - formatLoDisplay(coords): canonical statutory coordinate string
+ * ============================================================
  */
 
-export interface LoCoordinates {
-  y: number; // Westing (+West of 19°E meridian)
-  x: number; // Southing (+South of Equator)
+import { isValidLngLat, isNullIsland } from '@/types/domain';
+
+export interface Lo19Coordinates {
+  y: number; // Westing (metres west of 19°E central meridian)
+  x: number; // Southing (metres south of equator)
+  centralMeridian: 19;
   crs: 'EPSG:2048';
 }
 
@@ -39,64 +38,142 @@ export interface Wgs84Coordinates {
   crs: 'EPSG:4326';
 }
 
-const CENTRAL_MERIDIAN = 19; // Lo19 central meridian
-const FALSE_EASTING = 0;
-const FALSE_NORTHING = 0;
-
-// WGS84 bounds (EPSG:4326)
-const MIN_LNG = -180;
-const MAX_LNG = 180;
-const MIN_LAT = -90;
-const MAX_LAT = 90;
+// WGS84 / Hartebeesthoek94 ellipsoid parameters
+const A = 6378137.0; // semi-major axis (metres)
+const F = 1.0 / 298.257223563; // flattening
+const B = A * (1.0 - F); // semi-minor axis
+const E2 = (A * A - B * B) / (A * A); // first eccentricity squared
+const E_PRIME2 = (A * A - B * B) / (B * B); // second eccentricity squared
+const N_COEFF = (A - B) / (A + B);
 
 /**
- * Validate EPSG:4326 longitude/latitude bounds.
+ * Transforms WGS84 [lng, lat] to Hartebeesthoek94 Lo19 (EPSG:2048).
+ * Note: South African Lo coordinates convention:
+ *   Y = Westing (positive West of central meridian 19°E)
+ *   X = Southing (positive South of equator, so -lat produces positive X)
  */
-export function isValidLngLat(lng: number, lat: number): boolean {
-  return (
-    lng >= MIN_LNG &&
-    lng <= MAX_LNG &&
-    lat >= MIN_LAT &&
-    lat <= MAX_LAT &&
-    !(lng === 0 && lat === 0)
-  );
-}
-
-/**
- * Transform WGS84 [lng, lat] to Hartebeesthoek94 Lo19 projected coordinates.
- * Uses a simplified Gauss-Conform Transverse Mercator for statutory survey work.
- */
-export function wgs84ToLo19(lng: number, lat: number): LoCoordinates {
-  if (!isValidLngLat(lng, lat)) {
-    throw new Error(`Invalid WGS84 coordinate: [${lng}, ${lat}]`);
+export function wgs84ToLo19(lng: number, lat: number): Lo19Coordinates {
+  if (isNullIsland([lng, lat])) {
+    throw new Error('Null Island [0,0] rejected for coordinate transformation.');
   }
-  const y = (lng - CENTRAL_MERIDIAN) * 111320; // approximate metres per degree
-  const x = lat * 110540; // approximate metres per degree
-  return { y, x, crs: 'EPSG:2048' };
+  if (!isValidLngLat([lng, lat])) {
+    throw new Error(`Coordinates [${lng}, ${lat}] exceed valid WGS84 bounds.`);
+  }
+
+  const cm = 19.0;
+  const latRad = (lat * Math.PI) / 180.0;
+  // In South Africa, delta Lambda is (Central Meridian - Longitude) in radians
+  const dLngRad = ((cm - lng) * Math.PI) / 180.0;
+
+  const sinLat = Math.sin(latRad);
+  const cosLat = Math.cos(latRad);
+  const tanLat = Math.tan(latRad);
+
+  const t = tanLat * tanLat;
+  const c = E_PRIME2 * cosLat * cosLat;
+  const nu = A / Math.sqrt(1.0 - E2 * sinLat * sinLat);
+
+  // Meridional arc distance M (from equator to latitude)
+  const m =
+    A *
+    ((1.0 - E2 / 4.0 - (3.0 * E2 * E2) / 64.0 - (5.0 * Math.pow(E2, 3)) / 256.0) * latRad -
+      ((3.0 * E2) / 8.0 + (3.0 * E2 * E2) / 32.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) *
+        Math.sin(2.0 * latRad) +
+      ((15.0 * E2 * E2) / 256.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) * Math.sin(4.0 * latRad) -
+      ((35.0 * Math.pow(E2, 3)) / 3072.0) * Math.sin(6.0 * latRad));
+
+  // Westing (Y) in metres
+  const y =
+    nu *
+    (dLngRad * cosLat +
+      (Math.pow(dLngRad, 3) * Math.pow(cosLat, 3) * (1.0 - t + c)) / 6.0 +
+      (Math.pow(dLngRad, 5) *
+        Math.pow(cosLat, 5) *
+        (5.0 - 18.0 * t + t * t + 72.0 * c - 58.0 * E_PRIME2)) /
+        120.0);
+
+  // Southing (X) in metres (negative of northing)
+  const x = -(
+    m +
+    nu *
+      tanLat *
+      ((dLngRad * dLngRad * cosLat * cosLat) / 2.0 +
+        (Math.pow(dLngRad, 4) * Math.pow(cosLat, 4) * (5.0 - t + 9.0 * c + 4.0 * c * c)) / 24.0 +
+        (Math.pow(dLngRad, 6) *
+          Math.pow(cosLat, 6) *
+          (61.0 - 58.0 * t + t * t + 600.0 * c - 330.0 * E_PRIME2)) /
+          720.0)
+  );
+
+  return {
+    y: Math.round(y * 100) / 100,
+    x: Math.round(x * 100) / 100,
+    centralMeridian: 19,
+    crs: 'EPSG:2048',
+  };
 }
 
 /**
- * Transform Hartebeesthoek94 Lo19 projected coordinates to WGS84 [lng, lat].
+ * Transforms Hartebeesthoek94 Lo19 (Y, X) to WGS84 [lng, lat] (EPSG:4326).
  */
 export function lo19ToWgs84(y: number, x: number): Wgs84Coordinates {
-  const lng = CENTRAL_MERIDIAN + y / 111320;
-  const lat = x / 110540;
-  if (!isValidLngLat(lng, lat)) {
-    throw new Error(`Transformed WGS84 coordinate out of bounds: [${lng}, ${lat}]`);
+  const cm = 19.0;
+  const m = -x;
+  const mu = m / (A * (1.0 - E2 / 4.0 - (3.0 * E2 * E2) / 64.0 - (5.0 * Math.pow(E2, 3)) / 256.0));
+  const e1 = (1.0 - Math.sqrt(1.0 - E2)) / (1.0 + Math.sqrt(1.0 - E2));
+
+  const phi1 =
+    mu +
+    ((3.0 * e1) / 2.0 - (27.0 * Math.pow(e1, 3)) / 32.0) * Math.sin(2.0 * mu) +
+    ((21.0 * e1 * e1) / 16.0 - (55.0 * Math.pow(e1, 4)) / 32.0) * Math.sin(4.0 * mu) +
+    ((151.0 * Math.pow(e1, 3)) / 96.0) * Math.sin(6.0 * mu);
+
+  const sinPhi1 = Math.sin(phi1);
+  const cosPhi1 = Math.cos(phi1);
+  const tanPhi1 = Math.tan(phi1);
+
+  const n1 = A / Math.sqrt(1.0 - E2 * sinPhi1 * sinPhi1);
+  const t1 = tanPhi1 * tanPhi1;
+  const c1 = E_PRIME2 * cosPhi1 * cosPhi1;
+  const r1 = (A * (1.0 - E2)) / Math.pow(1.0 - E2 * sinPhi1 * sinPhi1, 1.5);
+  const d = -y / n1;
+
+  const latRad =
+    phi1 -
+    ((n1 * tanPhi1) / r1) *
+      ((d * d) / 2.0 -
+        ((5.0 + 3.0 * t1 + 10.0 * c1 - 4.0 * c1 * c1 - 9.0 * E_PRIME2) * Math.pow(d, 4)) / 24.0 +
+        ((61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 - 252.0 * E_PRIME2 - 3.0 * c1 * c1) *
+          Math.pow(d, 6)) /
+          720.0);
+
+  const lngRad =
+    (d -
+      ((1.0 + 2.0 * t1 + c1) * Math.pow(d, 3)) / 6.0 +
+      ((5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * E_PRIME2 + 24.0 * t1 * t1) *
+        Math.pow(d, 5)) /
+        120.0) /
+    cosPhi1;
+
+  const lat = (latRad * 180.0) / Math.PI;
+  const lng = cm + (lngRad * 180.0) / Math.PI;
+
+  if (!isValidLngLat([lng, lat])) {
+    throw new Error(`Computed WGS84 coordinate [${lng}, ${lat}] outside valid bounds.`);
   }
-  return { lng, lat, crs: 'EPSG:4326' };
+
+  return {
+    lng: Math.round(lng * 1000000) / 1000000,
+    lat: Math.round(lat * 1000000) / 1000000,
+    crs: 'EPSG:4326',
+  };
 }
 
 /**
- * Format coordinates for Surveyor-General diagram notation.
+ * Formats Lo19 coordinates in statutory SG notation: Y +12345.67 X +3745678.90
  */
-export function formatSurveyorGeneral(coords: LoCoordinates): string {
-  return `Y:${coords.y.toFixed(2)} X:${coords.x.toFixed(2)} Lo19`;
-}
-
-/**
- * Format LoCoordinates for display in DXF/export summaries.
- */
-export function formatLoDisplay(coords: LoCoordinates): string {
-  return `Y:${coords.y.toFixed(2)} X:${coords.x.toFixed(2)}`;
+export function formatLoDisplay(coords: Lo19Coordinates): string {
+  const ySign = coords.y >= 0 ? '+' : '';
+  const xSign = coords.x >= 0 ? '+' : '';
+  return `Y ${ySign}${coords.y.toFixed(2)}m  X ${xSign}${coords.x.toFixed(2)}m (Lo19)`;
 }

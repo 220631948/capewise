@@ -33,13 +33,13 @@
  *   - @dnd-kit/sortable (useSortable)
  *   - @dnd-kit/utilities (CSS)
  *   - react-router (Link)
- *   - @/types/domain (DealPriority)
+ *   - @/types/domain (DealPriority, DealRecord)
  *   - @/lib/utils (cn)
  *   - lucide-react (GripVertical, MapPin, Calendar, Clock3, User, Building2, Map, FileText, ChevronLeft, ChevronRight, FileCheck, ShieldCheck)
  *
  * DATA FLOW:
  *   Input:
- *     deal (Deal & enriched fields), stageConfig (badge/color)
+ *     deal (DealRecord & enriched fields), stageConfig (badge/color)
  *     callbacks for locate/advance/prev/select
  *   Output:
  *     Card JSX with drag transform/style and action buttons
@@ -76,8 +76,7 @@ import {
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
-import type { DealPriority } from '@/types/domain';
-import type { Deal } from '@/hooks/useDeals';
+import type { DealPriority, DealRecord } from '@/types/domain';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 
 function nextActionForStage(stage: string): string {
@@ -105,7 +104,7 @@ function formatZar(val: number) {
 }
 
 interface KanbanCardProps {
-  deal: Deal & {
+  deal: DealRecord & {
     zoning: string;
     floorFactor: number;
     capRate: number;

@@ -1311,7 +1311,7 @@ export async function getLiveErfRecord(
     } else if (mapFeature) {
       const props = mapFeature.properties;
       const record = {
-        id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).substr(2, 9)}`,
+        id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).slice(2, 11)}`,
         objectId: props.OBJECTID || 1000,
         erfNumber:
           props.TAG_VALUE ||

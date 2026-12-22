@@ -33,7 +33,9 @@
  *   - ../../services/SpatialComputationService.ts (coctFY2025)
  *   - ../services/solar/solarProviderKey.ts, ../data/wardDemographics.ts
  *   - ../middleware/llmPayloadScrubber.ts (scrubObject)
- *   - injected: adminApp (getDb is not referenced by either body)
+ *   - ../quota/tenantQuotaGuard.ts (checkTenantQuota, recordTenantQuotaCall, QUOTA_RESPONSES)
+ *   - ../http/sendSafeError.ts (sendSafeError)
+ *   - injected: getDb, getAdminApp (lazy accessor) or adminApp (optional for tests)
  *
  * DATA FLOW:
  *   Input: JSON action/payload with optional Bearer ID token.
@@ -41,9 +43,9 @@
  *   and ID-token errors.
  *
  * CHANGE NOTES:
- *   - Handler bodies are byte-identical to the originals; only wrappers are new.
- *   - The plan named getDb as a dependency; identifier scan found no getDb use
- *     in either body, so it is deliberately not injected.
+ *   - Handler bodies are wired directly into server.ts (single canonical source).
+ *   - VQ-004 tenant quota checks delegate to checkTenantQuota/recordTenantQuotaCall
+ *     using injected getDb() and fail closed with QUOTA_RESPONSES + sendSafeError.
  *   - PII scrubbing is contract-bearing: never remove scrubObject(payload).
  *
  * AI AGENT NOTES:
@@ -64,20 +66,34 @@ import {
 } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import {
+  checkTenantQuota,
+  recordTenantQuotaCall,
+  QUOTA_RESPONSES,
+} from '../quota/tenantQuotaGuard.ts';
 
 export interface GeminiRouteDependencies {
-  adminApp: any;
+  adminApp?: any;
+  getAdminApp?: () => any;
+  getDb?: () => any;
 }
 
 export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const { adminApp } = deps;
+  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : deps.adminApp);
+  const resolveDb = () => (deps.getDb ? deps.getDb() : null);
   return async (req, res) => {
+    const adminApp = resolveAdminApp();
     const { action, payload } = req.body;
-    // VQ-001: scrub PII from payload before any value reaches the Gemini SDK.
-    // The upstream scrubLlmPayload middleware only touches res.locals; this is
-    // the authoritative server-side scrub on the request path.
+    // VQ-001 / BL-01: authoritative server-side PII scrub. Runs BEFORE any
+    // value from the request can reach the Gemini SDK, for every action
+    // including the public parseQuery. Fail closed: if scrubbing throws we do
+    // NOT forward the payload.
     if (payload && typeof payload === 'object') {
-      scrubObject(payload);
+      try {
+        scrubObject(payload);
+      } catch {
+        return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+      }
     }
     const apiKey = process.env.GEMINI_API_KEY;
 
@@ -93,6 +109,17 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         payload.message.length > 4000
       ) {
         return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
+      }
+    }
+    // The prompt itself was previously uncapped for chat/insights, unlike
+    // message above. Real chat clients send `prompt`, not `message`, so this
+    // branch must not be consumed by the chat check above.
+    if (action === 'chat' || action === 'insights') {
+      if (
+        payload?.prompt !== undefined &&
+        (typeof payload.prompt !== 'string' || payload.prompt.length > 8000)
+      ) {
+        return res.status(400).json({ error: 'Prompt must be a string <= 8000 chars.' });
       }
     }
 
@@ -543,32 +570,33 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         }
 
         // Tenant daily AI summary quota enforcement (Decision: 50 requests/day per tenant on fresh LLM synthesis)
+        // VQ-004: the lookup must FAIL CLOSED. An empty catch here let a billed
+        // Gemini call proceed whenever the counter could not be read, so a
+        // Firestore fault became unbounded spend. `checkTenantQuota` reports
+        // 'unavailable' on a read error and the handler blocks with 503.
         const today = new Date().toISOString().split('T')[0];
         const quotaKey = `${tenantId}_${today}`;
+        const quotaDb = resolveDb();
+        if (!quotaDb) {
+          // Firestore unavailable is indistinguishable from an unreadable
+          // counter, so the gate cannot open. Fail closed.
+          console.error('[QUOTA] Firestore unavailable at quota gate (fail closed)');
+          return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
+        }
         try {
-          const quotaSnap = await adminApp
-            .firestore()
-            .collection('tenantQuotas')
-            .doc(quotaKey)
-            .get();
-          if (quotaSnap.exists) {
-            const qData = quotaSnap.data();
-            if ((qData?.geminiCalls ?? 0) >= 50) {
-              return res.status(429).json({
-                error: 'Tenant daily AI summary quota exceeded (50/50). Resets at midnight UTC.',
-                quotaExceeded: true,
-                dailyLimit: 50,
-                geminiCalls: qData?.geminiCalls ?? 50,
-              });
-            }
+          const quota = await checkTenantQuota(quotaDb, tenantId, quotaKey);
+          if (quota.status === 'unavailable') {
+            console.error('[QUOTA] tenant quota lookup failed (fail closed):', quota.reason);
+            return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
           }
-        } catch {
-          // VQ-004: fail closed — never spend a billed Gemini call when the
-          // tenant quota cannot be verified.
-          return res.status(503).json({
-            error: 'Tenant quota service unavailable. Cannot verify remaining AI quota.',
-            quotaUnavailable: true,
-          });
+          if (quota.status === 'exceeded') {
+            return res.status(429).json(QUOTA_RESPONSES.exceeded(quota.used, quota.limit));
+          }
+        } catch (err) {
+          // checkTenantQuota absorbs read errors itself; a throw here means a
+          // bug, not a Firestore fault. Fail closed regardless.
+          console.error('[QUOTA] unexpected quota-gate error (fail closed):', err);
+          return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
         }
 
         // Build prompt with structured output schema
@@ -658,29 +686,22 @@ Return JSON only.`;
           });
         }
 
-        // Increment tenant quota (only on billed Gemini call)
-        try {
-          await getFirestore(adminApp)
-            .collection('tenantQuotas')
-            .doc(quotaKey)
-            .set(
-              {
-                tenantId,
-                date: new Date().toISOString().split('T')[0],
-                geminiCalls: FieldValue.increment(1),
-                googleSolarCalls: 0,
-                openAqCalls: 0,
-                openMeteoCalls: 0,
-                updatedAt: new Date().toISOString(),
-              },
-              { merge: true }
-            );
-        } catch {
-          // VQ-004: fail closed — withhold the response if consumption cannot
-          // be recorded, otherwise the tenant quota is unbounded.
-          return res.status(503).json({
-            error: 'Tenant quota could not be recorded. AI response withheld.',
-            quotaUnavailable: true,
+        // VQ-004: the increment must also fail closed. The spend has already
+        // happened by this point, so the choice is between a silent accounting
+        // gap (usage never recorded -> the cap is meaningless) and an explicit
+        // 503 that tells the caller the call is unaccounted. An unrecorded
+        // increment lets a tenant exceed the cap indefinitely, so surface it.
+        // Retry amplification is bounded: geminiLimiter caps 60 requests/15min
+        // per IP, and the 503 is the correct signal to back off.
+        const quotaRecorded = await recordTenantQuotaCall(quotaDb, tenantId, quotaKey, (n) =>
+          FieldValue.increment(n)
+        );
+        if (!quotaRecorded) {
+          console.error('[QUOTA] tenant quota increment failed (fail closed):', quotaKey);
+          return sendSafeError(res, new Error('tenant quota could not be recorded'), {
+            status: 503,
+            code: QUOTA_RESPONSES.recordFailed.code,
+            message: QUOTA_RESPONSES.recordFailed.error,
           });
         }
 
@@ -767,8 +788,9 @@ Return JSON only.`;
 }
 
 export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): RequestHandler {
-  const { adminApp } = deps;
+  const resolveAdminApp = () => (deps.getAdminApp ? deps.getAdminApp() : deps.adminApp);
   return async (req, res) => {
+    const adminApp = resolveAdminApp();
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
@@ -787,6 +809,10 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
       return res
         .status(400)
         .json({ error: 'Invalid payload: userPrompt is required as a non-empty string' });
+    }
+
+    if (userPrompt.length > 4000) {
+      return res.status(400).json({ error: 'Invalid payload: userPrompt must be <= 4000 chars.' });
     }
 
     if (

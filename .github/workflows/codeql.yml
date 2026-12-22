@@ -26,13 +26,14 @@
 #
 # CHANGE NOTES:
 #   - Concurrency cancels superseded runs per workflow+ref
-#   - security-events: write is required for result upload
 #   - 2026-10-02: actions/pull-requests permissions were mis-indented under
 #     concurrency, making every run fail as a workflow-file issue; moved to
 #     permissions where they belong (codeql-action/init needs actions:read)
 #   - 2026-10-26: header corrected — it claimed init/autobuild/analyze and
 #     result upload, neither of which this file does. JavaScript/TypeScript
 #     analysis needs no build step, so no autobuild was added.
+#   - 2026-12-21: removed unused top-level `security-events: write` because
+#     codeql-action/analyze sets `upload: false`.
 #
 # AI AGENT NOTES:
 #   - Enabling code scanning itself is a settings change, not code
@@ -51,7 +52,6 @@ on:
 
 permissions:
   contents: read
-  security-events: write
   actions: read
   pull-requests: read
 

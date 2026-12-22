@@ -33,6 +33,7 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
  *   - 2026-11-12: Sign-in copy remediated — H1 "Access Terminal"→"Sign in to CapeWise"; button "Initialize Session"/"Decrypting..."→"Sign in"/"Signing in…"; "Forgot Security Key?"→"Forgot password?"; "Need specialized access?"→"New to CapeWise? Create an account". Form ids (#email, #password, submit) unchanged.
  *   - 2026-10-17: Preserve complete internal return destinations after sign-in;
  *     recovery dialogs restore focus to the button that opened them.
@@ -53,7 +54,6 @@
  * ============================================================
  */
 import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -69,13 +69,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithRetry } from '@/utils/authRetry';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 const WebGLBackground = lazy(() =>
   import('@/components/ui/WebGLBackground').then((m) => ({ default: m.WebGLBackground }))
 );
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { ThemeToggle } from '@/components/ThemeToggle';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -232,9 +231,6 @@ export const SignInPage = () => {
         transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
         className="flex flex-col items-center justify-center p-4 w-full relative z-10"
       >
-        <div className="w-full flex justify-end mb-2">
-          <ThemeToggle variant="button" className="ml-auto" />
-        </div>
         <div className="mb-8 text-center flex flex-col items-center">
           <div className="w-14 h-14 bg-surface-900/60 rounded-2xl flex items-center justify-center border border-surface-700/50 mb-5 backdrop-blur-xl shadow-[0_0_30px_rgba(14,152,217,0.15)] ring-1 ring-primary-500/20">
             <MapPin

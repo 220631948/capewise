@@ -184,6 +184,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
   };
 
   const handleCreateDeal = async () => {
+    if (activeCalculation !== null) return;
     setActiveCalculation('deal');
     try {
       const valZar = selectedParcel.valuationZar || 1450000;
@@ -197,23 +198,21 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
         notes: `Zoning: ${selectedParcel.zoningCode || 'SR1'} • Extent: ${selectedParcel.extentM2 || (selectedParcel as any).areaSqm || 0}m²`,
       };
 
-      try {
-        await createDeal(dealPayload);
-      } catch (err) {
-        console.warn('Direct deal creation fallback to event:', err);
-      }
-
-      window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealPayload }));
+      await createDeal(dealPayload);
 
       toast({
         title: 'Deal Added to Pipeline',
         description: `Created acquisition deal for Erf ${selectedParcel.erfNumber} (${selectedParcel.suburb}).`,
       });
       setTimeout(() => setActiveCalculation(null), 1500);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to save deal to pipeline. Please try again.';
       toast({
         title: 'Failed to Create Deal',
-        description: err.message,
+        description: message,
         variant: 'destructive',
       });
       setActiveCalculation(null);

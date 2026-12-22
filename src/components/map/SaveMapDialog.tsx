@@ -30,7 +30,7 @@
  *   - @/hooks/useSavedMaps (createSavedMap)
  *   - @/hooks/useProjects (project dropdown list)
  *   - @/contexts/WorkspaceContext (activeProject)
- *   - ./RecentActivityPanel (recordMapActivity)
+ *   - ./RecentActivityUtils (recordMapActivity)
  *   - @/components/ui/Button, @/components/ui/useToast
  *   - lucide-react (X, LayoutDashboard)
  *
@@ -62,7 +62,7 @@ import { Button } from '@/components/ui/Button';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useProjects } from '@/hooks/useProjects';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
-import { recordMapActivity } from './RecentActivityPanel';
+import { recordMapActivity } from './RecentActivityUtils';
 import { useToast } from '@/components/ui/useToast';
 
 interface SaveMapDialogProps {

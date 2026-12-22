@@ -22,7 +22,6 @@
  *   ParcelRecord/ErfId from the domain seam.
  *
  * KEY ELEMENTS:
- *   - ErfRecord (deprecated alias -> ParcelRecord for backward compat)
  *   - ParcelRecord, ErfId, ParcelId (canonical, re-exported from domain.ts)
  *   - useErfSearch()
  *   - searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails
@@ -40,7 +39,7 @@
  *   Input:
  *     erfNumber / searchTerm / mapCenter; erfId for details
  *   Output:
- *     results: ParcelRecord[] (aliased as ErfRecord[] for compat), isSearching, error
+ *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
  *   - 2026-09-11 (Boost P0): Added sg26Code and suburb normalization to live CCT and cadastre store search suggestions.
@@ -91,9 +90,8 @@ import {
   searchMunicipalAreas,
   generateSyntheticErfRecord,
 } from '@/utils/capeTownMunicipalSearch';
-import type { ParcelRecord as CanonicalParcelRecord } from '@/types/domain';
+import type { ParcelRecord, LngLatTuple } from '@/types/domain';
 import { isValidLngLat, formatSg26Code } from '@/types/domain';
-import type { LngLatTuple } from '@/types/domain';
 
 export type { ParcelRecord, ParcelId, ErfId } from '@/types/domain';
 
@@ -104,15 +102,8 @@ function toValidGeoPoint(lng: number, lat: number): { lat: number; lng: number }
   return { lat, lng };
 }
 
-/**
- * @deprecated Use ParcelRecord from @/types/domain — kept as alias for backward compat.
- * Will be removed after all consumers migrate; the inline 120-line interface
- * is now the single canonical ParcelRecord in domain.ts.
- */
-export type ErfRecord = CanonicalParcelRecord;
-
 export function useErfSearch() {
-  const [results, setResults] = useState<ErfRecord[]>([]);
+  const [results, setResults] = useState<ParcelRecord[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Guests can search the offline cadastre but never the address-geocode proxy,
@@ -129,12 +120,12 @@ export function useErfSearch() {
   /**
    * Fetches the absolute latest full data for a single ERF by its ID with local database caching.
    */
-  const fetchErfDetails = async (erfId: string): Promise<ErfRecord | null> => {
+  const fetchErfDetails = async (erfId: string): Promise<ParcelRecord | null> => {
     setIsSearching(true);
     setError(null);
     try {
       // 1. Try local IndexedDB property cache
-      const cachedProperty = await appCacheService.get<ErfRecord>('properties', erfId);
+      const cachedProperty = await appCacheService.get<ParcelRecord>('properties', erfId);
       if (cachedProperty) {
         return cachedProperty;
       }
@@ -155,7 +146,7 @@ export function useErfSearch() {
               [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003],
             ],
           ];
-          const resolved: ErfRecord = {
+          const resolved: ParcelRecord = {
             id: offlineRecord.id,
             erfNumber: offlineRecord.erfNumber,
             allotmentArea: offlineRecord.allotmentArea,
@@ -194,7 +185,7 @@ export function useErfSearch() {
         }
       }
 
-      let result: ErfRecord | null = null;
+      let result: ParcelRecord | null = null;
       if (erfId.startsWith('erf-direct-')) {
         const cachedInSearchResults = results.find((r) => r.id === erfId);
         if (cachedInSearchResults) return cachedInSearchResults;
@@ -267,7 +258,7 @@ export function useErfSearch() {
           const erfRef = doc(db, 'erfs', erfId);
           const snap = await getDoc(erfRef);
           if (snap && snap.exists()) {
-            result = { id: snap.id, ...snap.data() } as ErfRecord;
+            result = { id: snap.id, ...snap.data() } as ParcelRecord;
           }
         } catch (firestoreErr) {
           console.warn(
@@ -336,7 +327,7 @@ export function useErfSearch() {
               parcelFeature: f,
             };
           })
-          .filter(Boolean) as ErfRecord[];
+          .filter(Boolean) as ParcelRecord[];
         setResults(parsed);
         return;
       }
@@ -349,7 +340,7 @@ export function useErfSearch() {
       }
 
       const snap = await getDocs(q);
-      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as ErfRecord);
+      const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as ParcelRecord);
       setResults(data);
     } catch (err: any) {
       console.error('Search failed:', err);
@@ -371,13 +362,13 @@ export function useErfSearch() {
       setError(null);
 
       try {
-        let parsed: ErfRecord[] = [];
+        let parsed: ParcelRecord[] = [];
 
         // 0. Instant Offline Cadastre Layer lookup (0ms latency, IndexedDB / memory)
         try {
           const offlineHits = await searchOfflineCadastre(searchTerm, { mapCenter, limit: 6 });
           if (offlineHits && offlineHits.length > 0) {
-            const offlineRecords: ErfRecord[] = offlineHits
+            const offlineRecords: ParcelRecord[] = offlineHits
               .map((m) => {
                 const valid = toValidGeoPoint(m.center.lng, m.center.lat);
                 if (!valid) return null;
@@ -406,7 +397,7 @@ export function useErfSearch() {
                   isOffline: true,
                 } as any;
               })
-              .filter(Boolean) as ErfRecord[];
+              .filter(Boolean) as ParcelRecord[];
 
             parsed = [...offlineRecords, ...parsed];
           }
@@ -427,7 +418,7 @@ export function useErfSearch() {
         // 2. Municipal area codes & Suburb names check (e.g., "8001", "7530", "Sea Point", "Bellville")
         const matchedAreas = searchMunicipalAreas(searchTerm);
         if (matchedAreas.length > 0) {
-          const areaRecords: ErfRecord[] = matchedAreas.map((area) => ({
+          const areaRecords: ParcelRecord[] = matchedAreas.map((area) => ({
             id: `area-code-${area.code}`,
             erfNumber: `Postal Area ${area.code}`,
             allotmentArea: `${area.suburb} (${area.region})`,
@@ -495,7 +486,7 @@ export function useErfSearch() {
                 },
               };
             })
-            .filter(Boolean) as ErfRecord[];
+            .filter(Boolean) as ParcelRecord[];
           parsed = [...tier2Records, ...parsed];
         }
 
@@ -586,7 +577,7 @@ export function useErfSearch() {
                   parcelFeature: f,
                 };
               })
-              .filter(Boolean) as ErfRecord[];
+              .filter(Boolean) as ParcelRecord[];
             parsed = [...parsed, ...cctParsed];
           }
         } catch (cctErr) {
@@ -618,7 +609,7 @@ export function useErfSearch() {
                     status: 'geocode',
                   };
                 })
-                .filter(Boolean) as ErfRecord[];
+                .filter(Boolean) as ParcelRecord[];
 
               // Append geocoded results
               parsed = [...parsed, ...geocodeErfRecords];

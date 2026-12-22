@@ -18,6 +18,7 @@
  *   - 2026-11-09: Gate the cinematic canvas on isWebGL2Available() and wrap it in
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
  *     letting `new maplibregl.Map` throw and take down the landing route.
+ *   - 2026-12-21: Offset fixed top vignette below mobile header and nav row to preserve nav contrast.
  * ============================================================
  */
 

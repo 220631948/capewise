@@ -57,10 +57,12 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useWatchlists } from '@/hooks/useWatchlists';
-import { Bell, Search, Plus, Trash2, Activity, MapPin } from 'lucide-react';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ToastAction } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
@@ -128,6 +130,8 @@ export const WatchlistsPage = ({
     watchlists,
     matchLogs,
     isLoading,
+    error,
+    retry,
     createWatchlist,
     deleteWatchlist,
     updateWatchlist,
@@ -194,9 +198,9 @@ export const WatchlistsPage = ({
     };
   }, [toast]);
 
-  const handleCreate = async () => {
-    if (!newWatchlist.name) return;
-    try {
+  const { execute: handleCreate, isPending: isSavingWatchlist } = useAsyncAction(
+    async () => {
+      if (!newWatchlist.name) return;
       await createWatchlist(
         newWatchlist.name,
         {
@@ -220,11 +224,11 @@ export const WatchlistsPage = ({
         zoning: '',
         alertsEnabled: true,
       });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to create watchlist.';
-      toast({ title: 'Failed to create watchlist', description: msg, variant: 'destructive' });
+    },
+    {
+      errorTitle: 'Failed to create watchlist',
     }
-  };
+  );
 
   const handleToggleAlerts = async (wl: { id: string; name: string; alertsEnabled: boolean }) => {
     try {
@@ -296,19 +300,17 @@ export const WatchlistsPage = ({
 
   const visibleWatchlists = watchlists.filter((wl) => !pendingDeleteIds.has(wl.id));
 
-  if (isLoading) {
-    return (
-      <div
-        className="flex-1 flex items-center justify-center"
-        role="status"
-        aria-label="Loading watchlists"
-      >
-        <div className="flex items-center gap-2 text-surface-500">
-          <Activity className="h-5 w-5 animate-pulse" /> Loading Watchlists...
-        </div>
+  const loadingFallback = (
+    <div
+      className="flex items-center justify-center py-16"
+      role="status"
+      aria-label="Loading watchlists"
+    >
+      <div className="flex items-center gap-2 text-surface-500">
+        <Activity className="h-5 w-5 animate-pulse" /> Loading Watchlists...
       </div>
-    );
-  }
+    </div>
+  );
 
   return (
     <div className="flex-1 overflow-auto bg-surface-50 z-0 p-8 h-full">
@@ -429,187 +431,206 @@ export const WatchlistsPage = ({
             </div>
             <div className="mt-6 flex gap-3">
               <Button
-                onClick={handleCreate}
-                disabled={!newWatchlist.name}
+                onClick={() => handleCreate()}
+                disabled={!newWatchlist.name || isSavingWatchlist}
                 className="bg-state-error-solid hover:bg-state-error-solid/90"
               >
-                Save Watchlist
+                {isSavingWatchlist ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...
+                  </>
+                ) : (
+                  'Save Watchlist'
+                )}
               </Button>
-              <Button variant="outline" onClick={() => setIsCreating(false)}>
+              <Button
+                variant="outline"
+                onClick={() => setIsCreating(false)}
+                disabled={isSavingWatchlist}
+              >
                 Cancel
               </Button>
             </div>
           </Card>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="space-y-6">
-            <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">
-              Your Watchlists
-            </h2>
-            {visibleWatchlists.length === 0 ? (
-              <div className="text-center py-6 px-4 bg-surface-50 border border-surface-200 rounded-lg space-y-4">
-                <div>
-                  <Bell className="h-8 w-8 text-surface-400 mx-auto mb-2" aria-hidden="true" />
-                  <p className="text-sm text-surface-600">No watchlists configured yet.</p>
+        <CollectionStateView
+          isLoading={isLoading}
+          error={error}
+          onRetry={retry}
+          errorTitle="Failed to load watchlists"
+          loadingFallback={loadingFallback}
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="space-y-6">
+              <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">
+                Your Watchlists
+              </h2>
+              {visibleWatchlists.length === 0 ? (
+                <div className="text-center py-6 px-4 bg-surface-50 border border-surface-200 rounded-lg space-y-4">
+                  <div>
+                    <Bell className="h-8 w-8 text-surface-400 mx-auto mb-2" aria-hidden="true" />
+                    <p className="text-sm text-surface-600">No watchlists configured yet.</p>
+                  </div>
+                  <div className="space-y-2 text-left">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 text-center">
+                      Start from a template
+                    </p>
+                    {STARTER_WATCHLIST_TEMPLATES.map((template) => (
+                      <button
+                        key={template.label}
+                        type="button"
+                        onClick={() => {
+                          setNewWatchlist({ ...template.values });
+                          setIsCreating(true);
+                        }}
+                        className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                          <Plus
+                            className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500"
+                            aria-hidden="true"
+                          />
+                          {template.label}
+                        </span>
+                        <span className="text-xs text-surface-600">{template.description}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="space-y-2 text-left">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 text-center">
-                    Start from a template
-                  </p>
-                  {STARTER_WATCHLIST_TEMPLATES.map((template) => (
-                    <button
-                      key={template.label}
-                      type="button"
-                      onClick={() => {
-                        setNewWatchlist({ ...template.values });
-                        setIsCreating(true);
-                      }}
-                      className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              ) : (
+                <div className="space-y-4">
+                  {visibleWatchlists.map((wl) => (
+                    <div
+                      key={wl.id}
+                      className="p-4 bg-surface-50 border border-surface-200 rounded-lg shadow-sm space-y-2"
                     >
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
-                        <Plus
-                          className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500"
-                          aria-hidden="true"
-                        />
-                        {template.label}
-                      </span>
-                      <span className="text-xs text-surface-600">{template.description}</span>
-                    </button>
+                      <div className="flex justify-between items-start">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-semibold text-surface-900">{wl.name}</h3>
+                          {wl.alertsEnabled && (
+                            <span className="text-xs bg-state-success-bg text-state-success px-2 py-0.5 rounded border border-state-success-border">
+                              ALERTS ON
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => handleToggleAlerts(wl)}
+                            aria-label={
+                              wl.alertsEnabled
+                                ? `Disable alerts for ${wl.name}`
+                                : `Enable alerts for ${wl.name}`
+                            }
+                            className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded"
+                          >
+                            {wl.alertsEnabled ? (
+                              <Bell className="h-4 w-4 text-state-error" />
+                            ) : (
+                              <Bell className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDelete({ id: wl.id, name: wl.name })}
+                            aria-label={`Delete watchlist ${wl.name}`}
+                            className="text-surface-400 hover:text-state-error transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-1 text-xs text-surface-500">
+                        {wl.filters.allotmentArea && (
+                          <div>
+                            <span className="font-medium">Area:</span> {wl.filters.allotmentArea}
+                          </div>
+                        )}
+                        {wl.filters.zoning && (
+                          <div>
+                            <span className="font-medium">Zoning:</span> {wl.filters.zoning}
+                          </div>
+                        )}
+                        {(wl.filters.minPrice || wl.filters.maxPrice) && (
+                          <div>
+                            <span className="font-medium">Price:</span> R{' '}
+                            {wl.filters.minPrice?.toLocaleString() || '0'} -{' '}
+                            {wl.filters.maxPrice
+                              ? `R ${wl.filters.maxPrice.toLocaleString()}`
+                              : 'Any'}
+                          </div>
+                        )}
+                        <div>
+                          <span className="font-medium">Alerts:</span>{' '}
+                          {wl.alertsEnabled ? 'Enabled' : 'Disabled'}
+                        </div>
+                      </div>
+                    </div>
                   ))}
                 </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {visibleWatchlists.map((wl) => (
-                  <div
-                    key={wl.id}
-                    className="p-4 bg-surface-50 border border-surface-200 rounded-lg shadow-sm space-y-2"
-                  >
-                    <div className="flex justify-between items-start">
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-semibold text-surface-900">{wl.name}</h3>
-                        {wl.alertsEnabled && (
-                          <span className="text-xs bg-state-success-bg text-state-success px-2 py-0.5 rounded border border-state-success-border">
-                            ALERTS ON
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleToggleAlerts(wl)}
-                          aria-label={
-                            wl.alertsEnabled
-                              ? `Disable alerts for ${wl.name}`
-                              : `Enable alerts for ${wl.name}`
-                          }
-                          className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded"
-                        >
-                          {wl.alertsEnabled ? (
-                            <Bell className="h-4 w-4 text-state-error" />
-                          ) : (
-                            <Bell className="h-4 w-4" />
-                          )}
-                        </button>
-                        <button
-                          onClick={() => setPendingDelete({ id: wl.id, name: wl.name })}
-                          aria-label={`Delete watchlist ${wl.name}`}
-                          className="text-surface-400 hover:text-state-error transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="space-y-1 text-xs text-surface-500">
-                      {wl.filters.allotmentArea && (
-                        <div>
-                          <span className="font-medium">Area:</span> {wl.filters.allotmentArea}
-                        </div>
-                      )}
-                      {wl.filters.zoning && (
-                        <div>
-                          <span className="font-medium">Zoning:</span> {wl.filters.zoning}
-                        </div>
-                      )}
-                      {(wl.filters.minPrice || wl.filters.maxPrice) && (
-                        <div>
-                          <span className="font-medium">Price:</span> R{' '}
-                          {wl.filters.minPrice?.toLocaleString() || '0'} -{' '}
-                          {wl.filters.maxPrice
-                            ? `R ${wl.filters.maxPrice.toLocaleString()}`
-                            : 'Any'}
-                        </div>
-                      )}
-                      <div>
-                        <span className="font-medium">Alerts:</span>{' '}
-                        {wl.alertsEnabled ? 'Enabled' : 'Disabled'}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          <div className="space-y-6 md:col-span-2">
-            <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">
-              Recent Match Alerts
-            </h2>
-            {matchLogs.length === 0 ? (
-              <div className="text-center py-12 bg-surface-50 border border-surface-200 rounded-lg">
-                <Search className="h-8 w-8 text-surface-300 mx-auto mb-2" />
-                <p className="text-sm text-surface-500">
-                  No alerts yet. We'll notify you when new properties match your watchlists.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {matchLogs.map((log) => {
-                  const matchedWatchlist = watchlists.find((w) => w.id === log.watchlistId);
-                  return (
-                    <div
-                      key={log.id}
-                      className={cn(
-                        'p-4 border rounded-lg flex items-center justify-between transition-colors',
-                        !log.read
-                          ? 'bg-state-error-bg border-state-error-border'
-                          : 'bg-surface-50 border-surface-200'
-                      )}
-                    >
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <div
-                            className={cn(
-                              'h-2 w-2 rounded-full',
-                              !log.read ? 'bg-state-error' : 'bg-surface-300'
-                            )}
-                          />
-                          <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">
-                            {matchedWatchlist?.name || 'Unknown Watchlist'}
-                          </span>
-                        </div>
-                        <h3 className="text-base font-semibold text-surface-900">
-                          ERF {log.erfNumber} in {log.allotmentArea}
-                        </h3>
-                        <p className="text-xs text-surface-500 mt-1">
-                          Matched on {new Date(log.matchedAt).toLocaleDateString()}
-                        </p>
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleReadAndGo(log.id, log.erfNumber)}
-                        className="gap-2"
+            <div className="space-y-6 md:col-span-2">
+              <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">
+                Recent Match Alerts
+              </h2>
+              {matchLogs.length === 0 ? (
+                <div className="text-center py-12 bg-surface-50 border border-surface-200 rounded-lg">
+                  <Search className="h-8 w-8 text-surface-300 mx-auto mb-2" />
+                  <p className="text-sm text-surface-500">
+                    No alerts yet. We'll notify you when new properties match your watchlists.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {matchLogs.map((log) => {
+                    const matchedWatchlist = watchlists.find((w) => w.id === log.watchlistId);
+                    return (
+                      <div
+                        key={log.id}
+                        className={cn(
+                          'p-4 border rounded-lg flex items-center justify-between transition-colors',
+                          !log.read
+                            ? 'bg-state-error-bg border-state-error-border'
+                            : 'bg-surface-50 border-surface-200'
+                        )}
                       >
-                        <MapPin className="h-4 w-4" /> View Map
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                        <div>
+                          <div className="flex items-center gap-2 mb-1">
+                            <div
+                              className={cn(
+                                'h-2 w-2 rounded-full',
+                                !log.read ? 'bg-state-error' : 'bg-surface-300'
+                              )}
+                            />
+                            <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">
+                              {matchedWatchlist?.name || 'Unknown Watchlist'}
+                            </span>
+                          </div>
+                          <h3 className="text-base font-semibold text-surface-900">
+                            ERF {log.erfNumber} in {log.allotmentArea}
+                          </h3>
+                          <p className="text-xs text-surface-500 mt-1">
+                            Matched on {new Date(log.matchedAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleReadAndGo(log.id, log.erfNumber)}
+                          className="gap-2"
+                        >
+                          <MapPin className="h-4 w-4" /> View Map
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        </CollectionStateView>
       </div>
 
       <ConfirmDialog

@@ -1866,9 +1866,6 @@ export function getLayer(id: string): CanonicalLayerDefinition | undefined {
   return MAP_LAYER_BY_ID.get(canonical);
 }
 
-/** @deprecated Use getLayer — kept for callers expecting legacy name. */
-export const getLayerById = getLayer;
-
 export function getLayersByCategory(category: RegistryLayerCategory): CanonicalLayerDefinition[] {
   return [...(MAP_LAYERS_BY_CATEGORY.get(category) ?? [])];
 }
@@ -2005,7 +2002,6 @@ const mapLayerRegistry = {
   LAYER_ALIASES,
   CANONICAL_ID_OVERRIDES,
   getLayer,
-  getLayerById,
   getLayersByCategory,
   getVisibleLayers,
   getLayerCapabilities,

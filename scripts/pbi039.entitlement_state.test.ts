@@ -8,6 +8,7 @@
  * DEPENDENCIES: React, react-dom, jsdom, Firebase auth singleton.
  * DATA FLOW: Synthetic responses update a mounted hook; no remote calls.
  * CHANGE NOTES: Tests actual hook state rather than a copied implementation.
+ *   Expanded to cover both useDossierEntitlement and useEntitlement.
  * AI AGENT NOTES: Synthetic auth is not proof of Firebase or browser acceptance.
  * ============================================================
  */
@@ -21,6 +22,7 @@ import {
   useDossierEntitlement,
   type DossierEntitlementState,
 } from '../src/hooks/useDossierEntitlement.ts';
+import { useEntitlement, type EntitlementState } from '../src/hooks/useEntitlement.ts';
 import type { DossierProfile } from '../src/services/permitwise/FeasibilityDossierService.ts';
 
 test('entitlement clears on 503, network failure and parcel changes; late grants are ignored', async () => {
@@ -108,6 +110,154 @@ test('entitlement clears on 503, network failure and parcel changes; late grants
     expectDenied();
     respond = async () => granted();
     await act(async () => root.render(createElement(Probe, { sg26: 'parcel-c' })));
+    respond = () =>
+      new Promise<Response>((resolve) => {
+        resolveOld = resolve;
+      });
+    await act(async () => {
+      oldRequest = state.checkStatus();
+    });
+    (auth as any).currentUser = null;
+    await act(async () => {
+      resolveOld(granted());
+      await oldRequest;
+    });
+    expectDenied();
+    assert.equal(state.isLoading, false, 'auth loss during a status request must finish loading');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+    (auth as any).currentUser = savedUser;
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});
+
+test('useEntitlement clears on 503, network failure, parcel/feature changes, empty keys, and sign-out; late grants are ignored', async () => {
+  await auth.authStateReady();
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedFetch = globalThis.fetch;
+  const savedUser = auth.currentUser;
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true });
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  (auth as any).currentUser = { uid: 'test-user', getIdToken: async () => 'test-id-token' };
+  const granted = () =>
+    new Response(
+      JSON.stringify({ entitled: true, token: 'feature-entitlement', expiresAt: '2099-01-01' })
+    );
+  let respond: () => Promise<Response> = async () => granted();
+  globalThis.fetch = async () => respond();
+  let state!: EntitlementState;
+  function Probe({ sg26, featureKey = 'sectional_units' }: { sg26: string; featureKey?: string }) {
+    state = useEntitlement({ sg26, featureKey });
+    return null;
+  }
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  const expectDenied = () => {
+    assert.equal(state.isEntitled, false);
+    assert.equal(state.entitlementToken, null);
+    assert.equal(state.expiresAt, null);
+  };
+  try {
+    // Initial grant
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-a', featureKey: 'sectional_units' }))
+    );
+    assert.equal(state.isEntitled, true);
+    assert.equal(state.entitlementToken, 'feature-entitlement');
+
+    // 503 HTTP response clears entitlement
+    respond = async () => new Response('{}', { status: 503 });
+    await act(async () => {
+      assert.equal(await state.checkStatus(), false);
+    });
+    expectDenied();
+
+    // Network failure clears entitlement
+    respond = async () => granted();
+    await act(async () => {
+      await state.checkStatus();
+    });
+    assert.equal(state.isEntitled, true);
+    respond = async () => {
+      throw new Error('synthetic offline');
+    };
+    await act(async () => {
+      await state.checkStatus();
+    });
+    expectDenied();
+
+    // Parcel change ignores late response from previous parcel
+    let resolveOld!: (response: Response) => void;
+    const oldCheckStatus = state.checkStatus;
+    respond = () =>
+      new Promise<Response>((resolve) => {
+        resolveOld = resolve;
+      });
+    let oldRequest!: Promise<boolean>;
+    await act(async () => {
+      oldRequest = state.checkStatus();
+    });
+    respond = async () => new Response('{}', { status: 503 });
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-b', featureKey: 'sectional_units' }))
+    );
+    await act(async () => {
+      resolveOld(granted());
+      await oldRequest;
+    });
+    expectDenied();
+
+    // Old parcel closure must not clear a new grant
+    respond = async () => granted();
+    await act(async () => {
+      await state.checkStatus();
+    });
+    await act(async () => {
+      assert.equal(await oldCheckStatus(), false);
+    });
+    assert.equal(state.isEntitled, true, 'an old parcel/feature poll must not clear a new grant');
+
+    // Feature change clears stale grant on 503
+    respond = async () => new Response('{}', { status: 503 });
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-b', featureKey: 'valuation_pack' }))
+    );
+    expectDenied();
+
+    // Empty sg26 clears entitlement
+    respond = async () => granted();
+    await act(async () => {
+      await state.checkStatus();
+    });
+    assert.equal(state.isEntitled, true);
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: '', featureKey: 'valuation_pack' }))
+    );
+    expectDenied();
+
+    // Empty featureKey clears entitlement
+    respond = async () => granted();
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-b', featureKey: 'valuation_pack' }))
+    );
+    assert.equal(state.isEntitled, true);
+    await act(async () => root.render(createElement(Probe, { sg26: 'parcel-b', featureKey: '' })));
+    expectDenied();
+
+    // Mid-flight sign-out clears entitlement and finishes loading
+    respond = async () => granted();
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-c', featureKey: 'sectional_units' }))
+    );
+    assert.equal(state.isEntitled, true);
     respond = () =>
       new Promise<Response>((resolve) => {
         resolveOld = resolve;

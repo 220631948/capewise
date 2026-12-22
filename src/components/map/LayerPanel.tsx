@@ -19,12 +19,12 @@
  *   - LayerPanel component
  *   - SortableActiveLayerItem (dnd-kit sortable layer item)
  *   - MunicipalitySelector, AddLayerDialog sub-components
- *   - layerCapabilityRegistry, useVerifiedLocations
+ *   - mapLayerRegistry, useVerifiedLocations
  *
  * DEPENDENCIES:
  *   - React (@dnd-kit/core, @dnd-kit/sortable, @dnd-kit/utilities)
  *   - UI primitives (Button, Dialog, Input)
- *   - layerCapabilityRegistry, useVerifiedLocations hook
+ *   - mapLayerRegistry, useVerifiedLocations hook
  *   - lucide-react icons; @/lib/utils (cn)
  *
  * DATA FLOW:
@@ -110,8 +110,12 @@ import {
 } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
 import { MunicipalitySelector } from './MunicipalitySelector';
-import { getLayerCapabilities } from '@/registry/layerCapabilityRegistry';
-import { getLayer, getLayersByCategory, layerDataRights } from '@/registry/mapLayerRegistry';
+import {
+  getLayer,
+  getLayerCapabilities,
+  getLayersByCategory,
+  layerDataRights,
+} from '@/registry/mapLayerRegistry';
 import type { UnifiedBaseStyle } from '@/types/spatial';
 import type { RegistryLayerCategory } from '@/registry/mapLayerRegistry';
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)

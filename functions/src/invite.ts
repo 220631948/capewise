@@ -31,11 +31,12 @@
  *   - mergeInviteCustomClaims — testable helper merging existing claims
  *   - `tenant_invites` collection (read + claim counters)
  *   - `user_profiles` collection (role/tenantId sync)
- *   - admin.auth().getUser + setCustomUserClaims (JWT claims)
+ *   - getAdminAuth().getUser + setCustomUserClaims (JWT claims)
  *
  * DEPENDENCIES:
  *   - firebase-functions/v2/https (`onCall`, `HttpsError`)
- *   - firebase-admin (Firestore, FieldValue, Auth)
+ *   - firebase-admin/firestore (`FieldValue`)
+ *   - ./admin (`getAdminAuth`, `getAdminDb`)
  *
  * DATA FLOW:
  *   Input:
@@ -62,13 +63,8 @@
  * ============================================================
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import * as admin from 'firebase-admin';
-
-function ensureAdminApp() {
-  if (!admin.apps.length) {
-    admin.initializeApp();
-  }
-}
+import { FieldValue } from 'firebase-admin/firestore';
+import { getAdminAuth, getAdminDb } from './admin';
 
 export interface InviteClaimsDeps {
   getUser: (uid: string) => Promise<{ customClaims?: Record<string, unknown> }>;
@@ -97,8 +93,7 @@ export async function mergeInviteCustomClaims(
 }
 
 export const validateInviteCode = onCall(async (request) => {
-  ensureAdminApp();
-  const db = admin.firestore();
+  const db = getAdminDb();
 
   // Check auth
   if (!request.auth) {
@@ -231,7 +226,7 @@ export const validateInviteCode = onCall(async (request) => {
         active: nextActive,
       });
 
-      const serverNow = admin.firestore.FieldValue.serverTimestamp();
+      const serverNow = FieldValue.serverTimestamp();
       const displayName = request.auth?.token.name || callerEmail?.split('@')[0] || 'Cape Analyst';
 
       tx.set(
@@ -301,10 +296,11 @@ export const validateInviteCode = onCall(async (request) => {
     const { tenantId, role } = result;
 
     // Merge tenantId & role into existing custom claims so privileged/plan claims are preserved
+    const auth = getAdminAuth();
     await mergeInviteCustomClaims(
       {
-        getUser: (uid) => admin.auth().getUser(uid),
-        setCustomUserClaims: (uid, claims) => admin.auth().setCustomUserClaims(uid, claims),
+        getUser: (uid) => auth.getUser(uid),
+        setCustomUserClaims: (uid, claims) => auth.setCustomUserClaims(uid, claims),
       },
       callerUid,
       tenantId,
