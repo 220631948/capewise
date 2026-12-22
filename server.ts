@@ -64,6 +64,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 (entitlement hardening): removed hardcoded HMAC fallback secret in
+ *     getPaymentGatewayService (delegating to buildPaymentGatewayService so billing
+ *     routes return 503 when unconfigured), bound entitlement tokens to requester
+ *     uid/email, sg26, and profile on /api/billing/entitlements/status and
+ *     dossierEntitlementMiddleware, and made dossierEntitlementMiddleware fail closed
+ *     with 503 when Firestore is unavailable.
  *   - 2026-12-21 (spatial-bucket tiles): Replaced full-collection property_data
  *     scan and sequential erfs read in GET /api/tiles/properties/:z/:x/:y.pbf
  *     with spatial-bucketed parallel queries (z13 buckets), in-flight request
@@ -403,6 +409,8 @@ import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/pe
 import {
   PaymentGatewayService,
   MockPaymentProvider,
+  buildPaymentGatewayService,
+  doesEntitlementTokenMatchRequest,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -483,6 +491,7 @@ import {
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
+import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import {
   createGeminiHandler,
@@ -3124,12 +3133,7 @@ async function startServer() {
   // -------------------------------------------------------------------------
 
   function getPaymentGatewayService(db: any): PaymentGatewayService | null {
-    const provider = resolvePaymentProvider();
-    const secretKey = resolvePaymentSecretKey();
-    if (!secretKey) {
-      return null;
-    }
-    return new PaymentGatewayService({ provider, db, secretKey });
+    return buildPaymentGatewayService(db);
   }
 
   // 1. Checkout session initialization (Provider-agnostic / PayFast / Mock)
@@ -3288,10 +3292,19 @@ async function startServer() {
       }
 
       // Check token if passed in header or query
-      const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.query.token as string);
+      const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.query.token;
+      const token = typeof rawToken === 'string' ? rawToken.trim() : '';
       if (token) {
         const verifyRes = paymentService.verifyEntitlementToken(token);
-        if (verifyRes.valid) {
+        if (
+          verifyRes.valid &&
+          doesEntitlementTokenMatchRequest(verifyRes, {
+            uid,
+            buyerEmail,
+            sg26,
+            profile,
+          })
+        ) {
           return res.json({
             entitled: true,
             token,
@@ -3301,16 +3314,30 @@ async function startServer() {
         }
       }
 
-      // Check database entitlement record
-      const result = await paymentService.checkEntitlement({
-        uid,
-        buyerEmail,
-        sg26,
-        profile,
+      // Check database entitlement record (bounded so unreachable Firestore fails closed instead of hanging)
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        paymentService.checkEntitlement({
+          uid,
+          buyerEmail,
+          sg26,
+          profile,
+        }),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
+        }),
+      ]).finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
       });
 
       return res.json(result);
     } catch (err: any) {
+      if (err?.message === 'FIRESTORE_TIMEOUT') {
+        return res.status(503).json({
+          error: 'Entitlement store unavailable',
+          code: 'ENTITLEMENT_STORE_UNAVAILABLE',
+        });
+      }
       console.error('[Billing] Failed to query entitlement status:', err);
       return sendSafeError(res, err, { message: "Failed to query entitlement status" });
     }
@@ -5293,40 +5320,8 @@ async function startServer() {
     }),
   );
 
-  app.get('/api/workspaces', requireAuth(), async (req, res) => {
-    // Bearer verify handled by requireAuth (Phase 2); the previous dev-mode
-    // fallback silently accepted invalid tokens, the guard now rejects them.
-    const db = getDb();
-    const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
-
-    try {
-      let dbWorkspaces: any[] = [];
-      if (db) {
-        try {
-          let query = db.collection('tenants').limit(100);
-          // Non-super users only see their own tenant
-          if (!isSuper && callerTenantId) {
-            query = query.where('tenantId', '==', callerTenantId);
-          }
-          const snapshots = await query.get();
-          dbWorkspaces = snapshots.docs.map(doc => {
-            const data = doc.data();
-            return {
-              id: doc.id,
-              name: data.name || doc.id,
-            };
-          });
-        } catch (dbErr) {
-          console.warn("[API Workspaces DB fetch fallback]", (dbErr as any)?.message);
-        }
-      }
-
-      res.json({ success: true, workspaces: dbWorkspaces });
-    } catch (err: any) {
-      console.error("[API Workspaces Error]", err);
-      res.status(500).json({ success: false, error: 'Failed to fetch workspaces', code: 'WORKSPACES_FETCH_FAILED' });
-    }
-  });
+  // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
+  app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
@@ -5975,29 +5970,58 @@ async function startServer() {
   const dossierEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
     const db = getDb();
     if (!db) {
-      return next();
+      return res.status(503).json({
+        error: 'Entitlement service unavailable',
+        code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+      });
     }
 
-    // PBI-039: If valid 24h HMAC commercial entitlement token is provided, bypass tenant quota
-    const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.body?.entitlementToken as string);
+    // PBI-039: If valid 24h HMAC commercial entitlement token is provided and bound
+    // to the active requester, parcel, and profile, bypass tenant quota
+    const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
+    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     if (token) {
       try {
         const paymentService = getPaymentGatewayService(db);
         if (paymentService) {
           const verifyRes = paymentService.verifyEntitlementToken(token);
-          if (verifyRes.valid) {
+          const uid = (req as any).auth?.identity?.uid || (req as any).auth?.uid;
+          const buyerEmail = (req as any).auth?.identity?.email || (req as any).auth?.email;
+          const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
+          const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
+
+          if (
+            verifyRes.valid &&
+            doesEntitlementTokenMatchRequest(verifyRes, {
+              uid,
+              buyerEmail,
+              sg26: requestedSg26,
+              profile: requestedProfile,
+            })
+          ) {
             (req as any).entitlementToken = token;
             (req as any).isTokenEntitled = true;
             return next();
           }
         }
-      } catch (err) {
+      } catch {
         // Fall back to tenant subscription quota on token verification failure
       }
     }
 
     const subStore = new SubscriptionStore({ db });
-    createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "dossier-export", { enforceQuota: true })(req, res, next);
+    const getBoundedSubscription = (tId: string) => {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        subStore.getSubscription(tId),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
+        }),
+      ]).finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
+      });
+    };
+    createRequireEntitlement({ getSubscription: getBoundedSubscription }, "dossier-export", { enforceQuota: true })(req, res, next);
   };
 
   const planningDossierDeps: PlanningDossierDependencies = {
