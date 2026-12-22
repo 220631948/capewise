@@ -229,8 +229,8 @@ export const RegisterTenantPage: React.FC = () => {
         </div>
         
         <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
-          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.3em] font-mono">
-            Encrypted Relay Network Active • City of Cape Town
+          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.2em] font-mono">
+            Encrypted Connection Active • City of Cape Town
           </p>
         </div>
       </motion.div>
