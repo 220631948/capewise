@@ -35,6 +35,11 @@
  *     ProfileContextValue: { profile, loading, error, updateProfile, role flags, browseMode, toggleBrowseMode, setBrowseMode }
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Trigger bounded, in-flight-guarded `refreshCustomClaims`
+ *     when the existing `user_profiles/{uid}` onSnapshot listener emits a
+ *     `role` or `tenantId` that differs from active `AuthContext` claims,
+ *     replacing periodic 30-second token polling without opening a second
+ *     Firestore listener.
 *   - 2026-11-27 (ADM-009): VIEW MODE is now persisted by a single effect on
 *     `browseMode`, so both the toggle and the direct `setBrowseMode` (used by
 *     Map3DPage) survive a hard refresh. Previously only the toggle wrote
@@ -58,6 +63,11 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  createProfileClaimSyncController,
+  type ProfileClaimSnapshot,
+  type ProfileClaimSyncController,
+} from '@/contexts/authClaimSync';
 
 // Mirrors the emulator-connect gate in src/lib/firebase.ts: email-derived admin is a
 // local-development convenience only. Against live capewise-fd-dev, custom claims and
@@ -103,10 +113,36 @@ export interface ProfileContextValue {
 export const ProfileContext = createContext<ProfileContextValue | null>(null);
 
 function useProfileInternal(enabled = true): ProfileContextValue {
-  const { user } = useAuth();
+  const { user, claims, isAuthReady, refreshCustomClaims } = useAuth();
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [snapshotClaims, setSnapshotClaims] = useState<ProfileClaimSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const claimsRef = useRef(claims);
+  claimsRef.current = claims;
+  const refreshCustomClaimsRef = useRef(refreshCustomClaims);
+  refreshCustomClaimsRef.current = refreshCustomClaims;
+  const claimSyncControllerRef = useRef<ProfileClaimSyncController | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = createProfileClaimSyncController({
+      refreshCustomClaims: async () => {
+        if (refreshCustomClaimsRef.current) {
+          await refreshCustomClaimsRef.current();
+        }
+      },
+      getClaims: () => claimsRef.current,
+    });
+    claimSyncControllerRef.current = controller;
+    return () => {
+      controller.dispose();
+      if (claimSyncControllerRef.current === controller) {
+        claimSyncControllerRef.current = null;
+      }
+    };
+  }, [enabled]);
 
   const userUid = user?.uid;
   const userEmail = user?.email ?? null;
@@ -117,12 +153,14 @@ function useProfileInternal(enabled = true): ProfileContextValue {
     if (!enabled) return;
     if (!userUid) {
       setProfile(null);
+      setSnapshotClaims(null);
       setLoading(false);
       return;
     }
 
     setLoading(true);
     setError(null);
+    setSnapshotClaims(null);
 
     const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(userEmail) || userEmail === 'admin@companya.com');
     const fallbackProfile: UserProfile = {
@@ -156,9 +194,21 @@ function useProfileInternal(enabled = true): ProfileContextValue {
           clearTimeout(timeoutId);
           if (cancelled) return;
           if (snap.exists()) {
-            setProfile({ ...fallbackProfile, ...snap.data() } as UserProfile);
+            const data = snap.data();
+            setProfile({ ...fallbackProfile, ...data } as UserProfile);
+            setSnapshotClaims((prev) => {
+              const next: ProfileClaimSnapshot = {
+                role: data.role as string | null | undefined,
+                tenantId: data.tenantId as string | null | undefined,
+              };
+              if (prev && prev.role === next.role && prev.tenantId === next.tenantId) {
+                return prev;
+              }
+              return next;
+            });
           } else {
             setProfile(fallbackProfile);
+            setSnapshotClaims(null);
           }
           setLoading(false);
         }, (err) => {
@@ -191,6 +241,16 @@ function useProfileInternal(enabled = true): ProfileContextValue {
       }
     };
   }, [enabled, userUid, userEmail, userDisplayName, userTenantId]);
+
+  useEffect(() => {
+    const controller = claimSyncControllerRef.current;
+    if (!controller) return;
+    if (!enabled || !userUid || !isAuthReady || !snapshotClaims) {
+      controller.reset();
+      return;
+    }
+    controller.sync(userUid, snapshotClaims);
+  }, [enabled, userUid, isAuthReady, snapshotClaims, claims]);
 
   const updateProfile = useCallback(async (updates: Partial<UserProfile>) => {
     if (!user) throw new Error("Must be logged in to update profile");

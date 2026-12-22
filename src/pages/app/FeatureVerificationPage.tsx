@@ -83,6 +83,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { auth, db } from '@/lib/firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 // 1. Bitmask Permission definition
 const PERMISSION_BITS = [
@@ -112,6 +113,7 @@ const PREDICTIVE_SURVEYS = [
 ];
 
 export const FeatureVerificationPage: React.FC = () => {
+  useRouteMeta({ title: 'Diagnostics Lab — CapeWise GIS' });
   const { user } = useAuth();
   const { profile } = useProfile();
 
