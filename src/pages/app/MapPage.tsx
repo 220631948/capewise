@@ -4829,7 +4829,7 @@ export const MapPage = () => {
 
         {showProjectPulse && (
           <Suspense fallback={null}>
-            <ProjectPulseLayer projectId={activeProject?.id ?? null} visible={showProjectPulse} />
+            <ProjectPulseLayer visible={showProjectPulse} projectId={activeProject?.id ?? null} />
           </Suspense>
         )}
         {showSuburbScan && (
