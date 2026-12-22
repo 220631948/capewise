@@ -32,6 +32,9 @@
  *     Generated text responses, structured JSON spatial analytics
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 SECURITY: Guarded syncConfigToFirestore() behind verified
+ *     super_admin custom claims so non-super-admin browsers never attempt to
+ *     write global /ai_configurations/default.
  *   - Dual-AI path preserves backward compatibility with /api/gemini proxy
  *   - 2026-09-04: Updated boot connectivity validation to log offline state
  *     as info instead of error to satisfy zero-console-issue mandate.
@@ -41,8 +44,7 @@
  *   - Requires VITE_FIREBASE_API_KEY to be set for firebase/ai SDK
  * ============================================================
  */
-import { app } from '@/lib/firebase';
-import { db } from '@/lib/firebase';
+import { app, auth, db } from '@/lib/firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
 import {
@@ -324,10 +326,16 @@ export class FirebaseAiLogic {
     console.log(`[FirebaseAI] Initialised with config: ${JSON.stringify(this.options)}`);
   }
 
-  /** Synchronises active settings to Firestore for logging and portability. */
+  /** Synchronises active settings to Firestore for platform super-admins only. */
   private async syncConfigToFirestore() {
     if (typeof window === 'undefined') return;
+    if (!auth.currentUser) return;
     try {
+      const tokenResult = await auth.currentUser.getIdTokenResult();
+      const claims = tokenResult?.claims ?? {};
+      const isSuperAdmin = claims.superadmin === true || claims.role === 'super_admin';
+      if (!isSuperAdmin) return;
+
       const configRef = doc(db, 'ai_configurations', 'default');
       await setDoc(
         configRef,
@@ -343,7 +351,7 @@ export class FirebaseAiLogic {
       );
       console.log('[FirebaseAI] Active configuration synced to Firestore /ai_configurations/default');
     } catch (err) {
-      console.warn('[FirebaseAI] Could not synchronise configuration metadata to Firestore (likely signed-out):', err);
+      console.warn('[FirebaseAI] Could not synchronise configuration metadata to Firestore:', err);
     }
   }
 

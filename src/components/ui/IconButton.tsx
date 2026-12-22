@@ -35,6 +35,9 @@
  *     (ring-focus-ring, which resolves to var(--focus-ring) via @theme).
  *   - label is required by type, not optional with a default: an icon button
  *     with a guessed name ("Close") is how Drawer's unlabeled close shipped.
+ *   - 2026-12-21: Migrated ghost/surface variants and focus ring offset to semantic
+ *     tokens (text-fg-secondary, text-fg-primary, bg-muted, border-border-default,
+ *     ring-offset-canvas) to eliminate dark-mode double-inversion.
  *
  * AI AGENT NOTES:
  *   - surface / primary / state token families only; never white, black, slate or zinc.
@@ -69,9 +72,9 @@ const iconSizes = { sm: "h-4 w-4", md: "h-5 w-5", lg: "h-6 w-6" } as const;
 
 const variants = {
   ghost:
-    "text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800",
+    "text-fg-secondary hover:text-fg-primary hover:bg-muted",
   surface:
-    "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700 dark:hover:text-surface-50",
+    "bg-muted text-fg-primary hover:bg-muted/80 border border-border-default",
 } as const;
 
 const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
@@ -96,7 +99,7 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         aria-label={label}
         className={cn(
           "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 dark:focus-visible:ring-offset-surface-900",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
           "disabled:pointer-events-none disabled:opacity-50 active:scale-[0.97]",
           sizes[size],
           variants[variant],

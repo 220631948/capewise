@@ -187,39 +187,46 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               <div
                 key={layer.id}
                 className={cn(
-                  'flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors cursor-pointer',
+                  'flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors',
                   isSelected
                     ? 'bg-surface-800 border-primary-500/60 text-surface-100'
                     : 'bg-surface-800/60 border-surface-700/60 text-surface-300 hover:border-surface-600'
                 )}
-                onClick={() => {
-                  setSelectedLayerId(layer.id);
-                  if (!isExpanded) setIsExpanded(true);
-                }}
               >
-                <span
-                  className="w-2 h-2 rounded-full flex-shrink-0"
-                  style={{ backgroundColor: layer.color || '#0e98d9' }}
-                />
-                <span className="font-medium truncate max-w-[130px]">{layer.title}</span>
-                <span
-                  className={cn(
-                    'text-[11px] font-mono px-1 rounded border',
-                    provConfig.badgeClass
-                  )}
-                >
-                  {provConfig.label}
-                </span>
                 <button
-                  onClick={e => {
-                    e.stopPropagation();
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setSelectedLayerId(layer.id);
+                    if (!isExpanded) setIsExpanded(true);
+                  }}
+                  className="flex items-center gap-1.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full flex-shrink-0"
+                    style={{ backgroundColor: layer.color || '#0e98d9' }}
+                    aria-hidden="true"
+                  />
+                  <span className="font-medium truncate max-w-[130px]">{layer.title}</span>
+                  <span
+                    className={cn(
+                      'text-[11px] font-mono px-1 rounded border',
+                      provConfig.badgeClass
+                    )}
+                  >
+                    {provConfig.label}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     onRemoveLayer(layer.id);
                   }}
-                  className="p-0.5 rounded hover:bg-surface-700/80 text-surface-400 hover:text-state-error transition-colors ml-0.5"
+                  className="p-0.5 rounded hover:bg-surface-700/80 text-surface-400 hover:text-state-error transition-colors ml-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title={`Remove ${layer.title} layer`}
                   aria-label={`Remove ${layer.title} layer`}
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </div>
             );

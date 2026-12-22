@@ -38,6 +38,9 @@
  *   - Viewport stacks bottom-right on desktop, full-width bottom on mobile
  *   - Migrated raw green/red/amber/blue to semantic state-* tokens (state-success/error/warning/info) per design system
  *   - Icon map and destructive group styles now use state-error tokens
+ *   - 2026-12-21: Migrated toast surface, border, action, and close controls to
+ *     semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
+ *     text-fg-secondary, bg-muted) to eliminate dark-mode double-inversion.
  *
  * AI AGENT NOTES:
  *   - Add new variants to the cva variants map + toastIconMap together
@@ -72,11 +75,11 @@ const toastVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
-        success: "border-state-success/40 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
-        destructive: "border-state-error/40 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
-        warning: "border-state-warning/40 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
-        info: "border-state-info/40 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
+        default: "border-border-default bg-elevated text-fg-primary",
+        success: "border-state-success/40 bg-elevated text-fg-primary",
+        destructive: "border-state-error/40 bg-elevated text-fg-primary",
+        warning: "border-state-warning/40 bg-elevated text-fg-primary",
+        info: "border-state-info/40 bg-elevated text-fg-primary",
       },
     },
     defaultVariants: {
@@ -100,7 +103,7 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-surface-200 dark:border-surface-700 bg-transparent px-3 text-sm font-medium transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-state-error/20 group-[.destructive]:hover:bg-state-error/10 group-[.destructive]:hover:text-state-error group-[.destructive]:focus:ring-state-error",
+      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-border-default bg-transparent px-3 text-sm font-medium text-fg-primary transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-state-error/20 group-[.destructive]:hover:bg-state-error/10 group-[.destructive]:hover:text-state-error group-[.destructive]:focus:ring-state-error",
       className
     )}
     {...props}
@@ -116,7 +119,7 @@ const ToastClose = React.forwardRef<
     ref={ref}
     aria-label="Close notification"
     className={cn(
-      "absolute right-2 top-2 rounded-md p-1 min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-surface-500 dark:text-surface-400 opacity-0 transition-opacity hover:text-surface-900 dark:hover:text-surface-50 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group-hover:opacity-100 group-[.destructive]:text-state-error/60 group-[.destructive]:hover:text-state-error group-[.destructive]:focus-visible:ring-state-error",
+      "absolute right-2 top-2 rounded-md p-1 min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-fg-secondary opacity-0 transition-opacity hover:text-fg-primary focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group-hover:opacity-100 group-[.destructive]:text-state-error/80 group-[.destructive]:hover:text-state-error group-[.destructive]:focus-visible:ring-state-error",
       className
     )}
     toast-close=""

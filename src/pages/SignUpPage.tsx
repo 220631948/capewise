@@ -46,6 +46,8 @@
  *     already announced errors correctly.
  *   - No leading directive; header inserted at top of file
  *   - 2026-09-04 UI/UX: Verified Endpoints trust line minimum 11px.
+ *   - 2026-12-21: Removed redundant bg-primary-600/text-white overrides on the primary
+ *     submit Button so semantic primary fill and --fg-on-primary tokens maintain AA contrast.
  *
  * AI AGENT NOTES:
  *   - Tenant context is required before provisioning user documents

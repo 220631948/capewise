@@ -94,6 +94,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { SortableTableHead } from '@/components/ui/Table';
 import {
   X,
   Download,
@@ -268,19 +269,19 @@ function SortableHeadTh({
     zIndex: isFrozen ? 'var(--z-tool-strip)' : undefined,
   };
   return (
-    <th
+    <SortableTableHead
       ref={setNodeRef}
       style={style}
+      sortable={sortable}
+      sortDirection={isSorted ? sortOrderLabel : 'none'}
+      onSort={sortable ? onSort : undefined}
       className={cn(
-        'py-3 px-3 bg-surface-900 select-none',
+        'h-auto py-3 px-3 bg-surface-900 select-none',
         widthClass,
-        sortable && 'cursor-pointer hover:text-white',
         isFrozen && 'sticky left-[88px] border-r border-surface-700 shadow-[2px_0_6px_rgba(0,0,0,0.25)]'
       )}
-      aria-sort={sortable ? (isSorted ? sortOrderLabel : 'none') : undefined}
-      {...attributes}
-    >
-      <span className="flex items-center gap-1">
+      buttonClassName={cn('gap-1', sortable && 'hover:text-white')}
+      leadingSlot={
         <button
           type="button"
           {...listeners}
@@ -288,13 +289,13 @@ function SortableHeadTh({
           onClick={e => e.stopPropagation()}
           className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          <GripVertical className="h-3 w-3" aria-hidden />
+          <GripVertical className="h-3 w-3" aria-hidden="true" />
         </button>
-        <span className="flex items-center gap-1 flex-1" onClick={sortable ? onSort : undefined}>
-          {children}
-        </span>
-      </span>
-    </th>
+      }
+      {...attributes}
+    >
+      {children}
+    </SortableTableHead>
   );
 }
 
@@ -921,8 +922,16 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                       const isFocused = focusedRowIdx===index;
                       return (
                         <tr key={parcel.id} id={`cadastre-row-${parcel.id}`} tabIndex={0} role="row" aria-selected={isChecked} onClick={()=>{setSelectedRowId(parcel.id); setFocusedRowIdx(index); lastSelectedIdxRef.current=index;}} onKeyDown={e=>handleRowKeyDown(e, parcel, index)} onDoubleClick={()=>{ onSelectParcel?.(parcel); window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel}));}} className={cn('transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset', isChecked ? 'bg-primary-500/15 border-l-2 border-primary-500' : isSelected || isFocused ? 'bg-surface-100 dark:bg-surface-800 border-l-2 border-surface-200 dark:border-surface-700' : 'bg-surface-50 dark:bg-surface-900 hover:bg-surface-50/80 dark:hover:bg-surface-800/80')}>
-                          <td className="py-2.5 px-2 text-center sticky left-0 z-[var(--z-status,10)] bg-inherit border-r border-surface-800" onClick={e=> handleToggleSelectRow(parcel.id, index, e as unknown as React.MouseEvent)}>
-                            <button type="button" aria-label={`Select ERF ${parcel.erfNumber}`} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]">{isChecked ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}</button>
+                          <td className="py-2.5 px-2 text-center sticky left-0 z-[var(--z-status,10)] bg-inherit border-r border-surface-800">
+                            <button
+                              type="button"
+                              aria-pressed={isChecked}
+                              aria-label={`Select ERF ${parcel.erfNumber}`}
+                              onClick={e => handleToggleSelectRow(parcel.id, index, e)}
+                              className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]"
+                            >
+                              {isChecked ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden="true" /> : <Square className="h-4 w-4" aria-hidden="true" />}
+                            </button>
                           </td>
                           <td className="py-2.5 px-2 text-center font-mono text-surface-500 text-[11px] sticky left-[44px] z-[var(--z-status,10)] bg-inherit border-r border-surface-800">{index+1}</td>
                           {orderedVisibleColumns.includes('erfNumber') && <td className="py-2.5 px-3 font-mono font-bold text-surface-100 sticky left-[88px] z-[var(--z-status,10)] bg-inherit border-r border-surface-700 shadow-[2px_0_4px_rgba(0,0,0,0.15)]"><span className="bg-surface-800 px-2 py-0.5 rounded border border-surface-700/60">{parcel.erfNumber}</span></td>}

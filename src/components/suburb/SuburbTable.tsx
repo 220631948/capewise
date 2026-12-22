@@ -42,6 +42,7 @@ import React from 'react';
 import { Search, ChevronUp, ChevronDown } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { SortableTableHead } from '@/components/ui/Table';
 import { SuburbRow } from './SuburbRow';
 import { SuburbListItem } from '@/types/suburb';
 
@@ -176,22 +177,21 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
                 Suburb
               </th>
               {SORTABLE_COLUMNS.map((col) => (
-                <th
+                <SortableTableHead
                   key={col}
-                  scope="col"
-                  className="py-3 px-4 font-medium text-surface-700 dark:text-surface-300 cursor-pointer hover:text-primary-600 dark:hover:text-primary-400 select-none whitespace-nowrap"
-                  onClick={() => onSort(col)}
+                  sortDirection={sortBy === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  onSort={() => onSort(col)}
+                  className="h-auto py-3 px-4 font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap"
+                  buttonClassName="hover:text-primary-600 dark:hover:text-primary-400 normal-case tracking-normal"
                   style={{ minWidth: '140px' }}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <span>{COLUMN_LABELS[col]}</span>
-                    {sortBy === col && (
-                      sortDir === 'asc'
-                        ? <ChevronUp className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                        : <ChevronDown className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                    )}
-                  </div>
-                </th>
+                  <span>{COLUMN_LABELS[col]}</span>
+                  {sortBy === col && (
+                    sortDir === 'asc'
+                      ? <ChevronUp className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                      : <ChevronDown className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                  )}
+                </SortableTableHead>
               ))}
             </tr>
           </thead>

@@ -72,9 +72,17 @@
  *     #475569, now proper surface colors #cbd5e1/#94a3b8). Flipped dark-mode surface scale so
  *     surface-50 is darkest and surface-900 is lightest. Added --radius-* tokens. Added
  *     docs/ui-ux/token-changes.md.
+ *   - 2026-12-21: Introduced role-based semantic theme tokens (--bg-canvas, --bg-elevated,
+ *     --bg-muted, --bg-inverse, --bg-primary, --bg-primary-hover, --fg-primary, --fg-secondary,
+ *     --fg-inverse, --fg-on-primary, --border-default) across :root, .dark, and .public-editorial,
+ *     exposed via @theme utilities. Removed the blanket !important Radix portal override block so
+ *     portals inherit semantic theme tokens cleanly. Semantic tokens are the preferred standard for
+ *     new and migrated components; legacy --surface-* tokens remain intact for backward compatibility.
  *
  * AI AGENT NOTES:
- *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
+ *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
+ *     secondary/inverse/on-primary, border-border-default) for new and migrated components;
+ *     never raw hex or slate/zinc
  *   - This file is the ONLY theme/color source of truth
  *   - Verify contrast AA for surface tokens in both :root and .dark; focus-ring flips primary-600 ↔ primary-400
  * ============================================================
@@ -254,7 +262,9 @@
   --color-indigo-900: #0c4a6e;
   --color-indigo-950: #082f49;
 
-  /* Use CSS variables for surface colors so we can flip them in dark mode */
+  /* Legacy surface ramp — kept intact for backward compatibility during incremental migration.
+     Prefer the semantic role tokens below for all new and migrated components to avoid
+     double-inversion bugs across light, dark, and .public-editorial themes. */
   --color-surface-50: var(--surface-50);
   --color-surface-100: var(--surface-100);
   --color-surface-200: var(--surface-200);
@@ -266,6 +276,21 @@
   --color-surface-800: var(--surface-800);
   --color-surface-900: var(--surface-900);
   --color-surface-950: var(--surface-950);
+
+  /* Semantic role tokens (preferred standard — defined in :root, .dark, and .public-editorial).
+     Generates bg-canvas, bg-elevated, bg-muted, bg-inverse, bg-primary-fill, bg-primary-fill-hover,
+     text-fg-primary, text-fg-secondary, text-fg-inverse, text-fg-on-primary, border-border-default. */
+  --color-canvas: var(--bg-canvas);
+  --color-elevated: var(--bg-elevated);
+  --color-muted: var(--bg-muted);
+  --color-inverse: var(--bg-inverse);
+  --color-primary-fill: var(--bg-primary);
+  --color-primary-fill-hover: var(--bg-primary-hover);
+  --color-fg-primary: var(--fg-primary);
+  --color-fg-secondary: var(--fg-secondary);
+  --color-fg-inverse: var(--fg-inverse);
+  --color-fg-on-primary: var(--fg-on-primary);
+  --color-border-default: var(--border-default);
 
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
@@ -375,6 +400,19 @@
   --surface-700: #334155;
   --surface-800: #1E293B;
   --surface-900: #0F172A;
+
+  /* Semantic role tokens (light mode — preferred standard, WCAG 2.2 AA verified) */
+  --bg-canvas: #F8FAFC;
+  --bg-elevated: #FFFFFF;
+  --bg-muted: #F1F5F9;
+  --bg-inverse: #0F172A;
+  --bg-primary: #004E73;
+  --bg-primary-hover: #0369A1;
+  --fg-primary: #0F172A;
+  --fg-secondary: #475569;
+  --fg-inverse: #F8FAFC;
+  --fg-on-primary: #FFFFFF;
+  --border-default: #CBD5E1;
 
   /*
    * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
@@ -507,6 +545,19 @@
 .dark {
   background-color: var(--color-surface-900);
   color: var(--color-surface-50);
+
+  /* Semantic role tokens (dark mode — preferred standard, WCAG 2.2 AA verified) */
+  --bg-canvas: #0F172A;
+  --bg-elevated: #1E293B;
+  --bg-muted: #334155;
+  --bg-inverse: #1E293B;
+  --bg-primary: #56B7E4;
+  --bg-primary-hover: #38BDF8;
+  --fg-primary: #F8FAFC;
+  --fg-secondary: #CBD5E1;
+  --fg-inverse: #F8FAFC;
+  --fg-on-primary: #0F172A;
+  --border-default: #334155;
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -720,6 +771,31 @@ body {
   --color-state-info-border: rgba(125, 211, 252, 0.28);
   --color-state-info-solid: #0369a1;
   --color-focus-ring: #38bdf8;
+  /* Semantic role tokens for .public-editorial dark shell.
+     Both raw variables and @theme --color-* aliases are pinned here so descendants
+     resolve consistently regardless of <html class="dark"> inheritance. */
+  --bg-canvas: #020617;
+  --bg-elevated: #0F172A;
+  --bg-muted: #1E293B;
+  --bg-inverse: #1E293B;
+  --bg-primary: #56B7E4;
+  --bg-primary-hover: #38BDF8;
+  --fg-primary: #F8FAFC;
+  --fg-secondary: #CBD5E1;
+  --fg-inverse: #F8FAFC;
+  --fg-on-primary: #0F172A;
+  --border-default: #1E293B;
+  --color-canvas: #020617;
+  --color-elevated: #0F172A;
+  --color-muted: #1E293B;
+  --color-inverse: #1E293B;
+  --color-primary-fill: #56B7E4;
+  --color-primary-fill-hover: #38BDF8;
+  --color-fg-primary: #F8FAFC;
+  --color-fg-secondary: #CBD5E1;
+  --color-fg-inverse: #F8FAFC;
+  --color-fg-on-primary: #0F172A;
+  --color-border-default: #1E293B;
   /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 12.25rem);
 }

@@ -41,6 +41,8 @@
  *   - Follows Section 10 documentation headers and WCAG 2.2 AA standards
  *   - Fixed invalid bg-surface-850→800 per valid shade contract (src/index.css)
  *   - 2026-09-04 UI/UX: relay footer trust line minimum 11px.
+ *   - 2026-12-21: Removed redundant bg-primary-600/text-white overrides on Create Account
+ *     Button and migrated Initialize System submit button to semantic primary fill tokens.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* tokens exclusively
@@ -224,7 +226,7 @@ export const RegisterTenantPage: React.FC = () => {
             <button
               type="submit"
               disabled={isSubmitting || !tenantName.trim()}
-              className="w-full bg-primary-600 hover:bg-primary-700 text-white dark:bg-primary-500 dark:text-surface-900 dark:hover:bg-primary-400 flex items-center justify-center min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer"
+              className="w-full bg-primary-fill flex items-center justify-center hover:bg-primary-fill-hover text-fg-on-primary min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               {isSubmitting ? (
                 <Loader2 className="w-5 h-5 animate-spin" />

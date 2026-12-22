@@ -82,46 +82,44 @@ export const MunicipalitySelector: React.FC = () => {
     <div className="relative w-full text-sm" ref={containerRef}>
       <div
         className={cn(
-          "flex items-center justify-between w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border rounded-md cursor-pointer hover:bg-surface-50 dark:hover:bg-surface-900 transition-colors shadow-sm",
+          "flex items-center justify-between w-full bg-surface-50 dark:bg-surface-900 border rounded-md hover:bg-surface-50 dark:hover:bg-surface-900 transition-colors shadow-sm",
           isOpen ? "border-state-error ring-2 ring-state-error" : "border-surface-200 dark:border-surface-700"
         )}
-        onClick={() => setIsOpen(!isOpen)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") setIsOpen(!isOpen);
-        }}
-        tabIndex={0}
-        role="button"
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
       >
-        <div className="flex items-center gap-2 truncate text-surface-700 dark:text-surface-200">
-          <MapPin className="w-4 h-4 text-surface-400" />
-          <span className="truncate font-medium">
-            {selectedMunicipality || "All Municipalities..."}
+        <button
+          type="button"
+          className="flex flex-1 items-center justify-between gap-2 px-3 py-2 min-w-0 cursor-pointer text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          onClick={() => setIsOpen(!isOpen)}
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
+        >
+          <span className="flex items-center gap-2 truncate text-surface-700 dark:text-surface-200">
+            <MapPin className="w-4 h-4 text-surface-400 shrink-0" aria-hidden="true" />
+            <span className="truncate font-medium">
+              {selectedMunicipality || "All Municipalities..."}
+            </span>
           </span>
-        </div>
-        <div className="flex items-center gap-1">
-          {selectedMunicipality && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                clearMunicipality();
-              }}
-              className="p-1 hover:bg-surface-200 dark:hover:bg-surface-700 rounded-full transition-colors text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
-              title="Clear Filter"
-              aria-label="Clear municipality filter"
-            >
-              <X aria-hidden="true" className="w-3.5 h-3.5" />
-            </button>
-          )}
           <ChevronDown
+            aria-hidden="true"
             className={cn(
-              "w-4 h-4 text-surface-400 transition-transform",
+              "w-4 h-4 text-surface-400 transition-transform shrink-0",
               isOpen && "rotate-180"
             )}
           />
-        </div>
+        </button>
+        {selectedMunicipality && (
+          <button
+            type="button"
+            onClick={() => {
+              clearMunicipality();
+            }}
+            className="mr-2 p-1 hover:bg-surface-200 rounded-full transition-colors text-surface-400 hover:text-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            title="Clear Filter"
+            aria-label="Clear municipality filter"
+          >
+            <X aria-hidden="true" className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       {isOpen && (
@@ -155,28 +153,30 @@ export const MunicipalitySelector: React.FC = () => {
               </li>
             ) : filteredMuni.length > 0 ? (
               filteredMuni.map((muni) => (
-                <li
-                  key={muni}
-                  role="option"
-                  aria-selected={selectedMunicipality === muni}
-                  className={cn(
-                    "flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors text-surface-700 dark:text-surface-200",
-                    selectedMunicipality === muni && "bg-state-error-bg text-state-error font-medium"
-                  )}
-                  onClick={() => {
-                    if (selectedMunicipality === muni) {
-                       clearMunicipality();
-                    } else {
-                       setMunicipality(muni);
-                    }
-                    setIsOpen(false);
-                    setSearch("");
-                  }}
-                >
-                  {muni}
-                  {selectedMunicipality === muni && (
-                    <Check className="w-4 h-4 text-state-error" />
-                  )}
+                <li key={muni} role="none">
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selectedMunicipality === muni}
+                    className={cn(
+                      "flex w-full items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors text-left text-surface-700 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
+                      selectedMunicipality === muni && "bg-state-error-bg text-state-error font-medium"
+                    )}
+                    onClick={() => {
+                      if (selectedMunicipality === muni) {
+                         clearMunicipality();
+                      } else {
+                         setMunicipality(muni);
+                      }
+                      setIsOpen(false);
+                      setSearch("");
+                    }}
+                  >
+                    <span>{muni}</span>
+                    {selectedMunicipality === muni && (
+                      <Check className="w-4 h-4 text-state-error" aria-hidden="true" />
+                    )}
+                  </button>
                 </li>
               ))
             ) : (
