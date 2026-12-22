@@ -83,6 +83,7 @@ import type {
   MpraObjectionPayload,
   ObjectorDetails
 } from '@/types/valuationAppeal';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const QUICK_PARCELS = [
   { erf: '1029', suburb: 'Cafda Village, Retreat', label: 'Erf 1029 (Retreat - Residential)' },
@@ -92,6 +93,7 @@ const QUICK_PARCELS = [
 ];
 
 export const ValuationAppealsPage: React.FC = () => {
+  useRouteMeta({ title: 'Valuation Appeals Console — CapeWise GIS' });
   const { toast } = useToast();
   const { user } = useAuth();
   const navigate = useNavigate();

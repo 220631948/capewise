@@ -55,6 +55,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
 import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOverlay';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { ViewportHudShell, ViewportHudSlot, ViewportHudBottomSheet } from '@/components/ui/ViewportHudShell';
 
 interface Viewpoint {
@@ -116,6 +117,7 @@ const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
 ];
 
 export const Map3DPage: React.FC = () => {
+  useRouteMeta({ title: '3D Map Explorer — CapeWise GIS' });
   const { activeProject } = useWorkspace();
   const [webglAvailable] = useState(() => isWebGL2Available());
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();

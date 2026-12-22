@@ -51,8 +51,10 @@ import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const AnnotationsPage = () => {
+  useRouteMeta({ title: 'My Annotations — CapeWise GIS' });
   const navigate = useNavigate();
   const { annotations, isLoading, error, fetchAnnotations, deleteAnnotation, updateAnnotation } = useAnnotations();
   const { projects } = useProjects();

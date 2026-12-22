@@ -69,6 +69,7 @@ import {
   Printer
 } from 'lucide-react';
 import { Button, Skeleton, Card, ErrorState, CollectionStateView } from '@/components/ui';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
@@ -78,6 +79,7 @@ import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const verificationUnavailableMessage = 'Verification and reports are unavailable until this project has a matched parcel and persisted verification records. Uploaded files are not verified property evidence.';
 
@@ -93,6 +95,9 @@ export const ProjectDetailPage: React.FC = () => {
    const { uploadImage, isUploading } = useStorage();
 
    const [project, setProject] = useState<SavedProject | null>(null);
+   useRouteMeta({
+      title: project?.title ? `${project.title} — CapeWise GIS` : 'Project Detail — CapeWise GIS',
+   });
    const [activeTab, setActiveTab] = useState<'overview' | 'evidence' | 'findings' | 'reports'>('overview');
    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
    const [isDeleting, setIsDeleting] = useState(false);
@@ -157,7 +162,11 @@ export const ProjectDetailPage: React.FC = () => {
    }
 
    return (
-      <div className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto">
+      <Tabs
+         value={activeTab}
+         onValueChange={(value) => setActiveTab(value as 'overview' | 'evidence' | 'findings' | 'reports')}
+         className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto"
+      >
          {/* Detail Header & Navigation */}
          <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-10">
             <div className="max-w-6xl mx-auto px-6 py-4 border-b border-surface-100 dark:border-surface-800 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -206,48 +215,40 @@ export const ProjectDetailPage: React.FC = () => {
             </div>
 
             {/* Navigation Tabs */}
-            <div className="max-w-6xl mx-auto px-6 flex items-center gap-1 overflow-x-auto text-xs font-semibold [&>button]:shrink-0 [&>button]:whitespace-nowrap">
-               <button
-                  onClick={() => setActiveTab('overview')}
-                  className={`px-4 py-3 border-b-2 transition-all flex items-center gap-1.5 ${
-                     activeTab === 'overview'
-                        ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                        : 'border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-                  }`}
+            <TabsList
+               variant="underline"
+               aria-label="Project detail sections"
+               className="max-w-6xl mx-auto px-6 border-b-0 text-xs font-semibold"
+            >
+               <TabsTrigger
+                  variant="underline"
+                  value="overview"
+                  className="px-4 py-3 text-xs font-semibold"
                >
-                  <Layers className="w-3.5 h-3.5" /> Overview & Assets
-               </button>
-               <button
-                  onClick={() => setActiveTab('evidence')}
-                  className={`px-4 py-3 border-b-2 transition-all flex items-center gap-1.5 ${
-                     activeTab === 'evidence'
-                        ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                        : 'border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-                  }`}
+                  <Layers aria-hidden="true" className="w-3.5 h-3.5" /> Overview & Assets
+               </TabsTrigger>
+               <TabsTrigger
+                  variant="underline"
+                  value="evidence"
+                  className="px-4 py-3 text-xs font-semibold"
                >
-                  <ShieldCheck className="w-3.5 h-3.5" /> Evidence Workbench ({rawEvidence.length})
-               </button>
-               <button
-                  onClick={() => setActiveTab('findings')}
-                  className={`px-4 py-3 border-b-2 transition-all flex items-center gap-1.5 ${
-                     activeTab === 'findings'
-                        ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                        : 'border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-                  }`}
+                  <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> Evidence Workbench ({rawEvidence.length})
+               </TabsTrigger>
+               <TabsTrigger
+                  variant="underline"
+                  value="findings"
+                  className="px-4 py-3 text-xs font-semibold"
                >
-                  <Sparkles className="w-3.5 h-3.5" /> Spatial Findings (0)
-               </button>
-               <button
-                  onClick={() => setActiveTab('reports')}
-                  className={`px-4 py-3 border-b-2 transition-all flex items-center gap-1.5 ${
-                     activeTab === 'reports'
-                        ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                        : 'border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-                  }`}
+                  <Sparkles aria-hidden="true" className="w-3.5 h-3.5" /> Spatial Findings (0)
+               </TabsTrigger>
+               <TabsTrigger
+                  variant="underline"
+                  value="reports"
+                  className="px-4 py-3 text-xs font-semibold"
                >
-                  <Printer className="w-3.5 h-3.5" /> Reports & Preflight
-               </button>
-            </div>
+                  <Printer aria-hidden="true" className="w-3.5 h-3.5" /> Reports & Preflight
+               </TabsTrigger>
+            </TabsList>
          </div>
 
          {/* Tab Content Body */}
@@ -255,8 +256,7 @@ export const ProjectDetailPage: React.FC = () => {
             <div id="project-verification-unavailable" className="mb-6">
                <DataStatusBanner variant="warning" title="Project verification unavailable" description={verificationUnavailableMessage} />
             </div>
-            {activeTab === 'overview' && (
-               <div className="flex flex-col md:flex-row gap-8">
+            <TabsContent value="overview" className="mt-0 flex flex-col md:flex-row gap-8">
                   {/* Left Column: Content */}
                   <div className="flex-1 space-y-8 min-w-0">
                      <section>
@@ -528,11 +528,10 @@ export const ProjectDetailPage: React.FC = () => {
                      
                      <DataStatusBanner variant="info" title="Evidence limitations" description="Uploaded files, saved maps, and bookmarks do not establish verified parcel identity, zoning, or valuation." />
                   </div>
-               </div>
-            )}
+            </TabsContent>
 
             {/* Evidence Workbench Tab */}
-            {activeTab === 'evidence' && (
+            <TabsContent value="evidence" className="mt-0">
                <Card className="p-6 space-y-4">
                   <h2 className="text-base font-semibold">Uploaded project evidence</h2>
                   <p className="text-sm text-surface-600 dark:text-surface-400">Files are loaded from this project's evidence library. Uploading a file does not verify its contents. Use Upload Photo in Overview &amp; Assets to add field photos.</p>
@@ -556,20 +555,19 @@ export const ProjectDetailPage: React.FC = () => {
                      </ul>
                   </CollectionStateView>
                </Card>
-            )}
+            </TabsContent>
 
             {/* Spatial Findings Tab */}
-            {activeTab === 'findings' && (
+            <TabsContent value="findings" className="mt-0">
                <Card className="p-6 space-y-4">
                   <h2 className="text-base font-semibold">Spatial findings unavailable</h2>
                   <p className="text-sm text-surface-600 dark:text-surface-400">{verificationUnavailableMessage}</p>
                   <Button disabled aria-describedby="project-verification-unavailable">Synthesize Deterministic Findings</Button>
                </Card>
-            )}
+            </TabsContent>
 
             {/* Reports & Preflight Tab */}
-            {activeTab === 'reports' && (
-               <div className="space-y-6">
+            <TabsContent value="reports" className="mt-0 space-y-6">
                   <div className="flex items-center justify-between p-4 bg-surface-100 dark:bg-surface-800/60 rounded-xl border border-surface-200 dark:border-surface-700">
                      <div>
                         <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
@@ -590,8 +588,7 @@ export const ProjectDetailPage: React.FC = () => {
                   </div>
 
                   <DataStatusBanner variant="warning" title="Report preview unavailable" description="No property report is generated from sample parcel values. A matched parcel and persisted verification records are required before preview or sealing." />
-               </div>
-            )}
+            </TabsContent>
          </div>
 
          <ConfirmDialog
@@ -610,6 +607,6 @@ export const ProjectDetailPage: React.FC = () => {
                deleteTriggerRef.current?.focus();
             }}
          />
-      </div>
+      </Tabs>
    );
 };

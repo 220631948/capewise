@@ -50,10 +50,10 @@ import React, { useState, useRef } from 'react';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useTenantData } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
 import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { cn } from '../../lib/utils';
 
 export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any) => void }> = ({ onClose, onAdd }) => {
   const [tab, setTab] = useState<'url' | 'upload'>('url');
@@ -161,29 +161,17 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         </div>
         <p className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">Import data via URL or upload a GeoJSON file.</p>
         
-        <div role="tablist" aria-label="Add layer methods" className="flex bg-surface-100 dark:bg-surface-800 p-1 rounded-xl mb-6">
-          <button 
-            type="button"
-            role="tab"
-            aria-selected={tab === 'url'}
-            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'url' ? "bg-surface-50 dark:bg-surface-900 shadow-sm text-surface-900 dark:text-surface-50" : "text-surface-500 hover:text-surface-700 dark:hover:text-surface-200")}
-            onClick={() => setTab('url')}
-          >
-            <LinkIcon aria-hidden="true" className="w-3.5 h-3.5" /> Web Link
-          </button>
-          <button 
-            type="button"
-            role="tab"
-            aria-selected={tab === 'upload'}
-            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'upload' ? "bg-surface-50 dark:bg-surface-900 shadow-sm text-surface-900 dark:text-surface-50" : "text-surface-500 hover:text-surface-700 dark:hover:text-surface-200")}
-            onClick={() => setTab('upload')}
-          >
-            <FolderUp aria-hidden="true" className="w-3.5 h-3.5" /> Upload File
-          </button>
-        </div>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'url' | 'upload')}>
+          <TabsList variant="segmented" aria-label="Add layer methods" className="mb-6 w-full">
+            <TabsTrigger variant="segmented" value="url" className="text-xs font-bold">
+              <LinkIcon aria-hidden="true" className="w-3.5 h-3.5" /> Web Link
+            </TabsTrigger>
+            <TabsTrigger variant="segmented" value="upload" className="text-xs font-bold">
+              <FolderUp aria-hidden="true" className="w-3.5 h-3.5" /> Upload File
+            </TabsTrigger>
+          </TabsList>
 
-        {tab === 'url' && (
-          <div className="space-y-4 animate-in fade-in-50 slide-in-from-left-2">
+          <TabsContent value="url" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-left-2">
             <div className="space-y-1.5">
                <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Identity Reference</label>
                <Input 
@@ -226,11 +214,9 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             )}
 
             {ogcError && <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">{ogcError}</div>}
-          </div>
-        )}
+          </TabsContent>
 
-        {tab === 'upload' && (
-          <div className="space-y-4 animate-in fade-in-50 slide-in-from-right-2">
+          <TabsContent value="upload" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-right-2">
             {!uploadFile ? (
               <div 
                 className="border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors"
@@ -317,8 +303,8 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                 You must be logged in to a tenant organization to upload layers.
               </div>
             )}
-          </div>
-        )}
+          </TabsContent>
+        </Tabs>
         
         <div className="mt-6 flex justify-center">
           <Button variant="ghost" onClick={onClose} className="h-9 text-surface-400 font-bold hover:text-surface-900 dark:hover:text-surface-50 hover:bg-transparent text-[10px]">Close</Button>

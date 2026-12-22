@@ -46,8 +46,10 @@ import { Input } from '@/components/ui/Input';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
 import { addMemberToTenant, getTenantRoles, TenantRole } from '@/lib/tenancy';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const TenantAddUserPage: React.FC = () => {
+  useRouteMeta({ title: 'Invite Team Member — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile } = useProfile();
   
