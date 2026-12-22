@@ -73,9 +73,18 @@ test('P0-R1: tile properties filters features by caller tenant', () => {
     'if (isSuper) return true; // super_admin sees all tenant data'
   );
   assertContains(
-    'P0-R1 tile properties privilege-scoped cache key',
+    'P0-R1 tile properties delegates to propertyTileService',
     serverContent,
-    'const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);'
+    'const pbfBuffer = await propertyTileService.getTilePbf({'
+  );
+  const propertyTileServiceContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/tiles/propertyTileService.ts'),
+    'utf8'
+  );
+  assertContains(
+    'P0-R1 propertyTileService uses privilege-scoped cache scope',
+    propertyTileServiceContent,
+    'return buildTileCacheScope(isSuper, callerTenant);'
   );
 });
 

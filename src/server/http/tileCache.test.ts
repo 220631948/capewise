@@ -393,9 +393,17 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
 
 describe('server.ts tile cache wiring contract', () => {
   it('uses privilege-scoped cache keys and consistent TTL eviction on both vector tile routes', () => {
+    const propertyTileServiceSource = fs.readFileSync(
+      path.join(repoRoot, 'src/server/tiles/propertyTileService.ts'),
+      'utf8',
+    );
     assert.ok(
-      serverSource.includes('const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);'),
-      'server.ts must build properties tile cache keys with buildPropertiesTileCacheKey(isSuper, callerTenant)',
+      serverSource.includes('const pbfBuffer = await propertyTileService.getTilePbf({'),
+      'server.ts must delegate properties vector tiles to propertyTileService.getTilePbf',
+    );
+    assert.ok(
+      propertyTileServiceSource.includes('return buildTileCacheScope(isSuper, callerTenant);'),
+      'propertyTileService.ts must derive cache scopes via buildTileCacheScope(isSuper, callerTenant)',
     );
     assert.ok(
       serverSource.includes('const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);'),
@@ -411,8 +419,8 @@ describe('server.ts tile cache wiring contract', () => {
     );
     assert.equal(
       serverSource.match(/setTileCacheEntry\(tileCache, cacheKey, tileIndex\);/g)?.length,
-      2,
-      'both properties and layer tile endpoints must store entries via setTileCacheEntry for consistent TTL eviction',
+      1,
+      'layer tile endpoint must store entries via setTileCacheEntry for consistent TTL eviction',
     );
     assert.ok(
       serverSource.includes('invalidateLayerTileCache(tileCache, ['),
