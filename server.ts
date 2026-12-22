@@ -1022,6 +1022,20 @@ async function startServer() {
     // Continue anyway to see if we can recover later
   }
 
+  // google-gax's GrpcClient.createStub() can reject in a detached background
+  // promise when Application Default Credentials are absent (offline dev / CI).
+  // Intercept only that known ADC error so the Express server degrades
+  // gracefully instead of crashing mid-request; fail fast on all other errors.
+  process.on('unhandledRejection', (reason: unknown) => {
+    const msg = reason instanceof Error ? reason.message : String(reason);
+    if (msg.includes('Could not load the default credentials')) {
+      console.warn('[INIT] Suppressing unhandled Google ADC rejection (no default credentials in this environment).');
+      return;
+    }
+    console.error('[FATAL] Unhandled promise rejection:', reason);
+    process.exit(1);
+  });
+
   // Diagnostic check for Firestore
   setTimeout(async () => {
     try {

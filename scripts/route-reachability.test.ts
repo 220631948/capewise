@@ -279,6 +279,7 @@ test('POST on a private route also fails closed, not just GET', { timeout: 12000
  * page to both clients and smoke tests.
  */
 test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60000 }, async () => {
+  await ensureServer();
   for (const path of ['/api/reachability-probe-does-not-exist', '/api']) {
     const res = await requestOf(path);
     assert.equal(res.status, 404, `${path} must 404, got ${res.status}`);
@@ -293,6 +294,7 @@ test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60
  * sent clients hunting a server fault for their own bad JSON.
  */
 test('a malformed JSON body returns 400 invalid_json, not a server error', { timeout: 60000 }, async () => {
+  await ensureServer();
   const res = await requestOf('/api/places/nearbySearch', {
     method: 'POST',
     body: '{not json',
