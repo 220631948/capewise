@@ -34,6 +34,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { searchCCTParcels } from '@/source_connectors/cctOpenDataClient';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface HeritageScreeningResult {
   erfNumber: string;
@@ -63,6 +64,7 @@ export const HERITAGE_STATUTORY_DISCLAIMER =
   'STATUTORY ADVISORY: Heritage screenings are non-authoritative indicators compiled from published municipal GIS layers and the SAHRIS database. Alteration, demolition, or development affecting any structure older than 60 years requires formal permit application to Heritage Western Cape (HWC) under Section 34 of the NHRA. Work within an HPOZ requires City of Cape Town Environmental & Heritage Management (E&HM) approval.';
 
 export const HeritagePage: React.FC = () => {
+  useRouteMeta({ title: 'Heritage Overlay Screener — CapeWise GIS' });
   const { toast } = useToast();
   const [searchErf, setSearchErf] = useState('1423');
   const [loading, setLoading] = useState(false);

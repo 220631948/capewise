@@ -36,8 +36,10 @@
  */
 import React from 'react';
 import { Shield } from 'lucide-react';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const SuperAdminRolesPage: React.FC = () => {
+  useRouteMeta({ title: 'Global Roles & Access Control — CapeWise GIS' });
   const roles = [
     {
       id: 'super_admin',

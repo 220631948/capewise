@@ -71,6 +71,7 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 interface ScenarioWeights {
   extent: number;
@@ -155,6 +156,7 @@ export function scoreCompareScenarios(
 }
 
 export const ComparePage = () => {
+  useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
   const { projects } = useProjects();

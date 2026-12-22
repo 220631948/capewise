@@ -190,6 +190,95 @@ test('GET /api/import/:jobId/status returns 404 for unknown job', async () => {
   assert.strictEqual(status, 404);
 });
 
+test('POST /api/import/csv commits features subcollection BEFORE marking parent imported_geojson doc ready', async () => {
+  const opLog: string[] = [];
+  let parentPayload: Record<string, any> | null = null;
+  const writtenFeatures: Array<{ docId: string; data: Record<string, any> }> = [];
+
+  const mockDb = {
+    collection: (name: string) => ({
+      doc: (docId: string) => ({
+        set: async (data: Record<string, any>) => {
+          opLog.push(`parent:set:${name}/${docId}`);
+          parentPayload = data;
+        },
+        collection: (subName: string) => ({
+          doc: (subDocId: string) => ({
+            __path: `${name}/${docId}/${subName}/${subDocId}`,
+            __subDocId: subDocId,
+          }),
+        }),
+      }),
+    }),
+    batch: () => {
+      const ops: Array<{ docId: string; data: Record<string, any> }> = [];
+      return {
+        set: (ref: { __subDocId: string }, data: Record<string, any>) => {
+          ops.push({ docId: ref.__subDocId, data });
+        },
+        commit: async () => {
+          opLog.push(`features:batch-commit:${ops.length}`);
+          writtenFeatures.push(...ops);
+        },
+      };
+    },
+  };
+
+  const persistApp = express();
+  persistApp.use(express.json());
+  persistApp.use((r, _res, next) => {
+    (r as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
+    next();
+  });
+  persistApp.use(
+    createImportRouter({
+      getDb: () => mockDb as any,
+      adminApp: stubDeps.adminApp,
+    })
+  );
+
+  const http = await import('node:http');
+  const persistSrv = http.createServer(persistApp);
+  persistSrv.listen(0);
+  await new Promise<void>((resolve) => persistSrv.once('listening', resolve));
+  const addr = persistSrv.address() as { port: number };
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${addr.port}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        rows: [
+          { erfNumber: '101', wkt: 'POINT (18.4241 -33.9249)' },
+          { erfNumber: '102', wkt: 'POINT (18.4300 -33.9300)' },
+        ],
+      }),
+    });
+    assert.strictEqual(res.status, 200);
+    const body = (await res.json()) as { status: string; resultLayerId: string };
+    assert.strictEqual(body.status, 'completed');
+    assert.ok(body.resultLayerId);
+
+    assert.strictEqual(writtenFeatures.length, 2);
+    assert.strictEqual(opLog.length, 2);
+    assert.strictEqual(
+      opLog[0],
+      'features:batch-commit:2',
+      'feature subcollection batch must commit BEFORE parent layer doc is written'
+    );
+    assert.ok(
+      opLog[1].startsWith('parent:set:imported_geojson/'),
+      'parent layer doc must be written AFTER feature subcollection commits'
+    );
+    assert.strictEqual(parentPayload?.status, 'processed');
+    assert.strictEqual(parentPayload?.featuresReady, true);
+    assert.strictEqual(parentPayload?.featuresVersion, 1);
+    assert.strictEqual(parentPayload?.featureCount, 2);
+  } finally {
+    await new Promise<void>((resolve) => persistSrv.close(() => resolve()));
+  }
+});
+
 test('teardown: stop test server', async () => {
   await new Promise<void>((resolve) => server.close(resolve));
 });

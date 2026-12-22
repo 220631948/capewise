@@ -46,6 +46,9 @@
  *     ga4AnalyticsHelper.getAnalyticsConsent(); onCheckedChange persists via
  *     setAnalyticsConsent (granted/denied union); status badge + POPIA
  *     denied-by-default notice card; tab triggers no analytics calls itself.
+ *   - 2026-12-21: Wired Upgrade Workspace button to /pilot?intent=team_workspace&source=tenant_settings,
+ *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
+ *     and reconciled personal-workspace upgrade and semantic token compliance.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -76,6 +79,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Switch } from '@/components/ui/Switch';
 import {
@@ -90,6 +94,7 @@ import {
   isAnalyticsEnabled,
   setAnalyticsConsent,
 } from '@/services/analytics/ga4AnalyticsHelper';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
 interface TenantSettingsPageProps {
@@ -99,6 +104,7 @@ interface TenantSettingsPageProps {
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   loadTenant = getTenant,
 }) => {
+  useRouteMeta({ title: 'Organization Settings — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, updateProfile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
@@ -445,60 +451,58 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       )}
 
       {/* Main Structural Settings Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+      <Tabs
+        orientation="vertical"
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="grid grid-cols-1 lg:grid-cols-4 gap-8"
+      >
         {/* Navigation Sidebar/Tabs Trigger */}
         <div className="lg:col-span-1 space-y-4">
           <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
             <h2 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">
               Settings Navigation
             </h2>
-            <div className="flex flex-col gap-1">
-              <button
-                onClick={() => setActiveTab('general')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'general' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+            <TabsList
+              aria-label="Tenant settings sections"
+              className="flex flex-col items-stretch gap-1 bg-transparent border-0 p-0 h-auto w-full"
+            >
+              <TabsTrigger
+                value="general"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Building2 className="w-4 h-4" />
+                <Building2 aria-hidden="true" className="w-4 h-4" />
                 General Identity
-              </button>
-              <button
-                onClick={() => setActiveTab('security')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'security' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="security"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Shield className="w-4 h-4" />
+                <Shield aria-hidden="true" className="w-4 h-4" />
                 Security Policies
-              </button>
-              <button
-                onClick={() => setActiveTab('privacy')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'privacy' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="privacy"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <BarChart3 className="w-4 h-4" />
+                <BarChart3 aria-hidden="true" className="w-4 h-4" />
                 Privacy & Analytics
-              </button>
-              <button
-                onClick={() => setActiveTab('api')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'api' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="api"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Key className="w-4 h-4" />
+                <Key aria-hidden="true" className="w-4 h-4" />
                 API & Developer
-              </button>
-              <button
-                onClick={() => setActiveTab('customization')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'customization' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="customization"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Palette className="w-4 h-4" />
+                <Palette aria-hidden="true" className="w-4 h-4" />
                 Visual Theme
-              </button>
-            </div>
+              </TabsTrigger>
+            </TabsList>
           </div>
 
           {/* Quick Metrics Widget - persistent underneath tab navigation */}
@@ -559,723 +563,710 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         <div className="lg:col-span-3">
           <div className="bg-surface-50 rounded-3xl border border-surface-200 shadow-sm p-6 md:p-8 min-h-[450px]">
             {/* General Settings Tab content */}
-            {activeTab === 'general' && (
-              <div className="space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                      <Building2 className="w-5 h-5 text-primary-600" />
-                      Workspace Identity & Localization
-                    </h2>
-                    <p className="text-xs text-surface-500 mt-1">
-                      Rename your workspace, upgrade to a team organization, and configure municipal
-                      defaults.
+            <TabsContent value="general" className="mt-0 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <Building2 className="w-5 h-5 text-primary-600" />
+                    Workspace Identity & Localization
+                  </h2>
+                  <p className="text-xs text-surface-500 mt-1">
+                    Rename your workspace, upgrade to a team organization, and configure municipal
+                    defaults.
+                  </p>
+                </div>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="min-h-[44px] shrink-0 text-xs font-semibold border-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Link to="/app/team/invite" className="inline-flex items-center gap-2">
+                    <Users aria-hidden="true" className="w-4 h-4" />
+                    Invite Team Members
+                  </Link>
+                </Button>
+              </div>
+
+              {isPersonalWorkspace && (
+                <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-surface-900">
+                      Upgrade Personal Workspace to Organization
+                    </h3>
+                    <p className="text-xs text-surface-600">
+                      Set your company or firm name below and convert this personal workspace into a
+                      team tenant with role-based member invites.
                     </p>
                   </div>
                   <Button
-                    asChild
-                    variant="outline"
-                    className="min-h-[44px] shrink-0 text-xs font-semibold border-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    type="button"
+                    onClick={handleUpgradeToOrganization}
+                    disabled={upgrading || !orgName.trim() || Boolean(loadError)}
+                    className="min-h-[44px] shrink-0 bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-bold px-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
-                    <Link to="/app/team/invite" className="inline-flex items-center gap-2">
-                      <Users aria-hidden="true" className="w-4 h-4" />
-                      Invite Team Members
-                    </Link>
+                    {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
                   </Button>
                 </div>
+              )}
 
-                {isPersonalWorkspace && (
-                  <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <h3 className="text-sm font-bold text-surface-900">
-                        Upgrade Personal Workspace to Organization
-                      </h3>
-                      <p className="text-xs text-surface-600">
-                        Set your company or firm name below and convert this personal workspace into
-                        a team tenant with role-based member invites.
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      onClick={handleUpgradeToOrganization}
-                      disabled={upgrading || !orgName.trim() || Boolean(loadError)}
-                      className="min-h-[44px] shrink-0 bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-bold px-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                    >
-                      {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
-                    </Button>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="tenant-org-name"
-                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
-                    >
-                      Organization Name
-                    </label>
-                    <input
-                      id="tenant-org-name"
-                      name="tenantOrgName"
-                      type="text"
-                      value={orgName}
-                      onChange={(e) => setOrgName(e.target.value)}
-                      placeholder="e.g. Cape Town Property Analysts"
-                      aria-label="Organization Name"
-                      className={`w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tenant-org-name"
+                    className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                  >
+                    Organization Name
+                  </label>
+                  <input
+                    id="tenant-org-name"
+                    name="tenantOrgName"
+                    type="text"
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    placeholder="e.g. Cape Town Property Analysts"
+                    aria-label="Organization Name"
+                    className={`w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
                         ${!orgName.trim() ? 'border-state-error bg-state-error/10' : ''}
                       `}
-                    />
-                    {!orgName.trim() && (
-                      <span className="text-[10px] text-state-error font-semibold block">
-                        Organization Name is mandatory.
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="tenant-primary-domain"
-                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
-                    >
-                      Primary Sub-domain
-                    </label>
-                    <input
-                      id="tenant-primary-domain"
-                      name="tenantPrimaryDomain"
-                      type="text"
-                      value={primaryDomain}
-                      onChange={(e) => setPrimaryDomain(e.target.value)}
-                      placeholder="e.g. cityanalysts.com"
-                      aria-label="Primary Sub-domain"
-                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors"
-                    />
-                  </div>
+                  />
+                  {!orgName.trim() && (
+                    <span className="text-[10px] text-state-error font-semibold block">
+                      Organization Name is mandatory.
+                    </span>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border-t border-surface-100 pt-5">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="tenant-primary-currency"
-                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
-                    >
-                      Primary Currency
-                    </label>
-                    <select
-                      id="tenant-primary-currency"
-                      name="tenantPrimaryCurrency"
-                      value={currency}
-                      onChange={(e) => setCurrency(e.target.value)}
-                      aria-label="Primary Currency"
-                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all font-semibold"
-                    >
-                      <option value="ZAR">South African Rand (ZAR - R)</option>
-                      <option value="USD">United States Dollar (USD - $)</option>
-                      <option value="GBP">British Pound (GBP - £)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="tenant-platform-language"
-                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
-                    >
-                      Platform Language
-                    </label>
-                    <select
-                      id="tenant-platform-language"
-                      name="tenantPlatformLanguage"
-                      value={language}
-                      onChange={(e) => setLanguage(e.target.value)}
-                      aria-label="Platform Language"
-                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all"
-                    >
-                      <option value="English">English (EN-ZA)</option>
-                      <option value="Afrikaans">Afrikaans (AFR)</option>
-                      <option value="Xhosa">isiXhosa (XHO)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="tenant-timezone"
-                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
-                    >
-                      Administrative Time Zone
-                    </label>
-                    <select
-                      id="tenant-timezone"
-                      name="tenantTimezone"
-                      value={timezone}
-                      onChange={(e) => setTimezone(e.target.value)}
-                      aria-label="Administrative Time Zone"
-                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all"
-                    >
-                      <option value="UTC+2 (SAST)">SAST (UTC+02:00) Cape Town</option>
-                      <option value="UTC+0 (GMT)">GMT (UTC+00:00) London</option>
-                      <option value="UTC-5 (EST)">EST (UTC-05:00) New York</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="border-t border-surface-100 pt-5 space-y-2">
+                <div className="space-y-1.5">
                   <label
-                    htmlFor="tenant-geo-region"
-                    className="block text-xs font-bold uppercase tracking-wider text-surface-500"
+                    htmlFor="tenant-primary-domain"
+                    className="block text-xs font-bold uppercase tracking-wider text-surface-600"
                   >
-                    Geographic Region
+                    Primary Sub-domain
                   </label>
                   <input
-                    id="tenant-geo-region"
-                    name="tenantGeoRegion"
+                    id="tenant-primary-domain"
+                    name="tenantPrimaryDomain"
                     type="text"
-                    readOnly
-                    value="City of Cape Town & Western Cape (Municipal Standard)"
-                    aria-label="Geographic Region"
-                    className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-600 cursor-not-allowed"
+                    value={primaryDomain}
+                    onChange={(e) => setPrimaryDomain(e.target.value)}
+                    placeholder="e.g. cityanalysts.com"
+                    aria-label="Primary Sub-domain"
+                    className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors"
                   />
-                  <span className="text-[11px] text-surface-500 block leading-relaxed">
-                    This workspace is anchored to City of Cape Town municipal property records and
-                    standard geographic coordinates.
-                  </span>
-                  <details className="rounded-xl border border-surface-200 bg-surface-100/70 px-3.5 py-2.5 text-xs text-surface-600">
-                    <summary className="cursor-pointer font-semibold text-surface-700 select-none">
-                      Technical workspace details
-                    </summary>
-                    <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
-                      <div>
-                        <dt className="text-surface-500">Workspace ID</dt>
-                        <dd className="text-surface-800 break-all">
-                          {tenant?.id || profile?.tenantId || 'unassigned'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-surface-500">Coordinate Reference System</dt>
-                        <dd className="text-surface-800">EPSG:4326 (WGS84)</dd>
-                      </div>
-                    </dl>
-                  </details>
                 </div>
               </div>
-            )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border-t border-surface-100 pt-5">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tenant-primary-currency"
+                    className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                  >
+                    Primary Currency
+                  </label>
+                  <select
+                    id="tenant-primary-currency"
+                    name="tenantPrimaryCurrency"
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value)}
+                    aria-label="Primary Currency"
+                    className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all font-semibold"
+                  >
+                    <option value="ZAR">South African Rand (ZAR - R)</option>
+                    <option value="USD">United States Dollar (USD - $)</option>
+                    <option value="GBP">British Pound (GBP - £)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tenant-platform-language"
+                    className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                  >
+                    Platform Language
+                  </label>
+                  <select
+                    id="tenant-platform-language"
+                    name="tenantPlatformLanguage"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    aria-label="Platform Language"
+                    className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all"
+                  >
+                    <option value="English">English (EN-ZA)</option>
+                    <option value="Afrikaans">Afrikaans (AFR)</option>
+                    <option value="Xhosa">isiXhosa (XHO)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tenant-timezone"
+                    className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                  >
+                    Administrative Time Zone
+                  </label>
+                  <select
+                    id="tenant-timezone"
+                    name="tenantTimezone"
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                    aria-label="Administrative Time Zone"
+                    className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all"
+                  >
+                    <option value="UTC+2 (SAST)">SAST (UTC+02:00) Cape Town</option>
+                    <option value="UTC+0 (GMT)">GMT (UTC+00:00) London</option>
+                    <option value="UTC-5 (EST)">EST (UTC-05:00) New York</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="border-t border-surface-100 pt-5 space-y-2">
+                <label
+                  htmlFor="tenant-geo-region"
+                  className="block text-xs font-bold uppercase tracking-wider text-surface-500"
+                >
+                  Geographic Region
+                </label>
+                <input
+                  id="tenant-geo-region"
+                  name="tenantGeoRegion"
+                  type="text"
+                  readOnly
+                  value="City of Cape Town & Western Cape (Municipal Standard)"
+                  aria-label="Geographic Region"
+                  className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-600 cursor-not-allowed"
+                />
+                <span className="text-[11px] text-surface-500 block leading-relaxed">
+                  This workspace is anchored to City of Cape Town municipal property records and
+                  standard geographic coordinates.
+                </span>
+                <details className="rounded-xl border border-surface-200 bg-surface-100/70 px-3.5 py-2.5 text-xs text-surface-600">
+                  <summary className="cursor-pointer font-semibold text-surface-700 select-none">
+                    Technical workspace details
+                  </summary>
+                  <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                    <div>
+                      <dt className="text-surface-500">Workspace ID</dt>
+                      <dd className="text-surface-800 break-all">
+                        {tenant?.id || profile?.tenantId || 'unassigned'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-surface-500">Coordinate Reference System</dt>
+                      <dd className="text-surface-800">EPSG:4326 (WGS84)</dd>
+                    </div>
+                  </dl>
+                </details>
+              </div>
+            </TabsContent>
 
             {/* Security Policies Tab content */}
-            {activeTab === 'security' && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                    <Shield className="w-5 h-5 text-primary-600" />
-                    Organization Security Mandates
-                  </h2>
-                  <p className="text-xs text-surface-500 mt-1">
-                    Enforce multi-factor authentication, access token life cycles, session timeouts,
-                    and spatial boundaries.
-                  </p>
-                </div>
-
-                <div className="space-y-4 pt-3">
-                  {/* Dynamic security cards */}
-                  <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
-                    <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
-                      <Lock className="w-4 h-4 text-state-success" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-state-success">
-                        Workspace Data Isolation
-                      </h4>
-                      <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
-                        Organization boundaries are enforced at the server level so members can only
-                        view and manage records belonging to their workspace.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="border border-surface-200 rounded-2xl divide-y divide-surface-100 overflow-hidden bg-surface-50/45">
-                    {/* MFA Row */}
-                    <div className="flex items-center justify-between p-4 bg-surface-50">
-                      <div>
-                        <span className="text-xs font-bold text-surface-900 block">
-                          Enforce Multi-Factor Authentication (MFA)
-                        </span>
-                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
-                          Require team analysts to coordinate login with external authenticator
-                          apps.
-                        </span>
-                      </div>
-                      <Switch
-                        id="security-mfa-toggle"
-                        checked={mfaEnabled}
-                        onCheckedChange={setMfaEnabled}
-                        aria-label="Enforce Multi-Factor Authentication (MFA)"
-                      />
-                    </div>
-
-                    {/* Audit Logs Row */}
-                    <div className="flex items-center justify-between p-4 bg-surface-50">
-                      <div>
-                        <span className="text-xs font-bold text-surface-900 block">
-                          Impersonation & Access Logs
-                        </span>
-                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
-                          Publish continuous user behavior metrics to the central system registry.
-                        </span>
-                      </div>
-                      <Switch
-                        id="security-audit-log-toggle"
-                        checked={auditLogEnabled}
-                        onCheckedChange={setAuditLogEnabled}
-                        aria-label="Impersonation & Access Logs"
-                      />
-                    </div>
-
-                    {/* Password Expiration Options */}
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
-                      <div>
-                        <span className="text-xs font-bold text-surface-900 block">
-                          Password Expiration Policy
-                        </span>
-                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
-                          Periodically force user credential invalidation in local accounts.
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-surface-400" />
-                        <select
-                          id="security-password-expiration"
-                          name="securityPasswordExpiration"
-                          value={passwordExpiration}
-                          onChange={(e) => setPasswordExpiration(e.target.value)}
-                          aria-label="Password Expiration Policy"
-                          className="px-3 py-1.5 min-h-[44px] bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus-ring font-semibold"
-                        >
-                          <option value="30">Every 30 days</option>
-                          <option value="90">Every 90 days</option>
-                          <option value="180">Every 180 days</option>
-                          <option value="never">Never expire</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Session Timeout Settings */}
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
-                      <div>
-                        <span className="text-xs font-bold text-surface-900 block">
-                          Inactivity Browser Timeout
-                        </span>
-                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
-                          Disconnect idling frames to secure physical workspaces and prevent
-                          credential theft.
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-surface-400" />
-                        <select
-                          id="security-session-timeout"
-                          name="securitySessionTimeout"
-                          value={sessionTimeout}
-                          onChange={(e) => setSessionTimeout(e.target.value)}
-                          aria-label="Inactivity Browser Timeout"
-                          className="px-3 py-1.5 min-h-[44px] bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus-ring font-semibold"
-                        >
-                          <option value="15">15 minutes</option>
-                          <option value="30">30 minutes</option>
-                          <option value="60">1 hour</option>
-                          <option value="120">2 hours</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Live Diagnostics Log Panel */}
-                <div className="border-t border-surface-100 pt-5 space-y-4">
-                  <div className="flex justify-between items-center">
-                    <div>
-                      <h3 className="text-xs font-bold text-surface-900 flex items-center gap-2">
-                        <Globe className="w-4 h-4 text-primary-500" />
-                        Maps Ingress Live Engine Diagnostic logs
-                      </h3>
-                      <p className="text-[10px] text-surface-400">
-                        Live monitoring of municipal geocoding layer activities.
-                      </p>
-                    </div>
-                    <div className="flex gap-2 shrink-0">
-                      <button
-                        onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
-                        aria-label="Refresh maps diagnostic logs"
-                        className="p-1 hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600 transition cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => {
-                          MapsDiagnostics.clearEvents();
-                          setMapsEvents([]);
-                        }}
-                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
-                      >
-                        <Trash2 className="w-3" /> Clear
-                      </button>
-                    </div>
-                  </div>
-
-                  {mapsEvents.length === 0 ? (
-                    <div className="text-center py-6 bg-surface-50 border border-dashed border-surface-200 rounded-xl">
-                      <p className="text-[10px] text-surface-400 font-medium">
-                        No diagnostic anomalies or network failures reported.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                      {mapsEvents.map((event) => (
-                        <div
-                          key={event.id}
-                          className="bg-surface-50 border border-surface-100 p-2 text-[11px] rounded-lg flex flex-col gap-1 font-mono"
-                        >
-                          <div className="flex justify-between items-center text-[10px] font-bold uppercase text-surface-500">
-                            <span>Code: {event.code}</span>
-                            <span>{new Date(event.timestamp).toLocaleTimeString()}</span>
-                          </div>
-                          <span className="text-surface-600 font-sans">{event.message}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+            <TabsContent value="security" className="mt-0 space-y-6">
+              <div>
+                <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <Shield className="w-5 h-5 text-primary-600" />
+                  Organization Security Mandates
+                </h2>
+                <p className="text-xs text-surface-500 mt-1">
+                  Enforce multi-factor authentication, access token life cycles, session timeouts,
+                  and spatial boundaries.
+                </p>
               </div>
-            )}
 
-            {/* Privacy & Analytics Tab content */}
-            {activeTab === 'privacy' && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                    <BarChart3 className="w-5 h-5 text-primary-600" />
-                    Privacy & Analytics
-                  </h2>
-                  <p className="text-xs text-surface-500 mt-1">
-                    Control Google Analytics (GA4) data collection for this workspace. Consent is
-                    denied by default.
-                  </p>
-                </div>
-
-                <div className="bg-surface-50 border border-surface-100 rounded-xl p-4 flex items-center justify-between gap-4">
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-surface-900">
-                        Google Analytics
-                      </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
-                          analyticsStatus.tone === 'success'
-                            ? 'border-state-success/30 bg-state-success/20 text-state-success'
-                            : analyticsStatus.tone === 'warning'
-                              ? 'border-state-warning/30 bg-state-warning/20 text-state-warning'
-                              : 'border-state-info/30 bg-state-info/20 text-state-info'
-                        }`}
-                      >
-                        {analyticsStatus.label}
-                      </span>
-                    </div>
-                    <p className="text-xs text-surface-500">
-                      {analyticsStatus.tone === 'success'
-                        ? 'Usage analytics are currently being collected for this tenant.'
-                        : analyticsStatus.tone === 'warning'
-                          ? 'Consent is denied. Analytics stay off until this toggle is enabled.'
-                          : 'No GA4 measurement ID is configured in this environment.'}
-                    </p>
+              <div className="space-y-4 pt-3">
+                {/* Dynamic security cards */}
+                <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
+                  <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
+                    <Lock className="w-4 h-4 text-state-success" />
                   </div>
-                  <Switch
-                    id="ga4-consent"
-                    checked={analyticsConsent === 'granted'}
-                    onCheckedChange={(checked) => {
-                      setAnalyticsConsentState(checked ? 'granted' : 'denied');
-                      setAnalyticsConsent(checked);
-                    }}
-                    aria-label="Toggle Google Analytics consent"
-                  />
-                </div>
-
-                <div className="border border-state-info/20 bg-state-info/10 rounded-xl p-4 flex gap-3">
-                  <AlertTriangle className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
-                  <div className="flex flex-col gap-1">
-                    <span className="text-xs font-semibold text-surface-900">
-                      POPIA — consent denied by default
-                    </span>
-                    <p className="text-[11px] text-surface-600">
-                      Analytics features remain off until you explicitly enable them. No personally
-                      identifiable information or property coordinates are sent to analytics
-                      providers.
+                  <div>
+                    <h4 className="text-xs font-bold text-state-success">
+                      Workspace Data Isolation
+                    </h4>
+                    <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
+                      Organization boundaries are enforced at the server level so members can only
+                      view and manage records belonging to their workspace.
                     </p>
                   </div>
                 </div>
-              </div>
-            )}
 
-            {/* API Keys Tab content */}
-            {activeTab === 'api' && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                    <Key className="w-5 h-5 text-primary-600" />
-                    Developer Tokens & API Authorization
-                  </h2>
-                  <p className="text-xs text-surface-500 mt-1">
-                    Manage service account access tokens. Masked values can be toggled using
-                    security controls.
-                  </p>
-                </div>
-
-                {/* API Key Creation Form */}
-                <form
-                  onSubmit={handleCreateApiKey}
-                  className="flex gap-2 pt-3 border-b border-surface-100 pb-5"
-                >
-                  <label htmlFor="new-api-key-name" className="sr-only">
-                    New API token name
-                  </label>
-                  <input
-                    id="new-api-key-name"
-                    name="newApiKeyName"
-                    type="text"
-                    value={newKeyName}
-                    onChange={(e) => setNewKeyName(e.target.value)}
-                    placeholder="E.g., GIS Portal Webhook"
-                    aria-label="New API token name"
-                    className="flex-1 px-3.5 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs focus:ring-1 focus:ring-primary-500 outline-none"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={saving || Boolean(loadError)}
-                    className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4"
-                  >
-                    Create Token
-                  </Button>
-                </form>
-
-                {/* Tokens List */}
-                <div className="space-y-3 pt-3">
-                  {apiKeys.length === 0 ? (
-                    <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
-                      <p className="text-xs text-surface-400 font-medium">
-                        No custom service account tokens active currently.
-                      </p>
-                    </div>
-                  ) : (
-                    apiKeys.map((key) => (
-                      <div
-                        key={key.id}
-                        className="p-4 border border-surface-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-surface-50/50 transition"
-                      >
-                        <div className="space-y-1 w-full max-w-md">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-surface-900 shrink-0">
-                              {key.name}
-                            </span>
-                            <span className="text-[9px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">
-                              Issued {key.createdAt}
-                            </span>
-                          </div>
-
-                          {/* Masked Password Style field */}
-                          <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
-                            <label
-                              htmlFor={`api-token-${key.id}`}
-                              className="sr-only"
-                            >{`API Token value for ${key.name}`}</label>
-                            <input
-                              id={`api-token-${key.id}`}
-                              name={`apiToken_${key.id}`}
-                              type={key.isVisible ? 'text' : 'password'}
-                              readOnly
-                              value={key.token}
-                              aria-label={`API Token value for ${key.name}`}
-                              className="bg-transparent text-xs font-mono text-surface-700 w-full border-none focus:outline-none focus:ring-0 leading-relaxed outline-none select-all select-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => toggleKeyVisibility(key.id)}
-                              aria-label={
-                                key.isVisible
-                                  ? `Hide API Key ${key.name}`
-                                  : `Reveal API Key ${key.name}`
-                              }
-                              className="text-surface-400 hover:text-primary-600 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
-                              title={key.isVisible ? 'Hide API Key' : 'Reveal API Key'}
-                            >
-                              {key.isVisible ? (
-                                <EyeOff className="w-3.5 h-3.5" />
-                              ) : (
-                                <Eye className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRevokeApiKey(key)}
-                          aria-label={`Revoke API token ${key.name}`}
-                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
-                        >
-                          <Trash2 className="w-3" />
-                          Revoke
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Customization Tab content */}
-            {activeTab === 'customization' && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                    <Palette className="w-5 h-5 text-primary-600" />
-                    Custom Branding & Themes
-                  </h2>
-                  <p className="text-xs text-surface-500 mt-1">
-                    Fine-tune spatial interface configurations, presets, and organization icons.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-3">
-                  {/* Theme Presets */}
-                  <div className="space-y-3">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
-                      Accent Theme Preset
-                    </label>
-                    <div className="grid grid-cols-4 gap-2">
-                      {[
-                        {
-                          id: 'indigo',
-                          name: 'Indigo Core',
-                          class: 'bg-primary-600 border-primary-200',
-                        },
-                        {
-                          id: 'teal',
-                          name: 'Teal Lagoon',
-                          class: 'bg-state-success-solid border-state-success-border',
-                        },
-                        {
-                          id: 'emerald',
-                          name: 'Bio Emerald',
-                          class: 'bg-state-success-solid border-state-success-border',
-                        },
-                        {
-                          id: 'slate',
-                          name: 'Raw Slate',
-                          class: 'bg-surface-800 border-surface-200',
-                        },
-                      ].map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => setThemeAccent(preset.id)}
-                          className={`
-                            p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-50 hover:bg-surface-50
-                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-50/10' : 'border-surface-200'}
-                          `}
-                        >
-                          <div className={`w-5 h-5 rounded-full ${preset.class}`} />
-                          <span className="text-[10px] font-bold text-surface-800 leading-relaxed truncate max-w-full">
-                            {preset.name}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Logo Upload Mock */}
-                  <div className="space-y-3">
-                    <span className="block text-xs font-bold uppercase tracking-wider text-surface-600">
-                      Organization Brand Icon
-                    </span>
-                    <div className="flex items-center gap-4 p-4 border border-surface-200 rounded-2xl bg-surface-50/50">
-                      <div className="w-14 h-14 bg-surface-50 border border-surface-200 rounded-xl flex items-center justify-center text-surface-300 font-mono text-xs overflow-hidden shrink-0">
-                        {logoPreview ? (
-                          <img
-                            src={logoPreview}
-                            alt="Logo preview"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="text-center flex flex-col items-center gap-0.5">
-                            <Upload className="w-4 h-4 text-surface-400" />
-                            <span className="text-[11px] font-semibold text-surface-400">
-                              1:1 ratio
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
-                          <Upload className="w-3 h-3 mr-1.5" />
-                          Upload PNG
-                          <input
-                            type="file"
-                            accept="image/png"
-                            onChange={handleLogoUpload}
-                            aria-label="Upload PNG Brand Icon"
-                            className="hidden"
-                          />
-                        </label>
-                        <p className="text-[9px] text-surface-400 max-w-xs leading-normal">
-                          Max size 200KB. Transparent backgrounds preferred.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 border-t border-surface-100 pt-5">
-                  {/* Map Zoom Presets */}
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="tenant-default-zoom"
-                      className="block text-xs font-bold uppercase tracking-wider text-surface-600"
-                    >
-                      Default Launch Zoom Level
-                    </label>
-                    <select
-                      id="tenant-default-zoom"
-                      value={defaultZoom}
-                      onChange={(e) => setDefaultZoom(e.target.value)}
-                      aria-label="Default Launch Zoom Level"
-                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-xs font-bold text-surface-700 outline-none focus:ring-1 focus:ring-primary-500"
-                    >
-                      <option value="9">Zoom 9 (Cape Peninsula wide view)</option>
-                      <option value="11">Zoom 11 (Standard Metropoles context)</option>
-                      <option value="14">Zoom 14 (High suburban density zoom)</option>
-                      <option value="17">Zoom 17 (Erf level detailed boundary)</option>
-                    </select>
-                  </div>
-
-                  {/* Custom labeling Toggle */}
-                  <div className="flex items-center justify-between p-4 bg-surface-50/50 border border-surface-200 rounded-2xl">
+                <div className="border border-surface-200 rounded-2xl divide-y divide-surface-100 overflow-hidden bg-surface-50/45">
+                  {/* MFA Row */}
+                  <div className="flex items-center justify-between p-4 bg-surface-50">
                     <div>
                       <span className="text-xs font-bold text-surface-900 block">
-                        Remove CapeWise Branding
+                        Enforce Multi-Factor Authentication (MFA)
                       </span>
-                      <span className="text-[10px] text-surface-500 leading-relaxed block mt-0.5">
-                        Replace platform assets with custom organization banners.
+                      <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                        Require team analysts to coordinate login with external authenticator apps.
                       </span>
                     </div>
                     <Switch
-                      checked={whiteLabeling}
-                      onCheckedChange={setWhiteLabeling}
-                      aria-label="Remove CapeWise Branding"
+                      id="security-mfa-toggle"
+                      checked={mfaEnabled}
+                      onCheckedChange={setMfaEnabled}
+                      aria-label="Enforce Multi-Factor Authentication (MFA)"
                     />
+                  </div>
+
+                  {/* Audit Logs Row */}
+                  <div className="flex items-center justify-between p-4 bg-surface-50">
+                    <div>
+                      <span className="text-xs font-bold text-surface-900 block">
+                        Impersonation & Access Logs
+                      </span>
+                      <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                        Publish continuous user behavior metrics to the central system registry.
+                      </span>
+                    </div>
+                    <Switch
+                      id="security-audit-log-toggle"
+                      checked={auditLogEnabled}
+                      onCheckedChange={setAuditLogEnabled}
+                      aria-label="Impersonation & Access Logs"
+                    />
+                  </div>
+
+                  {/* Password Expiration Options */}
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
+                    <div>
+                      <span className="text-xs font-bold text-surface-900 block">
+                        Password Expiration Policy
+                      </span>
+                      <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                        Periodically force user credential invalidation in local accounts.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-surface-400" />
+                      <select
+                        id="security-password-expiration"
+                        name="securityPasswordExpiration"
+                        value={passwordExpiration}
+                        onChange={(e) => setPasswordExpiration(e.target.value)}
+                        aria-label="Password Expiration Policy"
+                        className="px-3 py-1.5 min-h-[44px] bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus-ring font-semibold"
+                      >
+                        <option value="30">Every 30 days</option>
+                        <option value="90">Every 90 days</option>
+                        <option value="180">Every 180 days</option>
+                        <option value="never">Never expire</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Session Timeout Settings */}
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
+                    <div>
+                      <span className="text-xs font-bold text-surface-900 block">
+                        Inactivity Browser Timeout
+                      </span>
+                      <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                        Disconnect idling frames to secure physical workspaces and prevent
+                        credential theft.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-surface-400" />
+                      <select
+                        id="security-session-timeout"
+                        name="securitySessionTimeout"
+                        value={sessionTimeout}
+                        onChange={(e) => setSessionTimeout(e.target.value)}
+                        aria-label="Inactivity Browser Timeout"
+                        className="px-3 py-1.5 min-h-[44px] bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus-ring font-semibold"
+                      >
+                        <option value="15">15 minutes</option>
+                        <option value="30">30 minutes</option>
+                        <option value="60">1 hour</option>
+                        <option value="120">2 hours</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
               </div>
-            )}
+
+              {/* Live Diagnostics Log Panel */}
+              <div className="border-t border-surface-100 pt-5 space-y-4">
+                <div className="flex justify-between items-center">
+                  <div>
+                    <h3 className="text-xs font-bold text-surface-900 flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-primary-500" />
+                      Maps Ingress Live Engine Diagnostic logs
+                    </h3>
+                    <p className="text-[10px] text-surface-400">
+                      Live monitoring of municipal geocoding layer activities.
+                    </p>
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
+                      aria-label="Refresh maps diagnostic logs"
+                      className="p-1 hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600 transition cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        MapsDiagnostics.clearEvents();
+                        setMapsEvents([]);
+                      }}
+                      className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3" /> Clear
+                    </button>
+                  </div>
+                </div>
+
+                {mapsEvents.length === 0 ? (
+                  <div className="text-center py-6 bg-surface-50 border border-dashed border-surface-200 rounded-xl">
+                    <p className="text-[10px] text-surface-400 font-medium">
+                      No diagnostic anomalies or network failures reported.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {mapsEvents.map((event) => (
+                      <div
+                        key={event.id}
+                        className="bg-surface-50 border border-surface-100 p-2 text-[11px] rounded-lg flex flex-col gap-1 font-mono"
+                      >
+                        <div className="flex justify-between items-center text-[10px] font-bold uppercase text-surface-500">
+                          <span>Code: {event.code}</span>
+                          <span>{new Date(event.timestamp).toLocaleTimeString()}</span>
+                        </div>
+                        <span className="text-surface-600 font-sans">{event.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </TabsContent>
+
+            {/* Privacy & Analytics Tab content */}
+            <TabsContent value="privacy" className="mt-0 space-y-6">
+              <div>
+                <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <BarChart3 className="w-5 h-5 text-primary-600" />
+                  Privacy & Analytics
+                </h2>
+                <p className="text-xs text-surface-500 mt-1">
+                  Control Google Analytics (GA4) data collection for this workspace. Consent is
+                  denied by default.
+                </p>
+              </div>
+
+              <div className="bg-surface-50 border border-surface-100 rounded-xl p-4 flex items-center justify-between gap-4">
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-surface-900">Google Analytics</span>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        analyticsStatus.tone === 'success'
+                          ? 'border-state-success/30 bg-state-success/20 text-state-success'
+                          : analyticsStatus.tone === 'warning'
+                            ? 'border-state-warning/30 bg-state-warning/20 text-state-warning'
+                            : 'border-state-info/30 bg-state-info/20 text-state-info'
+                      }`}
+                    >
+                      {analyticsStatus.label}
+                    </span>
+                  </div>
+                  <p className="text-xs text-surface-500">
+                    {analyticsStatus.tone === 'success'
+                      ? 'Usage analytics are currently being collected for this tenant.'
+                      : analyticsStatus.tone === 'warning'
+                        ? 'Consent is denied. Analytics stay off until this toggle is enabled.'
+                        : 'No GA4 measurement ID is configured in this environment.'}
+                  </p>
+                </div>
+                <Switch
+                  id="ga4-consent"
+                  checked={analyticsConsent === 'granted'}
+                  onCheckedChange={(checked) => {
+                    setAnalyticsConsentState(checked ? 'granted' : 'denied');
+                    setAnalyticsConsent(checked);
+                  }}
+                  aria-label="Toggle Google Analytics consent"
+                />
+              </div>
+
+              <div className="border border-state-info/20 bg-state-info/10 rounded-xl p-4 flex gap-3">
+                <AlertTriangle className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-surface-900">
+                    POPIA — consent denied by default
+                  </span>
+                  <p className="text-[11px] text-surface-600">
+                    Analytics features remain off until you explicitly enable them. No personally
+                    identifiable information or property coordinates are sent to analytics
+                    providers.
+                  </p>
+                </div>
+              </div>
+            </TabsContent>
+
+            {/* API Keys Tab content */}
+            <TabsContent value="api" className="mt-0 space-y-6">
+              <div>
+                <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <Key className="w-5 h-5 text-primary-600" />
+                  Developer Tokens & API Authorization
+                </h2>
+                <p className="text-xs text-surface-500 mt-1">
+                  Manage service account access tokens. Masked values can be toggled using security
+                  controls.
+                </p>
+              </div>
+
+              {/* API Key Creation Form */}
+              <form
+                onSubmit={handleCreateApiKey}
+                className="flex gap-2 pt-3 border-b border-surface-100 pb-5"
+              >
+                <label htmlFor="new-api-key-name" className="sr-only">
+                  New API token name
+                </label>
+                <input
+                  id="new-api-key-name"
+                  name="newApiKeyName"
+                  type="text"
+                  value={newKeyName}
+                  onChange={(e) => setNewKeyName(e.target.value)}
+                  placeholder="E.g., GIS Portal Webhook"
+                  aria-label="New API token name"
+                  className="flex-1 px-3.5 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs focus:ring-1 focus:ring-primary-500 outline-none"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving || Boolean(loadError)}
+                  className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4"
+                >
+                  Create Token
+                </Button>
+              </form>
+
+              {/* Tokens List */}
+              <div className="space-y-3 pt-3">
+                {apiKeys.length === 0 ? (
+                  <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
+                    <p className="text-xs text-surface-400 font-medium">
+                      No custom service account tokens active currently.
+                    </p>
+                  </div>
+                ) : (
+                  apiKeys.map((key) => (
+                    <div
+                      key={key.id}
+                      className="p-4 border border-surface-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-surface-50/50 transition"
+                    >
+                      <div className="space-y-1 w-full max-w-md">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-surface-900 shrink-0">
+                            {key.name}
+                          </span>
+                          <span className="text-[9px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">
+                            Issued {key.createdAt}
+                          </span>
+                        </div>
+
+                        {/* Masked Password Style field */}
+                        <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
+                          <label
+                            htmlFor={`api-token-${key.id}`}
+                            className="sr-only"
+                          >{`API Token value for ${key.name}`}</label>
+                          <input
+                            id={`api-token-${key.id}`}
+                            name={`apiToken_${key.id}`}
+                            type={key.isVisible ? 'text' : 'password'}
+                            readOnly
+                            value={key.token}
+                            aria-label={`API Token value for ${key.name}`}
+                            className="bg-transparent text-xs font-mono text-surface-700 w-full border-none focus:outline-none focus:ring-0 leading-relaxed outline-none select-all select-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleKeyVisibility(key.id)}
+                            aria-label={
+                              key.isVisible
+                                ? `Hide API Key ${key.name}`
+                                : `Reveal API Key ${key.name}`
+                            }
+                            className="text-surface-400 hover:text-primary-600 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
+                            title={key.isVisible ? 'Hide API Key' : 'Reveal API Key'}
+                          >
+                            {key.isVisible ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeApiKey(key)}
+                        aria-label={`Revoke API token ${key.name}`}
+                        className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3" />
+                        Revoke
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </TabsContent>
+
+            {/* Customization Tab content */}
+            <TabsContent value="customization" className="mt-0 space-y-6">
+              <div>
+                <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <Palette className="w-5 h-5 text-primary-600" />
+                  Custom Branding & Themes
+                </h2>
+                <p className="text-xs text-surface-500 mt-1">
+                  Fine-tune spatial interface configurations, presets, and organization icons.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-3">
+                {/* Theme Presets */}
+                <div className="space-y-3">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    Accent Theme Preset
+                  </label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[
+                      {
+                        id: 'indigo',
+                        name: 'Indigo Core',
+                        class: 'bg-primary-600 border-primary-200',
+                      },
+                      {
+                        id: 'teal',
+                        name: 'Teal Lagoon',
+                        class: 'bg-state-success-solid border-state-success-border',
+                      },
+                      {
+                        id: 'emerald',
+                        name: 'Bio Emerald',
+                        class: 'bg-state-success-solid border-state-success-border',
+                      },
+                      {
+                        id: 'slate',
+                        name: 'Raw Slate',
+                        class: 'bg-surface-800 border-surface-200',
+                      },
+                    ].map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setThemeAccent(preset.id)}
+                        className={`
+                            p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-50 hover:bg-surface-50
+                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-50/10' : 'border-surface-200'}
+                          `}
+                      >
+                        <div className={`w-5 h-5 rounded-full ${preset.class}`} />
+                        <span className="text-[10px] font-bold text-surface-800 leading-relaxed truncate max-w-full">
+                          {preset.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Logo Upload Mock */}
+                <div className="space-y-3">
+                  <span className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    Organization Brand Icon
+                  </span>
+                  <div className="flex items-center gap-4 p-4 border border-surface-200 rounded-2xl bg-surface-50/50">
+                    <div className="w-14 h-14 bg-surface-50 border border-surface-200 rounded-xl flex items-center justify-center text-surface-300 font-mono text-xs overflow-hidden shrink-0">
+                      {logoPreview ? (
+                        <img
+                          src={logoPreview}
+                          alt="Logo preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="text-center flex flex-col items-center gap-0.5">
+                          <Upload className="w-4 h-4 text-surface-400" />
+                          <span className="text-[11px] font-semibold text-surface-400">
+                            1:1 ratio
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
+                        <Upload className="w-3 h-3 mr-1.5" />
+                        Upload PNG
+                        <input
+                          type="file"
+                          accept="image/png"
+                          onChange={handleLogoUpload}
+                          aria-label="Upload PNG Brand Icon"
+                          className="hidden"
+                        />
+                      </label>
+                      <p className="text-[9px] text-surface-400 max-w-xs leading-normal">
+                        Max size 200KB. Transparent backgrounds preferred.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 border-t border-surface-100 pt-5">
+                {/* Map Zoom Presets */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tenant-default-zoom"
+                    className="block text-xs font-bold uppercase tracking-wider text-surface-600"
+                  >
+                    Default Launch Zoom Level
+                  </label>
+                  <select
+                    id="tenant-default-zoom"
+                    value={defaultZoom}
+                    onChange={(e) => setDefaultZoom(e.target.value)}
+                    aria-label="Default Launch Zoom Level"
+                    className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-xs font-bold text-surface-700 outline-none focus:ring-1 focus:ring-primary-500"
+                  >
+                    <option value="9">Zoom 9 (Cape Peninsula wide view)</option>
+                    <option value="11">Zoom 11 (Standard Metropoles context)</option>
+                    <option value="14">Zoom 14 (High suburban density zoom)</option>
+                    <option value="17">Zoom 17 (Erf level detailed boundary)</option>
+                  </select>
+                </div>
+
+                {/* Custom labeling Toggle */}
+                <div className="flex items-center justify-between p-4 bg-surface-50/50 border border-surface-200 rounded-2xl">
+                  <div>
+                    <span className="text-xs font-bold text-surface-900 block">
+                      Remove CapeWise Branding
+                    </span>
+                    <span className="text-[10px] text-surface-500 leading-relaxed block mt-0.5">
+                      Replace platform assets with custom organization banners.
+                    </span>
+                  </div>
+                  <Switch
+                    checked={whiteLabeling}
+                    onCheckedChange={setWhiteLabeling}
+                    aria-label="Remove CapeWise Branding"
+                  />
+                </div>
+              </div>
+            </TabsContent>
           </div>
         </div>
-      </div>
+      </Tabs>
 
       {/* Sticky Bottom Action Banner (Jakob's Law compliant) */}
       <div className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full">

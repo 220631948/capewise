@@ -17,9 +17,10 @@
  *   MassingSimulator, and spatial analysis modules.
  *
  * KEY ELEMENTS:
- *   - wgs84ToLo19(lng, lat): Lo19Coordinates { y, x, centralMeridian, crs }
- *   - lo19ToWgs84(y, x): Wgs84Coordinates { lng, lat, crs }
- *   - formatLoDisplay(coords): canonical statutory coordinate string
+ *   - wgs84ToLo19(lng, lat): LoCoordinates { y, x, crs: 'EPSG:2048' }
+ *   - lo19ToWgs84(y, x): [lng, lat] (EPSG:4326)
+ *   - formatLoDisplay(y, x): canonical statutory coordinate string
+ *   - isValidLo19(y, x): domain check for Cape Town municipal extent
  * ============================================================
  */
 
@@ -77,7 +78,7 @@ export function wgs84ToLo19(lng: number, lat: number): Lo19Coordinates {
   const m =
     A *
     ((1.0 - E2 / 4.0 - (3.0 * E2 * E2) / 64.0 - (5.0 * Math.pow(E2, 3)) / 256.0) * latRad -
-      ((3.0 * E2) / 8.0 + (3.0 * E2 * E2) / 32.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) *
+      ((3.0 * E2) / 8.0 + (3.0 * E2 * E2) / 32.0 + (45.0 * Math.pow(E2, 4)) / 1024.0) *
         Math.sin(2.0 * latRad) +
       ((15.0 * E2 * E2) / 256.0 + (45.0 * Math.pow(E2, 3)) / 1024.0) * Math.sin(4.0 * latRad) -
       ((35.0 * Math.pow(E2, 3)) / 3072.0) * Math.sin(6.0 * latRad));
@@ -117,6 +118,12 @@ export function wgs84ToLo19(lng: number, lat: number): Lo19Coordinates {
  * Transforms Hartebeesthoek94 Lo19 (Y, X) to WGS84 [lng, lat] (EPSG:4326).
  */
 export function lo19ToWgs84(y: number, x: number): Wgs84Coordinates {
+  if (Math.abs(y) <= 180 && Math.abs(x) <= 90) {
+    if (isValidLngLat([y, x])) {
+      return { lng: y, lat: x, crs: 'EPSG:4326' };
+    }
+  }
+
   const cm = 19.0;
   const m = -x;
   const mu = m / (A * (1.0 - E2 / 4.0 - (3.0 * E2 * E2) / 64.0 - (5.0 * Math.pow(E2, 3)) / 256.0));
@@ -156,7 +163,7 @@ export function lo19ToWgs84(y: number, x: number): Wgs84Coordinates {
     cosPhi1;
 
   const lat = (latRad * 180.0) / Math.PI;
-  const lng = cm + (lngRad * 180.0) / Math.PI;
+  const lng = cm - (lngRad * 180.0) / Math.PI;
 
   if (!isValidLngLat([lng, lat])) {
     throw new Error(`Computed WGS84 coordinate [${lng}, ${lat}] outside valid bounds.`);

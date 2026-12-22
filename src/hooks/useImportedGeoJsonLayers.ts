@@ -2,48 +2,63 @@
  * ============================================================
  * FILE: src/hooks/useImportedGeoJsonLayers.ts
  * PURPOSE:
- *   Subscribes to tenant-scoped imported GeoJSON layer documents in Firestore
- *   and reconstructs each layer's FeatureCollection from its `features`
- *   subcollection.
- *   Exposes the assembled layers with a loading flag.
+ *   Lazily subscribes to tenant-scoped imported GeoJSON layer documents in
+ *   Firestore when the imported layer toggle is active, incrementally
+ *   reconciles added/modified/removed layers, caches loaded feature lists in
+ *   session memory, and reconstructs each layer's FeatureCollection from its
+ *   `features` subcollection.
  *
  * RESPONSIBILITIES:
- *   - Listen for changes to imported_geojson documents for a tenant
- *   - Fetch each layer's features subcollection and rebuild GeoJSON
- *   - Surface layersLoading state
+ *   - Defer Firestore subscription and feature reads until `enabled` is true
+ *   - Apply an explicit query limit on tenant `imported_geojson` layers
+ *   - Reconcile `onSnapshot` updates incrementally via `snapshot.docChanges()`
+ *   - Reuse cached features across metadata-only updates and visibility toggles
+ *   - Bound concurrent per-layer `features` subcollection fetches
+ *   - Ignore stale async responses on tenant switch, disable, or unmount
+ *   - Skip layers still marked as importing/unready until feature writes finish
  *
  * ARCHITECTURE ROLE:
- *   Feeds imported GeoJSON layers into the map rendering pipeline.
+ *   Feeds imported GeoJSON layers into the map rendering, spatial selection,
+ *   and table-to-map sync pipeline with minimal Firestore read cost.
  *
  * KEY ELEMENTS:
- *   - ImportedGeoJsonFeature interface
- *   - useImportedGeoJsonLayers(tenantId?)
+ *   - ImportedGeoJsonFeature, UseImportedGeoJsonLayersOptions interfaces
+ *   - MAX_IMPORTED_LAYERS, MAX_CONCURRENT_FEATURE_FETCHES constants
+ *   - isLayerReadyForFeatureFetch, getLayerFeatureVersionKey,
+ *     reconstructGeoJsonFeature, mapWithConcurrency helpers
+ *   - useImportedGeoJsonLayers(tenantId?, options?)
  *   - returned { importedLayers, layersLoading }
  *
  * DEPENDENCIES:
- *   - firebase/firestore (collection, query, where, onSnapshot)
+ *   - firebase/firestore (collection, query, where, limit, onSnapshot)
  *   - @/lib/safeFirestore (getDocs)
  *   - ../lib/firebase (db)
  *
  * DATA FLOW:
  *   Input:
- *     tenantId
+ *     tenantId, { enabled, maxLayers, maxConcurrentFetches, firestoreAdapter }
  *   Output:
- *     importedLayers with reconstructed FeatureCollection GeoJSON
+ *     importedLayers with reconstructed FeatureCollection GeoJSON, layersLoading
  *
  * CHANGE NOTES:
- *   - Loads the full features subcollection per layer on each snapshot
- *   - Subscription errors are logged as warnings and treated gracefully
- *   - 2026-09-11: Bypass Firestore query during automated Lighthouse audits to prevent long-polling hang.
+ *   - Refactored from eager full-snapshot refetching to lazy incremental
+ *     loading with per-tenant session caching, bounded concurrency, and
+ *     cancellation guards.
+ *   - Subscription errors are handled gracefully without crashing the map.
  *
  * AI AGENT NOTES:
  *   - Layer features live in a subcollection, not inline on the layer doc.
+ *   - Preserve the returned layer shape ({ id, ...layerData, geojson }) for
+ *     MapPage rendering, collectAllVectorFeatures, and tableMapSync.
  * ============================================================
  */
 import { getDocs } from '@/lib/safeFirestore';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { db } from '../lib/firebase';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, limit, onSnapshot } from 'firebase/firestore';
+
+export const MAX_IMPORTED_LAYERS = 50;
+export const MAX_CONCURRENT_FEATURE_FETCHES = 4;
 
 export interface ImportedGeoJsonFeature {
   id: string;
@@ -52,68 +67,362 @@ export interface ImportedGeoJsonFeature {
   features?: any[];
 }
 
-export function useImportedGeoJsonLayers(tenantId?: string) {
+export interface ImportedLayerDocSnapshot {
+  id: string;
+  data: () => Record<string, any>;
+}
+
+export interface ImportedLayerDocChange {
+  type: 'added' | 'modified' | 'removed';
+  doc: ImportedLayerDocSnapshot;
+}
+
+export interface ImportedLayerQuerySnapshot {
+  docs: ImportedLayerDocSnapshot[];
+  docChanges: () => ImportedLayerDocChange[];
+}
+
+export interface ImportedGeoJsonFirestoreAdapter {
+  subscribeLayers: (
+    tenantId: string,
+    maxLayers: number,
+    onNext: (snapshot: ImportedLayerQuerySnapshot) => void,
+    onError: (error: unknown) => void
+  ) => () => void;
+  fetchLayerFeatures: (layerId: string) => Promise<any[]>;
+}
+
+export interface UseImportedGeoJsonLayersOptions {
+  /** When false, no Firestore subscription or feature reads occur and [] is returned. */
+  enabled?: boolean;
+  /** Explicit upper limit on the tenant imported_geojson query. */
+  maxLayers?: number;
+  /** Maximum number of concurrent per-layer features subcollection reads. */
+  maxConcurrentFetches?: number;
+  /** Optional adapter override for deterministic unit/integration testing. */
+  firestoreAdapter?: ImportedGeoJsonFirestoreAdapter;
+}
+
+interface CachedLayerEntry {
+  versionKey: string;
+  features: any[];
+  layerData: Record<string, any>;
+}
+
+function normalizeTimestampValue(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number' || typeof value === 'string') return String(value);
+  if (value instanceof Date) return String(value.getTime());
+  if (typeof value === 'object') {
+    const obj = value as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      return String(obj.toMillis());
+    }
+    if (typeof obj.seconds === 'number') {
+      return `${obj.seconds}.${obj.nanoseconds ?? 0}`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Determines whether a parent `imported_geojson` document has finished its
+ * subcollection feature writes and is safe to read.
+ * Legacy documents without `status` or `featuresReady` are treated as ready.
+ */
+export function isLayerReadyForFeatureFetch(
+  layerData: Record<string, any> | null | undefined
+): boolean {
+  if (!layerData) return false;
+  if (layerData.featuresReady === false) return false;
+  const status = typeof layerData.status === 'string' ? layerData.status.toLowerCase() : '';
+  if (status === 'importing' || status === 'pending' || status === 'failed') {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Derives a feature-version cache key from feature-specific markers only.
+ * Intentionally excludes general metadata fields (name, styleRules, updatedAt)
+ * so metadata-only edits never trigger a `features` subcollection refetch.
+ */
+export function getLayerFeatureVersionKey(
+  layerData: Record<string, any> | null | undefined
+): string {
+  if (!layerData) return 'v:0';
+  const parts: string[] = [];
+
+  const explicitVersion = layerData.featuresVersion ?? layerData.featureVersion;
+  if (explicitVersion !== undefined && explicitVersion !== null) {
+    parts.push(`fv:${String(explicitVersion)}`);
+  }
+
+  const featuresUpdatedAt = normalizeTimestampValue(layerData.featuresUpdatedAt);
+  if (featuresUpdatedAt !== null) {
+    parts.push(`fua:${featuresUpdatedAt}`);
+  }
+
+  if (typeof layerData.featureCount === 'number' && Number.isFinite(layerData.featureCount)) {
+    parts.push(`fc:${layerData.featureCount}`);
+  }
+
+  return parts.length > 0 ? parts.join('|') : 'legacy';
+}
+
+/**
+ * Reconstructs a GeoJSON Feature from either a direct feature document
+ * (client GeoJSON import) or a wrapped `{ feature }` document (server CSV import).
+ */
+export function reconstructGeoJsonFeature(docId: string, rawData: Record<string, any>) {
+  const source =
+    rawData && typeof rawData.feature === 'object' && rawData.feature !== null
+      ? rawData.feature
+      : rawData;
+
+  return {
+    type: source?.type || 'Feature',
+    geometry: source?.geometry,
+    properties: source?.properties || {},
+    id: docId,
+  };
+}
+
+/**
+ * Runs an async worker across items with a strict concurrency cap,
+ * stopping early if `isCancelled()` becomes true.
+ */
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+  isCancelled?: () => boolean
+): Promise<Array<R | undefined>> {
+  if (items.length === 0) return [];
+  const limitCount = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array<R | undefined>(items.length);
+  let nextIndex = 0;
+
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      if (isCancelled?.()) return;
+      const current = nextIndex++;
+      results[current] = await worker(items[current], current);
+    }
+  };
+
+  await Promise.all(Array.from({ length: limitCount }, () => runWorker()));
+  return results;
+}
+
+function buildLayerObject(id: string, layerData: Record<string, any>, features: any[]) {
+  return {
+    id,
+    ...layerData,
+    geojson: {
+      type: 'FeatureCollection',
+      features,
+    },
+  };
+}
+
+const defaultFirestoreAdapter: ImportedGeoJsonFirestoreAdapter = {
+  subscribeLayers(tenantId, maxLayers, onNext, onError) {
+    const q = query(
+      collection(db, 'imported_geojson'),
+      where('tenantId', '==', tenantId),
+      limit(maxLayers)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        onNext({
+          docs: snapshot.docs,
+          docChanges: () => snapshot.docChanges(),
+        });
+      },
+      onError
+    );
+  },
+  async fetchLayerFeatures(layerId) {
+    const featuresSnapshot = await getDocs(collection(db, 'imported_geojson', layerId, 'features'));
+    return featuresSnapshot.docs.map((fDoc) => reconstructGeoJsonFeature(fDoc.id, fDoc.data()));
+  },
+};
+
+export function useImportedGeoJsonLayers(
+  tenantId?: string,
+  options: UseImportedGeoJsonLayersOptions = {}
+) {
+  const {
+    enabled = true,
+    maxLayers = MAX_IMPORTED_LAYERS,
+    maxConcurrentFetches = MAX_CONCURRENT_FEATURE_FETCHES,
+    firestoreAdapter = defaultFirestoreAdapter,
+  } = options;
+
   const [importedLayers, setImportedLayers] = useState<any[]>([]);
   const [layersLoading, setLayersLoading] = useState(false);
 
+  // Per-tenant session cache so toggling visibility off/on avoids duplicate feature reads.
+  const cacheTenantRef = useRef<string | undefined>(undefined);
+  const layerCacheRef = useRef<Map<string, CachedLayerEntry>>(new Map());
+  const generationRef = useRef(0);
+
   useEffect(() => {
-    if (!tenantId) {
+    const effectGen = ++generationRef.current;
+
+    // Clear stale session cache immediately when switching tenants or signing out.
+    if (cacheTenantRef.current !== tenantId) {
+      cacheTenantRef.current = tenantId;
+      layerCacheRef.current = new Map();
+    }
+
+    if (!tenantId || !enabled) {
       setImportedLayers([]);
+      setLayersLoading(false);
       return;
     }
 
-    setLayersLoading(true);
-    const q = query(collection(db, 'imported_geojson'), where('tenantId', '==', tenantId));
+    let cancelled = false;
+    let snapshotSeq = 0;
 
-    const unsubscribe = onSnapshot(
-      q,
+    // If we already have cached layers from earlier in this session, restore them
+    // immediately while the snapshot listener reconciles any changes.
+    if (layerCacheRef.current.size > 0) {
+      const cachedLayers = Array.from(layerCacheRef.current.entries()).map(([id, entry]) =>
+        buildLayerObject(id, entry.layerData, entry.features)
+      );
+      setImportedLayers(cachedLayers);
+      setLayersLoading(false);
+    } else {
+      setLayersLoading(true);
+    }
+
+    const isStale = (seq?: number) =>
+      cancelled ||
+      generationRef.current !== effectGen ||
+      (seq !== undefined && seq !== snapshotSeq);
+
+    const unsubscribe = firestoreAdapter.subscribeLayers(
+      tenantId,
+      maxLayers,
       async (snapshot) => {
-        // For each layer, we'll fetch its features subcollection
-        const layersPromises = snapshot.docs.map(async (doc) => {
-          const layerData = doc.data();
+        if (isStale()) return;
+        const currentSeq = ++snapshotSeq;
+        const cache = layerCacheRef.current;
 
-          let geojsonFeatures: any[] = [];
-          try {
-            const featuresSnapshot = await getDocs(
-              collection(db, 'imported_geojson', doc.id, 'features')
-            );
-            geojsonFeatures = featuresSnapshot.docs.map((fDoc) => {
-              const fData = fDoc.data();
-              // the geometry is usually stored inside fData.geometry
-              // We'll reconstruct the feature
-              return {
-                type: fData.type || 'Feature',
-                geometry: fData.geometry,
-                properties: fData.properties || {},
-                id: fDoc.id,
-              };
-            });
-          } catch (e) {
-            console.error('Error fetching features for layer', doc.id, e);
+        // 1. Handle explicit removals from docChanges immediately.
+        const changes = snapshot.docChanges();
+        for (const change of changes) {
+          if (change.type === 'removed') {
+            cache.delete(change.doc.id);
+          }
+        }
+
+        // 2. Prune any cached layers that are no longer present in the snapshot
+        //    (e.g., deleted while the toggle was off).
+        const presentIds = new Set(snapshot.docs.map((doc) => doc.id));
+        for (const cachedId of Array.from(cache.keys())) {
+          if (!presentIds.has(cachedId)) {
+            cache.delete(cachedId);
+          }
+        }
+
+        // 3. Classify ready docs into cache hits (metadata-only or unchanged) vs
+        //    layers requiring a features subcollection fetch.
+        const readyDocs: Array<{ id: string; layerData: Record<string, any>; versionKey: string }> =
+          [];
+        const docsToFetch: Array<{
+          id: string;
+          layerData: Record<string, any>;
+          versionKey: string;
+        }> = [];
+
+        for (const doc of snapshot.docs) {
+          const layerData = doc.data();
+          if (!isLayerReadyForFeatureFetch(layerData)) {
+            cache.delete(doc.id);
+            continue;
           }
 
-          return {
-            id: doc.id,
-            ...layerData,
-            geojson: {
-              type: 'FeatureCollection',
-              features: geojsonFeatures,
+          const versionKey = getLayerFeatureVersionKey(layerData);
+          const entry = { id: doc.id, layerData, versionKey };
+          readyDocs.push(entry);
+
+          const cached = cache.get(doc.id);
+          if (cached && cached.versionKey === versionKey) {
+            // Reuse cached features and apply metadata updates in place.
+            cache.set(doc.id, {
+              versionKey,
+              features: cached.features,
+              layerData,
+            });
+          } else {
+            docsToFetch.push(entry);
+          }
+        }
+
+        // 4. Fetch features only for added/version-changed layers with bounded concurrency.
+        const fallbackFeaturesById = new Map<string, any[]>();
+        if (docsToFetch.length > 0) {
+          setLayersLoading(true);
+          await mapWithConcurrency(
+            docsToFetch,
+            maxConcurrentFetches,
+            async (item) => {
+              try {
+                const features = await firestoreAdapter.fetchLayerFeatures(item.id);
+                if (!cancelled && generationRef.current === effectGen) {
+                  cache.set(item.id, {
+                    versionKey: item.versionKey,
+                    features,
+                    layerData: item.layerData,
+                  });
+                }
+              } catch (e) {
+                console.error('Error fetching features for layer', item.id, e);
+                fallbackFeaturesById.set(item.id, []);
+              }
             },
-          };
+            () => isStale(currentSeq)
+          );
+        }
+
+        if (isStale(currentSeq)) return;
+
+        // 5. Assemble final layer list preserving snapshot order and exact object shape.
+        const assembledLayers = readyDocs.map((item) => {
+          const cached = cache.get(item.id);
+          const features = cached ? cached.features : (fallbackFeaturesById.get(item.id) ?? []);
+          return buildLayerObject(item.id, item.layerData, features);
         });
 
-        const layers = await Promise.all(layersPromises);
-        setImportedLayers(layers);
+        setImportedLayers(assembledLayers);
         setLayersLoading(false);
       },
       (_error) => {
+        if (isStale()) return;
         setImportedLayers([]);
         setLayersLoading(false);
       }
     );
 
-    return () => unsubscribe();
-  }, [tenantId]);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [tenantId, enabled, maxLayers, maxConcurrentFetches, firestoreAdapter]);
+
+  // Clear cache on unmount to prevent stale references if the hook instance is destroyed.
+  useEffect(() => {
+    const cacheRef = layerCacheRef;
+    const genRef = generationRef;
+    return () => {
+      genRef.current += 1;
+      cacheRef.current = new Map();
+    };
+  }, []);
 
   return { importedLayers, layersLoading };
 }

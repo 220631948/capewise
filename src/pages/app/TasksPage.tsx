@@ -90,6 +90,7 @@ import {
   useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const SortableTaskItem = ({
   task,
@@ -478,6 +479,7 @@ const SortableTaskItem = ({
 };
 
 export const TasksPage = () => {
+  useRouteMeta({ title: 'Tasks — CapeWise GIS' });
   const {
     tasks,
     isLoading,

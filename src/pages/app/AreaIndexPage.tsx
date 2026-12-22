@@ -43,8 +43,10 @@ import { Link } from 'react-router';
 import { Map as MapIcon, Filter } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const AreaIndexPage = () => {
+  useRouteMeta({ title: 'Areas & Precincts — CapeWise GIS' });
   return (
     <div className="flex flex-col h-full bg-surface-50">
       <header className="bg-surface-50 border-b border-surface-200 shrink-0">

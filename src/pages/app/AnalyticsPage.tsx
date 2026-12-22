@@ -79,8 +79,10 @@ import {
   Lock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 // Custom Type Definitions for Market Analytics
 interface AnalyticsData {
@@ -419,6 +421,7 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
 };
 
 export const AnalyticsPage: React.FC = () => {
+  useRouteMeta({ title: 'Property Market Analytics — CapeWise GIS' });
   const { toast } = useToast();
   const { profile } = useProfile();
   const [selectedRegion, setSelectedRegion] = useState<string>('Atlantic Seaboard');
@@ -1295,54 +1298,56 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-surface-200 mt-6 shrink-0 gap-6">
-          <button
-            id="tab-market-analytics"
-            onClick={() => setActiveTab('market')}
-            className={`px-5 py-3 font-semibold text-sm border-b-2 transition-all flex items-center gap-2 font-sans ${
-              activeTab === 'market'
-                ? 'border-primary-600 text-primary-600 font-bold'
-                : 'border-transparent text-surface-500 hover:text-surface-800 hover:border-surface-300'
-            }`}
+        <Tabs
+          value={activeTab}
+          activationMode="manual"
+          onValueChange={(value) => {
+            const next = value as 'market' | 'bigquery' | 'python';
+            setActiveTab(next);
+            if (next === 'bigquery' && bqRows.length === 0) {
+              handleRunBqQuery();
+            }
+          }}
+          className="space-y-6"
+        >
+          <TabsList
+            variant="underline"
+            aria-label="Analytics views"
+            className="mt-6 shrink-0 gap-6"
           >
-            <TrendingUp className="w-4 h-4" /> Property Market Intelligence
-          </button>
-          <button
-            id="tab-bigquery-sql"
-            onClick={() => {
-              setActiveTab('bigquery');
-              if (bqRows.length === 0) {
-                handleRunBqQuery();
-              }
-            }}
-            className={`px-5 py-3 font-semibold text-sm border-b-2 transition-all flex items-center gap-2 font-sans ${
-              activeTab === 'bigquery'
-                ? 'border-primary-600 text-primary-600 font-bold'
-                : 'border-transparent text-surface-500 hover:text-surface-800 hover:border-surface-300'
-            }`}
-          >
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
-            </span>
-            <Database className="w-4 h-4 text-primary-600" />
-            BigQuery Spatial SQL Studio
-          </button>
-          <button
-            id="tab-python-sandbox"
-            onClick={() => setActiveTab('python')}
-            className={`px-5 py-3 font-semibold text-sm border-b-2 transition-all flex items-center gap-2 font-sans ${
-              activeTab === 'python'
-                ? 'border-primary-600 text-primary-600 font-bold'
-                : 'border-transparent text-surface-500 hover:text-surface-800 hover:border-surface-300'
-            }`}
-          >
-            <Code2 className="w-4 h-4 text-primary-500" /> Jupyter Python Workbench
-          </button>
-        </div>
+            <TabsTrigger
+              variant="underline"
+              value="market"
+              id="tab-market-analytics"
+              className="px-5 py-3 font-semibold text-sm font-sans data-[state=active]:font-bold"
+            >
+              <TrendingUp aria-hidden="true" className="w-4 h-4" /> Property Market Intelligence
+            </TabsTrigger>
+            <TabsTrigger
+              variant="underline"
+              value="bigquery"
+              id="tab-bigquery-sql"
+              className="px-5 py-3 font-semibold text-sm font-sans data-[state=active]:font-bold"
+            >
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
+              </span>
+              <Database aria-hidden="true" className="w-4 h-4 text-primary-600" />
+              BigQuery Spatial SQL Studio
+            </TabsTrigger>
+            <TabsTrigger
+              variant="underline"
+              value="python"
+              id="tab-python-sandbox"
+              className="px-5 py-3 font-semibold text-sm font-sans data-[state=active]:font-bold"
+            >
+              <Code2 aria-hidden="true" className="w-4 h-4 text-primary-500" /> Jupyter Python
+              Workbench
+            </TabsTrigger>
+          </TabsList>
 
-        {activeTab === 'market' ? (
-          <>
+          <TabsContent value="market" className="mt-0 space-y-6">
             {/* Region Title Flag. NOTE: the gradient must use fixed-literal primary-*
                  tokens, not surface-*. The .dark block (src/index.css:339) INVERTS the
                  surface scale (--surface-900: #F8FAFC), so a from-surface-900 gradient
@@ -1898,559 +1903,568 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </span>
               </div>
             </div>
-          </>
-        ) : activeTab === 'bigquery' ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
-            {/* Left Sidebar - Templates */}
-            <div className="lg:col-span-4 space-y-4">
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
-                <div className="flex items-center gap-2">
-                  <span className="p-1 px-2 border border-primary-200 bg-primary-50 text-primary-700 text-[10px] font-mono rounded font-bold uppercase">
-                    Quick Templates
-                  </span>
-                </div>
-                <h3 className="text-sm font-bold text-surface-900 font-sans">
-                  Cape Town OSM SQL Datasets
-                </h3>
-                <p className="text-xs text-surface-500 font-sans">
-                  Select and run template spatial SQL queries targeting BigQuery OpenStreetMap
-                  public schemas.
-                </p>
+          </TabsContent>
 
-                <div className="space-y-2 pt-2 border-t border-surface-100">
-                  {ST_SQL_TEMPLATES.map((tmpl, idx) => (
-                    <button
-                      id={`bq-template-btn-${idx}`}
-                      key={tmpl.id}
-                      onClick={() => {
-                        setSelectedTemplateId(tmpl.id);
-                        setBqLimit(tmpl.defaultLimit);
-                        handleRunBqQuery(tmpl.id, tmpl.defaultLimit);
-                      }}
-                      className={`w-full text-left text-xs p-3 rounded-lg border transition-all font-medium flex flex-col gap-1 shadow-sm bg-surface-50 font-sans ${
-                        selectedTemplateId === tmpl.id
-                          ? 'border-primary-500 text-primary-700 ring-1 ring-primary-500/30'
-                          : 'border-surface-200 hover:border-primary-400 text-surface-700 hover:text-primary-700'
-                      }`}
-                    >
-                      <span className="font-bold">{tmpl.title}</span>
-                      <span className="text-[10px] font-mono text-surface-400 line-clamp-1">
-                        {tmpl.id} · limit {tmpl.defaultLimit}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* API Access Indicator */}
-              <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
-                <div className="flex items-center gap-2 text-primary-300">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="16"
-                    height="16"
-                    fill="currentColor"
-                    viewBox="0 0 16 16"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
-                  </svg>
-                  <span className="text-[10px] font-bold tracking-wider uppercase font-mono">
-                    Integration Guide
-                  </span>
-                </div>
-                <h4 className="text-xs font-bold text-primary-100 font-sans font-sans">
-                  Zero-Configuration Sandboxing
-                </h4>
-                <p className="text-[11px] text-primary-200 leading-relaxed font-sans font-sans">
-                  To connect your real enterprise Google Cloud BigQuery datasets, configure the {''}{' '}
-                  <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or <b>BIGQUERY_PROJECT_ID</b> in
-                  your environment variables.
-                </p>
-                <p className="text-[11px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 font-sans mt-2 font-sans font-sans">
-                  ✓ High-fidelity simulation mode is currently running to let you explore real Cape
-                  Town OSM point models without any key setup.
-                </p>
-              </div>
-            </div>
-
-            {/* Right Panel - Live Query Console */}
-            <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
-                <div className="flex items-center justify-between">
+          <TabsContent value="bigquery" className="mt-0">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
+              {/* Left Sidebar - Templates */}
+              <div className="lg:col-span-4 space-y-4">
+                <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                   <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-primary-500 animate-pulse" />
-                    <span className="text-[11px] font-bold text-primary-400 font-mono tracking-widest uppercase">
-                      BigQuery GIS SQL Console
+                    <span className="p-1 px-2 border border-primary-200 bg-primary-50 text-primary-700 text-[10px] font-mono rounded font-bold uppercase">
+                      Quick Templates
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-primary-300 px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
-                    PROTOTYPE SANDBOX
-                  </span>
-                </div>
+                  <h3 className="text-sm font-bold text-surface-900 font-sans">
+                    Cape Town OSM SQL Datasets
+                  </h3>
+                  <p className="text-xs text-surface-500 font-sans">
+                    Select and run template spatial SQL queries targeting BigQuery OpenStreetMap
+                    public schemas.
+                  </p>
 
-                <div className="relative">
-                  <textarea
-                    id="bq-sql-template-preview"
-                    aria-label="Allowlisted BigQuery SQL template preview (read-only)"
-                    value={activeSqlTemplate.sql}
-                    readOnly
-                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
-                    spellCheck="false"
-                  />
-                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-400 bg-surface-900/80 px-2 py-0.5 rounded border border-surface-800">
-                    READ-ONLY TEMPLATE
+                  <div className="space-y-2 pt-2 border-t border-surface-100">
+                    {ST_SQL_TEMPLATES.map((tmpl, idx) => (
+                      <button
+                        id={`bq-template-btn-${idx}`}
+                        key={tmpl.id}
+                        onClick={() => {
+                          setSelectedTemplateId(tmpl.id);
+                          setBqLimit(tmpl.defaultLimit);
+                          handleRunBqQuery(tmpl.id, tmpl.defaultLimit);
+                        }}
+                        className={`w-full text-left text-xs p-3 rounded-lg border transition-all font-medium flex flex-col gap-1 shadow-sm bg-surface-50 font-sans ${
+                          selectedTemplateId === tmpl.id
+                            ? 'border-primary-500 text-primary-700 ring-1 ring-primary-500/30'
+                            : 'border-surface-200 hover:border-primary-400 text-surface-700 hover:text-primary-700'
+                        }`}
+                      >
+                        <span className="font-bold">{tmpl.title}</span>
+                        <span className="text-[10px] font-mono text-surface-400 line-clamp-1">
+                          {tmpl.id} · limit {tmpl.defaultLimit}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 text-xs text-surface-300 font-sans">
-                  <label htmlFor="bq-row-limit" className="font-mono text-[11px] text-primary-300">
-                    @limit (1–100 rows)
-                  </label>
-                  <input
-                    id="bq-row-limit"
-                    name="bqLimit"
-                    type="number"
-                    min={1}
-                    max={100}
-                    step={1}
-                    value={bqLimit}
-                    onChange={(e) => {
-                      const parsed = Number.parseInt(e.target.value, 10);
-                      if (!Number.isNaN(parsed)) {
-                        setBqLimit(Math.min(100, Math.max(1, parsed)));
-                      }
-                    }}
-                    aria-label="BigQuery result row limit"
-                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-surface-700 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-                  />
-                </div>
-
-                {bqError && (
-                  <div className="p-3 bg-state-error/50 border border-state-error text-state-error rounded-lg text-xs leading-relaxed flex items-start gap-2 font-sans">
-                    <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
-                    <span>{bqError}</span>
+                {/* API Access Indicator */}
+                <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
+                  <div className="flex items-center gap-2 text-primary-300">
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      fill="currentColor"
+                      viewBox="0 0 16 16"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
+                    </svg>
+                    <span className="text-[10px] font-bold tracking-wider uppercase font-mono">
+                      Integration Guide
+                    </span>
                   </div>
-                )}
-
-                {bqFeedback && (
-                  <div className="p-3 bg-primary-950/40 border border-primary-900/60 text-primary-200 rounded-lg text-xs leading-relaxed flex items-start gap-2.5 font-sans">
-                    <Sparkles className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold text-primary-300 font-sans">
-                        Simulator Active:{' '}
-                      </span>
-                      {bqFeedback.message}
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex justify-end pt-2">
-                  <Button
-                    id="run-bq-query-btn"
-                    loading={isBqRunning}
-                    onClick={() => handleRunBqQuery()}
-                    disabled={profile?.role === 'STANDARD_USER'}
-                    className="bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold py-2.5 px-6 rounded-lg shadow-md duration-200 active:scale-95 flex items-center gap-1.5 font-sans"
-                    title={
-                      profile?.role === 'STANDARD_USER'
-                        ? 'Requires Tenant Admin or Data Engineer role'
-                        : 'Run BigQuery spatial SQL job'
-                    }
-                  >
-                    {!isBqRunning && <Play className="w-3.5 h-3.5 fill-white" />} Run Query Job
-                    {profile?.role === 'STANDARD_USER' && (
-                      <Lock className="w-3 h-3 ml-1.5 opacity-80" aria-hidden />
-                    )}
-                  </Button>
+                  <h4 className="text-xs font-bold text-primary-100 font-sans font-sans">
+                    Zero-Configuration Sandboxing
+                  </h4>
+                  <p className="text-[11px] text-primary-200 leading-relaxed font-sans font-sans">
+                    To connect your real enterprise Google Cloud BigQuery datasets, configure the{' '}
+                    {''} <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or{' '}
+                    <b>BIGQUERY_PROJECT_ID</b> in your environment variables.
+                  </p>
+                  <p className="text-[11px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 font-sans mt-2 font-sans font-sans">
+                    ✓ High-fidelity simulation mode is currently running to let you explore real
+                    Cape Town OSM point models without any key setup.
+                  </p>
                 </div>
               </div>
 
-              {/* Query Results Section */}
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b border-surface-100 pb-3 font-sans">
-                  <div className="space-y-0.5">
-                    <h3 className="text-sm font-bold text-surface-900 font-sans">
-                      Query Results ({bqRows.length} rows returned)
-                    </h3>
-                    <p className="text-[11px] text-surface-400 font-sans">
-                      Direct tabular visualization of query schema assets.
-                    </p>
-                  </div>
-                  {bqRows.length > 0 && (
-                    <span className="text-[10px] font-mono bg-surface-100 text-surface-600 border border-surface-200 py-0.5 px-2.5 rounded font-bold">
-                      SUCCESS
+              {/* Right Panel - Live Query Console */}
+              <div className="lg:col-span-8 space-y-6">
+                <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-primary-500 animate-pulse" />
+                      <span className="text-[11px] font-bold text-primary-400 font-mono tracking-widest uppercase">
+                        BigQuery GIS SQL Console
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono border border-surface-800 text-primary-300 px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                      PROTOTYPE SANDBOX
                     </span>
+                  </div>
+
+                  <div className="relative">
+                    <textarea
+                      id="bq-sql-template-preview"
+                      aria-label="Allowlisted BigQuery SQL template preview (read-only)"
+                      value={activeSqlTemplate.sql}
+                      readOnly
+                      className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
+                      spellCheck="false"
+                    />
+                    <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-400 bg-surface-900/80 px-2 py-0.5 rounded border border-surface-800">
+                      READ-ONLY TEMPLATE
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 text-xs text-surface-300 font-sans">
+                    <label
+                      htmlFor="bq-row-limit"
+                      className="font-mono text-[11px] text-primary-300"
+                    >
+                      @limit (1–100 rows)
+                    </label>
+                    <input
+                      id="bq-row-limit"
+                      name="bqLimit"
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      value={bqLimit}
+                      onChange={(e) => {
+                        const parsed = Number.parseInt(e.target.value, 10);
+                        if (!Number.isNaN(parsed)) {
+                          setBqLimit(Math.min(100, Math.max(1, parsed)));
+                        }
+                      }}
+                      aria-label="BigQuery result row limit"
+                      className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-surface-700 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                    />
+                  </div>
+
+                  {bqError && (
+                    <div className="p-3 bg-state-error/50 border border-state-error text-state-error rounded-lg text-xs leading-relaxed flex items-start gap-2 font-sans">
+                      <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
+                      <span>{bqError}</span>
+                    </div>
                   )}
+
+                  {bqFeedback && (
+                    <div className="p-3 bg-primary-950/40 border border-primary-900/60 text-primary-200 rounded-lg text-xs leading-relaxed flex items-start gap-2.5 font-sans">
+                      <Sparkles className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-primary-300 font-sans">
+                          Simulator Active:{' '}
+                        </span>
+                        {bqFeedback.message}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end pt-2">
+                    <Button
+                      id="run-bq-query-btn"
+                      loading={isBqRunning}
+                      onClick={() => handleRunBqQuery()}
+                      disabled={profile?.role === 'STANDARD_USER'}
+                      className="bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold py-2.5 px-6 rounded-lg shadow-md duration-200 active:scale-95 flex items-center gap-1.5 font-sans"
+                      title={
+                        profile?.role === 'STANDARD_USER'
+                          ? 'Requires Tenant Admin or Data Engineer role'
+                          : 'Run BigQuery spatial SQL job'
+                      }
+                    >
+                      {!isBqRunning && <Play className="w-3.5 h-3.5 fill-white" />} Run Query Job
+                      {profile?.role === 'STANDARD_USER' && (
+                        <Lock className="w-3 h-3 ml-1.5 opacity-80" aria-hidden />
+                      )}
+                    </Button>
+                  </div>
                 </div>
 
-                {bqRows.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-center text-surface-400 gap-2 font-sans">
-                    <Database className="w-9 h-9 text-surface-200 mb-2" />
-                    <p className="text-xs">
-                      No active results. Configure a query console prompt and execute the job.
-                    </p>
+                {/* Query Results Section */}
+                <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between border-b border-surface-100 pb-3 font-sans">
+                    <div className="space-y-0.5">
+                      <h3 className="text-sm font-bold text-surface-900 font-sans">
+                        Query Results ({bqRows.length} rows returned)
+                      </h3>
+                      <p className="text-[11px] text-surface-400 font-sans">
+                        Direct tabular visualization of query schema assets.
+                      </p>
+                    </div>
+                    {bqRows.length > 0 && (
+                      <span className="text-[10px] font-mono bg-surface-100 text-surface-600 border border-surface-200 py-0.5 px-2.5 rounded font-bold">
+                        SUCCESS
+                      </span>
+                    )}
                   </div>
-                ) : (
-                  <div className="overflow-x-auto border border-surface-100 rounded-lg">
-                    <table className="w-full text-left text-xs border-collapse font-sans tabular-nums">
-                      <caption className="sr-only">
-                        BigQuery spatial results with OSM identifier, name, feature class, geometry
-                        preview and actions.
-                      </caption>
-                      <thead>
-                        <tr className="bg-surface-50 border-b border-surface-100 font-bold text-surface-700">
-                          <th scope="col" className="p-3">
-                            OSM ID
-                          </th>
-                          <th scope="col" className="p-3">
-                            Name
-                          </th>
-                          <th scope="col" className="p-3">
-                            Feature Class
-                          </th>
-                          <th scope="col" className="p-3">
-                            WKT Geometry Preview
-                          </th>
-                          <th scope="col" className="p-3 text-right">
-                            Actions
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-surface-100 text-surface-700">
-                        {bqRows.map((row, idx) => (
-                          <tr
-                            key={`osm-row-${row.osm_id || idx}`}
-                            className="hover:bg-surface-50/50 transition"
-                          >
-                            <td className="p-3 font-mono font-bold text-[11px] text-surface-500">
-                              {row.osm_id}
-                            </td>
-                            <td className="p-3 font-bold text-surface-900">{row.name}</td>
-                            <td className="p-3 capitalize">
-                              <span className="p-1 px-1.5 bg-primary-50 border border-primary-100 text-primary-600 rounded text-[10px] font-semibold">
-                                {row.amenity ||
-                                  row.building ||
-                                  row.highway ||
-                                  row.feature_type ||
-                                  'Point Option'}
-                              </span>
-                            </td>
-                            <td className="p-3 font-mono text-[10px] text-surface-400 max-w-[200px] truncate">
-                              {row.geom || `POINT(${row.lng} ${row.lat})`}
-                            </td>
-                            <td className="p-3 text-right">
-                              {row.lat && row.lng ? (
-                                <button
-                                  onClick={() => {
-                                    const event = new CustomEvent('gis:highlight', {
-                                      detail: { lat: row.lat, lng: row.lng, label: row.name },
-                                    });
-                                    window.dispatchEvent(event);
-                                    toast({
-                                      title: 'Locating on Map',
-                                      description: `Flying viewport to ${row.name} [${row.lat}, ${row.lng}]. Open Map tab to view.`,
-                                      variant: 'info',
-                                    });
-                                  }}
-                                  className="text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
-                                >
-                                  Locate on Map
-                                </button>
-                              ) : (
-                                <span className="text-[10px] italic text-surface-400 font-sans">
-                                  No geo values
-                                </span>
-                              )}
-                            </td>
+
+                  {bqRows.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-16 text-center text-surface-400 gap-2 font-sans">
+                      <Database className="w-9 h-9 text-surface-200 mb-2" />
+                      <p className="text-xs">
+                        No active results. Configure a query console prompt and execute the job.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto border border-surface-100 rounded-lg">
+                      <table className="w-full text-left text-xs border-collapse font-sans tabular-nums">
+                        <caption className="sr-only">
+                          BigQuery spatial results with OSM identifier, name, feature class,
+                          geometry preview and actions.
+                        </caption>
+                        <thead>
+                          <tr className="bg-surface-50 border-b border-surface-100 font-bold text-surface-700">
+                            <th scope="col" className="p-3">
+                              OSM ID
+                            </th>
+                            <th scope="col" className="p-3">
+                              Name
+                            </th>
+                            <th scope="col" className="p-3">
+                              Feature Class
+                            </th>
+                            <th scope="col" className="p-3">
+                              WKT Geometry Preview
+                            </th>
+                            <th scope="col" className="p-3 text-right">
+                              Actions
+                            </th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                        </thead>
+                        <tbody className="divide-y divide-surface-100 text-surface-700">
+                          {bqRows.map((row, idx) => (
+                            <tr
+                              key={`osm-row-${row.osm_id || idx}`}
+                              className="hover:bg-surface-50/50 transition"
+                            >
+                              <td className="p-3 font-mono font-bold text-[11px] text-surface-500">
+                                {row.osm_id}
+                              </td>
+                              <td className="p-3 font-bold text-surface-900">{row.name}</td>
+                              <td className="p-3 capitalize">
+                                <span className="p-1 px-1.5 bg-primary-50 border border-primary-100 text-primary-600 rounded text-[10px] font-semibold">
+                                  {row.amenity ||
+                                    row.building ||
+                                    row.highway ||
+                                    row.feature_type ||
+                                    'Point Option'}
+                                </span>
+                              </td>
+                              <td className="p-3 font-mono text-[10px] text-surface-400 max-w-[200px] truncate">
+                                {row.geom || `POINT(${row.lng} ${row.lat})`}
+                              </td>
+                              <td className="p-3 text-right">
+                                {row.lat && row.lng ? (
+                                  <button
+                                    onClick={() => {
+                                      const event = new CustomEvent('gis:highlight', {
+                                        detail: { lat: row.lat, lng: row.lng, label: row.name },
+                                      });
+                                      window.dispatchEvent(event);
+                                      toast({
+                                        title: 'Locating on Map',
+                                        description: `Flying viewport to ${row.name} [${row.lat}, ${row.lng}]. Open Map tab to view.`,
+                                        variant: 'info',
+                                      });
+                                    }}
+                                    className="text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
+                                  >
+                                    Locate on Map
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] italic text-surface-400 font-sans">
+                                    No geo values
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
-            {/* Left Sidebar - Configurations & Downloads */}
-            <div className="lg:col-span-4 space-y-4">
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
-                <div className="flex items-center gap-2">
-                  <span className="p-1 px-2 border border-state-success-border bg-state-success-bg text-state-success text-[10px] font-mono rounded font-bold uppercase flex items-center gap-1">
-                    <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-pulse" />
-                    Offline Python Engine
-                  </span>
-                </div>
-                <h3 className="text-sm font-bold text-surface-900 font-sans font-display">
-                  Local Parcel Studio
-                </h3>
-                <p className="text-xs text-surface-500 font-sans leading-relaxed">
-                  Configure local spatial parameters and generate fully-functioning Python and
-                  Jupyter Notebook scripts to parse property boundaries entirely offline, with{' '}
-                  <b>zero Gemini API token expense</b>.
-                </p>
+          </TabsContent>
 
-                <div className="space-y-4 pt-4 border-t border-surface-100">
-                  {/* Select Script Type */}
-                  <div className="space-y-1.5 text-left">
-                    <label
-                      htmlFor="analytics-python-template-select"
-                      className="text-xs font-bold text-surface-600 font-sans"
-                    >
-                      1. Select Spatial Operation Template
-                    </label>
-                    <select
-                      id="analytics-python-template-select"
-                      name="pythonTemplate"
-                      value={pythonTemplate}
-                      onChange={(e) => setPythonTemplate(e.target.value)}
-                      aria-label="Select Spatial Operation Template"
-                      className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none focus:ring-1 focus:ring-primary-500"
-                    >
-                      <option value="buffer">Proximity Radius Buffer (GeoPandas + Shapely)</option>
-                      <option value="zoning">
-                        Zoning Risk Intersection (Overlay & Risk Analysis)
-                      </option>
-                      <option value="regression">
-                        Valuation Pricing Regression (Scikit-Learn)
-                      </option>
-                      <option value="dimensions">Polygonal Bounds Frontage Metric Checker</option>
-                    </select>
+          <TabsContent value="python" className="mt-0">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
+              {/* Left Sidebar - Configurations & Downloads */}
+              <div className="lg:col-span-4 space-y-4">
+                <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
+                  <div className="flex items-center gap-2">
+                    <span className="p-1 px-2 border border-state-success-border bg-state-success-bg text-state-success text-[10px] font-mono rounded font-bold uppercase flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-pulse" />
+                      Offline Python Engine
+                    </span>
                   </div>
+                  <h3 className="text-sm font-bold text-surface-900 font-sans font-display">
+                    Local Parcel Studio
+                  </h3>
+                  <p className="text-xs text-surface-500 font-sans leading-relaxed">
+                    Configure local spatial parameters and generate fully-functioning Python and
+                    Jupyter Notebook scripts to parse property boundaries entirely offline, with{' '}
+                    <b>zero Gemini API token expense</b>.
+                  </p>
 
-                  {/* Radiuses Slider if buffer */}
-                  {pythonTemplate === 'buffer' && (
-                    <div className="space-y-1.5 text-left">
-                      <div className="flex justify-between items-center text-xs">
-                        <label
-                          htmlFor="analytics-buffer-radius-input"
-                          className="font-bold text-surface-600 font-sans"
-                        >
-                          Buffer Distance (m)
-                        </label>
-                        <span className="font-mono font-bold text-primary-600 bg-primary-50 px-1.5 py-0.5 rounded text-[10px]">
-                          {bufferRadius} meters
-                        </span>
-                      </div>
-                      <input
-                        id="analytics-buffer-radius-input"
-                        name="bufferRadius"
-                        type="range"
-                        min="100"
-                        max="2500"
-                        step="50"
-                        value={bufferRadius}
-                        onChange={(e) => setBufferRadius(Number(e.target.value))}
-                        aria-label="Buffer Distance in meters"
-                        className="w-full accent-primary-600 cursor-pointer"
-                      />
-                    </div>
-                  )}
-
-                  {/* Zoning selection for buffer, zoning or regression */}
-                  {(pythonTemplate === 'buffer' ||
-                    pythonTemplate === 'zoning' ||
-                    pythonTemplate === 'regression') && (
+                  <div className="space-y-4 pt-4 border-t border-surface-100">
+                    {/* Select Script Type */}
                     <div className="space-y-1.5 text-left">
                       <label
-                        htmlFor="analytics-zoning-code-select"
+                        htmlFor="analytics-python-template-select"
                         className="text-xs font-bold text-surface-600 font-sans"
                       >
-                        Filter Zoning Class
+                        1. Select Spatial Operation Template
                       </label>
                       <select
-                        id="analytics-zoning-code-select"
-                        name="zoningCode"
-                        value={zoningCode}
-                        onChange={(e) => setZoningCode(e.target.value)}
-                        aria-label="Filter Zoning Class"
-                        className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none"
+                        id="analytics-python-template-select"
+                        name="pythonTemplate"
+                        value={pythonTemplate}
+                        onChange={(e) => setPythonTemplate(e.target.value)}
+                        aria-label="Select Spatial Operation Template"
+                        className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none focus:ring-1 focus:ring-primary-500"
                       >
-                        <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
-                        <option value="GR">
-                          General Residential (GR) - Townhouses & Apartments
+                        <option value="buffer">
+                          Proximity Radius Buffer (GeoPandas + Shapely)
                         </option>
-                        <option value="GB">General Business (GB) - Retail & Office Blocks</option>
-                        <option value="MU">Mixed Use (MU) - Residential + Commercial</option>
+                        <option value="zoning">
+                          Zoning Risk Intersection (Overlay & Risk Analysis)
+                        </option>
+                        <option value="regression">
+                          Valuation Pricing Regression (Scikit-Learn)
+                        </option>
+                        <option value="dimensions">Polygonal Bounds Frontage Metric Checker</option>
                       </select>
                     </div>
-                  )}
 
-                  {/* Price budget input for buffer or regression */}
-                  {(pythonTemplate === 'buffer' || pythonTemplate === 'regression') && (
-                    <div className="space-y-1.5 text-left max-w-full">
-                      <label
-                        htmlFor="analytics-price-limit-input"
-                        className="text-xs font-bold text-surface-600 font-sans"
-                      >
-                        Target Valuation Limit (ZAR)
-                      </label>
-                      <div className="relative rounded-lg shadow-sm">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                          <span className="text-surface-400 text-xs">R</span>
+                    {/* Radiuses Slider if buffer */}
+                    {pythonTemplate === 'buffer' && (
+                      <div className="space-y-1.5 text-left">
+                        <div className="flex justify-between items-center text-xs">
+                          <label
+                            htmlFor="analytics-buffer-radius-input"
+                            className="font-bold text-surface-600 font-sans"
+                          >
+                            Buffer Distance (m)
+                          </label>
+                          <span className="font-mono font-bold text-primary-600 bg-primary-50 px-1.5 py-0.5 rounded text-[10px]">
+                            {bufferRadius} meters
+                          </span>
                         </div>
                         <input
-                          id="analytics-price-limit-input"
-                          name="priceLimit"
-                          type="number"
-                          min="500000"
-                          max="50000000"
-                          step="100000"
-                          value={priceLimit}
-                          onChange={(e) => setPriceLimit(Number(e.target.value))}
-                          aria-label="Target Valuation Limit in ZAR"
-                          className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-surface-200 focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-surface-800"
+                          id="analytics-buffer-radius-input"
+                          name="bufferRadius"
+                          type="range"
+                          min="100"
+                          max="2500"
+                          step="50"
+                          value={bufferRadius}
+                          onChange={(e) => setBufferRadius(Number(e.target.value))}
+                          aria-label="Buffer Distance in meters"
+                          className="w-full accent-primary-600 cursor-pointer"
                         />
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
 
-                <div className="space-y-2 pt-4 border-t border-surface-100">
-                  <h4 className="text-[11px] font-bold text-surface-500 uppercase tracking-wider font-mono text-left">
-                    Operations Pipeline
-                  </h4>
-                  <div className="grid grid-cols-2 gap-2 text-center">
-                    <button
-                      onClick={() => handleDownloadPyScript(pythonTemplate)}
-                      className="border border-primary-200 hover:border-primary-400 text-primary-700 hover:text-primary-900 bg-primary-50/50 hover:bg-primary-50 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Download .py
-                    </button>
-                    <button
-                      onClick={() => handleDownloadNotebook(pythonTemplate)}
-                      className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success/40 hover:bg-state-success/15 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Notebook (.ipynb)
-                    </button>
-                  </div>
-
-                  <Button
-                    onClick={() => runTerminalSimulation(pythonTemplate)}
-                    loading={isTerminalRunning}
-                    className="w-full bg-surface-900 hover:bg-surface-900 text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1.5 shadow duration-200"
-                  >
-                    {!isTerminalRunning && <Play className="w-3 h-3 fill-white" />} Trigger Sandbox
-                    Dry-Run
-                  </Button>
-                </div>
-              </div>
-
-              {/* API Access Indicator */}
-              <div className="bg-gradient-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
-                <div className="flex items-center gap-2 text-primary-300">
-                  <Activity className="h-4 w-4" />
-                  <span className="text-[10px] font-bold tracking-wider uppercase font-mono">
-                    Local Architecture Notice
-                  </span>
-                </div>
-                <h4 className="text-xs font-bold text-primary-100 font-sans text-left">
-                  Empower Offline Spatial GIS
-                </h4>
-                <p className="text-[11px] text-primary-200/90 leading-relaxed font-sans text-left">
-                  Raw topological analytics are best computed using open-source packages in Jupyter
-                  Notebooks. Doing so secures intellectual mapping assets, protects confidential
-                  parcel layouts, and saves major Google Maps Platform or Gemini API key quota
-                  charges.
-                </p>
-                <div className="text-[10px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 mt-1 font-sans text-left">
-                  ✓ Configured options populate code templates in real-time.
-                </div>
-              </div>
-            </div>
-
-            {/* Right Panel - Live Code Console & Unix Terminal */}
-            <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
-                <div className="flex items-center justify-between border-b border-surface-900 pb-3">
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => setPythonSubTab('code')}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
-                        pythonSubTab === 'code'
-                          ? 'bg-primary-600 text-white'
-                          : 'text-surface-400 hover:text-surface-200 hover:bg-surface-900'
-                      }`}
-                    >
-                      Generated Python Script
-                    </button>
-                    <button
-                      onClick={() => setPythonSubTab('terminal')}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
-                        pythonSubTab === 'terminal'
-                          ? 'bg-primary-600 text-white'
-                          : 'text-surface-400 hover:text-surface-200 hover:bg-surface-900'
-                      }`}
-                    >
-                      <Terminal className="w-3.5 h-3.5" /> Unix CLI Console
-                    </button>
-                  </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
-                    Offline Compliant (Pip)
-                  </span>
-                </div>
-
-                {pythonSubTab === 'code' ? (
-                  <div className="relative">
-                    <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-900/80 px-2.5 py-1 rounded border border-surface-800">
-                      python3
-                    </div>
-                    <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
-                      <code>
-                        {getGeneratedPythonCode(
-                          pythonTemplate,
-                          bufferRadius,
-                          zoningCode,
-                          priceLimit
-                        )}
-                      </code>
-                    </pre>
-                  </div>
-                ) : (
-                  <div className="bg-surface-900 rounded-lg border border-surface-800 p-4 min-h-[340px] max-h-[480px] overflow-y-auto text-left font-mono text-xs text-surface-300 space-y-1 leading-relaxed shadow-inner">
-                    <div className="flex items-center gap-1.5 border-b border-surface-800 pb-2 mb-3 text-surface-500">
-                      <Terminal className="h-4 w-4" />
-                      <span className="text-[10px]">LOCAL ENGINE SIMULATOR - UNIX SHELL</span>
-                    </div>
-                    {terminalLogs.length === 0 ? (
-                      <div className="text-surface-500 italic py-16 text-center">
-                        <span className="block mb-2 text-lg">💡 Unix Terminal is Idle.</span>
-                        Select <strong>"Trigger Sandbox Dry-Run"</strong> to simulate the execution
-                        of this python script in real-time.
+                    {/* Zoning selection for buffer, zoning or regression */}
+                    {(pythonTemplate === 'buffer' ||
+                      pythonTemplate === 'zoning' ||
+                      pythonTemplate === 'regression') && (
+                      <div className="space-y-1.5 text-left">
+                        <label
+                          htmlFor="analytics-zoning-code-select"
+                          className="text-xs font-bold text-surface-600 font-sans"
+                        >
+                          Filter Zoning Class
+                        </label>
+                        <select
+                          id="analytics-zoning-code-select"
+                          name="zoningCode"
+                          value={zoningCode}
+                          onChange={(e) => setZoningCode(e.target.value)}
+                          aria-label="Filter Zoning Class"
+                          className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none"
+                        >
+                          <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
+                          <option value="GR">
+                            General Residential (GR) - Townhouses & Apartments
+                          </option>
+                          <option value="GB">General Business (GB) - Retail & Office Blocks</option>
+                          <option value="MU">Mixed Use (MU) - Residential + Commercial</option>
+                        </select>
                       </div>
-                    ) : (
-                      <div className="space-y-1 animate-in fade-in duration-200">
-                        {terminalLogs.map((log, idx) => {
-                          let color = 'text-surface-300';
-                          if (log.startsWith('[SUCCESS]')) color = 'text-state-success font-bold';
-                          if (log.startsWith('[INFO]')) color = 'text-primary-400';
-                          if (log.startsWith('[STATUS]'))
-                            color = 'text-state-warning animate-pulse';
-                          if (log.startsWith('[WARNING]')) color = 'text-state-warning';
-                          if (log.startsWith('$')) color = 'text-state-success font-semibold';
-                          if (log.startsWith('=')) color = 'text-primary-300';
-                          return (
-                            <div key={`log-line-${idx}`} className={color}>
-                              {log}
-                            </div>
-                          );
-                        })}
-                        {isTerminalRunning && (
-                          <div className="flex items-center gap-2 text-primary-400 mt-2 font-bold animate-pulse text-[11px]">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>executing python compiler hooks...</span>
+                    )}
+
+                    {/* Price budget input for buffer or regression */}
+                    {(pythonTemplate === 'buffer' || pythonTemplate === 'regression') && (
+                      <div className="space-y-1.5 text-left max-w-full">
+                        <label
+                          htmlFor="analytics-price-limit-input"
+                          className="text-xs font-bold text-surface-600 font-sans"
+                        >
+                          Target Valuation Limit (ZAR)
+                        </label>
+                        <div className="relative rounded-lg shadow-sm">
+                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <span className="text-surface-400 text-xs">R</span>
                           </div>
-                        )}
+                          <input
+                            id="analytics-price-limit-input"
+                            name="priceLimit"
+                            type="number"
+                            min="500000"
+                            max="50000000"
+                            step="100000"
+                            value={priceLimit}
+                            onChange={(e) => setPriceLimit(Number(e.target.value))}
+                            aria-label="Target Valuation Limit in ZAR"
+                            className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-surface-200 focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-surface-800"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>
-                )}
+
+                  <div className="space-y-2 pt-4 border-t border-surface-100">
+                    <h4 className="text-[11px] font-bold text-surface-500 uppercase tracking-wider font-mono text-left">
+                      Operations Pipeline
+                    </h4>
+                    <div className="grid grid-cols-2 gap-2 text-center">
+                      <button
+                        onClick={() => handleDownloadPyScript(pythonTemplate)}
+                        className="border border-primary-200 hover:border-primary-400 text-primary-700 hover:text-primary-900 bg-primary-50/50 hover:bg-primary-50 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download .py
+                      </button>
+                      <button
+                        onClick={() => handleDownloadNotebook(pythonTemplate)}
+                        className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success/40 hover:bg-state-success/15 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Notebook (.ipynb)
+                      </button>
+                    </div>
+
+                    <Button
+                      onClick={() => runTerminalSimulation(pythonTemplate)}
+                      loading={isTerminalRunning}
+                      className="w-full bg-surface-900 hover:bg-surface-900 text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1.5 shadow duration-200"
+                    >
+                      {!isTerminalRunning && <Play className="w-3 h-3 fill-white" />} Trigger
+                      Sandbox Dry-Run
+                    </Button>
+                  </div>
+                </div>
+
+                {/* API Access Indicator */}
+                <div className="bg-gradient-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
+                  <div className="flex items-center gap-2 text-primary-300">
+                    <Activity className="h-4 w-4" />
+                    <span className="text-[10px] font-bold tracking-wider uppercase font-mono">
+                      Local Architecture Notice
+                    </span>
+                  </div>
+                  <h4 className="text-xs font-bold text-primary-100 font-sans text-left">
+                    Empower Offline Spatial GIS
+                  </h4>
+                  <p className="text-[11px] text-primary-200/90 leading-relaxed font-sans text-left">
+                    Raw topological analytics are best computed using open-source packages in
+                    Jupyter Notebooks. Doing so secures intellectual mapping assets, protects
+                    confidential parcel layouts, and saves major Google Maps Platform or Gemini API
+                    key quota charges.
+                  </p>
+                  <div className="text-[10px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 mt-1 font-sans text-left">
+                    ✓ Configured options populate code templates in real-time.
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Panel - Live Code Console & Unix Terminal */}
+              <div className="lg:col-span-8 space-y-6">
+                <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
+                  <div className="flex items-center justify-between border-b border-surface-900 pb-3">
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setPythonSubTab('code')}
+                        className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                          pythonSubTab === 'code'
+                            ? 'bg-primary-600 text-white'
+                            : 'text-surface-400 hover:text-surface-200 hover:bg-surface-900'
+                        }`}
+                      >
+                        Generated Python Script
+                      </button>
+                      <button
+                        onClick={() => setPythonSubTab('terminal')}
+                        className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
+                          pythonSubTab === 'terminal'
+                            ? 'bg-primary-600 text-white'
+                            : 'text-surface-400 hover:text-surface-200 hover:bg-surface-900'
+                        }`}
+                      >
+                        <Terminal className="w-3.5 h-3.5" /> Unix CLI Console
+                      </button>
+                    </div>
+                    <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                      Offline Compliant (Pip)
+                    </span>
+                  </div>
+
+                  {pythonSubTab === 'code' ? (
+                    <div className="relative">
+                      <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-900/80 px-2.5 py-1 rounded border border-surface-800">
+                        python3
+                      </div>
+                      <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
+                        <code>
+                          {getGeneratedPythonCode(
+                            pythonTemplate,
+                            bufferRadius,
+                            zoningCode,
+                            priceLimit
+                          )}
+                        </code>
+                      </pre>
+                    </div>
+                  ) : (
+                    <div className="bg-surface-900 rounded-lg border border-surface-800 p-4 min-h-[340px] max-h-[480px] overflow-y-auto text-left font-mono text-xs text-surface-300 space-y-1 leading-relaxed shadow-inner">
+                      <div className="flex items-center gap-1.5 border-b border-surface-800 pb-2 mb-3 text-surface-500">
+                        <Terminal className="h-4 w-4" />
+                        <span className="text-[10px]">LOCAL ENGINE SIMULATOR - UNIX SHELL</span>
+                      </div>
+                      {terminalLogs.length === 0 ? (
+                        <div className="text-surface-500 italic py-16 text-center">
+                          <span className="block mb-2 text-lg">💡 Unix Terminal is Idle.</span>
+                          Select <strong>"Trigger Sandbox Dry-Run"</strong> to simulate the
+                          execution of this python script in real-time.
+                        </div>
+                      ) : (
+                        <div className="space-y-1 animate-in fade-in duration-200">
+                          {terminalLogs.map((log, idx) => {
+                            let color = 'text-surface-300';
+                            if (log.startsWith('[SUCCESS]')) color = 'text-state-success font-bold';
+                            if (log.startsWith('[INFO]')) color = 'text-primary-400';
+                            if (log.startsWith('[STATUS]'))
+                              color = 'text-state-warning animate-pulse';
+                            if (log.startsWith('[WARNING]')) color = 'text-state-warning';
+                            if (log.startsWith('$')) color = 'text-state-success font-semibold';
+                            if (log.startsWith('=')) color = 'text-primary-300';
+                            return (
+                              <div key={`log-line-${idx}`} className={color}>
+                                {log}
+                              </div>
+                            );
+                          })}
+                          {isTerminalRunning && (
+                            <div className="flex items-center gap-2 text-primary-400 mt-2 font-bold animate-pulse text-[11px]">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>executing python compiler hooks...</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          </TabsContent>
+        </Tabs>
       </div>
     </div>
   );

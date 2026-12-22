@@ -73,6 +73,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
@@ -96,6 +97,7 @@ import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const ParcelDetailPage = () => {
   const { parcelId } = useParams();
@@ -107,6 +109,12 @@ export const ParcelDetailPage = () => {
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useRouteMeta({
+    title: parcelData?.erfNumber
+      ? `ERF ${parcelData.erfNumber}${parcelData.allotmentArea ? `, ${parcelData.allotmentArea}` : ''} — CapeWise GIS`
+      : 'Parcel Detail — CapeWise GIS',
+  });
 
   const reportRef = React.useRef<HTMLDivElement>(null);
   const handlePrint = useReactToPrint({
@@ -259,7 +267,12 @@ export const ParcelDetailPage = () => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50">
+    <Tabs
+      value={activeTab}
+      activationMode="manual"
+      onValueChange={setActiveTab}
+      className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50"
+    >
       {/* Header */}
       <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
@@ -347,22 +360,17 @@ export const ParcelDetailPage = () => {
 
         {/* Tabs */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex gap-6 border-t border-surface-200 mt-4 overflow-x-auto">
+          <TabsList
+            variant="underline"
+            aria-label="Parcel detail sections"
+            className="gap-6 border-b-0 border-t border-surface-200 mt-4"
+          >
             {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  'py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap',
-                  activeTab === tab.id
-                    ? 'border-primary-600 text-primary-600'
-                    : 'border-transparent text-surface-500 hover:text-surface-700 hover:border-surface-300'
-                )}
-              >
+              <TabsTrigger key={tab.id} value={tab.id} variant="underline" className="px-0 py-3">
                 {tab.label}
-              </button>
+              </TabsTrigger>
             ))}
-          </div>
+          </TabsList>
         </div>
       </header>
 
@@ -393,386 +401,407 @@ export const ParcelDetailPage = () => {
           )}
 
           {isLoading ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <TabsContent
+              value={activeTab}
+              className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm"
+            >
               <Skeleton className="h-6 w-1/4 mb-4" />
               <Skeleton className="h-4 w-full mb-2" />
               <Skeleton className="h-4 w-full mb-2" />
               <Skeleton className="h-4 w-1/2" />
-            </div>
+            </TabsContent>
           ) : error ? (
-            <ErrorState
-              title={
-                error.includes('could not be found')
-                  ? 'Parcel Record Not Found'
-                  : 'Data Acquisition Failed'
-              }
-              description={error}
-              onRetry={() => window.location.reload()}
-            />
-          ) : activeTab === 'summary' ? (
-            <div className="space-y-6">
-              {parcelData && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <InsightPanel
-                    feature={parcelData}
-                    valuationResult={valuation}
-                    riskAssessment={propertyRisk}
-                  />
-                  {propertyRisk && (
-                    <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
-                      <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-state-warning uppercase tracking-widest">
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        Risk Assessment Summary
-                      </div>
-                      <div className="p-4 flex-1 overflow-y-auto max-h-[350px]">
-                        <PropertyRiskPanel
-                          risk={propertyRisk}
-                          className="mt-0 border-none bg-transparent p-0"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="md:col-span-2 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                  <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                    <Info className="w-5 h-5 text-surface-400" />
-                    Parcel Summary
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    <div>
-                      <span className="text-sm font-medium text-surface-600 block">
-                        Parcel Identifier
-                      </span>
-                      <span className="mt-1 text-sm text-surface-900 font-mono bg-surface-100 px-2 py-1 rounded inline-block font-semibold">
-                        {parcelData?.id || 'N/A'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-sm font-medium text-surface-600 block">
-                        Address / Locality
-                      </span>
-                      <span className="mt-1 text-sm text-surface-900 font-medium block">
-                        {parcelData?.address || (
-                          <span className="italic text-surface-600">Not available</span>
-                        )}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-sm font-medium text-surface-600 block">
-                        Area / Suburb
-                      </span>
-                      <span className="mt-1 text-sm text-surface-900 font-medium block">
-                        {parcelData?.allotmentArea || (
-                          <span className="italic text-surface-600">Not available</span>
-                        )}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-sm font-medium text-surface-600 block">
-                        Parcel Size
-                      </span>
-                      <span className="mt-1 text-sm text-surface-900 font-medium block">
-                        {parcelData?.properties?.SHAPE_Area
-                          ? `${Math.round(parcelData.properties.SHAPE_Area)} m²`
-                          : 'N/A'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-sm font-medium text-surface-600 block">
-                        Current Zoning
-                      </span>
-                      <span className="mt-1 text-sm text-state-success font-bold block">
-                        {parcelData?.zoning || 'N/A'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick stats / Actions sidebar */}
-                <div className="space-y-6">
-                  <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm">
-                    <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider mb-4 flex items-center gap-2">
-                      <FolderPlus className="w-3.5 h-3.5" />
-                      Quick Actions
-                    </h3>
-                    <div className="space-y-3">
-                      <Button
-                        variant="outline"
-                        className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100"
-                        onClick={() => navigate('/app/projects/new')}
-                      >
-                        Create Project from ERF
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100"
-                      >
-                        Request Valuation Audit
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100"
-                      >
-                        Download OSINT Report
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="bg-primary-950 rounded-lg p-5 text-white shadow-lg overflow-hidden relative group">
-                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                      <ShieldCheck className="w-16 h-16" />
-                    </div>
-                    <h3 className="text-xs font-bold text-primary-300 uppercase tracking-widest mb-3">
-                      Enterprise Asset
-                    </h3>
-                    <p className="text-sm font-medium leading-relaxed mb-4">
-                      This parcel is tagged as a High-Value Strategic Asset in your organization.
-                    </p>
-                    <Badge className="bg-white/20 text-white border-none hover:bg-white/30 cursor-default">
-                      Priority: High
-                    </Badge>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : activeTab === 'zoning' ? (
-            <div className="space-y-6">
-              <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 flex gap-3 text-state-success text-sm">
-                  <ShieldCheck className="w-5 h-5 shrink-0 text-state-success" />
-                  <div>
-                    <p className="font-bold">Authoritative Zoning Record</p>
-                    <p className="opacity-90">
-                      Extracted from CCT Development Management Scheme (DMS). Use for contextual
-                      analysis only.
-                    </p>
-                  </div>
-                </div>
-
-                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-surface-400" />
-                  Zoning & Land Use Details
-                </h2>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
-                  <div>
-                    <span className="text-sm font-medium text-surface-600 block">
-                      Zoning Designation
-                    </span>
-                    <span className="mt-1 text-sm font-bold text-state-success block">
-                      {parcelData?.zoning || 'N/A'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-sm font-medium text-surface-600 block">Category</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">
-                      {parcelData?.zoningCategory || 'N/A'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-sm font-medium text-surface-600 block">Primary Code</span>
-                    <span className="mt-1 text-sm text-surface-900 font-mono font-medium block">
-                      {parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-sm font-medium text-surface-600 block">
-                      Zoning Scheme
-                    </span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">
-                      {parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}
-                    </span>
-                  </div>
-                  {parcelData?.zoningFeature?.properties?.OPW_DESC && (
-                    <div className="sm:col-span-2">
-                      <span className="text-sm font-medium text-surface-600 block">
-                        Overlay Zones / Policy Context
-                      </span>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {parcelData?.zoningFeature?.properties?.OPW_DESC?.split(';').map(
-                          (overlay: string) => (
-                            <Badge
-                              key={overlay}
-                              variant="outline"
-                              className="bg-state-warning-bg text-state-warning border-state-warning-border font-semibold"
-                            >
-                              {overlay.trim()}
-                            </Badge>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <AIZoningPanel
-                zoningCode={parcelData?.zoning || 'N/A'}
-                zoningCategory={parcelData?.zoningCategory || 'N/A'}
-                municipality={parcelData?.allotmentArea || 'Cape Town'}
-                parcelData={parcelData}
+            <TabsContent value={activeTab} className="mt-0">
+              <ErrorState
+                title={
+                  error.includes('could not be found')
+                    ? 'Parcel Record Not Found'
+                    : 'Data Acquisition Failed'
+                }
+                description={error}
+                onRetry={() => window.location.reload()}
               />
-            </div>
-          ) : activeTab === 'risk' ? (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {/* Main Gauge Panel */}
-                <div className="md:col-span-1">
-                  <PropertyRiskPanel risk={propertyRisk!} className="mt-0 h-full" />
-                </div>
+            </TabsContent>
+          ) : (
+            <>
+              <TabsContent value="summary" className="mt-0 space-y-6">
+                {parcelData && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <InsightPanel
+                      feature={parcelData}
+                      valuationResult={valuation}
+                      riskAssessment={propertyRisk}
+                    />
+                    {propertyRisk && (
+                      <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
+                        <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-state-warning uppercase tracking-widest">
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Risk Assessment Summary
+                        </div>
+                        <div className="p-4 flex-1 overflow-y-auto max-h-[350px]">
+                          <PropertyRiskPanel
+                            risk={propertyRisk}
+                            className="mt-0 border-none bg-transparent p-0"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                {/* Detailed Breakdown Panel */}
-                <div className="md:col-span-2 space-y-6">
-                  <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
-                    <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
-                      <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                        <AlertTriangle className="w-5 h-5 text-state-warning" />
-                        Risk Assessment Breakdown
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="md:col-span-2 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+                    <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                      <Info className="w-5 h-5 text-surface-400" />
+                      Parcel Summary
+                    </h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                      <div>
+                        <span className="text-sm font-medium text-surface-600 block">
+                          Parcel Identifier
+                        </span>
+                        <span className="mt-1 text-sm text-surface-900 font-mono bg-surface-100 px-2 py-1 rounded inline-block font-semibold">
+                          {parcelData?.id || 'N/A'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-sm font-medium text-surface-600 block">
+                          Address / Locality
+                        </span>
+                        <span className="mt-1 text-sm text-surface-900 font-medium block">
+                          {parcelData?.address || (
+                            <span className="italic text-surface-600">Not available</span>
+                          )}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-sm font-medium text-surface-600 block">
+                          Area / Suburb
+                        </span>
+                        <span className="mt-1 text-sm text-surface-900 font-medium block">
+                          {parcelData?.allotmentArea || (
+                            <span className="italic text-surface-600">Not available</span>
+                          )}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-sm font-medium text-surface-600 block">
+                          Parcel Size
+                        </span>
+                        <span className="mt-1 text-sm text-surface-900 font-medium block">
+                          {parcelData?.properties?.SHAPE_Area
+                            ? `${Math.round(parcelData.properties.SHAPE_Area)} m²`
+                            : 'N/A'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-sm font-medium text-surface-600 block">
+                          Current Zoning
+                        </span>
+                        <span className="mt-1 text-sm text-state-success font-bold block">
+                          {parcelData?.zoning || 'N/A'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick stats / Actions sidebar */}
+                  <div className="space-y-6">
+                    <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm">
+                      <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider mb-4 flex items-center gap-2">
+                        <FolderPlus className="w-3.5 h-3.5" />
+                        Quick Actions
                       </h3>
-                      <div className="flex gap-2">
-                        <Badge variant="outline" className="text-[11px] uppercase tracking-tighter">
-                          Ref: PR-{parcelId?.slice(-6).toUpperCase()}
-                        </Badge>
+                      <div className="space-y-3">
+                        <Button
+                          variant="outline"
+                          className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100"
+                          onClick={() => navigate('/app/projects/new')}
+                        >
+                          Create Project from ERF
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100"
+                        >
+                          Request Valuation Audit
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100"
+                        >
+                          Download OSINT Report
+                        </Button>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-4">
-                      {propertyRisk?.subScores.map((sub, i) => {
-                        const display = formatRiskSubScoreDisplay(sub);
-                        return (
-                          <div
-                            key={i}
-                            className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm"
-                          >
-                            <div className={cn('w-1 h-auto rounded-full', display.barClass)} />
-                            <div className="flex-1">
-                              <div className="flex justify-between items-center mb-2 gap-2">
-                                <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">
-                                  {sub.category}
-                                </h4>
-                                <span
-                                  className={cn(
-                                    'text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0',
-                                    display.badgeClass
-                                  )}
-                                >
-                                  {display.scoreText}
-                                </span>
-                              </div>
-                              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
-                                {sub.factors.map((f, j) => (
-                                  <li
-                                    key={j}
-                                    className="text-[11px] text-surface-600 flex items-start gap-1.5"
-                                  >
-                                    <span className="text-surface-300 mt-1">•</span> {f}
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="bg-primary-950 rounded-lg p-5 text-white shadow-lg overflow-hidden relative group">
+                      <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+                        <ShieldCheck className="w-16 h-16" />
+                      </div>
+                      <h3 className="text-xs font-bold text-primary-300 uppercase tracking-widest mb-3">
+                        Enterprise Asset
+                      </h3>
+                      <p className="text-sm font-medium leading-relaxed mb-4">
+                        This parcel is tagged as a High-Value Strategic Asset in your organization.
+                      </p>
+                      <Badge className="bg-white/20 text-white border-none hover:bg-white/30 cursor-default">
+                        Priority: High
+                      </Badge>
                     </div>
-
-                    <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
-                      <h4 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
-                        <Info className="h-3.5 w-3.5" /> Environmental Outlook
-                      </h4>
-                      <p className="text-[11px] text-primary-800 leading-relaxed italic">
-                        The risk assessment factors in current climate trajectories and topological
-                        constraints. Flood hazard classification is based on the 1:100 year flood
-                        line projections from municipal datasets. Coastal exposure risk incorporates
-                        sea-level rise projections for 2050.
+                  </div>
+                </div>
+              </TabsContent>
+              <TabsContent value="zoning" className="mt-0 space-y-6">
+                <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+                  <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 flex gap-3 text-state-success text-sm">
+                    <ShieldCheck className="w-5 h-5 shrink-0 text-state-success" />
+                    <div>
+                      <p className="font-bold">Authoritative Zoning Record</p>
+                      <p className="opacity-90">
+                        Extracted from CCT Development Management Scheme (DMS). Use for contextual
+                        analysis only.
                       </p>
                     </div>
                   </div>
-                </div>
-              </div>
-            </div>
-          ) : activeTab === 'market' ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-              <div className="flex items-center justify-between border-b border-surface-100 pb-4">
-                <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                  <Home className="w-5 h-5 text-state-success" />
-                  Valuation & Market Data
-                </h3>
-                <Badge variant="outline" className="bg-surface-50 text-surface-500">
-                  {valuation?.confidenceCategory || 'Medium'} Confidence
-                </Badge>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="flex flex-col items-center justify-center p-8 bg-state-success-bg rounded-xl border border-state-success-border">
-                  <span className="text-sm text-state-success font-medium mb-1">
-                    Estimated Value
-                  </span>
-                  <span className="text-3xl font-bold text-state-success">
-                    {valuation?.estimatedValue
-                      ? `R ${(valuation.estimatedValue / 1000000).toFixed(2)}M`
-                      : 'N/A'}
-                  </span>
-                  <span className="text-xs text-state-success mt-2">
-                    Method: {valuation?.valuationMethod || 'Spatial Model'}
-                  </span>
-                </div>
+                  <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                    <Layers className="w-5 h-5 text-surface-400" />
+                    Zoning & Land Use Details
+                  </h2>
 
-                <div className="space-y-4">
-                  <h4 className="text-sm font-bold text-surface-900 uppercase">
-                    Valuation Context
-                  </h4>
-                  <p className="text-sm text-surface-600">
-                    Automated valuation models (AVM) incorporate spatial variables, zoning rights,
-                    and proximal market activity to estimate current worth.
-                  </p>
-                  <div className="bg-state-warning-bg text-state-warning text-xs p-3 rounded border border-state-warning-border">
-                    Note: Estimations rely heavily on spatial attributes. Physical improvements not
-                    captured in GIS metadata will not be reflected.
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
+                    <div>
+                      <span className="text-sm font-medium text-surface-600 block">
+                        Zoning Designation
+                      </span>
+                      <span className="mt-1 text-sm font-bold text-state-success block">
+                        {parcelData?.zoning || 'N/A'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-sm font-medium text-surface-600 block">Category</span>
+                      <span className="mt-1 text-sm text-surface-900 font-medium block">
+                        {parcelData?.zoningCategory || 'N/A'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-sm font-medium text-surface-600 block">
+                        Primary Code
+                      </span>
+                      <span className="mt-1 text-sm text-surface-900 font-mono font-medium block">
+                        {parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-sm font-medium text-surface-600 block">
+                        Zoning Scheme
+                      </span>
+                      <span className="mt-1 text-sm text-surface-900 font-medium block">
+                        {parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}
+                      </span>
+                    </div>
+                    {parcelData?.zoningFeature?.properties?.OPW_DESC && (
+                      <div className="sm:col-span-2">
+                        <span className="text-sm font-medium text-surface-600 block">
+                          Overlay Zones / Policy Context
+                        </span>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {parcelData?.zoningFeature?.properties?.OPW_DESC?.split(';').map(
+                            (overlay: string) => (
+                              <Badge
+                                key={overlay}
+                                variant="outline"
+                                className="bg-state-warning-bg text-state-warning border-state-warning-border font-semibold"
+                              >
+                                {overlay.trim()}
+                              </Badge>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
 
-              <div className="pt-6 border-t border-surface-100">
-                <h4 className="text-sm font-bold text-surface-900 uppercase mb-4">
-                  Value Trajectory & Forecast
-                </h4>
-                <div className="bg-surface-50 p-6 rounded-lg border border-surface-200">
-                  <PriceForecastChart
-                    currentValue={valuation?.estimatedValue || 0}
-                    growthRate={priceForecast?.growthRate || 0.05}
+                <AIZoningPanel
+                  zoningCode={parcelData?.zoning || 'N/A'}
+                  zoningCategory={parcelData?.zoningCategory || 'N/A'}
+                  municipality={parcelData?.allotmentArea || 'Cape Town'}
+                  parcelData={parcelData}
+                />
+              </TabsContent>
+              <TabsContent value="risk" className="mt-0 space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {/* Main Gauge Panel */}
+                  <div className="md:col-span-1">
+                    <PropertyRiskPanel risk={propertyRisk!} className="mt-0 h-full" />
+                  </div>
+
+                  {/* Detailed Breakdown Panel */}
+                  <div className="md:col-span-2 space-y-6">
+                    <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
+                      <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
+                        <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                          <AlertTriangle className="w-5 h-5 text-state-warning" />
+                          Risk Assessment Breakdown
+                        </h3>
+                        <div className="flex gap-2">
+                          <Badge
+                            variant="outline"
+                            className="text-[11px] uppercase tracking-tighter"
+                          >
+                            Ref: PR-{parcelId?.slice(-6).toUpperCase()}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4">
+                        {propertyRisk?.subScores.map((sub, i) => {
+                          const display = formatRiskSubScoreDisplay(sub);
+                          return (
+                            <div
+                              key={i}
+                              className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm"
+                            >
+                              <div className={cn('w-1 h-auto rounded-full', display.barClass)} />
+                              <div className="flex-1">
+                                <div className="flex justify-between items-center mb-2 gap-2">
+                                  <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">
+                                    {sub.category}
+                                  </h4>
+                                  <span
+                                    className={cn(
+                                      'text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0',
+                                      display.badgeClass
+                                    )}
+                                  >
+                                    {display.scoreText}
+                                  </span>
+                                </div>
+                                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                                  {sub.factors.map((f, j) => (
+                                    <li
+                                      key={j}
+                                      className="text-[11px] text-surface-600 flex items-start gap-1.5"
+                                    >
+                                      <span className="text-surface-300 mt-1">•</span> {f}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
+                        <h4 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
+                          <Info className="h-3.5 w-3.5" /> Environmental Outlook
+                        </h4>
+                        <p className="text-[11px] text-primary-800 leading-relaxed italic">
+                          The risk assessment factors in current climate trajectories and
+                          topological constraints. Flood hazard classification is based on the 1:100
+                          year flood line projections from municipal datasets. Coastal exposure risk
+                          incorporates sea-level rise projections for 2050.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </TabsContent>
+              <TabsContent
+                value="market"
+                className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm"
+              >
+                <div className="flex items-center justify-between border-b border-surface-100 pb-4">
+                  <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                    <Home className="w-5 h-5 text-state-success" />
+                    Valuation & Market Data
+                  </h3>
+                  <Badge variant="outline" className="bg-surface-50 text-surface-500">
+                    {valuation?.confidenceCategory || 'Medium'} Confidence
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  <div className="flex flex-col items-center justify-center p-8 bg-state-success-bg rounded-xl border border-state-success-border">
+                    <span className="text-sm text-state-success font-medium mb-1">
+                      Estimated Value
+                    </span>
+                    <span className="text-3xl font-bold text-state-success">
+                      {valuation?.estimatedValue
+                        ? `R ${(valuation.estimatedValue / 1000000).toFixed(2)}M`
+                        : 'N/A'}
+                    </span>
+                    <span className="text-xs text-state-success mt-2">
+                      Method: {valuation?.valuationMethod || 'Spatial Model'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-4">
+                    <h4 className="text-sm font-bold text-surface-900 uppercase">
+                      Valuation Context
+                    </h4>
+                    <p className="text-sm text-surface-600">
+                      Automated valuation models (AVM) incorporate spatial variables, zoning rights,
+                      and proximal market activity to estimate current worth.
+                    </p>
+                    <div className="bg-state-warning-bg text-state-warning text-xs p-3 rounded border border-state-warning-border">
+                      Note: Estimations rely heavily on spatial attributes. Physical improvements
+                      not captured in GIS metadata will not be reflected.
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-6 border-t border-surface-100">
+                  <h4 className="text-sm font-bold text-surface-900 uppercase mb-4">
+                    Value Trajectory & Forecast
+                  </h4>
+                  <div className="bg-surface-50 p-6 rounded-lg border border-surface-200">
+                    <PriceForecastChart
+                      currentValue={valuation?.estimatedValue || 0}
+                      growthRate={priceForecast?.growthRate || 0.05}
+                    />
+                    <p className="text-xs text-surface-500 mt-4 leading-relaxed italic">
+                      * Automated projections incorporate historical cycle momentum and current
+                      market velocity.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Municipal Service Charges & Rates Assessment */}
+                <div className="pt-6 border-t border-surface-100 space-y-4">
+                  <h4 className="text-sm font-bold text-surface-900 uppercase">
+                    CoCT Rates & Basic Service Charges
+                  </h4>
+                  <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
+                    <RatesServicesScorecard />
+                  </div>
+                </div>
+
+                {/* Advanced Geospatial Radial Comparable Sales Finder */}
+                <div className="pt-6 border-t border-surface-100 space-y-4">
+                  <h4 className="text-sm font-bold text-surface-900 uppercase">
+                    Geospatial Radial Comparable Analysis (1KM Buffer)
+                  </h4>
+                  <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
+                    <ComparableSalesPanel />
+                  </div>
+                </div>
+
+                {/* Machine Learning Future Valuation Engine Panel */}
+                <div className="pt-6 border-t border-surface-100 space-y-4">
+                  <FutureValuationMLPanel
+                    parcelData={parcelData}
+                    currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
+                    zoning={parcelData?.zoning}
+                    suburb={parcelData?.allotmentArea}
+                    areaSqm={parcelData?.properties?.SHAPE_Area}
                   />
-                  <p className="text-xs text-surface-500 mt-4 leading-relaxed italic">
-                    * Automated projections incorporate historical cycle momentum and current market
-                    velocity.
-                  </p>
                 </div>
-              </div>
-
-              {/* Municipal Service Charges & Rates Assessment */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">
-                  CoCT Rates & Basic Service Charges
-                </h4>
-                <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
-                  <RatesServicesScorecard />
-                </div>
-              </div>
-
-              {/* Advanced Geospatial Radial Comparable Sales Finder */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">
-                  Geospatial Radial Comparable Analysis (1KM Buffer)
-                </h4>
-                <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
-                  <ComparableSalesPanel />
-                </div>
-              </div>
-
-              {/* Machine Learning Future Valuation Engine Panel */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
+              </TabsContent>
+              <TabsContent value="future_ml" className="mt-0 space-y-6">
                 <FutureValuationMLPanel
                   parcelData={parcelData}
                   currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
@@ -780,137 +809,134 @@ export const ParcelDetailPage = () => {
                   suburb={parcelData?.allotmentArea}
                   areaSqm={parcelData?.properties?.SHAPE_Area}
                 />
-              </div>
-            </div>
-          ) : activeTab === 'future_ml' ? (
-            <div className="space-y-6">
-              <FutureValuationMLPanel
-                parcelData={parcelData}
-                currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
-                zoning={parcelData?.zoning}
-                suburb={parcelData?.allotmentArea}
-                areaSqm={parcelData?.properties?.SHAPE_Area}
-              />
-            </div>
-          ) : activeTab === 'context' ? (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
-              <div>
-                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2 mb-6">
-                  <MapIcon className="w-5 h-5 text-surface-400" />
-                  Context Analysis
-                </h2>
+              </TabsContent>
+              <TabsContent
+                value="context"
+                className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm"
+              >
+                <div>
+                  <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2 mb-6">
+                    <MapIcon className="w-5 h-5 text-surface-400" />
+                    Context Analysis
+                  </h2>
 
-                {parcelData?.center && parcelData.center.lat !== 0 && (
-                  <div className="mb-8 space-y-4">
-                    <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-state-error" />
-                      Street Level Context
+                  {parcelData?.center && parcelData.center.lat !== 0 && (
+                    <div className="mb-8 space-y-4">
+                      <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-state-error" />
+                        Street Level Context
+                      </h3>
+                      <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
+                        <GoogleStreetView location={parcelData.center} className="w-full h-full" />
+                        <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                          Google Street View™
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h3 className="font-semibold text-primary-900 dark:text-primary-300 flex items-center gap-2">
+                        <Layers className="h-4 w-4" />
+                        Site Context Buffer Tool
+                      </h3>
+                      <p className="text-sm text-primary-700 dark:text-primary-300">
+                        Dynamically draw a 50m bounding radius around this parcel to visualize
+                        adjacent uses and constraints.
+                      </p>
+                    </div>
+                    <Button
+                      className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
+                      disabled={!parcelData?.geometry}
+                      onClick={() =>
+                        navigate('/app/map', { state: { focusErf: parcelData, showBuffer: true } })
+                      }
+                    >
+                      <Maximize className="w-4 h-4 mr-2" />
+                      View Buffer on Map
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200">
+                  <div>
+                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-primary-500" />
+                      Authoritative Proximity
                     </h3>
-                    <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
-                      <GoogleStreetView location={parcelData.center} className="w-full h-full" />
-                      <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
-                        Google Street View™
+                    <div className="mt-1 text-sm text-surface-900 space-y-3">
+                      <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
+                        <span className="text-xs text-surface-600">Transit Access</span>
+                        <span className="text-xs font-bold text-surface-900">
+                          MyCiTi Stop (450m)
+                        </span>
+                      </div>
+                      <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
+                        <span className="text-xs text-surface-600">Safety Services</span>
+                        <span className="text-xs font-bold text-surface-900">
+                          SAPS Station (1.2km)
+                        </span>
                       </div>
                     </div>
                   </div>
-                )}
-
-                <div className="bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <h3 className="font-semibold text-primary-900 dark:text-primary-300 flex items-center gap-2">
-                      <Layers className="h-4 w-4" />
-                      Site Context Buffer Tool
+                  <div>
+                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-state-warning" />
+                      Nearby Places (Google)
                     </h3>
-                    <p className="text-sm text-primary-700 dark:text-primary-300">
-                      Dynamically draw a 50m bounding radius around this parcel to visualize
-                      adjacent uses and constraints.
-                    </p>
-                  </div>
-                  <Button
-                    className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
-                    disabled={!parcelData?.geometry}
-                    onClick={() =>
-                      navigate('/app/map', { state: { focusErf: parcelData, showBuffer: true } })
-                    }
-                  >
-                    <Maximize className="w-4 h-4 mr-2" />
-                    View Buffer on Map
-                  </Button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200">
-                <div>
-                  <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-primary-500" />
-                    Authoritative Proximity
-                  </h3>
-                  <div className="mt-1 text-sm text-surface-900 space-y-3">
-                    <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
-                      <span className="text-xs text-surface-600">Transit Access</span>
-                      <span className="text-xs font-bold text-surface-900">MyCiTi Stop (450m)</span>
-                    </div>
-                    <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
-                      <span className="text-xs text-surface-600">Safety Services</span>
-                      <span className="text-xs font-bold text-surface-900">
-                        SAPS Station (1.2km)
-                      </span>
+                    <div className="mt-1 text-sm text-surface-900 text-center">
+                      {parcelData?.center && <GoogleNearbyPlaces location={parcelData.center} />}
                     </div>
                   </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-state-warning" />
-                    Nearby Places (Google)
-                  </h3>
-                  <div className="mt-1 text-sm text-surface-900 text-center">
-                    {parcelData?.center && <GoogleNearbyPlaces location={parcelData.center} />}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : activeTab === 'provenance' ? (
-            <div className="space-y-6">
-              <ProvenanceCard
-                source={{
-                  id: 'cct-odp-parcels',
-                  sourceId: 'cct-odp-parcels',
-                  name: 'Cape Town Open Data Portal - Parcels',
-                  websiteUrl: 'https://odp-cctegis.opendata.arcgis.com/',
-                  category: 'cadastre',
-                  coverage: 'City of Cape Town',
-                  isPublic: true,
-                  purposeDesc: 'Used for live rendering.',
-                  licenseNote: 'CCT Open Data License',
-                  qualityBadge: 'verified',
-                }}
-              />
-            </div>
-          ) : activeTab === 'tax_udz' ? (
-            <div className="space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm">
-              <UdzTaxSimulatorStudio
-                feature={parcelData}
-                coord={
-                  parcelData?.center
-                    ? [parcelData.center.lng, parcelData.center.lat]
-                    : parcelData?.centroidLng && parcelData?.centroidLat
-                      ? [parcelData.centroidLng, parcelData.centroidLat]
-                      : undefined
-                }
-                onNavigateMapZone={() =>
-                  navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
-                }
-              />
-            </div>
-          ) : activeTab === 'workspace' ? (
-            <div className="space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
-              <PropertyWorkspacePanel
-                parcel={parcelData}
-                valuation={valuation}
-                risk={propertyRisk}
-              />
-            </div>
-          ) : null}
+              </TabsContent>
+              <TabsContent value="provenance" className="mt-0 space-y-6">
+                <ProvenanceCard
+                  source={{
+                    id: 'cct-odp-parcels',
+                    sourceId: 'cct-odp-parcels',
+                    name: 'Cape Town Open Data Portal - Parcels',
+                    websiteUrl: 'https://odp-cctegis.opendata.arcgis.com/',
+                    category: 'cadastre',
+                    coverage: 'City of Cape Town',
+                    isPublic: true,
+                    purposeDesc: 'Used for live rendering.',
+                    licenseNote: 'CCT Open Data License',
+                    qualityBadge: 'verified',
+                  }}
+                />
+              </TabsContent>
+              <TabsContent
+                value="tax_udz"
+                className="mt-0 space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm"
+              >
+                <UdzTaxSimulatorStudio
+                  feature={parcelData}
+                  coord={
+                    parcelData?.center
+                      ? [parcelData.center.lng, parcelData.center.lat]
+                      : parcelData?.centroidLng && parcelData?.centroidLat
+                        ? [parcelData.centroidLng, parcelData.centroidLat]
+                        : undefined
+                  }
+                  onNavigateMapZone={() =>
+                    navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
+                  }
+                />
+              </TabsContent>
+              <TabsContent
+                value="workspace"
+                className="mt-0 space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm"
+              >
+                <PropertyWorkspacePanel
+                  parcel={parcelData}
+                  valuation={valuation}
+                  risk={propertyRisk}
+                />
+              </TabsContent>
+            </>
+          )}
         </div>
       </div>
 
@@ -930,6 +956,6 @@ export const ParcelDetailPage = () => {
           />
         </div>
       )}
-    </div>
+    </Tabs>
   );
 };

@@ -107,6 +107,7 @@ import {
 } from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
 export interface AmenityScoreResult {
   category: string;
@@ -678,360 +679,347 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
       {!isMinimized && (
         <>
-          {/* Navigation Tabs */}
-          <div className="flex items-center border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-100/50 dark:bg-surface-800/50 px-3 py-1.5 gap-1 shrink-0 text-xs">
-            <button
-              onClick={() => setActiveTab('geoprocess')}
-              className={cn(
-                'min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                activeTab === 'geoprocess'
-                  ? 'bg-primary-600 text-surface-50 font-bold shadow-sm'
-                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
-              )}
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => setActiveTab(value as 'geoprocess' | 'amenity' | 'parcels')}
+            className="flex flex-col flex-1 min-h-0"
+          >
+            {/* Navigation Tabs */}
+            <TabsList
+              variant="segmented"
+              aria-label="Spatial geoprocessing tools"
+              className="w-full justify-start border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-100/50 dark:bg-surface-800/50 px-3 py-1.5 gap-1 shrink-0 text-xs rounded-none"
             >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Parametric Buffer</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('amenity')}
-              className={cn(
-                'min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                activeTab === 'amenity'
-                  ? 'bg-primary-600 text-surface-50 font-bold shadow-sm'
-                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
-              )}
-            >
-              <Trees className="w-3.5 h-3.5" />
-              <span>Amenity Scoring Matrix</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('parcels')}
-              className={cn(
-                'min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                activeTab === 'parcels'
-                  ? 'bg-primary-600 text-surface-50 font-bold shadow-sm'
-                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200'
-              )}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Selected Parcels ({aggregateMetrics.count})</span>
-            </button>
-          </div>
+              <TabsTrigger variant="segmented" value="geoprocess" className="gap-1.5 rounded-xl">
+                <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Parametric Buffer</span>
+              </TabsTrigger>
+              <TabsTrigger variant="segmented" value="amenity" className="gap-1.5 rounded-xl">
+                <Trees className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Amenity Scoring Matrix</span>
+              </TabsTrigger>
+              <TabsTrigger variant="segmented" value="parcels" className="gap-1.5 rounded-xl">
+                <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Selected Parcels ({aggregateMetrics.count})</span>
+              </TabsTrigger>
+            </TabsList>
 
-          {/* Content Body */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 max-h-[58vh]">
-            {/* TAB 1: PARAMETRIC BUFFER ENGINE */}
-            {activeTab === 'geoprocess' && (
-              <div className="space-y-4">
-                {/* Distance Presets */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-                      Geodesic Catchment Radius
-                    </label>
-                    <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-2 py-0.5 rounded border border-primary-500/30">
-                      {bufferRadiusMeters >= 1000
-                        ? `${(bufferRadiusMeters / 1000).toFixed(1)} km`
-                        : `${bufferRadiusMeters} m`}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {BUFFER_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        onClick={() => setBufferRadiusMeters(preset)}
-                        className={cn(
-                          'min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center',
-                          bufferRadiusMeters === preset
-                            ? 'bg-primary-600 text-surface-50 border-primary-400 shadow-md shadow-primary-600/30'
-                            : 'bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200 dark:hover:bg-surface-700'
-                        )}
-                      >
-                        {preset >= 1000 ? `${preset / 1000}k` : `${preset}m`}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Interactive Slider */}
-                  <div className="pt-2 min-h-[44px] flex flex-col justify-center">
-                    <input
-                      type="range"
-                      min="50"
-                      max="3000"
-                      step="25"
-                      value={bufferRadiusMeters}
-                      onChange={(e) => setBufferRadiusMeters(Number(e.target.value))}
-                      aria-label="Geodesic Buffer Radius Slider"
-                      className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    />
-                    <div className="flex justify-between text-[10px] tabular-nums font-mono text-surface-500 mt-1">
-                      <span>50m (Immediate)</span>
-                      <span>500m (Walkable)</span>
-                      <span>1km (Neighborhood)</span>
-                      <span>3km (Catchment)</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Real-time Feature Intersection Summary */}
-                <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-2xl p-3.5 space-y-3">
-                  <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-                      Intersected Parcels
-                    </span>
-                    <span className="tabular-nums font-mono text-xs font-semibold text-state-success dark:text-state-success bg-state-success/10 px-2 py-0.5 rounded border border-state-success/30">
-                      {intersectedParcels.length} Cadastral Erven
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">
-                        Total Roll Valuation
-                      </span>
-                      <span className="tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100">
-                        {formatZar(aggregateMetrics.totalValuation)}
+            {/* Content Body */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 max-h-[58vh]">
+              {/* TAB 1: PARAMETRIC BUFFER ENGINE */}
+              <TabsContent value="geoprocess" className="mt-0">
+                <div className="space-y-4">
+                  {/* Distance Presets */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                        Geodesic Catchment Radius
+                      </label>
+                      <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-2 py-0.5 rounded border border-primary-500/30">
+                        {bufferRadiusMeters >= 1000
+                          ? `${(bufferRadiusMeters / 1000).toFixed(1)} km`
+                          : `${bufferRadiusMeters} m`}
                       </span>
                     </div>
-                    <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">
-                        Total Cadastral Extent
-                      </span>
-                      <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">
-                        {(aggregateMetrics.totalExtentM2 / 10000).toFixed(2)} Ha
-                      </span>
-                    </div>
-                  </div>
 
-                  <div className="flex items-center justify-between text-xs pt-1">
-                    <span className="text-surface-500">Est. Monthly Rates Overhead:</span>
-                    <span className="tabular-nums font-mono text-xs font-semibold text-state-warning dark:text-state-warning">
-                      {formatZar(aggregateMetrics.totalMonthlyRates)} / mo
-                    </span>
-                  </div>
-                </div>
-
-                {/* Zoning Breakdown Chips */}
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block">
-                    Zoning Distribution Within Intersect
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {Object.entries(aggregateMetrics.zoningCounts).map(([zoning, count]) => (
-                      <span
-                        key={zoning}
-                        className="text-xs tabular-nums font-mono font-semibold bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700 px-2 py-1 rounded-lg flex items-center gap-1.5"
-                      >
-                        <span className="text-primary-600 dark:text-primary-400">{zoning}</span>
-                        <span className="text-surface-500 text-[10px]">({count})</span>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: SPATIAL JOIN & AMENITY SCORING MATRIX */}
-            {activeTab === 'amenity' && (
-              <div className="space-y-4">
-                {/* Composite Walkability & Infrastructure Gauge */}
-                <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-700/60 rounded-2xl p-4 flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 block mb-1">
-                      Composite Urban Amenity Index
-                    </span>
-                    <div className="flex items-baseline gap-2">
-                      <span className="tabular-nums font-mono text-3xl font-black font-display text-surface-900 dark:text-surface-100">
-                        {amenityMatrix.overallScore}
-                      </span>
-                      <span className="text-xs font-mono text-surface-500">/ 100</span>
-                      <span
-                        className={cn(
-                          'tabular-nums font-mono text-xs font-semibold px-2 py-0.5 rounded-full ml-2',
-                          amenityMatrix.overallScore >= 80
-                            ? 'bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30'
-                            : amenityMatrix.overallScore >= 60
-                              ? 'bg-state-warning/15 text-state-warning dark:text-state-warning border border-state-warning/30'
-                              : 'bg-state-error/15 text-state-error dark:text-state-error border border-state-error/30'
-                        )}
-                      >
-                        {amenityMatrix.overallScore >= 80
-                          ? 'Highly Accessible'
-                          : amenityMatrix.overallScore >= 60
-                            ? 'Moderate Proximity'
-                            : 'Transit Deficient'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="text-right space-y-1 text-xs tabular-nums font-mono font-semibold">
-                    <div className="text-surface-600 dark:text-surface-300">
-                      Walk:{' '}
-                      <span className="font-bold text-state-success dark:text-state-success">
-                        {amenityMatrix.walkabilityIndex}/100
-                      </span>
-                    </div>
-                    <div className="text-surface-600 dark:text-surface-300">
-                      Transit:{' '}
-                      <span className="font-bold text-primary-600 dark:text-primary-400">
-                        {amenityMatrix.transitIndex}/100
-                      </span>
-                    </div>
-                    <div className="text-surface-600 dark:text-surface-300">
-                      Civic:{' '}
-                      <span className="font-bold text-primary-600 dark:text-primary-400">
-                        {amenityMatrix.socialIndex}/100
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Amenity Breakdown Rows */}
-                <div className="space-y-2">
-                  {amenityMatrix.categories.map((cat) => {
-                    const IconComponent =
-                      cat.iconName === 'school'
-                        ? GraduationCap
-                        : cat.iconName === 'hospital'
-                          ? HeartPulse
-                          : cat.iconName === 'police'
-                            ? ShieldAlert
-                            : cat.iconName === 'transit'
-                              ? Train
-                              : Trees;
-
-                    return (
-                      <div
-                        key={cat.category}
-                        className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-3 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className={cn(
-                              'p-2 rounded-xl border',
-                              cat.category === 'school'
-                                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/30'
-                                : cat.category === 'hospital'
-                                  ? 'bg-state-error/10 text-state-error dark:text-state-error border-state-error/30'
-                                  : cat.category === 'police'
-                                    ? 'bg-state-warning/10 text-state-warning dark:text-state-warning border-state-warning/30'
-                                    : cat.category === 'transit'
-                                      ? 'bg-state-info/10 text-state-info dark:text-state-info border-state-info/30'
-                                      : 'bg-state-success/10 text-state-success dark:text-state-success border-state-success/30'
-                            )}
-                          >
-                            <IconComponent className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-surface-900 dark:text-surface-100">
-                              {cat.name}
-                            </div>
-                            <div className="text-xs text-surface-500 tabular-nums font-mono font-semibold">
-                              Nearest:{' '}
-                              <span className="text-surface-700 dark:text-surface-200 font-bold">
-                                {cat.nearestDistanceMeters}m
-                              </span>{' '}
-                              (~{cat.walkingMinutes} min walk)
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <div className="tabular-nums font-mono font-bold text-xs text-surface-900 dark:text-surface-100">
-                            {cat.score} <span className="text-[10px] text-surface-500">/ 100</span>
-                          </div>
-                          <span
-                            className={cn(
-                              'text-[10px] tabular-nums font-mono uppercase font-bold',
-                              cat.status === 'optimal'
-                                ? 'text-state-success dark:text-state-success'
-                                : cat.status === 'adequate'
-                                  ? 'text-state-warning dark:text-state-warning'
-                                  : 'text-state-error dark:text-state-error'
-                            )}
-                          >
-                            {cat.count} in Catchment
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* TAB 3: SELECTED PARCELS LIST */}
-            {activeTab === 'parcels' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={toggleSelectAll}
-                      className="min-h-[44px] px-3 flex items-center text-xs font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    >
-                      {selectedParcelIds.length === intersectedParcels.length
-                        ? 'Deselect All'
-                        : 'Select All'}
-                    </button>
-                  </div>
-                  <span className="tabular-nums font-mono text-xs font-semibold text-surface-500">
-                    {selectedParcelIds.length} of {intersectedParcels.length} selected
-                  </span>
-                </div>
-
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                  {intersectedParcels.length === 0 ? (
-                    <div className="p-8 text-center text-surface-500 text-xs font-mono">
-                      No parcels intersect current buffer. Expand radius or adjust map location.
-                    </div>
-                  ) : (
-                    intersectedParcels.map((p) => {
-                      const isChecked = selectedParcelIds.includes(p.id);
-                      return (
-                        <div
-                          key={p.id}
-                          onClick={() => toggleParcelSelection(p.id)}
+                    <div className="grid grid-cols-6 gap-1.5">
+                      {BUFFER_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          onClick={() => setBufferRadiusMeters(preset)}
                           className={cn(
-                            'min-h-[44px] p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                            isChecked
-                              ? 'bg-surface-100 dark:bg-surface-800 border-primary-500/50 text-surface-900 dark:text-surface-100'
-                              : 'bg-surface-50/60 dark:bg-surface-900/60 border-surface-200/60 dark:border-surface-700/60 text-surface-500 opacity-70'
+                            'min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center',
+                            bufferRadiusMeters === preset
+                              ? 'bg-primary-600 text-surface-50 border-primary-400 shadow-md shadow-primary-600/30'
+                              : 'bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200 dark:hover:bg-surface-700'
                           )}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          {preset >= 1000 ? `${preset / 1000}k` : `${preset}m`}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Interactive Slider */}
+                    <div className="pt-2 min-h-[44px] flex flex-col justify-center">
+                      <input
+                        type="range"
+                        min="50"
+                        max="3000"
+                        step="25"
+                        value={bufferRadiusMeters}
+                        onChange={(e) => setBufferRadiusMeters(Number(e.target.value))}
+                        aria-label="Geodesic Buffer Radius Slider"
+                        className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      />
+                      <div className="flex justify-between text-[10px] tabular-nums font-mono text-surface-500 mt-1">
+                        <span>50m (Immediate)</span>
+                        <span>500m (Walkable)</span>
+                        <span>1km (Neighborhood)</span>
+                        <span>3km (Catchment)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Real-time Feature Intersection Summary */}
+                  <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-2xl p-3.5 space-y-3">
+                    <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                        Intersected Parcels
+                      </span>
+                      <span className="tabular-nums font-mono text-xs font-semibold text-state-success dark:text-state-success bg-state-success/10 px-2 py-0.5 rounded border border-state-success/30">
+                        {intersectedParcels.length} Cadastral Erven
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">
+                          Total Roll Valuation
+                        </span>
+                        <span className="tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100">
+                          {formatZar(aggregateMetrics.totalValuation)}
+                        </span>
+                      </div>
+                      <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">
+                          Total Cadastral Extent
+                        </span>
+                        <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">
+                          {(aggregateMetrics.totalExtentM2 / 10000).toFixed(2)} Ha
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs pt-1">
+                      <span className="text-surface-500">Est. Monthly Rates Overhead:</span>
+                      <span className="tabular-nums font-mono text-xs font-semibold text-state-warning dark:text-state-warning">
+                        {formatZar(aggregateMetrics.totalMonthlyRates)} / mo
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Zoning Breakdown Chips */}
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block">
+                      Zoning Distribution Within Intersect
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.entries(aggregateMetrics.zoningCounts).map(([zoning, count]) => (
+                        <span
+                          key={zoning}
+                          className="text-xs tabular-nums font-mono font-semibold bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700 px-2 py-1 rounded-lg flex items-center gap-1.5"
+                        >
+                          <span className="text-primary-600 dark:text-primary-400">{zoning}</span>
+                          <span className="text-surface-500 text-[10px]">({count})</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </TabsContent>
+
+              {/* TAB 2: SPATIAL JOIN & AMENITY SCORING MATRIX */}
+              <TabsContent value="amenity" className="mt-0">
+                <div className="space-y-4">
+                  {/* Composite Walkability & Infrastructure Gauge */}
+                  <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-700/60 rounded-2xl p-4 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 block mb-1">
+                        Composite Urban Amenity Index
+                      </span>
+                      <div className="flex items-baseline gap-2">
+                        <span className="tabular-nums font-mono text-3xl font-black font-display text-surface-900 dark:text-surface-100">
+                          {amenityMatrix.overallScore}
+                        </span>
+                        <span className="text-xs font-mono text-surface-500">/ 100</span>
+                        <span
+                          className={cn(
+                            'tabular-nums font-mono text-xs font-semibold px-2 py-0.5 rounded-full ml-2',
+                            amenityMatrix.overallScore >= 80
+                              ? 'bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30'
+                              : amenityMatrix.overallScore >= 60
+                                ? 'bg-state-warning/15 text-state-warning dark:text-state-warning border border-state-warning/30'
+                                : 'bg-state-error/15 text-state-error dark:text-state-error border border-state-error/30'
+                          )}
+                        >
+                          {amenityMatrix.overallScore >= 80
+                            ? 'Highly Accessible'
+                            : amenityMatrix.overallScore >= 60
+                              ? 'Moderate Proximity'
+                              : 'Transit Deficient'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-right space-y-1 text-xs tabular-nums font-mono font-semibold">
+                      <div className="text-surface-600 dark:text-surface-300">
+                        Walk:{' '}
+                        <span className="font-bold text-state-success dark:text-state-success">
+                          {amenityMatrix.walkabilityIndex}/100
+                        </span>
+                      </div>
+                      <div className="text-surface-600 dark:text-surface-300">
+                        Transit:{' '}
+                        <span className="font-bold text-primary-600 dark:text-primary-400">
+                          {amenityMatrix.transitIndex}/100
+                        </span>
+                      </div>
+                      <div className="text-surface-600 dark:text-surface-300">
+                        Civic:{' '}
+                        <span className="font-bold text-primary-600 dark:text-primary-400">
+                          {amenityMatrix.socialIndex}/100
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Amenity Breakdown Rows */}
+                  <div className="space-y-2">
+                    {amenityMatrix.categories.map((cat) => {
+                      const IconComponent =
+                        cat.iconName === 'school'
+                          ? GraduationCap
+                          : cat.iconName === 'hospital'
+                            ? HeartPulse
+                            : cat.iconName === 'police'
+                              ? ShieldAlert
+                              : cat.iconName === 'transit'
+                                ? Train
+                                : Trees;
+
+                      return (
+                        <div
+                          key={cat.category}
+                          className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-3 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-2.5">
                             <div
                               className={cn(
-                                'w-4 h-4 rounded border flex items-center justify-center shrink-0',
-                                isChecked
-                                  ? 'bg-primary-600 border-primary-500 text-surface-50'
-                                  : 'border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800'
+                                'p-2 rounded-xl border',
+                                cat.category === 'school'
+                                  ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/30'
+                                  : cat.category === 'hospital'
+                                    ? 'bg-state-error/10 text-state-error dark:text-state-error border-state-error/30'
+                                    : cat.category === 'police'
+                                      ? 'bg-state-warning/10 text-state-warning dark:text-state-warning border-state-warning/30'
+                                      : cat.category === 'transit'
+                                        ? 'bg-state-info/10 text-state-info dark:text-state-info border-state-info/30'
+                                        : 'bg-state-success/10 text-state-success dark:text-state-success border-state-success/30'
                               )}
                             >
-                              {isChecked && <Check className="w-3 h-3" />}
+                              <IconComponent className="w-4 h-4" />
                             </div>
-                            <div className="truncate">
-                              <div className="font-bold text-surface-900 dark:text-surface-100 tabular-nums font-mono text-xs truncate">
-                                Erf {p.erfNumber} • {p.address}
+                            <div>
+                              <div className="font-semibold text-surface-900 dark:text-surface-100">
+                                {cat.name}
                               </div>
-                              <div className="text-xs text-surface-500 tabular-nums font-mono">
-                                {p.suburb} • {p.zoningCode} •{' '}
-                                {p.extentM2 || Math.round(p.valuationZar / 2800) || 500} m²
+                              <div className="text-xs text-surface-500 tabular-nums font-mono font-semibold">
+                                Nearest:{' '}
+                                <span className="text-surface-700 dark:text-surface-200 font-bold">
+                                  {cat.nearestDistanceMeters}m
+                                </span>{' '}
+                                (~{cat.walkingMinutes} min walk)
                               </div>
                             </div>
                           </div>
 
-                          <div className="text-right tabular-nums font-mono font-bold text-state-success dark:text-state-success text-xs shrink-0 ml-2">
-                            {formatZar(p.valuationZar)}
+                          <div className="text-right shrink-0">
+                            <div className="tabular-nums font-mono font-bold text-xs text-surface-900 dark:text-surface-100">
+                              {cat.score}{' '}
+                              <span className="text-[10px] text-surface-500">/ 100</span>
+                            </div>
+                            <span
+                              className={cn(
+                                'text-[10px] tabular-nums font-mono uppercase font-bold',
+                                cat.status === 'optimal'
+                                  ? 'text-state-success dark:text-state-success'
+                                  : cat.status === 'adequate'
+                                    ? 'text-state-warning dark:text-state-warning'
+                                    : 'text-state-error dark:text-state-error'
+                              )}
+                            >
+                              {cat.count} in Catchment
+                            </span>
                           </div>
                         </div>
                       );
-                    })
-                  )}
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              </TabsContent>
+
+              {/* TAB 3: SELECTED PARCELS LIST */}
+              <TabsContent value="parcels" className="mt-0">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={toggleSelectAll}
+                        className="min-h-[44px] px-3 flex items-center text-xs font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        {selectedParcelIds.length === intersectedParcels.length
+                          ? 'Deselect All'
+                          : 'Select All'}
+                      </button>
+                    </div>
+                    <span className="tabular-nums font-mono text-xs font-semibold text-surface-500">
+                      {selectedParcelIds.length} of {intersectedParcels.length} selected
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {intersectedParcels.length === 0 ? (
+                      <div className="p-8 text-center text-surface-500 text-xs font-mono">
+                        No parcels intersect current buffer. Expand radius or adjust map location.
+                      </div>
+                    ) : (
+                      intersectedParcels.map((p) => {
+                        const isChecked = selectedParcelIds.includes(p.id);
+                        return (
+                          <div
+                            key={p.id}
+                            onClick={() => toggleParcelSelection(p.id)}
+                            className={cn(
+                              'min-h-[44px] p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                              isChecked
+                                ? 'bg-surface-100 dark:bg-surface-800 border-primary-500/50 text-surface-900 dark:text-surface-100'
+                                : 'bg-surface-50/60 dark:bg-surface-900/60 border-surface-200/60 dark:border-surface-700/60 text-surface-500 opacity-70'
+                            )}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div
+                                className={cn(
+                                  'w-4 h-4 rounded border flex items-center justify-center shrink-0',
+                                  isChecked
+                                    ? 'bg-primary-600 border-primary-500 text-surface-50'
+                                    : 'border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800'
+                                )}
+                              >
+                                {isChecked && <Check className="w-3 h-3" />}
+                              </div>
+                              <div className="truncate">
+                                <div className="font-bold text-surface-900 dark:text-surface-100 tabular-nums font-mono text-xs truncate">
+                                  Erf {p.erfNumber} • {p.address}
+                                </div>
+                                <div className="text-xs text-surface-500 tabular-nums font-mono">
+                                  {p.suburb} • {p.zoningCode} •{' '}
+                                  {p.extentM2 || Math.round(p.valuationZar / 2800) || 500} m²
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="text-right tabular-nums font-mono font-bold text-state-success dark:text-state-success text-xs shrink-0 ml-2">
+                              {formatZar(p.valuationZar)}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </TabsContent>
+            </div>
+          </Tabs>
 
           {/* Action Footer */}
           <div className="p-4 border-t border-surface-200/70 dark:border-surface-700/60 bg-surface-100/80 dark:bg-surface-800/80 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0">

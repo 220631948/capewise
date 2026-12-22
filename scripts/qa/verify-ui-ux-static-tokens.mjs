@@ -29,6 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Added --src-dir CLI flag for isolated regression testing of
+ *     the strict zero-tolerance raw neutral and chromatic Tailwind palette gate.
  *   - 2026-10-28 (B2): the icon-only-button check now parses with the TypeScript
  *     AST instead of a regex. The regex only saw `<button …><Icon/>` written on
  *     one line, so 9 real icon-only buttons were invisible, and it called every
@@ -52,8 +54,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
+function getArgValue(flag) {
+  const idx = process.argv.indexOf(flag);
+  return idx !== -1 && idx + 1 < process.argv.length ? process.argv[idx + 1] : null;
+}
+
 const STRICT = process.argv.includes('--strict');
-const SRC_DIR = path.resolve('src');
+const SRC_DIR = path.resolve(getArgValue('--src-dir') || 'src');
 const CSS_PATH = path.resolve('src/index.css');
 
 console.log('--- CapeWise UI/UX, Responsiveness & Contrast Token Verification ---');

@@ -97,6 +97,7 @@ import {
 import { geospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { formatExportToastSummary } from '@/utils/displayCopy';
 
 export interface OpenDataExplorerModalProps {
@@ -416,396 +417,383 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         exit={{ opacity: 0, scale: 0.98, y: 10 }}
         className="relative w-full max-w-6xl max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl shadow-2xl overflow-hidden"
       >
-        {/* Modal Header */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-surface-200 dark:border-surface-300 bg-surface-50/60 dark:bg-surface-100/60">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-primary-500/10 border border-primary-500/20 text-primary-600 dark:text-primary-400">
-              <Globe className="w-6 h-6" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2
-                  id="open-data-modal-title"
-                  className="text-lg sm:text-xl font-bold text-surface-900 font-display"
-                >
-                  CapeWise Open Geospatial Hub
-                </h2>
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
-                  EPSG:4326 Boundary
-                </span>
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as ExplorerTab)}
+          activationMode="manual"
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
+        >
+          {/* Modal Header */}
+          <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-surface-200 dark:border-surface-300 bg-surface-50/60 dark:bg-surface-100/60">
+            <div className="flex items-center gap-3">
+              <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-primary-500/10 border border-primary-500/20 text-primary-600 dark:text-primary-400">
+                <Globe className="w-6 h-6" aria-hidden="true" />
               </div>
-              <p className="text-xs sm:text-sm text-surface-400">
-                Authoritative City of Cape Town cadastre, Western Cape data, Google Earth Engine &
-                custom spatial feeds.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
-            {/* View Tabs */}
-            <div className="flex items-center p-1 bg-surface-50 dark:bg-surface-100 rounded-lg border border-surface-800">
-              <button
-                type="button"
-                onClick={() => setActiveTab('curated')}
-                className={cn(
-                  'min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5',
-                  activeTab === 'curated'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-white'
-                )}
-              >
-                <Database className="w-3.5 h-3.5" />
-                Curated ({CURATED_OPEN_DATASETS.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('live-search')}
-                className={cn(
-                  'min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5',
-                  activeTab === 'live-search'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-white'
-                )}
-              >
-                Live ArcGIS
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('earth-engine')}
-                className={cn(
-                  'min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5',
-                  activeTab === 'earth-engine'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-white'
-                )}
-              >
-                <Satellite className="w-3.5 h-3.5" />
-                Earth Engine
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('custom-feed')}
-                className={cn(
-                  'min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5',
-                  activeTab === 'custom-feed'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-white'
-                )}
-              >
-                <FileCode className="w-3.5 h-3.5" />
-                Custom Feed
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Open Data Explorer"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-surface-400 hover:text-white hover:bg-surface-800 focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-            >
-              <X className="w-5 h-5" aria-hidden="true" />
-            </button>
-          </div>
-        </header>
-
-        {/* Search & Category Filter Controls (Shown on curated and live-search tabs) */}
-        {(activeTab === 'curated' || activeTab === 'live-search') && (
-          <div className="px-5 sm:px-8 py-4 border-b border-surface-800/80 bg-surface-900/50 space-y-3">
-            <div className="flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={
-                    activeTab === 'curated'
-                      ? 'Filter by title, Erf, zoning, valuation, trees, water billing...'
-                      : 'Search live City of Cape Town ArcGIS Online FeatureServers...'
-                  }
-                  className="w-full pl-10 pr-4 py-2 text-sm bg-surface-50 dark:bg-surface-100 border border-surface-700/60 rounded-xl text-surface-900 placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
-                />
-              </div>
-              {activeTab === 'live-search' && (
-                <button
-                  type="button"
-                  onClick={() => executeLiveSearch(searchQuery)}
-                  disabled={isSearchingLive}
-                  className="min-h-[44px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50"
-                >
-                  {isSearchingLive ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="w-4 h-4" />
-                  )}
-                  Query ArcGIS REST
-                </button>
-              )}
-            </div>
-
-            {activeTab === 'curated' && (
-              <nav
-                aria-label="Dataset categories"
-                className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-thin flex-nowrap sm:flex-wrap"
-              >
-                {CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat.id)}
-                    className={cn(
-                      'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                      selectedCategory === cat.id
-                        ? 'bg-surface-800 text-white border border-primary-500/40 shadow-sm font-semibold'
-                        : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40 border border-transparent'
-                    )}
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2
+                    id="open-data-modal-title"
+                    className="text-lg sm:text-xl font-bold text-surface-900 font-display"
                   >
-                    {cat.label}
-                  </button>
-                ))}
-              </nav>
-            )}
-          </div>
-        )}
+                    CapeWise Open Geospatial Hub
+                  </h2>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
+                    EPSG:4326 Boundary
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-surface-400">
+                  Authoritative City of Cape Town cadastre, Western Cape data, Google Earth Engine &
+                  custom spatial feeds.
+                </p>
+              </div>
+            </div>
 
-        {/* Modal Main Body */}
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-          {/* TAB 1 & 2: Curated & Live Search */}
-          {(activeTab === 'curated' || activeTab === 'live-search') && (
-            <>
-              {/* Dataset Grid List */}
-              <div
-                className={cn(
-                  'overflow-y-auto p-5 sm:px-8 space-y-4 max-h-[58vh]',
-                  inspectingDataset ? 'lg:col-span-7' : 'lg:col-span-12'
-                )}
+            <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+              {/* View Tabs */}
+              <TabsList
+                variant="segmented"
+                aria-label="Open data portal sources"
+                className="bg-surface-50 dark:bg-surface-100 rounded-lg border border-surface-800"
               >
-                {activeTab === 'curated' && (
-                  <CuratedTab
-                    filteredCurated={filteredCurated}
-                    handleInspect={handleInspect}
-                    handleAddToMap={handleAddToMap}
-                    handleOpenSpreadsheet={handleOpenSpreadsheet}
-                    activeActionId={activeActionId}
-                    inspectingDataset={inspectingDataset}
-                  />
-                )}
+                <TabsTrigger variant="segmented" value="curated" className="gap-1.5 px-2.5 text-xs">
+                  <Database className="w-3.5 h-3.5" aria-hidden="true" />
+                  Curated ({CURATED_OPEN_DATASETS.length})
+                </TabsTrigger>
+                <TabsTrigger
+                  variant="segmented"
+                  value="live-search"
+                  className="gap-1.5 px-2.5 text-xs"
+                >
+                  Live ArcGIS
+                </TabsTrigger>
+                <TabsTrigger
+                  variant="segmented"
+                  value="earth-engine"
+                  className="gap-1.5 px-2.5 text-xs"
+                >
+                  <Satellite className="w-3.5 h-3.5" aria-hidden="true" />
+                  Earth Engine
+                </TabsTrigger>
+                <TabsTrigger
+                  variant="segmented"
+                  value="custom-feed"
+                  className="gap-1.5 px-2.5 text-xs"
+                >
+                  <FileCode className="w-3.5 h-3.5" aria-hidden="true" />
+                  Custom Feed
+                </TabsTrigger>
+              </TabsList>
 
-                {activeTab === 'live-search' && (
-                  <LiveSearchTab
-                    liveSearchResults={liveSearchResults}
-                    isSearchingLive={isSearchingLive}
-                    handleInspect={handleInspect}
-                    handleAddToMap={handleAddToMap}
-                    activeActionId={activeActionId}
-                    inspectingDataset={inspectingDataset}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close Open Data Explorer"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-surface-400 hover:text-white hover:bg-surface-800 focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+          </header>
+
+          {/* Search & Category Filter Controls (Shown on curated and live-search tabs) */}
+          {(activeTab === 'curated' || activeTab === 'live-search') && (
+            <div className="px-5 sm:px-8 py-4 border-b border-surface-800/80 bg-surface-900/50 space-y-3">
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Search
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400"
+                    aria-hidden="true"
                   />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={
+                      activeTab === 'curated'
+                        ? 'Filter by title, Erf, zoning, valuation, trees, water billing...'
+                        : 'Search live City of Cape Town ArcGIS Online FeatureServers...'
+                    }
+                    className="w-full pl-10 pr-4 py-2 text-sm bg-surface-50 dark:bg-surface-100 border border-surface-700/60 rounded-xl text-surface-900 placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
+                  />
+                </div>
+                {activeTab === 'live-search' && (
+                  <button
+                    type="button"
+                    onClick={() => executeLiveSearch(searchQuery)}
+                    disabled={isSearchingLive}
+                    className="min-h-[44px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50"
+                  >
+                    {isSearchingLive ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4" />
+                    )}
+                    Query ArcGIS REST
+                  </button>
                 )}
               </div>
 
-              {/* Dataset Inspector / Preview Pane */}
-              {inspectingDataset && (
-                <aside
-                  aria-label="Dataset attributes and metadata"
-                  className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-surface-800 bg-surface-50/70 dark:bg-surface-100/70 p-5 flex flex-col justify-between overflow-y-auto max-h-[58vh]"
+              {activeTab === 'curated' && (
+                <nav
+                  aria-label="Dataset categories"
+                  className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-thin flex-nowrap sm:flex-wrap"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-2 mb-3">
-                      <div>
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-primary-400 font-bold">
-                          Dataset Inspection
-                        </span>
-                        <h3 className="text-base font-bold text-white font-display">
-                          {inspectingDataset.title}
-                        </h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setInspectingDataset(null)}
-                        aria-label="Close inspection pane"
-                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-surface-400 hover:text-white rounded-lg"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <p className="text-xs text-surface-300 mb-4 leading-relaxed">
-                      {inspectingDataset.description}
-                    </p>
-
-                    {/* Metadata Badges */}
-                    <div className="grid grid-cols-2 gap-2 mb-4">
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">
-                          Attribution
-                        </span>
-                        <span className="text-xs font-semibold text-white truncate block">
-                          {inspectingDataset.attribution}
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">
-                          Projection
-                        </span>
-                        <span className="text-xs font-mono font-semibold text-state-success">
-                          EPSG:4326 (WGS84)
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">
-                          Update Cycle
-                        </span>
-                        <span className="text-xs font-semibold text-white">
-                          {inspectingDataset.updateCycle}
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
-                        <span className="text-[10px] text-surface-500 block font-mono">
-                          License
-                        </span>
-                        <span className="text-xs font-semibold text-surface-300 truncate block">
-                          {inspectingDataset.license}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Live Sample Features Table */}
-                    <div className="mb-4">
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-[11px] font-bold text-white uppercase font-mono flex items-center gap-1.5">
-                          <Database className="w-3 h-3 text-primary-400" />
-                          Live Feature Sample ({previewPayload?.recordCount ?? 0} rows)
-                        </span>
-                        {isLoadingPreview && (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-surface-400" />
-                        )}
-                      </div>
-
-                      <div className="border border-surface-800 rounded-lg overflow-x-auto max-h-44 bg-surface-900/80">
-                        {isLoadingPreview ? (
-                          <div className="p-6 text-center text-xs text-surface-400 font-mono">
-                            Querying ArcGIS FeatureServer via /api/proxy...
-                          </div>
-                        ) : !previewPayload || previewPayload.recordCount === 0 ? (
-                          <div className="p-6 text-center text-xs text-surface-500 font-mono">
-                            No geometry sample available in current viewport extent.
-                          </div>
-                        ) : (
-                          <table className="w-full text-left text-[11px] font-mono">
-                            <thead className="bg-surface-50 dark:bg-surface-100 text-surface-600 sticky top-0 border-b border-surface-200 dark:border-surface-300">
-                              <tr>
-                                {Object.keys(
-                                  previewPayload.featureCollection.features[0]?.properties || {}
-                                )
-                                  .slice(0, 4)
-                                  .map((k) => (
-                                    <th key={k} className="p-2 whitespace-nowrap">
-                                      {k}
-                                    </th>
-                                  ))}
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-surface-800/40">
-                              {previewPayload.featureCollection.features
-                                .slice(0, 5)
-                                .map((f, idx) => (
-                                  <tr key={idx} className="hover:bg-surface-800/50">
-                                    {Object.values(f.properties || {})
-                                      .slice(0, 4)
-                                      .map((v: any, valIdx) => (
-                                        <td
-                                          key={valIdx}
-                                          className="p-2 whitespace-nowrap text-surface-300 truncate max-w-[120px]"
-                                        >
-                                          {String(v ?? '—')}
-                                        </td>
-                                      ))}
-                                  </tr>
-                                ))}
-                            </tbody>
-                          </table>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Action Buttons */}
-                  <div className="pt-4 border-t border-surface-800 space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleAddToMap(inspectingDataset)}
-                        disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md"
-                      >
-                        <Layers className="w-4 h-4" />
-                        Add to Map
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenSpreadsheet(inspectingDataset)}
-                        disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-surface-800 hover:bg-surface-700 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
-                      >
-                        <TableIcon className="w-4 h-4 text-state-success" />
-                        Spreadsheet
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleExportGeoJson(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5 text-primary-400" />
-                        Download GeoJSON
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleExportCsv(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
-                      >
-                        <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
-                        Download CSV
-                      </button>
-                    </div>
-                  </div>
-                </aside>
+                  {CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat.id)}
+                      className={cn(
+                        'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                        selectedCategory === cat.id
+                          ? 'bg-surface-800 text-white border border-primary-500/40 shadow-sm font-semibold'
+                          : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40 border border-transparent'
+                      )}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </nav>
               )}
-            </>
+            </div>
           )}
 
-          {/* TAB 3: Google Earth Engine Satellite Studio */}
-          {activeTab === 'earth-engine' && (
-            <EarthEngineTab
-              eeHealth={eeHealth}
-              eeLayers={eeLayers}
-              isLoadingEe={isLoadingEe}
-              loadEarthEngineData={loadEarthEngineData}
-            />
-          )}
+          {/* Modal Main Body */}
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+            {/* TAB 1 & 2: Curated & Live Search */}
+            {(activeTab === 'curated' || activeTab === 'live-search') && (
+              <>
+                {/* Dataset Grid List */}
+                <div
+                  className={cn(
+                    'overflow-y-auto p-5 sm:px-8 space-y-4 max-h-[58vh]',
+                    inspectingDataset ? 'lg:col-span-7' : 'lg:col-span-12'
+                  )}
+                >
+                  <TabsContent value="curated" className="mt-0">
+                    <CuratedTab
+                      filteredCurated={filteredCurated}
+                      handleInspect={handleInspect}
+                      handleAddToMap={handleAddToMap}
+                      handleOpenSpreadsheet={handleOpenSpreadsheet}
+                      activeActionId={activeActionId}
+                      inspectingDataset={inspectingDataset}
+                    />
+                  </TabsContent>
 
-          {/* TAB 4: Custom GeoJSON & OGC Ingester */}
-          {activeTab === 'custom-feed' && (
-            <CustomFeedTab
-              customFeedUrl={customFeedUrl}
-              setCustomFeedUrl={setCustomFeedUrl}
-              customFeedTitle={customFeedTitle}
-              setCustomFeedTitle={setCustomFeedTitle}
-              isValidatingCustomFeed={isValidatingCustomFeed}
-              handleValidateCustomFeed={handleValidateCustomFeed}
-              validatedCustomLayer={validatedCustomLayer}
-              validatedCustomPayload={validatedCustomPayload}
-              handleAddCustomLayerToMap={handleAddCustomLayerToMap}
-              onOpenInSpreadsheet={onOpenInSpreadsheet}
-              onClose={onClose}
-            />
-          )}
-        </div>
+                  <TabsContent value="live-search" className="mt-0">
+                    <LiveSearchTab
+                      liveSearchResults={liveSearchResults}
+                      isSearchingLive={isSearchingLive}
+                      handleInspect={handleInspect}
+                      handleAddToMap={handleAddToMap}
+                      activeActionId={activeActionId}
+                      inspectingDataset={inspectingDataset}
+                    />
+                  </TabsContent>
+                </div>
+
+                {/* Dataset Inspector / Preview Pane */}
+                {inspectingDataset && (
+                  <aside
+                    aria-label="Dataset attributes and metadata"
+                    className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-surface-800 bg-surface-50/70 dark:bg-surface-100/70 p-5 flex flex-col justify-between overflow-y-auto max-h-[58vh]"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2 mb-3">
+                        <div>
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-primary-400 font-bold">
+                            Dataset Inspection
+                          </span>
+                          <h3 className="text-base font-bold text-white font-display">
+                            {inspectingDataset.title}
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setInspectingDataset(null)}
+                          aria-label="Close inspection pane"
+                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-surface-400 hover:text-white rounded-lg"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <p className="text-xs text-surface-300 mb-4 leading-relaxed">
+                        {inspectingDataset.description}
+                      </p>
+
+                      {/* Metadata Badges */}
+                      <div className="grid grid-cols-2 gap-2 mb-4">
+                        <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
+                          <span className="text-[10px] text-surface-500 block font-mono">
+                            Attribution
+                          </span>
+                          <span className="text-xs font-semibold text-white truncate block">
+                            {inspectingDataset.attribution}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
+                          <span className="text-[10px] text-surface-500 block font-mono">
+                            Projection
+                          </span>
+                          <span className="text-xs font-mono font-semibold text-state-success">
+                            EPSG:4326 (WGS84)
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
+                          <span className="text-[10px] text-surface-500 block font-mono">
+                            Update Cycle
+                          </span>
+                          <span className="text-xs font-semibold text-white">
+                            {inspectingDataset.updateCycle}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
+                          <span className="text-[10px] text-surface-500 block font-mono">
+                            License
+                          </span>
+                          <span className="text-xs font-semibold text-surface-300 truncate block">
+                            {inspectingDataset.license}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Live Sample Features Table */}
+                      <div className="mb-4">
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-[11px] font-bold text-white uppercase font-mono flex items-center gap-1.5">
+                            <Database className="w-3 h-3 text-primary-400" />
+                            Live Feature Sample ({previewPayload?.recordCount ?? 0} rows)
+                          </span>
+                          {isLoadingPreview && (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-surface-400" />
+                          )}
+                        </div>
+
+                        <div className="border border-surface-800 rounded-lg overflow-x-auto max-h-44 bg-surface-900/80">
+                          {isLoadingPreview ? (
+                            <div className="p-6 text-center text-xs text-surface-400 font-mono">
+                              Querying ArcGIS FeatureServer via /api/proxy...
+                            </div>
+                          ) : !previewPayload || previewPayload.recordCount === 0 ? (
+                            <div className="p-6 text-center text-xs text-surface-500 font-mono">
+                              No geometry sample available in current viewport extent.
+                            </div>
+                          ) : (
+                            <table className="w-full text-left text-[11px] font-mono">
+                              <thead className="bg-surface-50 dark:bg-surface-100 text-surface-600 sticky top-0 border-b border-surface-200 dark:border-surface-300">
+                                <tr>
+                                  {Object.keys(
+                                    previewPayload.featureCollection.features[0]?.properties || {}
+                                  )
+                                    .slice(0, 4)
+                                    .map((k) => (
+                                      <th key={k} className="p-2 whitespace-nowrap">
+                                        {k}
+                                      </th>
+                                    ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-surface-800/40">
+                                {previewPayload.featureCollection.features
+                                  .slice(0, 5)
+                                  .map((f, idx) => (
+                                    <tr key={idx} className="hover:bg-surface-800/50">
+                                      {Object.values(f.properties || {})
+                                        .slice(0, 4)
+                                        .map((v: any, valIdx) => (
+                                          <td
+                                            key={valIdx}
+                                            className="p-2 whitespace-nowrap text-surface-300 truncate max-w-[120px]"
+                                          >
+                                            {String(v ?? '—')}
+                                          </td>
+                                        ))}
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="pt-4 border-t border-surface-800 space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleAddToMap(inspectingDataset)}
+                          disabled={activeActionId === inspectingDataset.id}
+                          className="min-h-[44px] px-3 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md"
+                        >
+                          <Layers className="w-4 h-4" />
+                          Add to Map
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSpreadsheet(inspectingDataset)}
+                          disabled={activeActionId === inspectingDataset.id}
+                          className="min-h-[44px] px-3 py-2 bg-surface-800 hover:bg-surface-700 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
+                        >
+                          <TableIcon className="w-4 h-4 text-state-success" />
+                          Spreadsheet
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleExportGeoJson(inspectingDataset)}
+                          className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 text-primary-400" />
+                          Download GeoJSON
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleExportCsv(inspectingDataset)}
+                          className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
+                          Download CSV
+                        </button>
+                      </div>
+                    </div>
+                  </aside>
+                )}
+              </>
+            )}
+
+            {/* TAB 3: Google Earth Engine Satellite Studio */}
+            <TabsContent value="earth-engine" className="mt-0 lg:col-span-12">
+              <EarthEngineTab
+                eeHealth={eeHealth}
+                eeLayers={eeLayers}
+                isLoadingEe={isLoadingEe}
+                loadEarthEngineData={loadEarthEngineData}
+              />
+            </TabsContent>
+
+            {/* TAB 4: Custom GeoJSON & OGC Ingester */}
+            <TabsContent value="custom-feed" className="mt-0 lg:col-span-12">
+              <CustomFeedTab
+                customFeedUrl={customFeedUrl}
+                setCustomFeedUrl={setCustomFeedUrl}
+                customFeedTitle={customFeedTitle}
+                setCustomFeedTitle={setCustomFeedTitle}
+                isValidatingCustomFeed={isValidatingCustomFeed}
+                handleValidateCustomFeed={handleValidateCustomFeed}
+                validatedCustomLayer={validatedCustomLayer}
+                validatedCustomPayload={validatedCustomPayload}
+                handleAddCustomLayerToMap={handleAddCustomLayerToMap}
+                onOpenInSpreadsheet={onOpenInSpreadsheet}
+                onClose={onClose}
+              />
+            </TabsContent>
+          </div>
+        </Tabs>
       </motion.div>
     </div>
   );

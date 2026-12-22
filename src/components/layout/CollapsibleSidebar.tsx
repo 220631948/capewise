@@ -90,6 +90,7 @@ import {
   LayoutDashboard,
   Library,
   ChevronDown,
+  HelpCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -237,6 +238,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
 
   const bottomNavItems = [
     { to: '/sources', icon: Database, label: 'Source Catalog', public: true },
+    { to: '/support', icon: HelpCircle, label: 'Help & Support', public: true },
     { to: '/app/profile', icon: User, label: 'Profile Settings', public: false },
   ];
 
@@ -313,8 +315,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   className={cn(
                     'px-1.5 py-0.5 rounded text-[8px] tracking-wide font-semibold',
                     browseMode === 'admin'
-                      ? 'bg-state-success/10 text-state-success border border-state-success/20'
-                      : 'bg-primary-500/10 text-primary-700 dark:text-primary-400 border border-primary-500/20'
+                      ? 'bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/25'
+                      : 'bg-state-info/10 text-state-info border border-state-info/25'
                   )}
                 >
                   {browseMode === 'admin' ? 'ADMIN PANEL' : 'MAP & GIS'}
@@ -449,21 +451,21 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                 'relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden',
                                 isCollapsed ? 'px-0 justify-center h-10 w-10 mx-auto' : 'px-3.5',
                                 isActive
-                                  ? 'bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-state-success rounded-l-none'
+                                  ? 'bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-primary-500 rounded-l-none'
                                   : 'hover:bg-surface-100/50 dark:hover:bg-surface-200/50 text-surface-600 hover:text-surface-900'
                               )}
                               title={item.label}
                             >
                               {/* Inner soft glow */}
                               {isActive && (
-                                <div className="absolute inset-0 bg-gradient-to-r from-state-success/5 to-primary-500/5 pointer-events-none" />
+                                <div className="absolute inset-0 bg-gradient-to-r from-primary-500/10 to-primary-400/5 pointer-events-none" />
                               )}
 
                               <item.icon
                                 className={cn(
                                   'h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors',
                                   isActive
-                                    ? 'text-state-success'
+                                    ? 'text-primary-600 dark:text-primary-400'
                                     : 'text-surface-500 group-hover:text-surface-900'
                                 )}
                               />
@@ -549,8 +551,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 to={item.to}
                 onClick={() => onNavigate?.()}
                 className={cn(
-                  'relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden',
-                  isCollapsed ? 'px-0 justify-center h-10 w-10 mx-auto' : 'px-3.5',
+                  'relative flex items-center gap-3 rounded-lg min-h-[44px] py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  isCollapsed ? 'px-0 justify-center min-w-[44px] w-11 mx-auto' : 'px-3.5',
                   isActive
                     ? 'bg-surface-100 dark:bg-surface-200 text-surface-900 border-l-2 border-primary-500 rounded-l-none'
                     : 'hover:bg-surface-100/40 dark:hover:bg-surface-200/40 text-surface-600 hover:text-surface-900',
@@ -627,7 +629,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               className="w-8 h-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shrink-0"
             />
           ) : (
-            <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success flex items-center justify-center text-xs font-semibold shrink-0">
+            <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-primary-700 dark:text-primary-300 flex items-center justify-center text-xs font-semibold shrink-0">
               {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
             </div>
           )}

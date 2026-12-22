@@ -69,6 +69,7 @@ import {
 } from '@/components/ui/Dialog';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 function formatTenantDate(val: any): string {
   if (!val) return 'N/A';
@@ -79,6 +80,7 @@ function formatTenantDate(val: any): string {
 }
 
 export const TenantsPage: React.FC = () => {
+  useRouteMeta({ title: 'Tenant Directory — CapeWise GIS' });
   const [tenants, setTenants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');

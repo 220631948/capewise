@@ -66,9 +66,11 @@ import {
 import { AuditTrail } from '@/components/audit/AuditTrail';
 import { CreateUserModal } from '@/components/admin/CreateUserModal';
 import { useToast } from '@/components/ui/useToast';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 
 export const TenantDashboard: React.FC = () => {
+  useRouteMeta({ title: 'Workspace Administration — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, isSuperAdmin } = useProfile();
   const { impersonateUser, isImpersonating } = useImpersonation();

@@ -38,6 +38,9 @@
  *     googleAccessToken reactively via the hook.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Added shallow equality guard to setAuth (and setAuthLoading)
+ *     so identical auth fields return the existing state reference and emit 0
+ *     Zustand subscriber notifications.
  *   - Defensive typeof localStorage checks for Node/tsx script environment compatibility.
  *   - setAuth also resets authLoading to false and stores the token.
  *   - Theme is persisted synchronously to localStorage on set.
@@ -82,13 +85,25 @@ export const useAppStore = create<AppState>((set) => ({
   isMapFullscreen: false,
 
   setAuth: (user, googleAccessToken = null) =>
-    set({
-      user,
-      isAuthenticated: !!user,
-      googleAccessToken,
-      authLoading: false,
+    set((state) => {
+      const isAuthenticated = !!user;
+      if (
+        state.user === user &&
+        state.isAuthenticated === isAuthenticated &&
+        state.googleAccessToken === googleAccessToken &&
+        state.authLoading === false
+      ) {
+        return state;
+      }
+      return {
+        user,
+        isAuthenticated,
+        googleAccessToken,
+        authLoading: false,
+      };
     }),
-  setAuthLoading: (loading) => set({ authLoading: loading }),
+  setAuthLoading: (loading) =>
+    set((state) => (state.authLoading === loading ? state : { authLoading: loading })),
   setTheme: (theme) => {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('vite-ui-theme', theme);

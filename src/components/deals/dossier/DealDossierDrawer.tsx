@@ -83,6 +83,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
 export interface DealDossierDrawerProps {
   deal:
@@ -402,376 +403,353 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           </div>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="flex border-b border-surface-800 bg-surface-900/40 px-4 text-xs font-mono">
-          <button
-            type="button"
-            onClick={() => setActiveTab('underwriting')}
-            className={cn(
-              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer',
-              activeTab === 'underwriting'
-                ? 'border-primary-500 text-primary-400'
-                : 'border-transparent text-surface-400 hover:text-surface-200'
-            )}
+        {/* Tab Navigation & Content */}
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as DossierTab)}
+          className="flex flex-col flex-1 min-h-0"
+        >
+          <TabsList
+            variant="underline"
+            aria-label="Deal dossier sections"
+            className="border-surface-800 bg-surface-900/40 px-4 text-xs font-mono"
           >
-            Underwriting
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('zoning')}
-            className={cn(
-              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer',
-              activeTab === 'zoning'
-                ? 'border-primary-500 text-primary-400'
-                : 'border-transparent text-surface-400 hover:text-surface-200'
-            )}
-          >
-            Zoning & Rights
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('evidence')}
-            className={cn(
-              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5',
-              activeTab === 'evidence'
-                ? 'border-primary-500 text-primary-400'
-                : 'border-transparent text-surface-400 hover:text-surface-200'
-            )}
-          >
-            <span>Spatial Evidence</span>
-            {spatialFindings.length > 0 && (
-              <span className="text-[10px] bg-surface-800 px-1.5 py-0.2 rounded-full text-surface-300">
-                {spatialFindings.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('checklist')}
-            className={cn(
-              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5',
-              activeTab === 'checklist'
-                ? 'border-primary-500 text-primary-400'
-                : 'border-transparent text-surface-400 hover:text-surface-200'
-            )}
-          >
-            <span>Due Diligence</span>
-            {dueDiligenceList.length > 0 && (
-              <span
-                className={cn(
-                  'text-[10px] px-1.5 py-0.2 rounded-full',
-                  isAllVerified
-                    ? 'bg-state-success/20 text-state-success'
-                    : 'bg-state-warning/20 text-state-warning'
-                )}
-              >
-                {dueDiligenceList.length - verifiedCount} open
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* Tab Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {/* TAB 1: UNDERWRITING */}
-          {activeTab === 'underwriting' && (
-            <div className="space-y-4">
-              {/* Valuation & Yield Summary */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">
-                    Valuation (ZAR)
-                  </span>
-                  <span className="text-base font-bold text-state-success font-mono">
-                    {formatZar(ratesData.valuationZar)}
-                  </span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">
-                    Net Yield
-                  </span>
-                  <span className="text-base font-bold text-state-warning font-mono">
-                    {deal.netAnnualYield ?? 8.5}%
-                  </span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">
-                    Rates Factor
-                  </span>
-                  <span className="text-base font-bold text-primary-400 font-mono">
-                    {((ratesData.rateFactor || 0) * 100).toFixed(2)}%
-                  </span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">
-                    Total Overhead
-                  </span>
-                  <span className="text-base font-bold text-primary-400 font-mono">
-                    {formatZar(ratesData.totalMonthlyOverhead)}/mo
-                  </span>
-                </div>
-              </div>
-
-              {/* Statutory Rates Overhead Detailed Breakdown */}
-              <div className="p-4 bg-surface-900/70 border border-surface-800 rounded-xl space-y-3 font-mono text-xs">
-                <div className="flex items-center justify-between pb-2 border-b border-surface-800">
-                  <span className="font-bold text-surface-200">
-                    Statutory CoCT Rates & Utilities
-                  </span>
-                  <span className="text-[10px] text-primary-400 bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded">
-                    {ratesData.fiscalYear} Schedule
-                  </span>
-                </div>
-
-                <div className="space-y-2 text-surface-300">
-                  <div className="flex items-center justify-between">
-                    <span>Taxable Valuation Base:</span>
-                    <span className="text-surface-100 font-bold">
-                      {formatZar(ratesData.taxableValuationZar)}
-                    </span>
-                  </div>
-                  {ratesData.rebateDeductionZar > 0 && (
-                    <div className="flex items-center justify-between text-state-success">
-                      <span>Statutory Rebate Exemption:</span>
-                      <span>- {formatZar(ratesData.rebateDeductionZar)}</span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between">
-                    <span>Monthly Property Rates:</span>
-                    <span className="text-surface-100 font-semibold">
-                      {formatZar(ratesData.monthlyRatesZar)} / mo
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-surface-400">
-                    <span>Water Base Infrastructure Tariff:</span>
-                    <span>{formatZar(ratesData.waterCharge)} / mo</span>
-                  </div>
-                  <div className="flex items-center justify-between text-surface-400">
-                    <span>Electricity Base Access Tariff:</span>
-                    <span>{formatZar(ratesData.electricityCharge)} / mo</span>
-                  </div>
-                  <div className="flex items-center justify-between text-surface-400">
-                    <span>Refuse & Waste Removal:</span>
-                    <span>{formatZar(ratesData.refuseCharge)} / mo</span>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-surface-800 flex items-center justify-between font-bold text-sm">
-                  <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
-                  <span className="text-state-success">
-                    {formatZar(ratesData.totalMonthlyOverhead)} / mo
-                  </span>
-                </div>
-              </div>
-
-              {/* Legal Formula Citation */}
-              <div className="p-3 bg-surface-900/40 border border-surface-800/80 rounded-xl flex items-start gap-2 text-[11px] text-surface-400">
-                <ShieldCheck className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-semibold text-surface-300">
-                    Statutory Citation & Compliance
-                  </div>
-                  <p className="mt-0.5">
-                    {ratesData.formulaRef}. Underwriting values are preserved as frozen audit-proof
-                    snapshots upon deal creation.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: ZONING & RIGHTS */}
-          {activeTab === 'zoning' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">
-                    Zoning Scheme
-                  </span>
-                  <span className="text-base font-bold text-primary-400 font-mono">
-                    {zoningInfo.zoningCode}
-                  </span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">
-                    Floor Factor (FAR)
-                  </span>
-                  <span className="text-base font-bold text-surface-100 font-mono">
-                    {zoningInfo.floorFactor}
-                  </span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">
-                    Max Height
-                  </span>
-                  <span className="text-base font-bold text-surface-100 font-mono">
-                    {zoningInfo.maxHeightMeters}m
-                  </span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">
-                    Max Coverage
-                  </span>
-                  <span className="text-base font-bold text-surface-100 font-mono">
-                    {zoningInfo.maxCoveragePercent}%
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
-                <span className="text-xs font-semibold text-surface-200 block">
-                  Zoning Scheme Category
+            <TabsTrigger variant="underline" value="underwriting">
+              Underwriting
+            </TabsTrigger>
+            <TabsTrigger variant="underline" value="zoning">
+              Zoning & Rights
+            </TabsTrigger>
+            <TabsTrigger variant="underline" value="evidence" className="gap-1.5">
+              <span>Spatial Evidence</span>
+              {spatialFindings.length > 0 && (
+                <span className="text-[10px] bg-surface-800 px-1.5 py-0.2 rounded-full text-surface-300">
+                  {spatialFindings.length}
                 </span>
-                <p className="text-xs text-surface-300 font-sans">{zoningInfo.category}</p>
-              </div>
+              )}
+            </TabsTrigger>
+            <TabsTrigger variant="underline" value="checklist" className="gap-1.5">
+              <span>Due Diligence</span>
+              {dueDiligenceList.length > 0 && (
+                <span
+                  className={cn(
+                    'text-[10px] px-1.5 py-0.2 rounded-full',
+                    isAllVerified
+                      ? 'bg-state-success/20 text-state-success'
+                      : 'bg-state-warning/20 text-state-warning'
+                  )}
+                >
+                  {dueDiligenceList.length - verifiedCount} open
+                </span>
+              )}
+            </TabsTrigger>
+          </TabsList>
 
-              {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
+          {/* Tab Content Body */}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            {/* TAB 1: UNDERWRITING */}
+            <TabsContent value="underwriting" className="mt-0">
+              <div className="space-y-4">
+                {/* Valuation & Yield Summary */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">
+                      Valuation (ZAR)
+                    </span>
+                    <span className="text-base font-bold text-state-success font-mono">
+                      {formatZar(ratesData.valuationZar)}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">
+                      Net Yield
+                    </span>
+                    <span className="text-base font-bold text-state-warning font-mono">
+                      {deal.netAnnualYield ?? 8.5}%
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">
+                      Rates Factor
+                    </span>
+                    <span className="text-base font-bold text-primary-400 font-mono">
+                      {((ratesData.rateFactor || 0) * 100).toFixed(2)}%
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">
+                      Total Overhead
+                    </span>
+                    <span className="text-base font-bold text-primary-400 font-mono">
+                      {formatZar(ratesData.totalMonthlyOverhead)}/mo
+                    </span>
+                  </div>
+                </div>
+
+                {/* Statutory Rates Overhead Detailed Breakdown */}
+                <div className="p-4 bg-surface-900/70 border border-surface-800 rounded-xl space-y-3 font-mono text-xs">
+                  <div className="flex items-center justify-between pb-2 border-b border-surface-800">
+                    <span className="font-bold text-surface-200">
+                      Statutory CoCT Rates & Utilities
+                    </span>
+                    <span className="text-[10px] text-primary-400 bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded">
+                      {ratesData.fiscalYear} Schedule
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-surface-300">
+                    <div className="flex items-center justify-between">
+                      <span>Taxable Valuation Base:</span>
+                      <span className="text-surface-100 font-bold">
+                        {formatZar(ratesData.taxableValuationZar)}
+                      </span>
+                    </div>
+                    {ratesData.rebateDeductionZar > 0 && (
+                      <div className="flex items-center justify-between text-state-success">
+                        <span>Statutory Rebate Exemption:</span>
+                        <span>- {formatZar(ratesData.rebateDeductionZar)}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span>Monthly Property Rates:</span>
+                      <span className="text-surface-100 font-semibold">
+                        {formatZar(ratesData.monthlyRatesZar)} / mo
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-surface-400">
+                      <span>Water Base Infrastructure Tariff:</span>
+                      <span>{formatZar(ratesData.waterCharge)} / mo</span>
+                    </div>
+                    <div className="flex items-center justify-between text-surface-400">
+                      <span>Electricity Base Access Tariff:</span>
+                      <span>{formatZar(ratesData.electricityCharge)} / mo</span>
+                    </div>
+                    <div className="flex items-center justify-between text-surface-400">
+                      <span>Refuse & Waste Removal:</span>
+                      <span>{formatZar(ratesData.refuseCharge)} / mo</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-surface-800 flex items-center justify-between font-bold text-sm">
+                    <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
+                    <span className="text-state-success">
+                      {formatZar(ratesData.totalMonthlyOverhead)} / mo
+                    </span>
+                  </div>
+                </div>
+
+                {/* Legal Formula Citation */}
+                <div className="p-3 bg-surface-900/40 border border-surface-800/80 rounded-xl flex items-start gap-2 text-[11px] text-surface-400">
+                  <ShieldCheck className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-semibold text-surface-300">
+                      Statutory Citation & Compliance
+                    </div>
+                    <p className="mt-0.5">
+                      {ratesData.formulaRef}. Underwriting values are preserved as frozen
+                      audit-proof snapshots upon deal creation.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </TabsContent>
+
+            {/* TAB 2: ZONING & RIGHTS */}
+            <TabsContent value="zoning" className="mt-0">
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">
+                      Zoning Scheme
+                    </span>
+                    <span className="text-base font-bold text-primary-400 font-mono">
+                      {zoningInfo.zoningCode}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">
+                      Floor Factor (FAR)
+                    </span>
+                    <span className="text-base font-bold text-surface-100 font-mono">
+                      {zoningInfo.floorFactor}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">
+                      Max Height
+                    </span>
+                    <span className="text-base font-bold text-surface-100 font-mono">
+                      {zoningInfo.maxHeightMeters}m
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">
+                      Max Coverage
+                    </span>
+                    <span className="text-base font-bold text-surface-100 font-mono">
+                      {zoningInfo.maxCoveragePercent}%
+                    </span>
+                  </div>
+                </div>
+
                 <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
                   <span className="text-xs font-semibold text-surface-200 block">
-                    Primary Permissible Uses (DMS 2015)
+                    Zoning Scheme Category
                   </span>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {zoningInfo.primaryPermittedUses.map((use, idx) => (
-                      <span
-                        key={idx}
-                        className="bg-surface-800 border border-surface-700 px-2.5 py-1 rounded-md text-xs text-surface-200 font-mono"
-                      >
-                        {use}
-                      </span>
-                    ))}
-                  </div>
+                  <p className="text-xs text-surface-300 font-sans">{zoningInfo.category}</p>
                 </div>
-              )}
-            </div>
-          )}
 
-          {/* TAB 3: SPATIAL EVIDENCE */}
-          {activeTab === 'evidence' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-surface-400 font-mono">
-                <span>Frozen Spatial Findings ({spatialFindings.length})</span>
-                {dossier?.capturedAt && <span>Captured {dossier.capturedAt.slice(0, 10)}</span>}
-              </div>
-
-              {spatialFindings.length === 0 ? (
-                <div className="p-8 border border-dashed border-surface-800 rounded-xl text-center text-surface-500 text-xs font-mono">
-                  No spatial overlay constraints or buffer conflicts attached to this deal snapshot.
-                </div>
-              ) : (
-                spatialFindings.map((finding) => (
-                  <div
-                    key={finding.id}
-                    className="p-3.5 bg-surface-900/60 border border-surface-800 rounded-xl space-y-1.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="font-semibold text-xs text-surface-100">{finding.title}</div>
-                      <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
-                    </div>
-                    <p className="text-xs text-surface-400 font-sans leading-relaxed">
-                      {finding.details}
-                    </p>
-                    <div className="flex items-center gap-2 pt-1 font-mono text-[10px] text-surface-500">
-                      <span>Source: {finding.source}</span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          {/* TAB 4: DUE DILIGENCE CHECKLIST */}
-          {activeTab === 'checklist' && (
-            <div className="space-y-4">
-              <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-surface-200">
-                    Due Diligence Audit Progress
-                  </span>
-                  <span className="text-xs font-mono font-bold text-primary-400">
-                    {dueDiligenceList.length > 0
-                      ? Math.round((verifiedCount / dueDiligenceList.length) * 100)
-                      : 100}
-                    %
-                  </span>
-                </div>
-                <div className="w-full bg-surface-800 rounded-full h-2 overflow-hidden">
-                  <div
-                    className={cn(
-                      'h-full transition-all duration-300',
-                      isAllVerified ? 'bg-state-success' : 'bg-primary-500'
-                    )}
-                    style={{
-                      width: `${dueDiligenceList.length > 0 ? (verifiedCount / dueDiligenceList.length) * 100 : 100}%`,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                {dueDiligenceList.length === 0 ? (
-                  <div className="p-8 border border-dashed border-surface-800 rounded-xl text-center text-surface-500 text-xs font-mono">
-                    All cadastral and valuation attributes were verified at deal creation. No
-                    outstanding verification items.
-                  </div>
-                ) : (
-                  dueDiligenceList.map((item) => {
-                    const isVerified = item.status === 'verified';
-                    return (
-                      <div
-                        key={item.id}
-                        className={cn(
-                          'p-3 rounded-xl border transition-all flex items-start gap-3 text-left',
-                          isVerified
-                            ? 'bg-surface-900/40 border-surface-800/80 text-surface-400'
-                            : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
-                        )}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
-                          aria-label={`Toggle ${item.title}`}
+                {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
+                  <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
+                    <span className="text-xs font-semibold text-surface-200 block">
+                      Primary Permissible Uses (DMS 2015)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {zoningInfo.primaryPermittedUses.map((use, idx) => (
+                        <span
+                          key={idx}
+                          className="bg-surface-800 border border-surface-700 px-2.5 py-1 rounded-md text-xs text-surface-200 font-mono"
                         >
-                          {isVerified ? (
-                            <CheckSquare className="w-4 h-4 text-state-success" />
-                          ) : (
-                            <Square className="w-4 h-4 text-surface-500" />
-                          )}
-                        </button>
-
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                            <span
-                              className={cn(
-                                'text-xs font-semibold',
-                                isVerified ? 'line-through text-surface-400' : 'text-surface-100'
-                              )}
-                            >
-                              {item.title}
-                            </span>
-                            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-surface-400 border border-surface-700">
-                              {item.category}
-                            </span>
-                          </div>
-                          {item.notes && (
-                            <p className="text-[11px] text-surface-400 leading-normal">
-                              {item.notes}
-                            </p>
-                          )}
-                          {item.verifiedAt && (
-                            <div className="text-[10px] font-mono text-state-success/80 mt-1">
-                              Verified {item.verifiedAt.slice(0, 10)}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
+                          {use}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-          )}
-        </div>
+            </TabsContent>
+
+            {/* TAB 3: SPATIAL EVIDENCE */}
+            <TabsContent value="evidence" className="mt-0">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs text-surface-400 font-mono">
+                  <span>Frozen Spatial Findings ({spatialFindings.length})</span>
+                  {dossier?.capturedAt && <span>Captured {dossier.capturedAt.slice(0, 10)}</span>}
+                </div>
+
+                {spatialFindings.length === 0 ? (
+                  <div className="p-8 border border-dashed border-surface-800 rounded-xl text-center text-surface-500 text-xs font-mono">
+                    No spatial overlay constraints or buffer conflicts attached to this deal
+                    snapshot.
+                  </div>
+                ) : (
+                  spatialFindings.map((finding) => (
+                    <div
+                      key={finding.id}
+                      className="p-3.5 bg-surface-900/60 border border-surface-800 rounded-xl space-y-1.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-semibold text-xs text-surface-100">
+                          {finding.title}
+                        </div>
+                        <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
+                      </div>
+                      <p className="text-xs text-surface-400 font-sans leading-relaxed">
+                        {finding.details}
+                      </p>
+                      <div className="flex items-center gap-2 pt-1 font-mono text-[10px] text-surface-500">
+                        <span>Source: {finding.source}</span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </TabsContent>
+
+            {/* TAB 4: DUE DILIGENCE CHECKLIST */}
+            <TabsContent value="checklist" className="mt-0">
+              <div className="space-y-4">
+                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold text-surface-200">
+                      Due Diligence Audit Progress
+                    </span>
+                    <span className="text-xs font-mono font-bold text-primary-400">
+                      {dueDiligenceList.length > 0
+                        ? Math.round((verifiedCount / dueDiligenceList.length) * 100)
+                        : 100}
+                      %
+                    </span>
+                  </div>
+                  <div className="w-full bg-surface-800 rounded-full h-2 overflow-hidden">
+                    <div
+                      className={cn(
+                        'h-full transition-all duration-300',
+                        isAllVerified ? 'bg-state-success' : 'bg-primary-500'
+                      )}
+                      style={{
+                        width: `${dueDiligenceList.length > 0 ? (verifiedCount / dueDiligenceList.length) * 100 : 100}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {dueDiligenceList.length === 0 ? (
+                    <div className="p-8 border border-dashed border-surface-800 rounded-xl text-center text-surface-500 text-xs font-mono">
+                      All cadastral and valuation attributes were verified at deal creation. No
+                      outstanding verification items.
+                    </div>
+                  ) : (
+                    dueDiligenceList.map((item) => {
+                      const isVerified = item.status === 'verified';
+                      return (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            'p-3 rounded-xl border transition-all flex items-start gap-3 text-left',
+                            isVerified
+                              ? 'bg-surface-900/40 border-surface-800/80 text-surface-400'
+                              : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleChecklistItem(item.id)}
+                            className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
+                            aria-label={`Toggle ${item.title}`}
+                          >
+                            {isVerified ? (
+                              <CheckSquare className="w-4 h-4 text-state-success" />
+                            ) : (
+                              <Square className="w-4 h-4 text-surface-500" />
+                            )}
+                          </button>
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                              <span
+                                className={cn(
+                                  'text-xs font-semibold',
+                                  isVerified ? 'line-through text-surface-400' : 'text-surface-100'
+                                )}
+                              >
+                                {item.title}
+                              </span>
+                              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-surface-400 border border-surface-700">
+                                {item.category}
+                              </span>
+                            </div>
+                            {item.notes && (
+                              <p className="text-[11px] text-surface-400 leading-normal">
+                                {item.notes}
+                              </p>
+                            )}
+                            {item.verifiedAt && (
+                              <div className="text-[10px] font-mono text-state-success/80 mt-1">
+                                Verified {item.verifiedAt.slice(0, 10)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </TabsContent>
+          </div>
+        </Tabs>
 
         {/* Drawer Footer Actions (Pipeline Stage Controls) */}
         <div className="p-4 border-t border-surface-800 bg-surface-900/80 flex items-center justify-between gap-3">

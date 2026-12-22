@@ -99,6 +99,7 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     { method: 'get', path: '/api/layers/udz' },
     { method: 'get', path: '/api/context/weather' },
     { method: 'get', path: '/api/context/air-quality' },
+    { method: 'post', path: '/api/support/tickets' },
   ];
 
   for (const ep of publicEndpoints) {
@@ -114,6 +115,19 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
     );
   }
+});
+
+test('Public support ticket intake must remain guest-reachable and rate-limited', () => {
+  const middlewareChain = extractRouteRegistration('post', '/api/support/tickets');
+  assert.ok(middlewareChain !== null, 'Route POST /api/support/tickets must exist in server.ts');
+  assert.ok(
+    middlewareChain.includes('supportLimiter'),
+    `POST /api/support/tickets must be guarded by supportLimiter. Got: ${middlewareChain.trim()}`
+  );
+  assert.ok(
+    !middlewareChain.includes('requireAuth(') && !middlewareChain.includes('adminRequireRole('),
+    `POST /api/support/tickets must remain guest-reachable. Got: ${middlewareChain.trim()}`
+  );
 });
 
 test('SEC-008: POST /api/maps/session must not use VITE_GOOGLE_MAPS_* client keys on server', () => {

@@ -69,6 +69,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { Button, Skeleton, Card, ErrorState, CollectionStateView } from '@/components/ui';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
@@ -78,6 +79,7 @@ import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const verificationUnavailableMessage =
   'Verification and reports are unavailable until this project has a matched parcel and persisted verification records. Uploaded files are not verified property evidence.';
@@ -115,6 +117,9 @@ export const ProjectDetailPage: React.FC = () => {
   const { uploadImage, isUploading } = useStorage();
 
   const [project, setProject] = useState<SavedProject | null>(null);
+  useRouteMeta({
+    title: project?.title ? `${project.title} — CapeWise GIS` : 'Project Detail — CapeWise GIS',
+  });
   const [activeTab, setActiveTab] = useState<'overview' | 'evidence' | 'findings' | 'reports'>(
     'overview'
   );
@@ -185,7 +190,13 @@ export const ProjectDetailPage: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto">
+    <Tabs
+      value={activeTab}
+      onValueChange={(value) =>
+        setActiveTab(value as 'overview' | 'evidence' | 'findings' | 'reports')
+      }
+      className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto"
+    >
       {/* Detail Header & Navigation */}
       <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-6 py-4 border-b border-surface-100 dark:border-surface-800 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -244,48 +255,41 @@ export const ProjectDetailPage: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="max-w-6xl mx-auto px-6 flex items-center gap-1 overflow-x-auto text-xs font-semibold [&>button]:shrink-0 [&>button]:whitespace-nowrap">
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`px-4 py-3 border-b-2 transition-all flex items-center gap-1.5 ${
-              activeTab === 'overview'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-            }`}
+        <TabsList
+          variant="underline"
+          aria-label="Project detail sections"
+          className="max-w-6xl mx-auto px-6 border-b-0 text-xs font-semibold"
+        >
+          <TabsTrigger
+            variant="underline"
+            value="overview"
+            className="px-4 py-3 text-xs font-semibold"
           >
-            <Layers className="w-3.5 h-3.5" /> Overview & Assets
-          </button>
-          <button
-            onClick={() => setActiveTab('evidence')}
-            className={`px-4 py-3 border-b-2 transition-all flex items-center gap-1.5 ${
-              activeTab === 'evidence'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-            }`}
+            <Layers aria-hidden="true" className="w-3.5 h-3.5" /> Overview & Assets
+          </TabsTrigger>
+          <TabsTrigger
+            variant="underline"
+            value="evidence"
+            className="px-4 py-3 text-xs font-semibold"
           >
-            <ShieldCheck className="w-3.5 h-3.5" /> Evidence Workbench ({rawEvidence.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('findings')}
-            className={`px-4 py-3 border-b-2 transition-all flex items-center gap-1.5 ${
-              activeTab === 'findings'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-            }`}
+            <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> Evidence Workbench (
+            {rawEvidence.length})
+          </TabsTrigger>
+          <TabsTrigger
+            variant="underline"
+            value="findings"
+            className="px-4 py-3 text-xs font-semibold"
           >
-            <Sparkles className="w-3.5 h-3.5" /> Spatial Findings (0)
-          </button>
-          <button
-            onClick={() => setActiveTab('reports')}
-            className={`px-4 py-3 border-b-2 transition-all flex items-center gap-1.5 ${
-              activeTab === 'reports'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-            }`}
+            <Sparkles aria-hidden="true" className="w-3.5 h-3.5" /> Spatial Findings (0)
+          </TabsTrigger>
+          <TabsTrigger
+            variant="underline"
+            value="reports"
+            className="px-4 py-3 text-xs font-semibold"
           >
-            <Printer className="w-3.5 h-3.5" /> Reports & Preflight
-          </button>
-        </div>
+            <Printer aria-hidden="true" className="w-3.5 h-3.5" /> Reports & Preflight
+          </TabsTrigger>
+        </TabsList>
       </div>
 
       {/* Tab Content Body */}
@@ -297,397 +301,395 @@ export const ProjectDetailPage: React.FC = () => {
             description={verificationUnavailableMessage}
           />
         </div>
-        {activeTab === 'overview' && (
-          <div className="flex flex-col md:flex-row gap-8">
-            {/* Left Column: Content */}
-            <div className="flex-1 space-y-8 min-w-0">
-              <section>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-                    <Map className="h-5 w-5 text-surface-400" />
-                    Linked Maps
-                  </h2>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-xs"
-                    onClick={() => navigate('/app/map')}
-                  >
-                    <LinkIcon className="h-3.5 w-3.5 mr-1.5" />
-                    Open in Map
-                  </Button>
-                </div>
-
-                {project.linkedSavedMapIds.length === 0 ? (
-                  <div className="bg-surface-50 dark:bg-surface-900 border-2 border-dashed border-surface-200 dark:border-surface-800 rounded-xl p-6 text-center">
-                    <p className="text-surface-500 font-medium mb-1 text-xs">
-                      No saved maps linked yet.
-                    </p>
-                    <p className="text-surface-400 text-xs">
-                      Attach an existing saved map to start building spatial contexts.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid gap-3">
-                    {project.linkedSavedMapIds.map((mapId) => (
-                      <Card key={mapId} className="p-3 flex items-center gap-3">
-                        <div className="h-10 w-10 bg-surface-100 dark:bg-surface-800 rounded flex items-center justify-center shrink-0">
-                          <Map className="h-5 w-5 text-surface-400" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <h4 className="font-medium text-surface-900 dark:text-surface-100 text-xs truncate">
-                            Saved Map Reference
-                          </h4>
-                          <p className="text-[11px] text-surface-500 font-mono">{mapId}</p>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-xs text-surface-400 hover:text-state-error"
-                        >
-                          Unlink
-                        </Button>
-                      </Card>
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              <section>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-                    <BookmarkIcon className="h-5 w-5 text-surface-400" />
-                    Bookmarks
-                  </h2>
-                  <Button asChild variant="outline" size="sm" className="text-xs">
-                    <Link to="/app/map">Go to Map</Link>
-                  </Button>
-                </div>
-
-                <CollectionStateView
-                  isLoading={isLoadingBookmarks}
-                  error={bookmarksError}
-                  isEmpty={bookmarks.length === 0}
-                  onRetry={fetchBookmarks}
-                  errorTitle="Failed to load bookmarks"
-                  loadingFallback={<Skeleton className="h-24 w-full" />}
-                  emptyFallback={
-                    <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
-                      <p className="text-surface-500 text-xs mb-2">
-                        No bookmarks specifically saved to this project.
-                      </p>
-                      <DataStatusBanner
-                        variant="info"
-                        title="No project bookmarks"
-                        description="Save a bookmark to this project from the map. A saved bookmark does not verify property data."
-                        className="inline-flex text-left max-w-sm mt-2"
-                      />
-                    </div>
-                  }
+        <TabsContent value="overview" className="mt-0 flex flex-col md:flex-row gap-8">
+          {/* Left Column: Content */}
+          <div className="flex-1 space-y-8 min-w-0">
+            <section>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                  <Map className="h-5 w-5 text-surface-400" />
+                  Linked Maps
+                </h2>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs"
+                  onClick={() => navigate('/app/map')}
                 >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {bookmarks.map((bk) => (
-                      <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
-                        <div className="flex items-start justify-between">
-                          <h4 className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">
-                            {bk.label}
-                          </h4>
-                          <span className="text-[11px] uppercase font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">
-                            {bk.type}
-                          </span>
-                        </div>
-                        {bk.notes && (
-                          <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>
-                        )}
+                  <LinkIcon className="h-3.5 w-3.5 mr-1.5" />
+                  Open in Map
+                </Button>
+              </div>
 
-                        <div className="mt-auto pt-1 flex items-center justify-between">
-                          <div className="flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
-                            <BookmarkIcon className="h-3 w-3" /> Saved bookmark
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900"
-                          >
-                            View
-                          </Button>
-                        </div>
-                      </Card>
-                    ))}
-                  </div>
-                </CollectionStateView>
-              </section>
-
-              <section>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-                    <Pencil className="h-5 w-5 text-surface-400" />
-                    Drawings
-                  </h2>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-xs"
-                    onClick={() => navigate('/app/map')}
-                  >
-                    Draw on Map
-                  </Button>
+              {project.linkedSavedMapIds.length === 0 ? (
+                <div className="bg-surface-50 dark:bg-surface-900 border-2 border-dashed border-surface-200 dark:border-surface-800 rounded-xl p-6 text-center">
+                  <p className="text-surface-500 font-medium mb-1 text-xs">
+                    No saved maps linked yet.
+                  </p>
+                  <p className="text-surface-400 text-xs">
+                    Attach an existing saved map to start building spatial contexts.
+                  </p>
                 </div>
-
-                <CollectionStateView
-                  isLoading={isLoadingDrawings}
-                  error={drawingsError}
-                  isEmpty={drawings.length === 0}
-                  onRetry={fetchDrawings}
-                  errorTitle="Failed to load drawings"
-                  loadingFallback={<Skeleton className="h-24 w-full" />}
-                  emptyFallback={
-                    <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
-                      <p className="text-surface-500 text-xs italic">
-                        No custom drawings attached to this project.
-                      </p>
-                    </div>
-                  }
-                >
-                  <div className="grid gap-3">
-                    {drawings.map((d) => (
-                      <Card
-                        key={d.id}
-                        className="p-3 flex items-center justify-between hover:border-surface-300 transition-all"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 bg-surface-50 dark:bg-surface-800 rounded border border-surface-100 dark:border-surface-700">
-                            <Pencil className="h-4 w-4 text-surface-400" />
-                          </div>
-                          <div>
-                            <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
-                              {d.title}
-                            </h4>
-                            <p className="text-[10px] text-surface-500 uppercase font-bold tracking-tight">
-                              {d.geometryType}
-                            </p>
-                          </div>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="min-h-[44px] text-xs font-bold uppercase"
-                          onClick={() => navigate('/app/map', { state: { focusDrawing: d } })}
-                        >
-                          View
-                        </Button>
-                      </Card>
-                    ))}
-                  </div>
-                </CollectionStateView>
-              </section>
-
-              <section>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-                    <FileCheck className="h-5 w-5 text-surface-400" />
-                    Annotations
-                  </h2>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-xs"
-                    onClick={() => navigate('/app/annotations')}
-                  >
-                    Manage Annotations
-                  </Button>
-                </div>
-
-                <CollectionStateView
-                  isLoading={isLoadingAnnotations}
-                  error={annotationsError}
-                  isEmpty={annotations.length === 0}
-                  onRetry={fetchAnnotations}
-                  errorTitle="Failed to load annotations"
-                  loadingFallback={<Skeleton className="h-24 w-full" />}
-                  emptyFallback={
-                    <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
-                      <p className="text-surface-500 text-xs italic">
-                        No annotations attached to this project.
-                      </p>
-                    </div>
-                  }
-                >
-                  <div className="grid gap-3">
-                    {annotations.map((note) => (
-                      <Card key={note.id} className="p-3 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">
-                            {note.title}
-                          </h4>
-                          <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="min-h-[44px] text-xs font-bold uppercase shrink-0"
-                          onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })}
-                        >
-                          View
-                        </Button>
-                      </Card>
-                    ))}
-                  </div>
-                </CollectionStateView>
-              </section>
-
-              <section>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-                    <Camera className="h-5 w-5 text-surface-400" />
-                    Field Photos
-                  </h2>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="file"
-                      id="evidence-upload"
-                      className="hidden"
-                      accept="image/*"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (file && projectId) {
-                          const url = await uploadImage(file, `projects/${projectId}/evidence`);
-                          if (url) {
-                            await addEvidence({
-                              type: 'image',
-                              url,
-                              caption: file.name,
-                            });
-                          }
-                        }
-                      }}
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="text-xs"
-                      onClick={() => document.getElementById('evidence-upload')?.click()}
-                      disabled={isUploading}
-                    >
-                      {isUploading ? (
-                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                      ) : (
-                        <Plus className="h-3.5 w-3.5 mr-1.5" />
-                      )}
-                      Upload Photo
-                    </Button>
-                  </div>
-                </div>
-
-                <CollectionStateView
-                  isLoading={isLoadingEvidence}
-                  error={evidenceError}
-                  isEmpty={rawEvidence.length === 0}
-                  onRetry={fetchEvidence}
-                  errorTitle="Evidence unavailable"
-                  errorDescription="Uploaded evidence could not be loaded. Check your connection and retry before relying on this project."
-                  loadingFallback={
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {[1, 2, 3].map((i) => (
-                        <Skeleton key={i} className="aspect-square w-full rounded-xl" />
-                      ))}
-                    </div>
-                  }
-                  emptyFallback={
-                    <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
-                      <div className="h-10 w-10 bg-surface-100 dark:bg-surface-800 rounded-full flex items-center justify-center mx-auto mb-2">
-                        <ImageIcon className="h-5 w-5 text-surface-400" />
+              ) : (
+                <div className="grid gap-3">
+                  {project.linkedSavedMapIds.map((mapId) => (
+                    <Card key={mapId} className="p-3 flex items-center gap-3">
+                      <div className="h-10 w-10 bg-surface-100 dark:bg-surface-800 rounded flex items-center justify-center shrink-0">
+                        <Map className="h-5 w-5 text-surface-400" />
                       </div>
-                      <p className="text-surface-500 font-medium text-xs mb-1">
-                        No field photos uploaded yet.
-                      </p>
-                      <p className="text-surface-400 text-[11px]">
-                        Collect site photos to enrich field evidence records.
-                      </p>
-                    </div>
-                  }
-                >
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {rawEvidence.map((item) => (
-                      <div
-                        key={item.id}
-                        className="group relative aspect-square rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 bg-surface-100 shadow-xs transition-all hover:shadow-md"
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-medium text-surface-900 dark:text-surface-100 text-xs truncate">
+                          Saved Map Reference
+                        </h4>
+                        <p className="text-[11px] text-surface-500 font-mono">{mapId}</p>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs text-surface-400 hover:text-state-error"
                       >
-                        <img
-                          src={item.url}
-                          alt={item.caption}
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2.5">
-                          <p className="text-white text-[10px] font-bold uppercase tracking-wider truncate">
-                            {item.caption}
+                        Unlink
+                      </Button>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                  <BookmarkIcon className="h-5 w-5 text-surface-400" />
+                  Bookmarks
+                </h2>
+                <Button asChild variant="outline" size="sm" className="text-xs">
+                  <Link to="/app/map">Go to Map</Link>
+                </Button>
+              </div>
+
+              <CollectionStateView
+                isLoading={isLoadingBookmarks}
+                error={bookmarksError}
+                isEmpty={bookmarks.length === 0}
+                onRetry={fetchBookmarks}
+                errorTitle="Failed to load bookmarks"
+                loadingFallback={<Skeleton className="h-24 w-full" />}
+                emptyFallback={
+                  <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                    <p className="text-surface-500 text-xs mb-2">
+                      No bookmarks specifically saved to this project.
+                    </p>
+                    <DataStatusBanner
+                      variant="info"
+                      title="No project bookmarks"
+                      description="Save a bookmark to this project from the map. A saved bookmark does not verify property data."
+                      className="inline-flex text-left max-w-sm mt-2"
+                    />
+                  </div>
+                }
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {bookmarks.map((bk) => (
+                    <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
+                      <div className="flex items-start justify-between">
+                        <h4 className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">
+                          {bk.label}
+                        </h4>
+                        <span className="text-[11px] uppercase font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">
+                          {bk.type}
+                        </span>
+                      </div>
+                      {bk.notes && (
+                        <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>
+                      )}
+
+                      <div className="mt-auto pt-1 flex items-center justify-between">
+                        <div className="flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
+                          <BookmarkIcon className="h-3 w-3" /> Saved bookmark
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900"
+                        >
+                          View
+                        </Button>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              </CollectionStateView>
+            </section>
+
+            <section>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                  <Pencil className="h-5 w-5 text-surface-400" />
+                  Drawings
+                </h2>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs"
+                  onClick={() => navigate('/app/map')}
+                >
+                  Draw on Map
+                </Button>
+              </div>
+
+              <CollectionStateView
+                isLoading={isLoadingDrawings}
+                error={drawingsError}
+                isEmpty={drawings.length === 0}
+                onRetry={fetchDrawings}
+                errorTitle="Failed to load drawings"
+                loadingFallback={<Skeleton className="h-24 w-full" />}
+                emptyFallback={
+                  <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                    <p className="text-surface-500 text-xs italic">
+                      No custom drawings attached to this project.
+                    </p>
+                  </div>
+                }
+              >
+                <div className="grid gap-3">
+                  {drawings.map((d) => (
+                    <Card
+                      key={d.id}
+                      className="p-3 flex items-center justify-between hover:border-surface-300 transition-all"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="p-2 bg-surface-50 dark:bg-surface-800 rounded border border-surface-100 dark:border-surface-700">
+                          <Pencil className="h-4 w-4 text-surface-400" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+                            {d.title}
+                          </h4>
+                          <p className="text-[10px] text-surface-500 uppercase font-bold tracking-tight">
+                            {d.geometryType}
                           </p>
                         </div>
                       </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-[44px] text-xs font-bold uppercase"
+                        onClick={() => navigate('/app/map', { state: { focusDrawing: d } })}
+                      >
+                        View
+                      </Button>
+                    </Card>
+                  ))}
+                </div>
+              </CollectionStateView>
+            </section>
+
+            <section>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                  <FileCheck className="h-5 w-5 text-surface-400" />
+                  Annotations
+                </h2>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs"
+                  onClick={() => navigate('/app/annotations')}
+                >
+                  Manage Annotations
+                </Button>
+              </div>
+
+              <CollectionStateView
+                isLoading={isLoadingAnnotations}
+                error={annotationsError}
+                isEmpty={annotations.length === 0}
+                onRetry={fetchAnnotations}
+                errorTitle="Failed to load annotations"
+                loadingFallback={<Skeleton className="h-24 w-full" />}
+                emptyFallback={
+                  <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                    <p className="text-surface-500 text-xs italic">
+                      No annotations attached to this project.
+                    </p>
+                  </div>
+                }
+              >
+                <div className="grid gap-3">
+                  {annotations.map((note) => (
+                    <Card key={note.id} className="p-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">
+                          {note.title}
+                        </h4>
+                        <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-[44px] text-xs font-bold uppercase shrink-0"
+                        onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })}
+                      >
+                        View
+                      </Button>
+                    </Card>
+                  ))}
+                </div>
+              </CollectionStateView>
+            </section>
+
+            <section>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                  <Camera className="h-5 w-5 text-surface-400" />
+                  Field Photos
+                </h2>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="file"
+                    id="evidence-upload"
+                    className="hidden"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (file && projectId) {
+                        const url = await uploadImage(file, `projects/${projectId}/evidence`);
+                        if (url) {
+                          await addEvidence({
+                            type: 'image',
+                            url,
+                            caption: file.name,
+                          });
+                        }
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-xs"
+                    onClick={() => document.getElementById('evidence-upload')?.click()}
+                    disabled={isUploading}
+                  >
+                    {isUploading ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5 mr-1.5" />
+                    )}
+                    Upload Photo
+                  </Button>
+                </div>
+              </div>
+
+              <CollectionStateView
+                isLoading={isLoadingEvidence}
+                error={evidenceError}
+                isEmpty={rawEvidence.length === 0}
+                onRetry={fetchEvidence}
+                errorTitle="Evidence unavailable"
+                errorDescription="Uploaded evidence could not be loaded. Check your connection and retry before relying on this project."
+                loadingFallback={
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {[1, 2, 3].map((i) => (
+                      <Skeleton key={i} className="aspect-square w-full rounded-xl" />
                     ))}
                   </div>
-                </CollectionStateView>
-              </section>
-            </div>
-
-            {/* Right Column: Metadata Sidebar */}
-            <div className="w-full md:w-72 shrink-0 space-y-6">
-              <Card className="p-4 space-y-4 shadow-xs border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2">
-                  Workspace Metadata
-                </h3>
-                <div className="space-y-3 text-xs">
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">
-                      Status
-                    </span>
-                    <div className="flex items-center gap-1.5 font-semibold text-surface-900 dark:text-surface-100">
-                      <div className="w-2 h-2 rounded-full bg-state-info"></div>{' '}
-                      {project.status === 'archived' ? 'Archived' : 'Active'}
+                }
+                emptyFallback={
+                  <div className="bg-surface-50 dark:bg-surface-900 border text-center border-surface-200 dark:border-surface-800 rounded-xl p-6">
+                    <div className="h-10 w-10 bg-surface-100 dark:bg-surface-800 rounded-full flex items-center justify-center mx-auto mb-2">
+                      <ImageIcon className="h-5 w-5 text-surface-400" />
                     </div>
+                    <p className="text-surface-500 font-medium text-xs mb-1">
+                      No field photos uploaded yet.
+                    </p>
+                    <p className="text-surface-400 text-[11px]">
+                      Collect site photos to enrich field evidence records.
+                    </p>
                   </div>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">
-                      Spatial Datum
-                    </span>
-                    <span className="font-mono text-surface-800 dark:text-surface-200">
-                      EPSG:4326 (WGS84)
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">
-                      Evidence Items
-                    </span>
-                    <span className="font-semibold text-surface-700 dark:text-surface-300">
-                      {isLoadingEvidence
-                        ? 'Loading uploads…'
-                        : evidenceError
-                          ? 'Unavailable'
-                          : `${rawEvidence.length} uploaded · not verified`}
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">
-                      Compiled Findings
-                    </span>
-                    <span className="font-semibold text-surface-700 dark:text-surface-300">
-                      0 · awaiting verified evidence
-                    </span>
+                }
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {rawEvidence.map((item) => (
+                    <div
+                      key={item.id}
+                      className="group relative aspect-square rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 bg-surface-100 shadow-xs transition-all hover:shadow-md"
+                    >
+                      <img
+                        src={item.url}
+                        alt={item.caption}
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2.5">
+                        <p className="text-white text-[10px] font-bold uppercase tracking-wider truncate">
+                          {item.caption}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CollectionStateView>
+            </section>
+          </div>
+
+          {/* Right Column: Metadata Sidebar */}
+          <div className="w-full md:w-72 shrink-0 space-y-6">
+            <Card className="p-4 space-y-4 shadow-xs border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2">
+                Workspace Metadata
+              </h3>
+              <div className="space-y-3 text-xs">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">
+                    Status
+                  </span>
+                  <div className="flex items-center gap-1.5 font-semibold text-surface-900 dark:text-surface-100">
+                    <div className="w-2 h-2 rounded-full bg-state-info"></div>{' '}
+                    {project.status === 'archived' ? 'Archived' : 'Active'}
                   </div>
                 </div>
-              </Card>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">
+                    Spatial Datum
+                  </span>
+                  <span className="font-mono text-surface-800 dark:text-surface-200">
+                    EPSG:4326 (WGS84)
+                  </span>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">
+                    Evidence Items
+                  </span>
+                  <span className="font-semibold text-surface-700 dark:text-surface-300">
+                    {isLoadingEvidence
+                      ? 'Loading uploads…'
+                      : evidenceError
+                        ? 'Unavailable'
+                        : `${rawEvidence.length} uploaded · not verified`}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">
+                    Compiled Findings
+                  </span>
+                  <span className="font-semibold text-surface-700 dark:text-surface-300">
+                    0 · awaiting verified evidence
+                  </span>
+                </div>
+              </div>
+            </Card>
 
-              <DataStatusBanner
-                variant="info"
-                title="Evidence limitations"
-                description="Uploaded files, saved maps, and bookmarks do not establish verified parcel identity, zoning, or valuation."
-              />
-            </div>
+            <DataStatusBanner
+              variant="info"
+              title="Evidence limitations"
+              description="Uploaded files, saved maps, and bookmarks do not establish verified parcel identity, zoning, or valuation."
+            />
           </div>
-        )}
+        </TabsContent>
 
         {/* Evidence Workbench Tab */}
-        {activeTab === 'evidence' && (
+        <TabsContent value="evidence" className="mt-0">
           <Card className="p-6 space-y-4">
             <h2 className="text-base font-semibold">Uploaded project evidence</h2>
             <p className="text-sm text-surface-600 dark:text-surface-400">
@@ -725,10 +727,10 @@ export const ProjectDetailPage: React.FC = () => {
               </ul>
             </CollectionStateView>
           </Card>
-        )}
+        </TabsContent>
 
         {/* Spatial Findings Tab */}
-        {activeTab === 'findings' && (
+        <TabsContent value="findings" className="mt-0">
           <Card className="p-6 space-y-4">
             <h2 className="text-base font-semibold">Spatial findings unavailable</h2>
             <p className="text-sm text-surface-600 dark:text-surface-400">
@@ -738,36 +740,34 @@ export const ProjectDetailPage: React.FC = () => {
               Synthesize Deterministic Findings
             </Button>
           </Card>
-        )}
+        </TabsContent>
 
         {/* Reports & Preflight Tab */}
-        {activeTab === 'reports' && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between p-4 bg-surface-100 dark:bg-surface-800/60 rounded-xl border border-surface-200 dark:border-surface-700">
-              <div>
-                <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-                  <FileCheck className="w-4 h-4 text-primary-500" /> Due Diligence Publication
-                  Pipeline
-                </h3>
-                <p className="text-xs text-surface-500 mt-0.5">{verificationUnavailableMessage}</p>
-              </div>
-
-              <Button
-                disabled
-                aria-describedby="project-verification-unavailable"
-                className="bg-primary-500 hover:bg-primary-600 text-white text-xs flex items-center gap-1.5"
-              >
-                <ShieldCheck className="w-4 h-4" /> Run Publication Preflight
-              </Button>
+        <TabsContent value="reports" className="mt-0 space-y-6">
+          <div className="flex items-center justify-between p-4 bg-surface-100 dark:bg-surface-800/60 rounded-xl border border-surface-200 dark:border-surface-700">
+            <div>
+              <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                <FileCheck className="w-4 h-4 text-primary-500" /> Due Diligence Publication
+                Pipeline
+              </h3>
+              <p className="text-xs text-surface-500 mt-0.5">{verificationUnavailableMessage}</p>
             </div>
 
-            <DataStatusBanner
-              variant="warning"
-              title="Report preview unavailable"
-              description="No property report is generated from sample parcel values. A matched parcel and persisted verification records are required before preview or sealing."
-            />
+            <Button
+              disabled
+              aria-describedby="project-verification-unavailable"
+              className="bg-primary-500 hover:bg-primary-600 text-white text-xs flex items-center gap-1.5"
+            >
+              <ShieldCheck className="w-4 h-4" /> Run Publication Preflight
+            </Button>
           </div>
-        )}
+
+          <DataStatusBanner
+            variant="warning"
+            title="Report preview unavailable"
+            description="No property report is generated from sample parcel values. A matched parcel and persisted verification records are required before preview or sealing."
+          />
+        </TabsContent>
       </div>
 
       <ConfirmDialog
@@ -786,6 +786,6 @@ export const ProjectDetailPage: React.FC = () => {
           deleteTriggerRef.current?.focus();
         }}
       />
-    </div>
+    </Tabs>
   );
 };

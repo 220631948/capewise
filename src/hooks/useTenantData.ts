@@ -43,7 +43,7 @@
 import { useState, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, serverTimestamp } from 'firebase/firestore';
-import { addDoc } from '@/lib/safeFirestore';
+import { addDoc, updateDoc } from '@/lib/safeFirestore';
 
 export interface TenantLayer {
   id: string;
@@ -146,15 +146,21 @@ export function useTenantData() {
 
       setValidationResults(results);
 
-      // Create a layer record
+      const subset = rawData.features.slice(0, 500);
+
+      // Create the parent layer record in an importing state first so active
+      // snapshot listeners wait until all feature subcollection writes finish.
       const layerRef = await addDoc(collection(db, 'imported_geojson'), {
         name: file.name.replace('.geojson', ''),
         tenantId,
         ownerId: auth.currentUser?.uid,
         createdAt: serverTimestamp(),
-        featureCount: rawData.features.length,
+        updatedAt: serverTimestamp(),
+        featureCount: subset.length,
         validationSummary: results,
-        status: 'active',
+        status: 'importing',
+        featuresReady: false,
+        featuresVersion: 0,
         provenance: {
           tenantId,
           sourceFilename: file.name,
@@ -164,25 +170,40 @@ export function useTenantData() {
         },
       });
 
-      // Save features in subcollection
-      // For batching purposes in a real app we'd use a batch,
-      // but here we'll process a representative subset or small file.
+      // Save features in subcollection, then mark parent layer ready with version marker.
       const featuresRef = collection(db, 'imported_geojson', layerRef.id, 'features');
+      try {
+        const promises = subset.map((f: any) =>
+          addDoc(featuresRef, {
+            ...f,
+            tenantId,
+            layerId: layerRef.id,
+            createdAt: serverTimestamp(),
+          })
+        );
 
-      // Limit to first 100 features for this implemention to avoid quota issues
-      // while demonstrating the pattern.
-      const subset = rawData.features.slice(0, 500);
+        await Promise.all(promises);
 
-      const promises = subset.map((f: any) =>
-        addDoc(featuresRef, {
-          ...f,
-          tenantId,
-          layerId: layerRef.id,
-          createdAt: serverTimestamp(),
-        })
-      );
-
-      await Promise.all(promises);
+        await updateDoc(layerRef, {
+          status: 'active',
+          featuresReady: true,
+          featuresVersion: 1,
+          featuresUpdatedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          featureCount: subset.length,
+        });
+      } catch (writeErr) {
+        try {
+          await updateDoc(layerRef, {
+            status: 'failed',
+            featuresReady: false,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Best-effort status update; preserve the original write error.
+        }
+        throw writeErr;
+      }
 
       return layerRef.id;
     } catch (err: any) {

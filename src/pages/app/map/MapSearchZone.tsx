@@ -47,8 +47,7 @@
  */
 
 import React from 'react';
-import { Search, X, PenTool, Ruler, Layers, Filter } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { X, PenTool, Ruler, Layers } from 'lucide-react';
 import { SpatialCommandBar } from '@/components/ai/SpatialCommandBar';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
@@ -70,74 +69,22 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
   const setActivePrimaryTool = useOverlayRegistry((s) => s.setActivePrimaryTool);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
 
-  if (isMobileSheetOpen) {
+  const isToolActive = activePrimaryTool !== 'none';
+
+  // In idle mode, global search lives exclusively in AppLayout's OmniSearchPalette.
+  // Render MapSearchZone only when an active primary tool or the AI spatial builder is open.
+  if (isMobileSheetOpen || (!isToolActive && !showSpatialBuilder)) {
     return null;
   }
-
-  const isToolActive = activePrimaryTool !== 'none';
 
   return (
     <div
       data-zone="map-search"
       className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-[calc(100vw-1rem)] w-[calc(100vw-1rem)] sm:max-w-2xl sm:w-auto px-2 sm:px-0"
     >
-      {/* Dynamic Morphing Strip Container */}
-      <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 w-full sm:w-auto overflow-x-auto sm:overflow-visible scrollbar-none">
-        {!isToolActive ? (
-          /* Mode A: Idle Global Command Bar */
-          <div className="flex items-center gap-2 px-2 py-1">
-            <button
-              type="button"
-              onClick={() =>
-                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))
-              }
-              className="flex items-center gap-2.5 min-h-[44px] px-3 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded-xl"
-              title="Search addresses, Erven, or prompt AI (⌘K)"
-            >
-              <Search
-                className="w-4 h-4 text-primary-500 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors"
-                aria-hidden="true"
-              />
-              <span className="font-medium hidden sm:inline truncate pr-4">
-                Search Erf, address, or natural query
-              </span>
-              <span className="font-medium sm:hidden">Search GIS</span>
-              <kbd
-                aria-hidden="true"
-                className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200/70 dark:border-surface-700/60 bg-surface-100 dark:bg-surface-800 text-[10px] font-mono tabular-nums text-surface-500"
-              >
-                ⌘K
-              </kbd>
-            </button>
-
-            <div className="h-4 w-px bg-surface-200/70 dark:bg-surface-700/60" />
-
-            {/* AI Spatial Query Trigger */}
-            <button
-              type="button"
-              onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
-              className={cn(
-                'flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                showSpatialBuilder
-                  ? 'bg-primary-600 text-surface-50 shadow-sm'
-                  : 'text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800'
-              )}
-              aria-label={
-                showSpatialBuilder
-                  ? 'AI Query — Close spatial builder'
-                  : 'AI Query — Toggle AI Spatial Filter'
-              }
-              title="AI Spatial Filter & Natural Query Builder"
-            >
-              {/* A plain filter glyph, not a sparkle: the button opens the spatial filter
-                  builder, and a magic-wand icon promises something the tool does
-                  not do. Same set, text-role colour. */}
-              <Filter className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">AI Query</span>
-            </button>
-          </div>
-        ) : (
-          /* Mode B: Active Tool Parameter Strip */
+      {/* Active Tool Parameter Strip */}
+      {isToolActive && (
+        <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 w-full sm:w-auto overflow-x-auto sm:overflow-visible scrollbar-none">
           <div className="flex items-center gap-3 px-2 py-1 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
               {activePrimaryTool === 'draw' && <PenTool className="w-4 h-4" />}
@@ -162,8 +109,8 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Spatial Command Bar (AI Natural Language Queries) */}
       {showSpatialBuilder && (

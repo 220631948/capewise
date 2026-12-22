@@ -14,11 +14,11 @@
  *   - Builds to dist/ with esbuild minification (sourcemaps off).
  *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
  *       vendor-react : react, react-dom, react-router, scheduler
- *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, supercluster, vt-pbf
- *       vendor-charts: recharts, d3, @react-spring
+ *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
+ *       vendor-charts: recharts, d3
  *       vendor-firebase: firebase, @firebase/*
  *       vendor-ui    : @radix-ui, motion, lucide-react, styling utils
- *       vendor-algolia: algoliasearch, react-instantsearch
+ *       vendor-algolia: algoliasearch
  *   - Injects GOOGLE_MAPS_PLATFORM_KEY at build time via define.
  *   - Alias `@` -> ./src and pins react / react-dom to node_modules copies.
  *   - Dev server: optional HMR disable, clientPort override, 120s timeout,
@@ -135,7 +135,6 @@ function manualChunks(id: string): string | undefined {
     id.includes('/maplibre-gl/') ||
     id.includes('/@mapbox/') ||
     id.includes('/geojson-vt/') ||
-    id.includes('/supercluster/') ||
     id.includes('/vt-pbf/')
   ) {
     return 'vendor-gis';
@@ -149,7 +148,7 @@ function manualChunks(id: string): string | undefined {
     return 'vendor-firebase';
   }
   // ── Algolia search ─────────────────────────────────────────────────────────
-  if (id.includes('/algoliasearch/') || id.includes('/react-instantsearch/')) {
+  if (id.includes('/algoliasearch/')) {
     return 'vendor-algolia';
   }
   // ── UI primitives & icons (Radix, Lucide, styling, motion) ────────────────

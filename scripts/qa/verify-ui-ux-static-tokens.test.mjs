@@ -1,0 +1,130 @@
+/**
+ * ============================================================
+ * FILE: scripts/qa/verify-ui-ux-static-tokens.test.mjs
+ * PURPOSE:
+ *   Unit tests for scripts/qa/verify-ui-ux-static-tokens.mjs verifying
+ *   strict zero-tolerance detection of all raw neutral and chromatic
+ *   Tailwind palettes, passing behavior for semantic tokens, and
+ *   preservation of token-exempt-file exemptions.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify every raw chromatic and neutral Tailwind palette triggers failure
+ *   - Verify semantic design tokens (primary-*, surface-*, state-*, layer-*) pass
+ *   - Verify token-exempt-file header remains respected
+ *
+ * ARCHITECTURE ROLE:
+ *   Regression test suite for the CI UI design token gate.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:child_process, node:fs, node:os, node:path
+ * ============================================================
+ */
+
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const SCRIPT_PATH = path.resolve('scripts/qa/verify-ui-ux-static-tokens.mjs');
+
+function runGate(srcDir) {
+  return spawnSync(process.execPath, [SCRIPT_PATH, '--src-dir', srcDir], {
+    encoding: 'utf8',
+  });
+}
+
+function withTempWorkspace(fn) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-token-gate-'));
+  try {
+    return fn(tmpDir);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
+  test('detects all raw chromatic and neutral Tailwind palettes and fails', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      const chromaticPalettes = [
+        'red',
+        'orange',
+        'amber',
+        'yellow',
+        'lime',
+        'green',
+        'emerald',
+        'teal',
+        'cyan',
+        'sky',
+        'blue',
+        'violet',
+        'purple',
+        'fuchsia',
+        'pink',
+        'rose',
+      ];
+      const neutralPalettes = ['slate', 'gray', 'zinc', 'neutral', 'stone'];
+      const classes = [...chromaticPalettes, ...neutralPalettes]
+        .map((p) => `text-${p}-600`)
+        .join(' ');
+      fs.writeFileSync(
+        path.join(srcDir, 'OffContractWidget.tsx'),
+        `export const OffContractWidget = () => <div className="${classes}">Hi</div>;\n`
+      );
+
+      const res = runGate(srcDir);
+      assert.notStrictEqual(
+        res.status,
+        0,
+        'Expected non-zero exit for raw Tailwind palette classes'
+      );
+      assert.match(res.stdout, /Forbidden neutral palette .*:\s*5/);
+      assert.match(res.stdout, /Off-contract raw chromatic palette .*:\s*16/);
+    });
+  });
+
+  test('passes when source files use only semantic design tokens', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'SemanticCard.tsx'),
+        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
+      );
+
+      const res = runGate(srcDir);
+      assert.strictEqual(
+        res.status,
+        0,
+        `Expected pass for semantic tokens, got:\n${res.stdout}\n${res.stderr}`
+      );
+      assert.match(res.stdout, /All token, contrast and UI-hygiene checks passed/);
+    });
+  });
+
+  test('preserves token-exempt-file header exemption', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'PrintableDossier.tsx'),
+        `// token-exempt-file: print-only A4 layout\nexport const PrintableDossier = () => <div className="bg-emerald-50 text-rose-700 text-slate-900">Print</div>;\n`
+      );
+
+      const res = runGate(srcDir);
+      assert.strictEqual(
+        res.status,
+        0,
+        `Expected exempt file to pass, got:\n${res.stdout}\n${res.stderr}`
+      );
+      assert.match(res.stdout, /Exempted files: 1/);
+    });
+  });
+});

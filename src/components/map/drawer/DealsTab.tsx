@@ -67,6 +67,7 @@ import {
   Legend,
 } from 'recharts';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
@@ -238,40 +239,30 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
   return (
     <div className={cn('space-y-4 animate-in fade-in', className)}>
       {/* Sub-section Navigation Bar */}
-      <div
-        className="flex items-center gap-1 p-1 bg-surface-100/80 dark:bg-surface-800/80 rounded-xl overflow-x-auto scrollbar-none shrink-0 border border-surface-200/60 dark:border-surface-700/60"
-        role="tablist"
-        aria-label="Deals and collaboration sub-modules"
+      <Tabs
+        value={activeSubSection}
+        onValueChange={(value) => setActiveSubSection(value as DealsSubSection)}
+        className="space-y-4"
       >
-        {subSections.map((sub) => {
-          const isSelected = activeSubSection === sub.id;
-          return (
-            <button
-              key={sub.id}
-              role="tab"
-              aria-selected={isSelected}
-              onClick={() => setActiveSubSection(sub.id)}
-              className={cn(
-                'px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring select-none',
-                isSelected
-                  ? 'bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-2xs border border-surface-200/80 dark:border-surface-700'
-                  : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/50 dark:hover:bg-surface-700/50 border border-transparent'
-              )}
-            >
+        <TabsList
+          variant="segmented"
+          aria-label="Deals and collaboration sub-modules"
+          className="scrollbar-none shrink-0"
+        >
+          {subSections.map((sub) => (
+            <TabsTrigger key={sub.id} value={sub.id} variant="segmented" className="flex-none">
               <span>{sub.label}</span>
               {sub.badge !== undefined && (
                 <span className="tabular-nums font-mono text-[10px] font-bold rounded-full bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 border border-primary-200/60 dark:border-primary-800/60">
                   {sub.badge}
                 </span>
               )}
-            </button>
-          );
-        })}
-      </div>
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      {/* 1. Analyst Notebook Sub-module */}
-      {activeSubSection === 'notebook' && (
-        <div className="space-y-4">
+        {/* 1. Analyst Notebook Sub-module */}
+        <TabsContent value="notebook" className="mt-0 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary-600 dark:text-primary-400" />
@@ -327,12 +318,10 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               ))}
             </div>
           )}
-        </div>
-      )}
+        </TabsContent>
 
-      {/* 2. CRM Acquisition Deals Sub-module */}
-      {activeSubSection === 'crm' && (
-        <div className="space-y-4">
+        {/* 2. CRM Acquisition Deals Sub-module */}
+        <TabsContent value="crm" className="mt-0 space-y-4">
           <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -368,12 +357,10 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             parcel={feature as unknown as Record<string, unknown>}
             onCreateDeal={() => setIsAddDealOpen(true)}
           />
-        </div>
-      )}
+        </TabsContent>
 
-      {/* 3. Site Assembly Studio Sub-module */}
-      {activeSubSection === 'assembly' && (
-        <div className="space-y-4">
+        {/* 3. Site Assembly Studio Sub-module */}
+        <TabsContent value="assembly" className="mt-0 space-y-4">
           <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -434,12 +421,10 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               </p>
             </div>
           )}
-        </div>
-      )}
+        </TabsContent>
 
-      {/* 4. SARS Section 13quat UDZ Tax Studio Sub-module */}
-      {activeSubSection === 'tax' && (
-        <div className="space-y-4">
+        {/* 4. SARS Section 13quat UDZ Tax Studio Sub-module */}
+        <TabsContent value="tax" className="mt-0 space-y-4">
           <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-2 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -502,12 +487,10 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               }
             />
           </div>
-        </div>
-      )}
+        </TabsContent>
 
-      {/* 5. Side-by-Side Comparison Sub-module */}
-      {activeSubSection === 'compare' && (
-        <div className="space-y-4">
+        {/* 5. Side-by-Side Comparison Sub-module */}
+        <TabsContent value="compare" className="mt-0 space-y-4">
           <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 flex flex-col gap-3 shadow-xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 uppercase font-mono">
@@ -731,8 +714,8 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               ? `Comparing active selection against custom compared Erf ${compItem.erfNumber}.`
               : `No secondary parcel added to comparison list.`}
           </p>
-        </div>
-      )}
+        </TabsContent>
+      </Tabs>
 
       {/* Add Deal Modal */}
       {isAddDealOpen && (

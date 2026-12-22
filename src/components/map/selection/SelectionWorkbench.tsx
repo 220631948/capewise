@@ -48,6 +48,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Check, Filter, MapPin, Plus, RefreshCw, Table2, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
 import {
   andAll,
@@ -416,50 +417,46 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         </div>
       </header>
 
-      <div
-        role="tablist"
-        aria-label="Selection method"
-        className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-surface-100 p-1 dark:bg-surface-800"
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          setTab(value as 'attributes' | 'location');
+          setOutcome(null);
+        }}
       >
-        {(['attributes', 'location'] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={tab === value}
-            onClick={() => {
-              setTab(value);
-              setOutcome(null);
-            }}
-            className={cn(
-              'inline-flex min-h-[36px] items-center justify-center gap-1 rounded-md px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-              tab === value
-                ? 'bg-surface-50 text-primary-700 shadow-sm dark:bg-surface-900 dark:text-primary-300'
-                : 'text-surface-600 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100'
-            )}
-          >
-            {value === 'attributes' ? (
-              <Filter className="h-3.5 w-3.5" />
-            ) : (
-              <MapPin className="h-3.5 w-3.5" />
-            )}
-            {value === 'attributes' ? 'By attribute' : 'By location'}
-          </button>
-        ))}
-      </div>
+        <TabsList
+          variant="segmented"
+          aria-label="Selection method"
+          className="mb-2 grid grid-cols-2 w-full"
+        >
+          {(['attributes', 'location'] as const).map((value) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              variant="segmented"
+              className="gap-1 px-2 text-xs font-semibold"
+            >
+              {value === 'attributes' ? (
+                <Filter aria-hidden="true" className="h-3.5 w-3.5" />
+              ) : (
+                <MapPin aria-hidden="true" className="h-3.5 w-3.5" />
+              )}
+              {value === 'attributes' ? 'By attribute' : 'By location'}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      <p className="mb-2 text-[11px] text-surface-500 dark:text-surface-400" aria-live="polite">
-        {scopedFeatures === null
-          ? 'Loading features…'
-          : scopedFeatures.length === 0
-            ? isCitywide
-              ? 'No selectable features are currently loaded. Enable a vector layer.'
-              : 'No selectable features in the active suburb scope.'
-            : `${scopedFeatures.length} selectable features${isCitywide ? '' : ` in ${scopeSuburbs.length} suburb${scopeSuburbs.length === 1 ? '' : 's'}`}.`}
-      </p>
+        <p className="mb-2 text-[11px] text-surface-500 dark:text-surface-400" aria-live="polite">
+          {scopedFeatures === null
+            ? 'Loading features…'
+            : scopedFeatures.length === 0
+              ? isCitywide
+                ? 'No selectable features are currently loaded. Enable a vector layer.'
+                : 'No selectable features in the active suburb scope.'
+              : `${scopedFeatures.length} selectable features${isCitywide ? '' : ` in ${scopeSuburbs.length} suburb${scopeSuburbs.length === 1 ? '' : 's'}`}.`}
+        </p>
 
-      {tab === 'attributes' && (
-        <div className="space-y-2">
+        <TabsContent value="attributes" className="mt-0 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-surface-500">
               Match
@@ -609,11 +606,9 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           >
             <Plus className="h-3.5 w-3.5" /> Add condition
           </button>
-        </div>
-      )}
+        </TabsContent>
 
-      {tab === 'location' && (
-        <div className="space-y-2">
+        <TabsContent value="location" className="mt-0 space-y-2">
           <div>
             <label
               htmlFor="location-relation"
@@ -686,8 +681,8 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               ? 'Select features on the map first — their geometry is the source for this query.'
               : `Using ${sourceFeatures.length} selected feature${sourceFeatures.length === 1 ? '' : 's'} as source geometry.`}
           </p>
-        </div>
-      )}
+        </TabsContent>
+      </Tabs>
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-surface-200 pt-2 dark:border-surface-700">
         <label htmlFor="selection-action" className="sr-only">

@@ -78,8 +78,10 @@ import {
 } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useToast } from '@/components/ui/useToast';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const SuperAdminUsersPage: React.FC = () => {
+  useRouteMeta({ title: 'Global User Management — CapeWise GIS' });
   const navigate = useNavigate();
   const { impersonateUser, isImpersonating } = useImpersonation();
   const { profile } = useProfile();

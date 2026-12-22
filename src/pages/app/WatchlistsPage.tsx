@@ -69,6 +69,7 @@ import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const UNDO_DELETE_DELAY_MS = 5000;
 
@@ -126,6 +127,7 @@ export const WatchlistsPage = ({
   watchlistsHook = useWatchlists,
   deleteDelayMs = UNDO_DELETE_DELAY_MS,
 }: WatchlistsPageProps = {}) => {
+  useRouteMeta({ title: 'Watchlists & Alerts — CapeWise GIS' });
   const {
     watchlists,
     matchLogs,

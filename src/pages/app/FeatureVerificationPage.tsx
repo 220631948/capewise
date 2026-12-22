@@ -68,6 +68,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import {
   ResponsiveContainer,
   LineChart,
@@ -82,6 +83,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { auth, db } from '@/lib/firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 // 1. Bitmask Permission definition
 const PERMISSION_BITS = [
@@ -159,6 +161,7 @@ const PREDICTIVE_SURVEYS = [
 ];
 
 export const FeatureVerificationPage: React.FC = () => {
+  useRouteMeta({ title: 'Diagnostics Lab — CapeWise GIS' });
   const { user } = useAuth();
   const { profile } = useProfile();
 
@@ -499,623 +502,637 @@ export const FeatureVerificationPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Verification controls */}
-        <div className="lg:col-span-8 space-y-8">
-          <div className="flex border-b border-surface-200 pb-2 overflow-x-auto gap-2">
-            <button
-              onClick={() => setActiveTab('all')}
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'all' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as 'all' | 'rbac' | 'analytics' | 'osint')}
+          className="lg:col-span-8 space-y-8"
+        >
+          <TabsList
+            variant="segmented"
+            aria-label="Feature verification categories"
+            className="border-0 border-b border-surface-200 bg-transparent rounded-none p-0 pb-2 gap-2"
+          >
+            <TabsTrigger
+              variant="segmented"
+              value="all"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               All Integrations
-            </button>
-            <button
-              onClick={() => setActiveTab('rbac')}
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'rbac' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+            </TabsTrigger>
+            <TabsTrigger
+              variant="segmented"
+              value="rbac"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Workspace & Security
-            </button>
-            <button
-              onClick={() => setActiveTab('osint')}
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'osint' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+            </TabsTrigger>
+            <TabsTrigger
+              variant="segmented"
+              value="osint"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Automated OSINT & Validation
-            </button>
-            <button
-              onClick={() => setActiveTab('analytics')}
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'analytics' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+            </TabsTrigger>
+            <TabsTrigger
+              variant="segmented"
+              value="analytics"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Predictive Models
-            </button>
-          </div>
+            </TabsTrigger>
+          </TabsList>
 
-          <AnimatePresence mode="popLayout">
-            {/* 1. TENANT WORKSPACE VISUALIZER */}
-            {(activeTab === 'all' || activeTab === 'rbac') && (
-              <motion.div
-                key="verification-tenant-workspace"
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex gap-3">
-                    <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
-                      <Database className="w-6 h-6" />
+          <TabsContent value={activeTab} className="mt-0 space-y-8">
+            <AnimatePresence mode="popLayout">
+              {/* 1. TENANT WORKSPACE VISUALIZER */}
+              {(activeTab === 'all' || activeTab === 'rbac') && (
+                <motion.div
+                  key="verification-tenant-workspace"
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex gap-3">
+                      <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                        <Database className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                          1 & 2. Tenant Workspace Isolation
+                        </h2>
+                        <p className="text-xs text-surface-600 leading-relaxed mt-1">
+                          Create an isolated workspace for your organisation's spatial data. Enforce
+                          zero-leak boundaries.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] uppercase font-mono tracking-wider bg-current-status px-2 py-1 rounded bg-state-success-bg text-state-success border border-state-success-border">
+                      Active Tenant
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 text-xs font-mono text-surface-700">
+                    <div>
+                      <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">
+                        WORKSPACE PROFILE
+                      </p>
+                      <p>
+                        <span className="text-surface-600">Name:</span>{' '}
+                        <strong className="text-surface-900 capitalize">
+                          {profile?.tenantId
+                            ? profile.tenantId.replace('tenant-', 'Precinct ')
+                            : 'Cape Town Intelligence Unified'}
+                        </strong>
+                      </p>
+                      <p>
+                        <span className="text-surface-600">Tenant Hash:</span>{' '}
+                        <strong className="text-primary-700">
+                          {profile?.tenantId || 'tenant-cct-enterprise'}
+                        </strong>
+                      </p>
                     </div>
                     <div>
-                      <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                        1 & 2. Tenant Workspace Isolation
-                      </h2>
-                      <p className="text-xs text-surface-600 leading-relaxed mt-1">
-                        Create an isolated workspace for your organisation's spatial data. Enforce
-                        zero-leak boundaries.
+                      <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">
+                        BOUNDARY POLICIES
+                      </p>
+                      <p>
+                        <span className="text-surface-600">Isolation Standard:</span>{' '}
+                        <strong>RFC 7946 Tenant Isolation</strong>
+                      </p>
+                      <p>
+                        <span className="text-surface-600">Local Residency:</span>{' '}
+                        <strong className="text-surface-900">Cape Town Cloud District</strong>
                       </p>
                     </div>
                   </div>
-                  <span className="text-[10px] uppercase font-mono tracking-wider bg-current-status px-2 py-1 rounded bg-state-success-bg text-state-success border border-state-success-border">
-                    Active Tenant
-                  </span>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 text-xs font-mono text-surface-700">
-                  <div>
-                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">
-                      WORKSPACE PROFILE
-                    </p>
-                    <p>
-                      <span className="text-surface-600">Name:</span>{' '}
-                      <strong className="text-surface-900 capitalize">
-                        {profile?.tenantId
-                          ? profile.tenantId.replace('tenant-', 'Precinct ')
-                          : 'Cape Town Intelligence Unified'}
-                      </strong>
-                    </p>
-                    <p>
-                      <span className="text-surface-600">Tenant Hash:</span>{' '}
-                      <strong className="text-primary-700">
-                        {profile?.tenantId || 'tenant-cct-enterprise'}
-                      </strong>
-                    </p>
+                  <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-surface-100 pt-4">
+                    <span className="text-xs text-surface-600">
+                      Runs safety rules assert over direct Firestore boundaries.
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={runTenantIsolationTest}
+                        disabled={tenantTestRunning}
+                        className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center justify-center gap-2 shadow cursor-pointer disabled:opacity-50"
+                      >
+                        {tenantTestRunning ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Testing...
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3.5 h-3.5" /> Verify Isolation Limits
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">
-                      BOUNDARY POLICIES
-                    </p>
-                    <p>
-                      <span className="text-surface-600">Isolation Standard:</span>{' '}
-                      <strong>RFC 7946 Tenant Isolation</strong>
-                    </p>
-                    <p>
-                      <span className="text-surface-600">Local Residency:</span>{' '}
-                      <strong className="text-surface-900">Cape Town Cloud District</strong>
-                    </p>
-                  </div>
-                </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-surface-100 pt-4">
-                  <span className="text-xs text-surface-600">
-                    Runs safety rules assert over direct Firestore boundaries.
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={runTenantIsolationTest}
-                      disabled={tenantTestRunning}
-                      className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center justify-center gap-2 shadow cursor-pointer disabled:opacity-50"
+                  {tenantTestOutput.status !== 'idle' && (
+                    <motion.div
+                      initial={{ scale: 0.95, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      className={`p-4 rounded-xl text-xs font-mono border ${tenantTestOutput.status === 'success' ? 'bg-state-success-bg text-state-success border-state-success-border' : 'bg-state-error-bg text-state-error border-state-error-border'}`}
                     >
-                      {tenantTestRunning ? (
+                      <div className="flex gap-2 items-start">
+                        <CheckCircle2
+                          className={`w-4 h-4 shrink-0 ${tenantTestOutput.status === 'success' ? 'text-state-success' : 'text-state-error'}`}
+                        />
+                        <p className="leading-relaxed">{tenantTestOutput.message}</p>
+                      </div>
+                    </motion.div>
+                  )}
+                </motion.div>
+              )}
+
+              {/* 2. REGULAR BIT-MASK ENCRYPTION CALCULATOR */}
+              {(activeTab === 'all' || activeTab === 'rbac') && (
+                <motion.div
+                  key="verification-bitmask-rbac"
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                >
+                  <div className="flex gap-3">
+                    <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                      <Key className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                        3. Bit-Level Role Access Encryption
+                      </h2>
+                      <p className="text-xs text-surface-500 leading-relaxed mt-1">
+                        Define security & access control limits through robust bitwise masks
+                        compiled into zero-trust tenant tokens.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-3 block">
+                      INTERACTIVE PERMISSION BITMASK BUILDER
+                    </p>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {PERMISSION_BITS.map((p) => {
+                        const isSelected = selectedBits.includes(p.value);
+                        return (
+                          <button
+                            key={p.bit}
+                            onClick={() => toggleBit(p.value)}
+                            className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
+                          >
+                            <span className="text-[10px] font-mono font-bold text-primary-600 mb-1">
+                              BIT {p.bit} (0x{p.value.toString(16).toUpperCase().padStart(2, '0')})
+                            </span>
+                            <span className="text-xs font-bold text-surface-900 truncate">
+                              {p.name}
+                            </span>
+                            <span className="text-[9px] text-surface-600 leading-tight block mt-1 line-clamp-1">
+                              {p.desc}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-900 p-4 rounded-xl text-white font-mono text-xs border border-primary-500/25">
+                    <div className="space-y-1">
+                      <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">
+                        BIT REPRESENTATION
+                      </p>
+                      <div className="flex gap-2 items-center text-base font-bold py-1 text-primary-400">
+                        <Binary className="w-5 h-5 opacity-60 text-primary-400" />
+                        <span>0b{currentMaskValue.toString(2).padStart(8, '0')}</span>
+                      </div>
+                      <p className="text-[10px] text-surface-400">
+                        Total Dec: <strong className="text-white">{currentMaskValue}</strong> •
+                        Total Hex:{' '}
+                        <strong className="text-white">
+                          0x{currentMaskValue.toString(16).toUpperCase().padStart(2, '0')}
+                        </strong>
+                      </p>
+                    </div>
+                    <div className="flex flex-col justify-between items-start pt-2 md:pt-0">
+                      <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">
+                        Z-TRUST ROLE MASK
+                      </p>
+                      {compiledToken ? (
+                        <span className="bg-surface-800 text-state-success px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-state-success/10">
+                          {compiledToken}
+                        </span>
+                      ) : (
+                        <span className="text-surface-500 italic block text-[10px] mt-1">
+                          Token uncompiled. Click calculate to encrypt bitwise mask.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
+                    <button
+                      onClick={handleCompileRole}
+                      className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
+                    >
+                      <Calculator className="w-3.5 h-3.5" /> Compile & Handoff Cryptographic Role
+                      Token
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* 3. SECURE IMPERSONATION LEDGER */}
+              {(activeTab === 'all' || activeTab === 'rbac') && (
+                <motion.div
+                  key="verification-secure-impersonation"
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                >
+                  <div className="flex gap-3">
+                    <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                      <UserCheck className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                        4. Secure Zero-Trust Impersonation auditing
+                      </h2>
+                      <p className="text-xs text-surface-600 leading-relaxed mt-1">
+                        Verify that administrator access to other team member's workspace is
+                        strictly logged and audited cryptographically by security function triggers.
+                      </p>
+                    </div>
+                  </div>
+
+                  {auditLogs.length > 0 && (
+                    <div className="border border-surface-200 rounded-xl overflow-hidden divide-y divide-surface-100 text-xs">
+                      {auditLogs.map((log, i) => (
+                        <div
+                          key={log.id || `audit-log-${i}`}
+                          className="p-4 bg-surface-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-primary-600 font-bold">{log.adminEmail}</span>
+                              <ChevronRight className="w-3.5 h-3.5 text-surface-400" />
+                              <span className="text-surface-700 font-extrabold">
+                                {log.targetEmail}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-surface-600 block mt-1">
+                              Action: &quot;{log.action}&quot; ({log.time})
+                            </span>
+                          </div>
+                          <span className="bg-state-success-bg text-state-success py-1 px-2.5 rounded-full border border-state-success-border text-[10px] font-bold self-start sm:self-center">
+                            {log.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
+                    <button
+                      onClick={runImpersonationAudit}
+                      disabled={isAuditing}
+                      className="bg-surface-50 border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
+                    >
+                      {isAuditing ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        'Audit Impersonation Ledger'
+                      )}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* 4. AI DRIVEN OSINT RESOLUTION */}
+              {(activeTab === 'all' || activeTab === 'osint') && (
+                <motion.div
+                  key="verification-osint-ai"
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                >
+                  <div className="flex gap-3">
+                    <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                      <Compass className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                        5. Automated OSINT AI verification & Overrides
+                      </h2>
+                      <p className="text-xs text-surface-500 leading-relaxed mt-1">
+                        Upload raw spatial notes or narratives. The Gemini AI agent resolves,
+                        validates, coordinates-aligns, and parses utilities easement restrictions
+                        securely.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label
+                      htmlFor="osint-query-input"
+                      className="text-[10px] uppercase tracking-wider font-bold text-surface-600 block"
+                    >
+                      RAW COORDINATES NARRATIVE OR POINT STRING
+                    </label>
+                    <textarea
+                      id="osint-query-input"
+                      aria-label="Raw coordinates narrative or point string"
+                      value={osintQuery}
+                      onChange={(e) => setOsintQuery(e.target.value)}
+                      rows={2}
+                      className="w-full text-xs font-mono p-3 border border-surface-200 bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={runAiOsintTest}
+                      disabled={osintLoading}
+                      className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer disabled:opacity-50"
+                    >
+                      {osintLoading ? (
                         <>
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Testing...
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Resolving Spatial
+                          Points...
                         </>
                       ) : (
                         <>
-                          <Play className="w-3.5 h-3.5" /> Verify Isolation Limits
+                          <Sparkles className="w-3.5 h-3.5" /> Execute AI Spatial Resolution
                         </>
                       )}
                     </button>
                   </div>
-                </div>
 
-                {tenantTestOutput.status !== 'idle' && (
-                  <motion.div
-                    initial={{ scale: 0.95, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    className={`p-4 rounded-xl text-xs font-mono border ${tenantTestOutput.status === 'success' ? 'bg-state-success-bg text-state-success border-state-success-border' : 'bg-state-error-bg text-state-error border-state-error-border'}`}
-                  >
-                    <div className="flex gap-2 items-start">
-                      <CheckCircle2
-                        className={`w-4 h-4 shrink-0 ${tenantTestOutput.status === 'success' ? 'text-state-success' : 'text-state-error'}`}
-                      />
-                      <p className="leading-relaxed">{tenantTestOutput.message}</p>
-                    </div>
-                  </motion.div>
-                )}
-              </motion.div>
-            )}
-
-            {/* 2. REGULAR BIT-MASK ENCRYPTION CALCULATOR */}
-            {(activeTab === 'all' || activeTab === 'rbac') && (
-              <motion.div
-                key="verification-bitmask-rbac"
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
-              >
-                <div className="flex gap-3">
-                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
-                    <Key className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                      3. Bit-Level Role Access Encryption
-                    </h2>
-                    <p className="text-xs text-surface-500 leading-relaxed mt-1">
-                      Define security & access control limits through robust bitwise masks compiled
-                      into zero-trust tenant tokens.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-3 block">
-                    INTERACTIVE PERMISSION BITMASK BUILDER
-                  </p>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {PERMISSION_BITS.map((p) => {
-                      const isSelected = selectedBits.includes(p.value);
-                      return (
-                        <button
-                          key={p.bit}
-                          onClick={() => toggleBit(p.value)}
-                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
-                        >
-                          <span className="text-[10px] font-mono font-bold text-primary-600 mb-1">
-                            BIT {p.bit} (0x{p.value.toString(16).toUpperCase().padStart(2, '0')})
-                          </span>
-                          <span className="text-xs font-bold text-surface-900 truncate">
-                            {p.name}
-                          </span>
-                          <span className="text-[9px] text-surface-600 leading-tight block mt-1 line-clamp-1">
-                            {p.desc}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-900 p-4 rounded-xl text-white font-mono text-xs border border-primary-500/25">
-                  <div className="space-y-1">
-                    <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">
-                      BIT REPRESENTATION
-                    </p>
-                    <div className="flex gap-2 items-center text-base font-bold py-1 text-primary-400">
-                      <Binary className="w-5 h-5 opacity-60 text-primary-400" />
-                      <span>0b{currentMaskValue.toString(2).padStart(8, '0')}</span>
-                    </div>
-                    <p className="text-[10px] text-surface-400">
-                      Total Dec: <strong className="text-white">{currentMaskValue}</strong> • Total
-                      Hex:{' '}
-                      <strong className="text-white">
-                        0x{currentMaskValue.toString(16).toUpperCase().padStart(2, '0')}
-                      </strong>
-                    </p>
-                  </div>
-                  <div className="flex flex-col justify-between items-start pt-2 md:pt-0">
-                    <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">
-                      Z-TRUST ROLE MASK
-                    </p>
-                    {compiledToken ? (
-                      <span className="bg-surface-800 text-state-success px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-state-success/10">
-                        {compiledToken}
-                      </span>
-                    ) : (
-                      <span className="text-surface-500 italic block text-[10px] mt-1">
-                        Token uncompiled. Click calculate to encrypt bitwise mask.
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
-                  <button
-                    onClick={handleCompileRole}
-                    className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
-                  >
-                    <Calculator className="w-3.5 h-3.5" /> Compile & Handoff Cryptographic Role
-                    Token
-                  </button>
-                </div>
-              </motion.div>
-            )}
-
-            {/* 3. SECURE IMPERSONATION LEDGER */}
-            {(activeTab === 'all' || activeTab === 'rbac') && (
-              <motion.div
-                key="verification-secure-impersonation"
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
-              >
-                <div className="flex gap-3">
-                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
-                    <UserCheck className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                      4. Secure Zero-Trust Impersonation auditing
-                    </h2>
-                    <p className="text-xs text-surface-600 leading-relaxed mt-1">
-                      Verify that administrator access to other team member's workspace is strictly
-                      logged and audited cryptographically by security function triggers.
-                    </p>
-                  </div>
-                </div>
-
-                {auditLogs.length > 0 && (
-                  <div className="border border-surface-200 rounded-xl overflow-hidden divide-y divide-surface-100 text-xs">
-                    {auditLogs.map((log, i) => (
-                      <div
-                        key={log.id || `audit-log-${i}`}
-                        className="p-4 bg-surface-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-primary-600 font-bold">{log.adminEmail}</span>
-                            <ChevronRight className="w-3.5 h-3.5 text-surface-400" />
-                            <span className="text-surface-700 font-extrabold">
-                              {log.targetEmail}
-                            </span>
-                          </div>
-                          <span className="text-[10px] text-surface-600 block mt-1">
-                            Action: &quot;{log.action}&quot; ({log.time})
-                          </span>
-                        </div>
-                        <span className="bg-state-success-bg text-state-success py-1 px-2.5 rounded-full border border-state-success-border text-[10px] font-bold self-start sm:self-center">
-                          {log.status}
+                  {osintResponse && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      className="p-5 bg-primary-950 text-primary-100 rounded-xl font-mono text-xs border border-primary-500/20 space-y-3"
+                    >
+                      <div className="flex items-center justify-between border-b border-primary-500/20 pb-2">
+                        <span className="text-[10px] text-primary-400 font-extrabold tracking-widest uppercase">
+                          AI GEOGRAPHIC PARSER OUTCOME
+                        </span>
+                        <span className="text-[10px] text-state-success font-bold bg-state-success/10 px-2 py-0.5 rounded border border-state-success/20">
+                          CONFIDENCE: {osintResponse.confidenceScore * 100}%
                         </span>
                       </div>
-                    ))}
-                  </div>
-                )}
 
-                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
-                  <button
-                    onClick={runImpersonationAudit}
-                    disabled={isAuditing}
-                    className="bg-surface-50 border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
-                  >
-                    {isAuditing ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      'Audit Impersonation Ledger'
-                    )}
-                  </button>
-                </div>
-              </motion.div>
-            )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                        <div>
+                          <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">
+                            RESOLVED LOCATION
+                          </p>
+                          <p className="font-extrabold text-white">{osintResponse.locationName}</p>
+                        </div>
+                        <div>
+                          <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">
+                            RESOLVED LAT/LNG
+                          </p>
+                          <p className="font-extrabold text-white">
+                            Lat: {osintResponse.coordinates?.lat} • Lng:{' '}
+                            {osintResponse.coordinates?.lng}
+                          </p>
+                        </div>
+                      </div>
 
-            {/* 4. AI DRIVEN OSINT RESOLUTION */}
-            {(activeTab === 'all' || activeTab === 'osint') && (
-              <motion.div
-                key="verification-osint-ai"
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
-              >
-                <div className="flex gap-3">
-                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
-                    <Compass className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                      5. Automated OSINT AI verification & Overrides
-                    </h2>
-                    <p className="text-xs text-surface-500 leading-relaxed mt-1">
-                      Upload raw spatial notes or narratives. The Gemini AI agent resolves,
-                      validates, coordinates-aligns, and parses utilities easement restrictions
-                      securely.
-                    </p>
-                  </div>
-                </div>
+                      <div className="pt-2 border-t border-primary-500/10 space-y-2">
+                        <div>
+                          <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">
+                            SPATIAL CRITICAL INTERFERENCE ASSESSMENT
+                          </p>
+                          <p className="text-surface-300 leading-relaxed text-[11px] mt-0.5">
+                            {osintResponse.findings}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">
+                            INTELLIGENCE RECOMMENDATION
+                          </p>
+                          <p className="text-primary-200 leading-relaxed text-[11px] mt-0.5">
+                            {osintResponse.recommendation}
+                          </p>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </motion.div>
+              )}
 
-                <div className="space-y-3">
-                  <label
-                    htmlFor="osint-query-input"
-                    className="text-[10px] uppercase tracking-wider font-bold text-surface-600 block"
-                  >
-                    RAW COORDINATES NARRATIVE OR POINT STRING
-                  </label>
-                  <textarea
-                    id="osint-query-input"
-                    aria-label="Raw coordinates narrative or point string"
-                    value={osintQuery}
-                    onChange={(e) => setOsintQuery(e.target.value)}
-                    rows={2}
-                    className="w-full text-xs font-mono p-3 border border-surface-200 bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2">
-                  <button
-                    onClick={runAiOsintTest}
-                    disabled={osintLoading}
-                    className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer disabled:opacity-50"
-                  >
-                    {osintLoading ? (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Resolving Spatial
-                        Points...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5" /> Execute AI Spatial Resolution
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {osintResponse && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.98 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    className="p-5 bg-primary-950 text-primary-100 rounded-xl font-mono text-xs border border-primary-500/20 space-y-3"
-                  >
-                    <div className="flex items-center justify-between border-b border-primary-500/20 pb-2">
-                      <span className="text-[10px] text-primary-400 font-extrabold tracking-widest uppercase">
-                        AI GEOGRAPHIC PARSER OUTCOME
-                      </span>
-                      <span className="text-[10px] text-state-success font-bold bg-state-success/10 px-2 py-0.5 rounded border border-state-success/20">
-                        CONFIDENCE: {osintResponse.confidenceScore * 100}%
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
-                      <div>
-                        <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">
-                          RESOLVED LOCATION
-                        </p>
-                        <p className="font-extrabold text-white">{osintResponse.locationName}</p>
+              {/* 5. PREDICTIVE ANALYTICS CONTROLS */}
+              {(activeTab === 'all' || activeTab === 'analytics') && (
+                <motion.div
+                  key="verification-predictive-analytics"
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-6"
+                >
+                  <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
+                    <div className="flex gap-3">
+                      <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                        <TrendingUp className="w-6 h-6" />
                       </div>
                       <div>
-                        <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">
-                          RESOLVED LAT/LNG
-                        </p>
-                        <p className="font-extrabold text-white">
-                          Lat: {osintResponse.coordinates?.lat} • Lng:{' '}
-                          {osintResponse.coordinates?.lng}
+                        <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                          6. Predictive Analytics & Temporal Charting
+                        </h2>
+                        <p className="text-xs text-surface-500 leading-relaxed mt-1">
+                          Analyze spatial property trends and generate automated forecasting models
+                          with predictive confidence interval bands.
                         </p>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-primary-500/10 space-y-2">
-                      <div>
-                        <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">
-                          SPATIAL CRITICAL INTERFERENCE ASSESSMENT
-                        </p>
-                        <p className="text-surface-300 leading-relaxed text-[11px] mt-0.5">
-                          {osintResponse.findings}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">
-                          INTELLIGENCE RECOMMENDATION
-                        </p>
-                        <p className="text-primary-200 leading-relaxed text-[11px] mt-0.5">
-                          {osintResponse.recommendation}
-                        </p>
-                      </div>
+                    <div className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0">
+                      <button
+                        onClick={() => setAnalyticMode('precinct')}
+                        className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
+                      >
+                        Precinct Valuation
+                      </button>
+                      <button
+                        onClick={() => setAnalyticMode('commercial')}
+                        className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
+                      >
+                        Commercial Logs
+                      </button>
                     </div>
-                  </motion.div>
-                )}
-              </motion.div>
-            )}
+                  </div>
 
-            {/* 5. PREDICTIVE ANALYTICS CONTROLS */}
-            {(activeTab === 'all' || activeTab === 'analytics') && (
-              <motion.div
-                key="verification-predictive-analytics"
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-6"
-              >
-                <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
+                  {/* CHART INJECTIONS */}
+                  <div className="h-64 border border-surface-200 bg-surface-900/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
+                    <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
+                      <LineChart
+                        data={PREDICTIVE_SURVEYS}
+                        margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.6} />
+                        <XAxis dataKey="year" stroke="#64748b" fontSize={10} fontStyle="bold" />
+                        <YAxis
+                          stroke="#64748b"
+                          fontSize={10}
+                          fontStyle="bold"
+                          label={{
+                            value: 'Index %',
+                            angle: -90,
+                            position: 'insideLeft',
+                            offset: 10,
+                            fill: '#64748b',
+                          }}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#0f172a',
+                            borderColor: '#312e81',
+                            color: '#fff',
+                            borderRadius: '8px',
+                            fontSize: '11px',
+                            fontFamily: 'monospace',
+                          }}
+                        />
+                        {/* Prediction Reference Area */}
+                        <ReferenceArea
+                          x1="2026"
+                          x2="2030"
+                          fill="#0e98d9"
+                          fillOpacity={0.06}
+                          label={{
+                            value: 'PREDICTED MODELING WINDOW',
+                            position: 'top',
+                            fill: '#0e98d9',
+                            fontSize: 8,
+                            fontWeight: 'bold',
+                          }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="baseline"
+                          stroke="#0ea5e9"
+                          strokeWidth={2}
+                          dot={false}
+                          name="Baseline Model index"
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey={analyticMode === 'precinct' ? 'precinct' : 'commercial'}
+                          stroke="#0e98d9"
+                          strokeWidth={2.5}
+                          name={
+                            analyticMode === 'precinct'
+                              ? 'Precinct Alpha Forecast'
+                              : 'Logistics Sector Index'
+                          }
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="bg-surface-50 rounded-xl p-4 border border-surface-200 text-xs text-surface-600 flex gap-3">
+                    <Info className="w-5 h-5 text-primary-500 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold text-surface-900 leading-none mb-1">
+                        Decadal Prediction (2020 - 2030)
+                      </p>
+                      <p className="leading-relaxed">
+                        Forecasting utilizes a spatial auto-regressive (SAR) framework calculating
+                        localized Capetonian property appreciation rate variables offset by
+                        municipal planning pipelines.
+                      </p>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* 6. COOPERATE / SOVEREIGN FEED */}
+              {(activeTab === 'all' || activeTab === 'osint') && (
+                <motion.div
+                  key="verification-cooperate-feed"
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                >
                   <div className="flex gap-3">
                     <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
-                      <TrendingUp className="w-6 h-6" />
+                      <Layers className="w-6 h-6" />
                     </div>
                     <div>
                       <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                        6. Predictive Analytics & Temporal Charting
+                        7. Collaborate With Tenant Sovereignty
                       </h2>
                       <p className="text-xs text-surface-500 leading-relaxed mt-1">
-                        Analyze spatial property trends and generate automated forecasting models
-                        with predictive confidence interval bands.
+                        Share vector maps within your tenant ecosystem. Data access remains strictly
+                        bounded by organizational boundaries.
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0">
+                  <div className="space-y-2">
+                    <div className="p-3 bg-state-success-bg text-state-success rounded-xl text-xs flex justify-between items-center border border-state-success-border font-mono">
+                      <span className="font-bold flex items-center gap-2">
+                        <Lock className="w-4 h-4 text-state-success" /> Organization Data
+                        Sovereignty Lock
+                      </span>
+                      <span className="font-extrabold uppercase text-[10px] tracking-widest">
+                        ENABLED
+                      </span>
+                    </div>
+
+                    <p className="text-[10px] uppercase font-bold tracking-wider text-surface-600 mt-4 block">
+                      ORGANIZATION SYNC FEED
+                    </p>
+                    <div className="border border-surface-200 divide-y divide-surface-100 rounded-xl bg-surface-50 text-xs">
+                      {collabFeed.map((feed, i) => (
+                        <div
+                          key={`collab-feed-${feed}-${i}`}
+                          className="p-3 flex items-center justify-between font-mono"
+                        >
+                          <span className="text-surface-700 font-medium">{feed}</span>
+                          <span className="text-[10px] bg-surface-100 text-surface-500 px-2 py-0.5 rounded-full font-bold uppercase shrink-0">
+                            SYNCED
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
                     <button
-                      onClick={() => setAnalyticMode('precinct')}
-                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
+                      onClick={() => {
+                        setCollabFeed((prev) => [
+                          'Analyst compiled customized bit-token mask override parameters.',
+                          ...prev,
+                        ]);
+                        appendLog('Collaboration feed broadcast success.');
+                      }}
+                      className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
                     >
-                      Precinct Valuation
+                      Publish Collaboration Feed Update
                     </button>
-                    <button
-                      onClick={() => setAnalyticMode('commercial')}
-                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
-                    >
-                      Commercial Logs
-                    </button>
                   </div>
-                </div>
-
-                {/* CHART INJECTIONS */}
-                <div className="h-64 border border-surface-200 bg-surface-900/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
-                  <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
-                    <LineChart
-                      data={PREDICTIVE_SURVEYS}
-                      margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.6} />
-                      <XAxis dataKey="year" stroke="#64748b" fontSize={10} fontStyle="bold" />
-                      <YAxis
-                        stroke="#64748b"
-                        fontSize={10}
-                        fontStyle="bold"
-                        label={{
-                          value: 'Index %',
-                          angle: -90,
-                          position: 'insideLeft',
-                          offset: 10,
-                          fill: '#64748b',
-                        }}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#312e81',
-                          color: '#fff',
-                          borderRadius: '8px',
-                          fontSize: '11px',
-                          fontFamily: 'monospace',
-                        }}
-                      />
-                      {/* Prediction Reference Area */}
-                      <ReferenceArea
-                        x1="2026"
-                        x2="2030"
-                        fill="#0e98d9"
-                        fillOpacity={0.06}
-                        label={{
-                          value: 'PREDICTED MODELING WINDOW',
-                          position: 'top',
-                          fill: '#0e98d9',
-                          fontSize: 8,
-                          fontWeight: 'bold',
-                        }}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="baseline"
-                        stroke="#0ea5e9"
-                        strokeWidth={2}
-                        dot={false}
-                        name="Baseline Model index"
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey={analyticMode === 'precinct' ? 'precinct' : 'commercial'}
-                        stroke="#0e98d9"
-                        strokeWidth={2.5}
-                        name={
-                          analyticMode === 'precinct'
-                            ? 'Precinct Alpha Forecast'
-                            : 'Logistics Sector Index'
-                        }
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-
-                <div className="bg-surface-50 rounded-xl p-4 border border-surface-200 text-xs text-surface-600 flex gap-3">
-                  <Info className="w-5 h-5 text-primary-500 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold text-surface-900 leading-none mb-1">
-                      Decadal Prediction (2020 - 2030)
-                    </p>
-                    <p className="leading-relaxed">
-                      Forecasting utilizes a spatial auto-regressive (SAR) framework calculating
-                      localized Capetonian property appreciation rate variables offset by municipal
-                      planning pipelines.
-                    </p>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* 6. COOPERATE / SOVEREIGN FEED */}
-            {(activeTab === 'all' || activeTab === 'osint') && (
-              <motion.div
-                key="verification-cooperate-feed"
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
-              >
-                <div className="flex gap-3">
-                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
-                    <Layers className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-                      7. Collaborate With Tenant Sovereignty
-                    </h2>
-                    <p className="text-xs text-surface-500 leading-relaxed mt-1">
-                      Share vector maps within your tenant ecosystem. Data access remains strictly
-                      bounded by organizational boundaries.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="p-3 bg-state-success-bg text-state-success rounded-xl text-xs flex justify-between items-center border border-state-success-border font-mono">
-                    <span className="font-bold flex items-center gap-2">
-                      <Lock className="w-4 h-4 text-state-success" /> Organization Data Sovereignty
-                      Lock
-                    </span>
-                    <span className="font-extrabold uppercase text-[10px] tracking-widest">
-                      ENABLED
-                    </span>
-                  </div>
-
-                  <p className="text-[10px] uppercase font-bold tracking-wider text-surface-600 mt-4 block">
-                    ORGANIZATION SYNC FEED
-                  </p>
-                  <div className="border border-surface-200 divide-y divide-surface-100 rounded-xl bg-surface-50 text-xs">
-                    {collabFeed.map((feed, i) => (
-                      <div
-                        key={`collab-feed-${feed}-${i}`}
-                        className="p-3 flex items-center justify-between font-mono"
-                      >
-                        <span className="text-surface-700 font-medium">{feed}</span>
-                        <span className="text-[10px] bg-surface-100 text-surface-500 px-2 py-0.5 rounded-full font-bold uppercase shrink-0">
-                          SYNCED
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
-                  <button
-                    onClick={() => {
-                      setCollabFeed((prev) => [
-                        'Analyst compiled customized bit-token mask override parameters.',
-                        ...prev,
-                      ]);
-                      appendLog('Collaboration feed broadcast success.');
-                    }}
-                    className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
-                  >
-                    Publish Collaboration Feed Update
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </TabsContent>
+        </Tabs>
 
         {/* Console / Subsystem logs */}
         <div className="lg:col-span-4 space-y-8">

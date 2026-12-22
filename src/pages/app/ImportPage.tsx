@@ -55,6 +55,7 @@ import { Badge } from '@/components/ui/Badge';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface CsvRow {
   [key: string]: string | number | boolean | null;
@@ -65,6 +66,7 @@ const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_ATTEMPTS = 30; // ~60 seconds
 
 export const ImportPage = () => {
+  useRouteMeta({ title: 'CSV Import — CapeWise GIS' });
   const { toast } = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [rows, setRows] = useState<CsvRow[]>([]);

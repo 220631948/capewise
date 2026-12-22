@@ -58,7 +58,9 @@ import {
   MoreVertical,
   Layers,
   MapPin,
+  Flag,
 } from 'lucide-react';
+import { buildSupportUrl } from '@/lib/supportTickets';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { DrawerErrorBoundary } from './DrawerErrorBoundary';
@@ -106,6 +108,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/DropdownMenu';
+import { TabsContent } from '@/components/ui/Tabs';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   SAMPLE_SEA_POINT_PDF_HREF,
@@ -773,7 +776,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 return drawerTabs;
               })()
       }
-      activeTab={normalizedActiveTab}
+      activeTab={
+        String(activeTab) === 'scheme-units'
+          ? ('scheme-units' as CanonicalDrawerTab)
+          : normalizedActiveTab
+      }
       onTabChange={setActiveTab}
       annotationCount={featureAnnotations.length}
       assembledParcelsCount={assembledParcels.length}
@@ -856,6 +863,25 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     <Bot className="h-4 w-4 text-primary-600 dark:text-primary-400" />{' '}
                     <span>Consult CapeWise AI</span>
                   </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      const erf = String(feature.erfNumber || feature.id || '').trim();
+                      const suburb = String(
+                        (feature as any).suburb || feature.allotmentArea || ''
+                      ).trim();
+                      navigate(
+                        buildSupportUrl({
+                          category: 'parcel_data_issue',
+                          erf,
+                          suburb,
+                        })
+                      );
+                    }}
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <Flag className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
+                    <span>Report parcel data issue</span>
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </>
@@ -868,7 +894,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         resetKey={`parcel-content:${String(feature?.id ?? feature?.erfNumber ?? '')}`}
       >
         {!feature ? (
-          <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
+          <TabsContent
+            value={String(activeTab) === 'scheme-units' ? 'scheme-units' : normalizedActiveTab}
+            className="mt-0 flex flex-col items-center justify-center text-center py-8 px-4 flex-1"
+          >
             <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
               <MapPin className="h-5 w-5" />
             </div>
@@ -880,7 +909,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               source-verified attributes.
             </p>
             <DataStatusBanner variant="warning" className="text-left w-full" globalAlert={true} />
-          </div>
+          </TabsContent>
         ) : isDrawing ? (
           /* Mode 3: Custom Drawing & Geometry Measurement */
           <div className="flex flex-col gap-4 animate-in fade-in flex-1">
@@ -901,151 +930,161 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 </p>
               </div>
 
-              {normalizedActiveTab === 'overview' && (
-                <div className="space-y-4 pt-2">
-                  <div className="grid grid-cols-2 gap-3">
+              <TabsContent value="overview" className="mt-0 space-y-4 pt-2">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
+                    <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+                      Geometry
+                    </span>
+                    <p className="text-xs font-mono text-surface-700 dark:text-surface-300">
+                      {feature.geometry?.type}
+                    </p>
+                  </div>
+                  {drawingMetrics && (drawingMetrics.area || drawingMetrics.length) ? (
                     <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
                       <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
-                        Geometry
+                        {drawingMetrics.area ? 'Area / Perimeter' : 'Length'}
                       </span>
-                      <p className="text-xs font-mono text-surface-700 dark:text-surface-300">
-                        {feature.geometry?.type}
+                      <p className="tabular-nums font-mono text-xs font-semibold text-surface-700 dark:text-surface-300">
+                        {drawingMetrics.area
+                          ? `${drawingMetrics.area} / ${drawingMetrics.perimeter}`
+                          : drawingMetrics.length}
                       </p>
                     </div>
-                    {drawingMetrics && (drawingMetrics.area || drawingMetrics.length) ? (
-                      <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
-                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
-                          {drawingMetrics.area ? 'Area / Perimeter' : 'Length'}
-                        </span>
-                        <p className="tabular-nums font-mono text-xs font-semibold text-surface-700 dark:text-surface-300">
-                          {drawingMetrics.area
-                            ? `${drawingMetrics.area} / ${drawingMetrics.perimeter}`
-                            : drawingMetrics.length}
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
-                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
-                          Project
-                        </span>
-                        <p className="text-xs font-mono text-surface-700 dark:text-surface-300">
-                          {feature.allotmentArea?.replace('Project: ', '') || 'None'}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="pt-2">
-                    <h4 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2">
-                      Style Properties
-                    </h4>
-                    <div className="space-y-1">
-                      {Object.entries(feature.properties || {}).map(
-                        ([key, value]) =>
-                          !['isDrawing', 'drawingId'].includes(key) && (
-                            <div
-                              key={key}
-                              className="flex justify-between text-xs border-b border-surface-100 dark:border-surface-800 pb-1"
-                            >
-                              <span className="text-surface-500">{key}</span>
-                              <span className="tabular-nums font-mono text-surface-900 dark:text-surface-100">
-                                {String(value)}
-                              </span>
-                            </div>
-                          )
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 flex flex-col gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full text-xs min-h-[44px] text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 border-primary-500/30 cursor-pointer font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      onClick={() =>
-                        window.dispatchEvent(
-                          new CustomEvent('drawing:buffer', {
-                            detail: { id: feature.id, radius: 50 },
-                          })
-                        )
-                      }
-                    >
-                      Generate 50m Buffer
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full text-xs min-h-[44px] text-state-error hover:bg-state-error/10 border-state-error/30 cursor-pointer font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      onClick={() =>
-                        window.dispatchEvent(
-                          new CustomEvent('drawing:delete', { detail: { id: feature.id } })
-                        )
-                      }
-                    >
-                      Delete Drawing
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {normalizedActiveTab === 'deals' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
-                      Linked Annotations
-                    </h4>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="min-h-[44px] text-[10px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      onClick={() => setIsEditingNote(true)}
-                    >
-                      + NEW NOTE
-                    </Button>
-                  </div>
-                  {featureAnnotations.length === 0 ? (
-                    <p className="text-xs text-surface-500 italic">
-                      No notes linked to this drawing.
-                    </p>
                   ) : (
-                    <div className="space-y-2">
-                      {featureAnnotations.map((note) => (
-                        <AnnotationCard
-                          key={note.id}
-                          annotation={note}
-                          onEdit={startEditNote}
-                          onDelete={deleteAnnotation}
-                          onView={(a) => {
-                            window.dispatchEvent(
-                              new CustomEvent('map:center-on-feature', {
-                                detail: {
-                                  geometry: a.geometry,
-                                  parcelId: a.targetType === 'parcel' ? a.targetId : null,
-                                },
-                              })
-                            );
-                          }}
-                          projectName={getProjectName(note.projectId) || undefined}
-                        />
-                      ))}
+                    <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
+                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+                        Project
+                      </span>
+                      <p className="text-xs font-mono text-surface-700 dark:text-surface-300">
+                        {feature.allotmentArea?.replace('Project: ', '') || 'None'}
+                      </p>
                     </div>
                   )}
                 </div>
-              )}
+
+                <div className="pt-2">
+                  <h4 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2">
+                    Style Properties
+                  </h4>
+                  <div className="space-y-1">
+                    {Object.entries(feature.properties || {}).map(
+                      ([key, value]) =>
+                        !['isDrawing', 'drawingId'].includes(key) && (
+                          <div
+                            key={key}
+                            className="flex justify-between text-xs border-b border-surface-100 dark:border-surface-800 pb-1"
+                          >
+                            <span className="text-surface-500">{key}</span>
+                            <span className="tabular-nums font-mono text-surface-900 dark:text-surface-100">
+                              {String(value)}
+                            </span>
+                          </div>
+                        )
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2 flex flex-col gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full text-xs min-h-[44px] text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 border-primary-500/30 cursor-pointer font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('drawing:buffer', {
+                          detail: { id: feature.id, radius: 50 },
+                        })
+                      )
+                    }
+                  >
+                    Generate 50m Buffer
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full text-xs min-h-[44px] text-state-error hover:bg-state-error/10 border-state-error/30 cursor-pointer font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('drawing:delete', { detail: { id: feature.id } })
+                      )
+                    }
+                  >
+                    Delete Drawing
+                  </Button>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="deals" className="mt-0 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+                    Linked Annotations
+                  </h4>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] text-[10px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    onClick={() => setIsEditingNote(true)}
+                  >
+                    + NEW NOTE
+                  </Button>
+                </div>
+                {featureAnnotations.length === 0 ? (
+                  <p className="text-xs text-surface-500 italic">
+                    No notes linked to this drawing.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {featureAnnotations.map((note) => (
+                      <AnnotationCard
+                        key={note.id}
+                        annotation={note}
+                        onEdit={startEditNote}
+                        onDelete={deleteAnnotation}
+                        onView={(a) => {
+                          window.dispatchEvent(
+                            new CustomEvent('map:center-on-feature', {
+                              detail: {
+                                geometry: a.geometry,
+                                parcelId: a.targetType === 'parcel' ? a.targetId : null,
+                              },
+                            })
+                          );
+                        }}
+                        projectName={getProjectName(note.projectId) || undefined}
+                      />
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
             </div>
           </div>
         ) : (
-          /* Mode 1: Single Erf Mode (5 Modular Canonical Categories) */
+          /* Mode 1: Single Erf Mode (6 Modular Canonical Categories + optional Scheme Units) */
           <>
-            {normalizedActiveTab === 'overview' && <OverviewSection tabContext={tabContext} />}
-            {normalizedActiveTab === 'planning' && <PlanningSection tabContext={tabContext} />}
-            {normalizedActiveTab === 'valuation' && <ValuationSection tabContext={tabContext} />}
-            {normalizedActiveTab === 'environment' && (
+            <TabsContent value="overview" className="mt-0">
+              <OverviewSection tabContext={tabContext} />
+            </TabsContent>
+            <TabsContent value="planning" className="mt-0">
+              <PlanningSection tabContext={tabContext} />
+            </TabsContent>
+            <TabsContent value="valuation" className="mt-0">
+              <ValuationSection tabContext={tabContext} />
+            </TabsContent>
+            <TabsContent value="environment" className="mt-0">
               <EnvironmentSection tabContext={tabContext} />
+            </TabsContent>
+            <TabsContent value="zoning" className="mt-0">
+              <ZoningSection tabContext={tabContext} />
+            </TabsContent>
+            {hasSectionalScheme && (
+              <TabsContent value="scheme-units" className="mt-0">
+                <SectionalUnitsTab {...tabContext} />
+              </TabsContent>
             )}
-            {normalizedActiveTab === 'zoning' && <ZoningSection tabContext={tabContext} />}
-            {String(activeTab) === 'scheme-units' && <SectionalUnitsTab {...tabContext} />}
-            {normalizedActiveTab === 'deals' && <DealsSection tabContext={tabContext} />}
+            <TabsContent value="deals" className="mt-0">
+              <DealsSection tabContext={tabContext} />
+            </TabsContent>
           </>
         )}
       </DrawerErrorBoundary>

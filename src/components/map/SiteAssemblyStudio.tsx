@@ -84,6 +84,7 @@ import type {
   StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
 import { useToast } from '@/components/ui/useToast';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
 
 interface SiteAssemblyStudioProps {
@@ -232,436 +233,431 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-surface-50 text-surface-900 overflow-hidden">
-      {/* Studio Header */}
-      <div className="p-4 border-b border-surface-200 bg-surface-100/70">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-surface-50 shadow-sm">
-              <Building2 className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold tracking-tight">Site Assembly Studio</h3>
-              <p className="text-[11px] text-surface-500 dark:text-surface-400">
-                {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m² Total Area
-              </p>
-            </div>
-          </div>
-          <IconButton
-            type="button"
-            size="sm"
-            variant="ghost"
-            icon={Trash2}
-            label="Clear site assembly"
-            title="Clear Assembly"
-            onClick={onClearAssembly}
-            className="text-surface-400 hover:text-state-error hover:bg-surface-200"
-          />
-        </div>
-
-        {/* Tab Navigation */}
-        <div className="flex items-center gap-1 p-1 bg-surface-200/60 rounded-lg">
-          <button
-            onClick={() => setActiveTab('bulk')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
-              activeTab === 'bulk'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Bulk & Rezoning</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('ai')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
-              activeTab === 'ai'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>AI Planning Audit</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('parcels')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
-              activeTab === 'parcels'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
-            }`}
-          >
-            <Box className="w-3.5 h-3.5" />
-            <span>Parcels ({parcels.length})</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Main Studio Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {/* TAB 1: BULK & REZONING MODELING */}
-        {activeTab === 'bulk' && (
-          <div className="space-y-4">
-            {/* Quick Metric Highlights */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
-                  Permissible GLA
-                </span>
-                <div className="flex items-baseline gap-1 mt-0.5">
-                  <span className="text-lg font-bold text-surface-900">
-                    {proposedScenario.permissibleGlaSqm.toLocaleString()}
-                  </span>
-                  <span className="text-xs text-surface-500">m²</span>
-                </div>
-                <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-state-success">
-                  <TrendingUp className="w-3 h-3" />
-                  <span>+{comparison.glaPercentageLift}% vs As-Is</span>
-                </div>
-              </div>
-
-              <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
-                  Residential Units
-                </span>
-                <div className="flex items-baseline gap-1 mt-0.5">
-                  <span className="text-lg font-bold text-surface-900">
-                    {proposedScenario.estimatedResidentialUnits}
-                  </span>
-                  <span className="text-xs text-surface-500">units</span>
-                </div>
-                <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-primary-500">
-                  <Home className="w-3 h-3" />
-                  <span>+{comparison.unitsDelta} added</span>
-                </div>
-              </div>
-
-              <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
-                  Required Parking
-                </span>
-                <div className="flex items-baseline gap-1 mt-0.5">
-                  <span className="text-lg font-bold text-surface-900">
-                    {proposedScenario.requiredParkingBays}
-                  </span>
-                  <span className="text-xs text-surface-500">bays</span>
-                </div>
-                <div className="flex items-center gap-1 mt-1 text-[11px] text-surface-500">
-                  <Car className="w-3 h-3" />
-                  <span>PT1/PT2 Concessions</span>
-                </div>
-              </div>
-
-              <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
-                  Projected GDV
-                </span>
-                <div className="flex items-baseline gap-1 mt-0.5">
-                  <span className="text-lg font-bold text-surface-900">
-                    R{(proposedScenario.estimatedGdvZar / 1000000).toFixed(1)}M
-                  </span>
-                </div>
-                <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-state-success">
-                  <Coins className="w-3 h-3" />
-                  <span>+R{(comparison.gdvDeltaZar / 1000000).toFixed(1)}M Lift</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Rezoning Selector Card */}
-            <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-surface-700">Proposed Target Zoning</label>
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 font-semibold">
-                  CoCT Scheme
-                </span>
-              </div>
-
-              <select
-                value={proposedZoning}
-                onChange={(e) => {
-                  setProposedZoning(e.target.value);
-                  setCustomFar(null);
-                  setCustomHeight(null);
-                  setCustomCoverage(null);
-                }}
-                className="w-full text-xs py-2 px-3 rounded-lg bg-surface-50 border border-surface-300 text-surface-900 focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              >
-                {AVAILABLE_ZONING_CODES.map((code) => (
-                  <option key={code} value={code}>
-                    {code} —{' '}
-                    {code.startsWith('MU')
-                      ? 'Mixed Use'
-                      : code.startsWith('GB')
-                        ? 'General Business'
-                        : code.startsWith('GR')
-                          ? 'General Residential'
-                          : 'Single Residential'}
-                  </option>
-                ))}
-              </select>
-
-              {/* Interactive Sliders */}
-              <div className="space-y-2.5 pt-2 border-t border-surface-200">
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-surface-500">Floor Factor (FAR)</span>
-                    <span className="font-bold text-primary-500">
-                      {proposedScenario.far.toFixed(1)}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Floor Factor (FAR)"
-                    min="0.5"
-                    max="6.0"
-                    step="0.1"
-                    value={proposedScenario.far}
-                    onChange={(e) => setCustomFar(parseFloat(e.target.value))}
-                    className="w-full accent-primary-500"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-surface-500">Max Height Envelope</span>
-                    <span className="font-bold text-primary-500">
-                      {proposedScenario.maxHeightMeters}m ({proposedScenario.estimatedStoreys}{' '}
-                      storeys)
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Max Height Envelope"
-                    min="8"
-                    max="45"
-                    step="1"
-                    value={proposedScenario.maxHeightMeters}
-                    onChange={(e) => setCustomHeight(parseFloat(e.target.value))}
-                    className="w-full accent-primary-500"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-surface-500">Ground Coverage</span>
-                    <span className="font-bold text-primary-500">
-                      {proposedScenario.maxCoveragePercent}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Ground Coverage"
-                    min="30"
-                    max="100"
-                    step="5"
-                    value={proposedScenario.maxCoveragePercent}
-                    onChange={(e) => setCustomCoverage(parseFloat(e.target.value))}
-                    className="w-full accent-primary-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 3D Massing & AI Action Bar */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as 'bulk' | 'ai' | 'parcels')}
+        className="flex flex-col flex-1 min-h-0"
+      >
+        {/* Studio Header */}
+        <div className="p-4 border-b border-surface-200 bg-surface-100/70">
+          <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  if (onToggle3dEnvelope) {
-                    onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario);
-                  }
-                }}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
-                  is3dEnvelopeActive
-                    ? 'bg-primary-500 text-surface-50 border-primary-600 shadow-sm'
-                    : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
-                }`}
-              >
-                <Box className="w-4 h-4" />
-                <span>{is3dEnvelopeActive ? '3D Envelope ON' : 'Show 3D Envelope'}</span>
-              </button>
-
-              <button
-                onClick={handleRunAiEvaluation}
-                disabled={isAiLoading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 shadow-sm transition-colors disabled:opacity-50"
-              >
-                {isAiLoading ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <FileText className="w-4 h-4" />
-                )}
-                <span>Run AI Feasibility</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: AI STATUTORY PLANNING FEASIBILITY */}
-        {activeTab === 'ai' && (
-          <div className="space-y-4">
-            {!aiReport ? (
-              <div className="p-6 text-center bg-surface-100/60 rounded-xl border border-surface-200">
-                <FileText className="w-8 h-8 text-surface-400 mx-auto mb-2" />
-                <h4 className="text-xs font-bold text-surface-900 mb-1">
-                  AI Planning Review Not Generated
-                </h4>
-                <p className="text-[11px] text-surface-500 mb-4">
-                  Run Gemini 2.5 Pro statutory analysis to evaluate CoCT Municipal Planning By-Law
-                  risks, bulk infrastructure DC levies, and optimal tenant mix.
+              <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-surface-50 shadow-sm">
+                <Building2 className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold tracking-tight">Site Assembly Studio</h3>
+                <p className="text-[11px] text-surface-500 dark:text-surface-400">
+                  {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m² Total Area
                 </p>
+              </div>
+            </div>
+            <IconButton
+              type="button"
+              size="sm"
+              variant="ghost"
+              icon={Trash2}
+              label="Clear site assembly"
+              title="Clear Assembly"
+              onClick={onClearAssembly}
+              className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+            />
+          </div>
+
+          {/* Tab Navigation */}
+          <TabsList
+            variant="segmented"
+            aria-label="Site assembly studio views"
+            className="w-full bg-surface-200/60 rounded-lg"
+          >
+            <TabsTrigger variant="segmented" value="bulk" className="flex-1 gap-1.5 px-2 text-xs">
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Bulk & Rezoning</span>
+            </TabsTrigger>
+            <TabsTrigger variant="segmented" value="ai" className="flex-1 gap-1.5 px-2 text-xs">
+              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>AI Planning Audit</span>
+            </TabsTrigger>
+            <TabsTrigger
+              variant="segmented"
+              value="parcels"
+              className="flex-1 gap-1.5 px-2 text-xs"
+            >
+              <Box className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Parcels ({parcels.length})</span>
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        {/* Main Studio Body */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {/* TAB 1: BULK & REZONING MODELING */}
+          <TabsContent value="bulk" className="mt-0">
+            <div className="space-y-4">
+              {/* Quick Metric Highlights */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                    Permissible GLA
+                  </span>
+                  <div className="flex items-baseline gap-1 mt-0.5">
+                    <span className="text-lg font-bold text-surface-900">
+                      {proposedScenario.permissibleGlaSqm.toLocaleString()}
+                    </span>
+                    <span className="text-xs text-surface-500">m²</span>
+                  </div>
+                  <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-state-success">
+                    <TrendingUp className="w-3 h-3" />
+                    <span>+{comparison.glaPercentageLift}% vs As-Is</span>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                    Residential Units
+                  </span>
+                  <div className="flex items-baseline gap-1 mt-0.5">
+                    <span className="text-lg font-bold text-surface-900">
+                      {proposedScenario.estimatedResidentialUnits}
+                    </span>
+                    <span className="text-xs text-surface-500">units</span>
+                  </div>
+                  <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-primary-500">
+                    <Home className="w-3 h-3" />
+                    <span>+{comparison.unitsDelta} added</span>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                    Required Parking
+                  </span>
+                  <div className="flex items-baseline gap-1 mt-0.5">
+                    <span className="text-lg font-bold text-surface-900">
+                      {proposedScenario.requiredParkingBays}
+                    </span>
+                    <span className="text-xs text-surface-500">bays</span>
+                  </div>
+                  <div className="flex items-center gap-1 mt-1 text-[11px] text-surface-500">
+                    <Car className="w-3 h-3" />
+                    <span>PT1/PT2 Concessions</span>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                    Projected GDV
+                  </span>
+                  <div className="flex items-baseline gap-1 mt-0.5">
+                    <span className="text-lg font-bold text-surface-900">
+                      R{(proposedScenario.estimatedGdvZar / 1000000).toFixed(1)}M
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-state-success">
+                    <Coins className="w-3 h-3" />
+                    <span>+R{(comparison.gdvDeltaZar / 1000000).toFixed(1)}M Lift</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Rezoning Selector Card */}
+              <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-surface-700">
+                    Proposed Target Zoning
+                  </label>
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 font-semibold">
+                    CoCT Scheme
+                  </span>
+                </div>
+
+                <select
+                  value={proposedZoning}
+                  onChange={(e) => {
+                    setProposedZoning(e.target.value);
+                    setCustomFar(null);
+                    setCustomHeight(null);
+                    setCustomCoverage(null);
+                  }}
+                  className="w-full text-xs py-2 px-3 rounded-lg bg-surface-50 border border-surface-300 text-surface-900 focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                >
+                  {AVAILABLE_ZONING_CODES.map((code) => (
+                    <option key={code} value={code}>
+                      {code} —{' '}
+                      {code.startsWith('MU')
+                        ? 'Mixed Use'
+                        : code.startsWith('GB')
+                          ? 'General Business'
+                          : code.startsWith('GR')
+                            ? 'General Residential'
+                            : 'Single Residential'}
+                    </option>
+                  ))}
+                </select>
+
+                {/* Interactive Sliders */}
+                <div className="space-y-2.5 pt-2 border-t border-surface-200">
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-surface-500">Floor Factor (FAR)</span>
+                      <span className="font-bold text-primary-500">
+                        {proposedScenario.far.toFixed(1)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Floor Factor (FAR)"
+                      min="0.5"
+                      max="6.0"
+                      step="0.1"
+                      value={proposedScenario.far}
+                      onChange={(e) => setCustomFar(parseFloat(e.target.value))}
+                      className="w-full accent-primary-500"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-surface-500">Max Height Envelope</span>
+                      <span className="font-bold text-primary-500">
+                        {proposedScenario.maxHeightMeters}m ({proposedScenario.estimatedStoreys}{' '}
+                        storeys)
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Max Height Envelope"
+                      min="8"
+                      max="45"
+                      step="1"
+                      value={proposedScenario.maxHeightMeters}
+                      onChange={(e) => setCustomHeight(parseFloat(e.target.value))}
+                      className="w-full accent-primary-500"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-surface-500">Ground Coverage</span>
+                      <span className="font-bold text-primary-500">
+                        {proposedScenario.maxCoveragePercent}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Ground Coverage"
+                      min="30"
+                      max="100"
+                      step="5"
+                      value={proposedScenario.maxCoveragePercent}
+                      onChange={(e) => setCustomCoverage(parseFloat(e.target.value))}
+                      className="w-full accent-primary-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 3D Massing & AI Action Bar */}
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    if (onToggle3dEnvelope) {
+                      onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario);
+                    }
+                  }}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
+                    is3dEnvelopeActive
+                      ? 'bg-primary-500 text-surface-50 border-primary-600 shadow-sm'
+                      : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
+                  }`}
+                >
+                  <Box className="w-4 h-4" />
+                  <span>{is3dEnvelopeActive ? '3D Envelope ON' : 'Show 3D Envelope'}</span>
+                </button>
+
                 <button
                   onClick={handleRunAiEvaluation}
                   disabled={isAiLoading}
-                  className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-surface-50 hover:bg-primary-600 transition-colors disabled:opacity-50"
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 shadow-sm transition-colors disabled:opacity-50"
                 >
                   {isAiLoading ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <RefreshCw className="w-4 h-4 animate-spin" />
                   ) : (
-                    <FileText className="w-3.5 h-3.5" />
+                    <FileText className="w-4 h-4" />
                   )}
-                  <span>Generate Feasibility Audit</span>
+                  <span>Run AI Feasibility</span>
                 </button>
               </div>
-            ) : (
-              <div className="space-y-3">
-                {/* Feasibility Score Card */}
-                <div className="p-3 bg-surface-100/80 rounded-xl border border-surface-200 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-primary-100 dark:bg-primary-950/80 flex items-center justify-center text-primary-500 font-black text-lg border border-primary-200 dark:border-primary-800">
-                      {aiReport.overallFeasibilityScore}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold">Feasibility Index</span>
-                        {aiReport.isOfflineFallback && (
-                          <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded">
-                            CoCT Heuristic Model
-                          </span>
-                        )}
+            </div>
+          </TabsContent>
+
+          {/* TAB 2: AI STATUTORY PLANNING FEASIBILITY */}
+          <TabsContent value="ai" className="mt-0">
+            <div className="space-y-4">
+              {!aiReport ? (
+                <div className="p-6 text-center bg-surface-100/60 rounded-xl border border-surface-200">
+                  <FileText className="w-8 h-8 text-surface-400 mx-auto mb-2" />
+                  <h4 className="text-xs font-bold text-surface-900 mb-1">
+                    AI Planning Review Not Generated
+                  </h4>
+                  <p className="text-[11px] text-surface-500 mb-4">
+                    Run Gemini 2.5 Pro statutory analysis to evaluate CoCT Municipal Planning By-Law
+                    risks, bulk infrastructure DC levies, and optimal tenant mix.
+                  </p>
+                  <button
+                    onClick={handleRunAiEvaluation}
+                    disabled={isAiLoading}
+                    className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-surface-50 hover:bg-primary-600 transition-colors disabled:opacity-50"
+                  >
+                    {isAiLoading ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5" />
+                    )}
+                    <span>Generate Feasibility Audit</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {/* Feasibility Score Card */}
+                  <div className="p-3 bg-surface-100/80 rounded-xl border border-surface-200 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-primary-100 dark:bg-primary-950/80 flex items-center justify-center text-primary-500 font-black text-lg border border-primary-200 dark:border-primary-800">
+                        {aiReport.overallFeasibilityScore}
                       </div>
-                      <p className="text-[11px] text-state-success font-semibold">
-                        {aiReport.recommendationRating.replace(/_/g, ' ')}
-                      </p>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold">Feasibility Index</span>
+                          {aiReport.isOfflineFallback && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded">
+                              CoCT Heuristic Model
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-state-success font-semibold">
+                          {aiReport.recommendationRating.replace(/_/g, ' ')}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 text-xs text-surface-500">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>~{aiReport.estimatedTimelineMonths} mo</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 text-xs text-surface-500">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>~{aiReport.estimatedTimelineMonths} mo</span>
+
+                  {/* Commentary */}
+                  <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 text-xs leading-relaxed text-surface-700">
+                    {aiReport.summaryCommentary}
                   </div>
-                </div>
 
-                {/* Commentary */}
-                <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 text-xs leading-relaxed text-surface-700">
-                  {aiReport.summaryCommentary}
-                </div>
+                  {/* Recommended Development Mix */}
+                  <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 space-y-2">
+                    <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
+                      Recommended Space Allocation
+                    </h5>
+                    <div className="space-y-1.5">
+                      {aiReport.recommendedMix.map((mix, idx) => (
+                        <div key={idx} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="text-surface-700">{mix.category}</span>
+                            <span className="font-bold">
+                              {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-primary-500 rounded-full"
+                              style={{ width: `${mix.percentage}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
 
-                {/* Recommended Development Mix */}
-                <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 space-y-2">
-                  <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
-                    Recommended Space Allocation
-                  </h5>
-                  <div className="space-y-1.5">
-                    {aiReport.recommendedMix.map((mix, idx) => (
-                      <div key={idx} className="space-y-1">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-surface-700">{mix.category}</span>
-                          <span className="font-bold">
-                            {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
+                  {/* Statutory By-Law Hurdles */}
+                  <div className="space-y-2">
+                    <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
+                      Statutory & By-Law Risk Analysis
+                    </h5>
+                    {aiReport.statutoryHurdles.map((hurdle, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3 bg-surface-100/70 rounded-xl border border-surface-200 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5">
+                            {hurdle.severity === 'HIGH' ? (
+                              <AlertTriangle className="w-3.5 h-3.5 text-state-error" />
+                            ) : (
+                              <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
+                            )}
+                            <span className="text-xs font-bold">{hurdle.title}</span>
+                          </div>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                              hurdle.severity === 'HIGH'
+                                ? 'bg-state-error-bg text-state-error'
+                                : hurdle.severity === 'MEDIUM'
+                                  ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning'
+                                  : 'bg-state-success/15 dark:bg-state-success/20 text-state-success'
+                            }`}
+                          >
+                            {hurdle.severity}
                           </span>
                         </div>
-                        <div className="h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-primary-500 rounded-full"
-                            style={{ width: `${mix.percentage}%` }}
-                          />
+                        <p className="text-[10px] font-mono text-surface-500">
+                          {hurdle.byLawReference}
+                        </p>
+                        <p className="text-xs text-surface-600">{hurdle.description}</p>
+                        <div className="p-2 bg-primary-50 dark:bg-primary-950/40 rounded-lg text-[11px] text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-900">
+                          <span className="font-semibold">Mitigation: </span>
+                          {hurdle.mitigationStrategy}
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
+              )}
+            </div>
+          </TabsContent>
 
-                {/* Statutory By-Law Hurdles */}
-                <div className="space-y-2">
-                  <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
-                    Statutory & By-Law Risk Analysis
-                  </h5>
-                  {aiReport.statutoryHurdles.map((hurdle, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 bg-surface-100/70 rounded-xl border border-surface-200 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          {hurdle.severity === 'HIGH' ? (
-                            <AlertTriangle className="w-3.5 h-3.5 text-state-error" />
-                          ) : (
-                            <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
-                          )}
-                          <span className="text-xs font-bold">{hurdle.title}</span>
-                        </div>
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
-                            hurdle.severity === 'HIGH'
-                              ? 'bg-state-error-bg text-state-error'
-                              : hurdle.severity === 'MEDIUM'
-                                ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning'
-                                : 'bg-state-success/15 dark:bg-state-success/20 text-state-success'
-                          }`}
-                        >
-                          {hurdle.severity}
-                        </span>
-                      </div>
-                      <p className="text-[10px] font-mono text-surface-500">
-                        {hurdle.byLawReference}
-                      </p>
-                      <p className="text-xs text-surface-600">{hurdle.description}</p>
-                      <div className="p-2 bg-primary-50 dark:bg-primary-950/40 rounded-lg text-[11px] text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-900">
-                        <span className="font-semibold">Mitigation: </span>
-                        {hurdle.mitigationStrategy}
-                      </div>
+          {/* TAB 3: ASSEMBLED PARCELS LIST */}
+          <TabsContent value="parcels" className="mt-0">
+            <div className="space-y-2">
+              {parcels.map((parcel) => (
+                <div
+                  key={parcel.id}
+                  className="p-3 bg-surface-100/70 rounded-xl border border-surface-200 flex items-center justify-between"
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold">Erf {parcel.erfNumber}</span>
+                      <span className="text-[10px] px-1.5 py-0.2 bg-surface-200 rounded font-semibold">
+                        {parcel.currentZoning}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* TAB 3: ASSEMBLED PARCELS LIST */}
-        {activeTab === 'parcels' && (
-          <div className="space-y-2">
-            {parcels.map((parcel) => (
-              <div
-                key={parcel.id}
-                className="p-3 bg-surface-100/70 rounded-xl border border-surface-200 flex items-center justify-between"
-              >
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold">Erf {parcel.erfNumber}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 bg-surface-200 rounded font-semibold">
-                      {parcel.currentZoning}
-                    </span>
+                    <p className="text-[11px] text-surface-500">
+                      {parcel.suburb} • {parcel.areaSqm.toLocaleString()} m² • R
+                      {(parcel.currentValuationZar / 1000000).toFixed(1)}M Val
+                    </p>
                   </div>
-                  <p className="text-[11px] text-surface-500">
-                    {parcel.suburb} • {parcel.areaSqm.toLocaleString()} m² • R
-                    {(parcel.currentValuationZar / 1000000).toFixed(1)}M Val
-                  </p>
+                  <IconButton
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    icon={Trash2}
+                    label={`Remove Erf ${parcel.erfNumber} from assembly`}
+                    title="Remove Parcel"
+                    onClick={() => onRemoveParcel(parcel.id)}
+                    className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                  />
                 </div>
-                <IconButton
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  icon={Trash2}
-                  label={`Remove Erf ${parcel.erfNumber} from assembly`}
-                  title="Remove Parcel"
-                  onClick={() => onRemoveParcel(parcel.id)}
-                  className="text-surface-400 hover:text-state-error hover:bg-surface-200"
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+              ))}
+            </div>
+          </TabsContent>
+        </div>
+      </Tabs>
 
       {/* Studio Footer Action Bar */}
       <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-2">

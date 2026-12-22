@@ -65,7 +65,6 @@ import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
   Layers,
-  Search,
   SlidersHorizontal,
   Bookmark,
   FolderKanban,
@@ -80,14 +79,11 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type LeftDiscoveryTool =
-  'layers' | 'search' | 'filters' | 'bookmarks' | 'projects' | 'history';
+export type LeftDiscoveryTool = 'layers' | 'filters' | 'bookmarks' | 'projects';
 
 export interface LeftDiscoveryRailProps {
   /** Content for the layers panel (Property Intelligence / active layers) */
   layerPanelContent: React.ReactNode;
-  /** Optional content for search pane */
-  searchContent?: React.ReactNode;
   /** Optional content for filter pane */
   filterContent?: React.ReactNode;
   /** Optional content for bookmarks pane */
@@ -107,7 +103,6 @@ export interface LeftDiscoveryRailProps {
 
 export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   layerPanelContent,
-  searchContent,
   filterContent,
   bookmarksContent,
   projectsContent,
@@ -151,40 +146,12 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
     switch (activeTool) {
       case 'layers':
         return layerPanelContent;
-      case 'search':
-        return (
-          searchContent || (
-            <div className="p-4 space-y-2 bg-surface-50 dark:bg-surface-900">
-              <p className="text-xs font-semibold text-surface-900 dark:text-surface-100">
-                Universal search lives in the command palette.
-              </p>
-              <p className="text-xs text-surface-600 dark:text-surface-400">
-                Press ⌘K (Ctrl+K) or use the top search bar for addresses, erven, places, AI
-                queries, and layer filtering.
-              </p>
-            </div>
-          )
-        );
       case 'filters':
-        return filterContent || layerPanelContent;
+        return filterContent ?? null;
       case 'bookmarks':
-        return bookmarksContent || layerPanelContent;
+        return bookmarksContent ?? null;
       case 'projects':
-        return (
-          projectsContent || (
-            <div className="p-4 space-y-2 bg-surface-50 dark:bg-surface-900">
-              <p className="text-xs font-semibold text-surface-900 dark:text-surface-100">
-                No project drawings yet.
-              </p>
-              <p className="text-xs text-surface-600 dark:text-surface-400">
-                Use the Draw tools on the map toolbar to create parcels, buffers, and annotations
-                for your projects.
-              </p>
-            </div>
-          )
-        );
-      case 'history':
-        return layerPanelContent;
+        return projectsContent ?? null;
       default:
         return layerPanelContent;
     }
@@ -194,16 +161,14 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
     switch (activeTool) {
       case 'layers':
         return 'Layers & Cadastre';
-      case 'search':
-        return 'Spatial Search';
       case 'filters':
         return 'Analytical Filters';
       case 'bookmarks':
         return 'Saved Bookmarks';
       case 'projects':
         return 'Project Drawings';
-      case 'history':
-        return 'Urban Time-Series';
+      default:
+        return 'Layers & Cadastre';
     }
   };
 
@@ -246,73 +211,62 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             <Layers className="w-5 h-5" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleToolClick('search')}
-            aria-pressed={activeTool === 'search' && isExpanded}
-            aria-label="Universal Search"
-            title="Universal Search"
-            className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
-              activeTool === 'search' && isExpanded
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
-            )}
-          >
-            <Search className="w-5 h-5" />
-          </button>
+          {filterContent && (
+            <button
+              type="button"
+              onClick={() => handleToolClick('filters')}
+              aria-pressed={activeTool === 'filters' && isExpanded}
+              aria-label="Analytical Filters"
+              title="Analytical Filters"
+              className={cn(
+                'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+                'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                activeTool === 'filters' && isExpanded
+                  ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                  : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+              )}
+            >
+              <SlidersHorizontal className="w-5 h-5" />
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => handleToolClick('filters')}
-            aria-pressed={activeTool === 'filters' && isExpanded}
-            aria-label="Analytical Filters"
-            title="Analytical Filters"
-            className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
-              activeTool === 'filters' && isExpanded
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
-            )}
-          >
-            <SlidersHorizontal className="w-5 h-5" />
-          </button>
+          {bookmarksContent && (
+            <button
+              type="button"
+              onClick={() => handleToolClick('bookmarks')}
+              aria-pressed={activeTool === 'bookmarks' && isExpanded}
+              aria-label="Saved Bookmarks"
+              title="Saved Bookmarks"
+              className={cn(
+                'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+                'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                activeTool === 'bookmarks' && isExpanded
+                  ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                  : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+              )}
+            >
+              <Bookmark className="w-5 h-5" />
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => handleToolClick('bookmarks')}
-            aria-pressed={activeTool === 'bookmarks' && isExpanded}
-            aria-label="Saved Bookmarks"
-            title="Saved Bookmarks"
-            className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
-              activeTool === 'bookmarks' && isExpanded
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
-            )}
-          >
-            <Bookmark className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleToolClick('projects')}
-            aria-pressed={activeTool === 'projects' && isExpanded}
-            aria-label="Projects & Drawings"
-            title="Projects & Drawings"
-            className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
-              activeTool === 'projects' && isExpanded
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
-            )}
-          >
-            <FolderKanban className="w-5 h-5" />
-          </button>
+          {projectsContent && (
+            <button
+              type="button"
+              onClick={() => handleToolClick('projects')}
+              aria-pressed={activeTool === 'projects' && isExpanded}
+              aria-label="Projects & Drawings"
+              title="Projects & Drawings"
+              className={cn(
+                'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+                'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                activeTool === 'projects' && isExpanded
+                  ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                  : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+              )}
+            >
+              <FolderKanban className="w-5 h-5" />
+            </button>
+          )}
 
           <div className="w-6 h-px bg-surface-200 dark:bg-surface-700 my-1" aria-hidden="true" />
 

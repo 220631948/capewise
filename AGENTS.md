@@ -23,7 +23,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run lint` — `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
 - `npm run typecheck:strict` — `tsc --noEmit -p tsconfig.strict.json` (strict TypeScript gate for migrated `src/` modules)
 - `npm run compliance:check` — `bash scripts/quality/compliance-check.sh --strict` (fail-closed compliance precondition gate)
-- `npm run test:quality` — quality regression suite (CI `validate` job)
+- `npm run test:quality` — quality regression suite (CI `tests` job)
 - `npm run test:all` — quality + authz + domain + unit suites
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
@@ -126,7 +126,7 @@ npm run governance:gate -- --dir .
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
 
-GitHub Actions workflows additionally (mirrors `jobs.validate` in `.github/workflows/ci.yml`):
+GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml`):
 
 ```bash
 actionlint

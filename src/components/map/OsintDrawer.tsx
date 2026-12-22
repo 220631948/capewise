@@ -41,6 +41,7 @@
 import React, { useState } from 'react';
 import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
@@ -104,33 +105,30 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
         />
       </div>
 
-      <div
-        role="tablist"
-        aria-label="OSINT views"
-        className="flex border-b border-surface-200 bg-surface-50 px-2 shrink-0 overflow-x-auto no-scrollbar"
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as 'info' | 'verify')}
+        className="flex flex-col flex-1 min-h-0"
       >
-        {['info', 'verify'].map((tabId) => (
-          <button
-            key={tabId}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tabId}
-            onClick={() => setActiveTab(tabId as any)}
-            className={cn(
-              'px-3 py-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap capitalize',
-              activeTab === tabId
-                ? 'border-primary-600 text-primary-700'
-                : 'border-transparent text-surface-500 hover:text-surface-700 hover:border-surface-300'
-            )}
-          >
-            {tabId}
-          </button>
-        ))}
-      </div>
+        <TabsList
+          variant="underline"
+          aria-label="OSINT views"
+          className="bg-surface-50 px-2 shrink-0 no-scrollbar"
+        >
+          {(['info', 'verify'] as const).map((tabId) => (
+            <TabsTrigger
+              key={tabId}
+              value={tabId}
+              variant="underline"
+              className="text-xs capitalize"
+            >
+              {tabId}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-surface-50/50">
-        {activeTab === 'info' && (
-          <div className="space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-surface-50/50">
+          <TabsContent value="info" className="mt-0 space-y-4">
             <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm">
               <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider mb-2">
                 Raw Metadata
@@ -158,11 +156,9 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
                 })}
               </div>
             </div>
-          </div>
-        )}
+          </TabsContent>
 
-        {activeTab === 'verify' && (
-          <div className="space-y-4">
+          <TabsContent value="verify" className="mt-0 space-y-4">
             {isVerified ? (
               <div className="bg-state-success-bg text-state-success p-3 rounded-md border border-state-success-border shadow-sm text-sm">
                 <ShieldCheck className="h-5 w-5 mb-2 text-state-success" />
@@ -247,9 +243,9 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
                 <Download className="h-3 w-3 mr-2 text-state-error" /> Export PDF Report
               </Button>
             </div>
-          </div>
-        )}
-      </div>
+          </TabsContent>
+        </div>
+      </Tabs>
     </div>
   );
 };
