@@ -47,13 +47,14 @@
  *     setAnalyticsConsent (granted/denied union); status badge + POPIA
  *     denied-by-default notice card; tab triggers no analytics calls itself.
  *   - 2026-12-21: Wired Upgrade Workspace button to the self-serve Billing & Plans tab (?tab=billing),
- *     preserved personal-to-organization upgrade flow and Invite Team Members CTA.
+ *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
+ *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
@@ -81,11 +82,14 @@ import {
   Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { ErrorState } from '@/components/ui/ErrorState';
 import { Switch } from '@/components/ui/Switch';
 import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
 interface TenantSettingsPageProps {
@@ -93,6 +97,7 @@ interface TenantSettingsPageProps {
 }
 
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
+  useRouteMeta({ title: 'Organization Settings — CapeWise GIS' });
   const { profile, updateProfile } = useProfile();
   const { hasPermission } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -178,50 +183,62 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
   // Success alert
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { toast } = useToast();
   const [keyToRevoke, setKeyToRevoke] = useState<ApiKey | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const isMountedRef = useRef(true);
 
   // Maps Ingress Diagnostics state
   const [mapsEvents, setMapsEvents] = useState<MapsDiagnosticEvent[]>([]);
 
-  useEffect(() => {
-    let isMounted = true;
-    async function loadData() {
-      if (profile?.tenantId) {
-        try {
-          const t = await loadTenant(profile.tenantId);
-          if (!isMounted) return;
-          setTenant(t);
-          setOrgName(t?.name || '');
-        } catch (e: any) {
-          console.error("Error loading tenant", e);
-        }
-      }
-      if (isMounted) {
-        setLoading(false);
+  const loadTenantData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    if (profile?.tenantId) {
+      try {
+        const t = await loadTenant(profile.tenantId);
+        if (!isMountedRef.current) return;
+        setTenant(t);
+        setOrgName(t?.name || '');
+      } catch (e: unknown) {
+        console.error("Error loading tenant", e);
+        if (!isMountedRef.current) return;
+        const message =
+          e instanceof Error && e.message
+            ? e.message
+            : 'Unable to load organization settings. Please retry.';
+        setTenant(null);
+        setLoadError(message);
       }
     }
-    loadData();
-    
+    if (isMountedRef.current) {
+      setLoading(false);
+    }
+  }, [profile?.tenantId, loadTenant]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    void loadTenantData();
+
     // Load map diagnostics
     setMapsEvents(MapsDiagnostics.getEvents());
     const unsubscribeDiagnostics = subscribeMapsDiagnostics(() => {
-      if (isMounted) {
+      if (isMountedRef.current) {
         setMapsEvents(MapsDiagnostics.getEvents());
       }
     });
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
       unsubscribeDiagnostics();
     };
-  }, [profile?.tenantId, loadTenant]);
+  }, [loadTenantData]);
 
   const isPersonalWorkspace =
     (tenant?.workspaceType || profile?.workspaceType) === 'personal';
 
   const handleSave = async () => {
-    if (!profile?.tenantId) return;
+    if (!profile?.tenantId || loadError) return;
     if (!orgName.trim()) {
       setErrorMsg('Organization Name is required.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -260,7 +277,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
   };
 
   const handleUpgradeToOrganization = async () => {
-    if (!profile?.tenantId) return;
+    if (!profile?.tenantId || loadError) return;
     const trimmedName = orgName.trim();
     if (!trimmedName) {
       setErrorMsg('Enter an organization name before upgrading your workspace.');
@@ -299,7 +316,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
 
   const handleCreateApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newKeyName.trim()) return;
+    if (!newKeyName.trim() || loadError) return;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -424,6 +441,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
       </div>
 
       {/* Visual Feedback Alerts */}
+      {loadError && (
+        <ErrorState
+          title="Failed to load organization settings"
+          error={loadError}
+          onRetry={() => { void loadTenantData(); }}
+        />
+      )}
+
       {successMsg && (
         <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
           <Check aria-hidden="true" className="w-5 h-5 text-state-success shrink-0" />
@@ -439,71 +464,67 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
       )}
 
       {/* Main Structural Settings Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+      <Tabs
+        orientation="vertical"
+        value={activeTab}
+        onValueChange={selectTab}
+        className="grid grid-cols-1 lg:grid-cols-4 gap-8"
+      >
         
         {/* Navigation Sidebar/Tabs Trigger */}
         <div className="lg:col-span-1 space-y-4">
           <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
             <h2 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</h2>
-            <div className="flex flex-col gap-1">
-              <button
-                onClick={() => selectTab('general')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'general' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+            <TabsList
+              aria-label="Tenant settings sections"
+              className="flex flex-col items-stretch gap-1 bg-transparent border-0 p-0 h-auto w-full"
+            >
+              <TabsTrigger
+                value="general"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Building2 className="w-4 h-4" />
+                <Building2 aria-hidden="true" className="w-4 h-4" />
                 General Identity
-              </button>
-              <button
-                onClick={() => selectTab('security')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'security' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="security"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Shield className="w-4 h-4" />
+                <Shield aria-hidden="true" className="w-4 h-4" />
                 Security Policies
-              </button>
-              <button
-                onClick={() => selectTab('privacy')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'privacy' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="privacy"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <BarChart3 className="w-4 h-4" />
+                <BarChart3 aria-hidden="true" className="w-4 h-4" />
                 Privacy & Analytics
-              </button>
-              <button
-                onClick={() => selectTab('api')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'api' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="api"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Key className="w-4 h-4" />
+                <Key aria-hidden="true" className="w-4 h-4" />
                 API & Developer
-              </button>
-              <button
-                onClick={() => selectTab('customization')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'customization' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="customization"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Palette className="w-4 h-4" />
+                <Palette aria-hidden="true" className="w-4 h-4" />
                 Visual Theme
-              </button>
+              </TabsTrigger>
               {hasBillingAccess && (
-                <button
-                  onClick={() => selectTab('billing')}
+                <TabsTrigger
+                  value="billing"
                   data-testid="settings-tab-billing"
-                  className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                    ${activeTab === 'billing' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                  `}
+                  className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
                 >
-                  <CreditCard className="w-4 h-4" />
+                  <CreditCard aria-hidden="true" className="w-4 h-4" />
                   Billing &amp; Plans
-                </button>
+                </TabsTrigger>
               )}
-            </div>
+            </TabsList>
           </div>
 
           {/* Quick Metrics Widget - persistent underneath tab navigation */}
@@ -565,8 +586,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
           <div className="bg-surface-50 rounded-3xl border border-surface-200 shadow-sm p-6 md:p-8 min-h-[450px]">
             
             {/* General Settings Tab content */}
-            {activeTab === 'general' && (
-              <div className="space-y-6">
+            <TabsContent value="general" className="mt-0 space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
@@ -602,7 +622,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     <Button
                       type="button"
                       onClick={handleUpgradeToOrganization}
-                      disabled={upgrading || !orgName.trim()}
+                      disabled={upgrading || !orgName.trim() || Boolean(loadError)}
                       className="min-h-[44px] shrink-0 bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-bold px-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
@@ -737,12 +757,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     </dl>
                   </details>
                 </div>
-              </div>
-            )}
+            </TabsContent>
 
             {/* Security Policies Tab content */}
-            {activeTab === 'security' && (
-              <div className="space-y-6">
+            <TabsContent value="security" className="mt-0 space-y-6">
                 <div>
                   <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Shield className="w-5 h-5 text-primary-600" />
@@ -904,12 +922,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     </div>
                   )}
                 </div>
-              </div>
-            )}
+            </TabsContent>
 
             {/* Privacy & Analytics Tab content */}
-            {activeTab === 'privacy' && (
-              <div className="space-y-6">
+            <TabsContent value="privacy" className="mt-0 space-y-6">
                 <div>
                   <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <BarChart3 className="w-5 h-5 text-primary-600" />
@@ -965,12 +981,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     </p>
                   </div>
                 </div>
-              </div>
-            )}
+            </TabsContent>
 
             {/* API Keys Tab content */}
-            {activeTab === 'api' && (
-              <div className="space-y-6">
+            <TabsContent value="api" className="mt-0 space-y-6">
                 <div>
                   <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Key className="w-5 h-5 text-primary-600" />
@@ -994,7 +1008,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     aria-label="New API token name"
                     className="flex-1 px-3.5 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs focus:ring-1 focus:ring-primary-500 outline-none"
                   />
-                  <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4">
+                  <Button type="submit" size="sm" disabled={saving || Boolean(loadError)} className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4">
                     Create Token
                   </Button>
                 </form>
@@ -1051,12 +1065,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     ))
                   )}
                 </div>
-              </div>
-            )}
+            </TabsContent>
 
             {/* Customization Tab content */}
-            {activeTab === 'customization' && (
-              <div className="space-y-6">
+            <TabsContent value="customization" className="mt-0 space-y-6">
                 <div>
                   <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Palette className="w-5 h-5 text-primary-600" />
@@ -1169,26 +1181,28 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     />
                   </div>
                 </div>
-              </div>
-            )}
+            </TabsContent>
+
             {/* Billing and Plans Tab content */}
-            {activeTab === 'billing' && (
-              <BillingPlansTab
-                tenantId={tenant?.id || profile?.tenantId || ''}
-                tenantName={tenant?.name || orgName}
-                canManageBilling={hasBillingAccess}
-                billingReturnStatus={billingReturnStatus}
-                onSubscriptionChanged={async () => {
-                  if (profile?.tenantId) {
-                    const refreshed = await loadTenant(profile.tenantId);
-                    if (refreshed) setTenant(refreshed);
-                  }
-                }}
-              />
+            {hasBillingAccess && (
+              <TabsContent value="billing" className="mt-0">
+                <BillingPlansTab
+                  tenantId={tenant?.id || profile?.tenantId || ''}
+                  tenantName={tenant?.name || orgName}
+                  canManageBilling={hasBillingAccess}
+                  billingReturnStatus={billingReturnStatus}
+                  onSubscriptionChanged={async () => {
+                    if (profile?.tenantId) {
+                      const refreshed = await loadTenant(profile.tenantId);
+                      if (refreshed) setTenant(refreshed);
+                    }
+                  }}
+                />
+              </TabsContent>
             )}
           </div>
         </div>
-      </div>
+      </Tabs>
 
       {/* Sticky Bottom Action Banner (Jakob's Law compliant) */}
       {activeTab !== 'billing' && (
@@ -1203,7 +1217,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
               type="button"
               variant="outline"
               onClick={resetChanges}
-              disabled={saving}
+              disabled={saving || Boolean(loadError)}
               className="text-xs font-bold cursor-pointer hover:bg-surface-200"
             >
               Cancel
@@ -1211,7 +1225,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
             <Button
               type="button"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || Boolean(loadError)}
               className="bg-primary-600 text-white hover:bg-primary-700 text-xs font-semibold tracking-wide shadow-lg shadow-primary-600/20 cursor-pointer"
             >
               {saving ? (

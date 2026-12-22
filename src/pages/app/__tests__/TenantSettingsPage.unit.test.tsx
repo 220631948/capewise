@@ -57,10 +57,18 @@ async function withTenantSettingsDom(
   const prevDocument = globalThis.document;
   const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+  const prevGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  const prevRaf = (globalThis as Record<string, unknown>).requestAnimationFrame;
+  const prevCaf = (globalThis as Record<string, unknown>).cancelAnimationFrame;
 
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
   (globalThis as Record<string, unknown>).localStorage = dom.window.localStorage;
+  (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  (globalThis as Record<string, unknown>).requestAnimationFrame =
+    dom.window.requestAnimationFrame?.bind(dom.window) ?? ((cb: FrameRequestCallback) => setTimeout(cb, 0));
+  (globalThis as Record<string, unknown>).cancelAnimationFrame =
+    dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id: number) => clearTimeout(id));
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   const { createRoot } = await import('react-dom/client');
@@ -112,6 +120,9 @@ async function withTenantSettingsDom(
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
+    (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
+    (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
+    (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCaf;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
     dom.window.close();
   }
