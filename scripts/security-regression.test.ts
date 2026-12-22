@@ -132,14 +132,19 @@ describe('VQ-007 — production error redaction', () => {
 
 describe('VQ-004 — tenant AI quota fails closed', () => {
   it('quota lookup failure returns 503 instead of spending a billed call', () => {
-    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
-    assert.match(src, /Tenant quota service unavailable/);
-    assert.match(src, /quotaUnavailable: true/);
+    const routeSrc = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const guardSrc = readRepoFile('src/server/quota/tenantQuotaGuard.ts');
+    assert.match(routeSrc, /checkTenantQuota\(/);
+    assert.match(routeSrc, /QUOTA_RESPONSES\.lookupUnavailable/);
+    assert.match(guardSrc, /Tenant quota service unavailable/);
   });
 
   it('quota increment failure withholds the AI response', () => {
-    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
-    assert.match(src, /Tenant quota could not be recorded/);
+    const routeSrc = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const guardSrc = readRepoFile('src/server/quota/tenantQuotaGuard.ts');
+    assert.match(routeSrc, /recordTenantQuotaCall\(/);
+    assert.match(routeSrc, /QUOTA_RESPONSES\.recordFailed/);
+    assert.match(guardSrc, /Tenant quota could not be recorded/);
   });
 });
 
@@ -210,7 +215,12 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
   });
 
   it('the live handler calls scrubObject(payload) BEFORE any model call', () => {
-    const block = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    const serverBlock = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    assert.match(serverBlock, /createGeminiHandler\(/, 'live /api/gemini route must mount createGeminiHandler');
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const block = src.slice(handlerStart, spatialStart);
     const scrubAt = block.indexOf('scrubObject(payload)');
     const modelAt = block.indexOf('generateContent');
     assert.ok(scrubAt >= 0, 'live /api/gemini handler no longer calls scrubObject(payload)');
@@ -219,7 +229,10 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
   });
 
   it('the live handler fails closed when scrubbing throws', () => {
-    const block = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const block = src.slice(handlerStart, spatialStart);
     assert.match(block, /could not be sanitised/);
     assert.match(block, /catch/);
   });
@@ -240,9 +253,16 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
   });
 
   it('uncapped free-text prompt fields are now bounded', () => {
-    const gemini = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    const serverGemini = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    assert.match(serverGemini, /createGeminiHandler\(/);
+    const serverSpatial = routeBlock(readRepoFile('server.ts'), "app.post('/api/spatial-analyze'");
+    assert.match(serverSpatial, /createSpatialAnalyzeHandler\(/);
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const gemini = src.slice(handlerStart, spatialStart);
     assert.match(gemini, /Prompt must be a string <= 8000 chars/);
-    const spatial = routeBlock(readRepoFile('server.ts'), "app.post('/api/spatial-analyze'");
+    const spatial = src.slice(spatialStart);
     assert.match(spatial, /userPrompt must be <= 4000 chars/);
   });
 
@@ -250,7 +270,10 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
   // which the `else if (action === 'chat')` branch above it already consumed -
   // so the cap was dead code for chat. The prompt cap MUST be a separate `if`.
   it('the prompt cap is reachable for chat, not swallowed by the chat branch', () => {
-    const gemini = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    const src = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const handlerStart = src.indexOf('export function createGeminiHandler');
+    const spatialStart = src.indexOf('export function createSpatialAnalyzeHandler');
+    const gemini = src.slice(handlerStart, spatialStart);
     // Locate the cap by the error it returns, not by position: the same
     // `action === 'chat' || action === 'insights'` condition also appears in the
     // pre-existing auth gate and the model dispatch, where `else if` is correct.
