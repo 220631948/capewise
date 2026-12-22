@@ -245,6 +245,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     src/server/routes/suburbRoutes.ts so GET /api/suburbs and
  *     GET /api/suburbs/choropleth are live before the /api 404 catch-all and
  *     SPA fallback.
+ *   - 2026-12-21 (MCP SSE ownership): Bound every MCP SSE session in
+ *     mcpSseTransports to its opening caller (authMode, ownerUid, tenantId, TTL)
+ *     and enforced strict same-principal validation in handleMcpPost (HTTP 403
+ *     MCP_SESSION_FORBIDDEN on cross-user, cross-tenant, or mismatched-auth-mode
+ *     POSTs) with cleanup on close and initialization errors.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -260,6 +265,14 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { scrubObject } from './src/server/middleware/llmPayloadScrubber.ts';
+import {
+  type McpSseSessionRecord,
+  DEFAULT_MCP_SSE_SESSION_TTL_MS,
+  MCP_SESSION_FORBIDDEN_BODY,
+  extractMcpCallerPrincipal,
+  isMcpSessionOwner,
+  isMcpSessionExpired,
+} from './src/server/mcpSessionOwnership.ts';
 import {
   checkTenantQuota,
   recordTenantQuotaCall,
@@ -395,7 +408,6 @@ import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/pe
 import {
   PaymentGatewayService,
   MockPaymentProvider,
-  PayFastPaymentProvider,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -413,6 +425,10 @@ import {
   type AuthedRequest,
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
+import {
+  createForcePasswordResetHandler,
+  createImpersonateHandler,
+} from './src/server/routes/adminTargetHandlers.ts';
 import {
   AuditLogService,
   FirestoreAuditLogStore,
@@ -3696,38 +3712,14 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { identity } = (req as AuthedRequest).auth;
-    const isSuper = identity.isSuperAdmin;
-    const callerTenantId = identity.tenantId ?? null;
-
-    const { uid } = req.body;
-    if (!uid) return res.status(400).json({ error: "Missing required parameter: uid" });
-
-    try {
-      // Retrieve target user and verify tenant scoping
-      const targetUserRecord = await adminApp.auth().getUser(uid);
-      const targetClaims = targetUserRecord.customClaims || {};
-      const targetTenantId = targetClaims.tenantId;
-
-      if (!isSuper && callerTenantId !== targetTenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot reset password for a user in a different tenant" });
-      }
-
-      // Revoke refresh tokens to force re-auth
-      await adminApp.auth().revokeRefreshTokens(uid);
-      
-      const resetLink = await adminApp.auth().generatePasswordResetLink(targetUserRecord.email as string);
-
-      res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
-    } catch (err: any) {
-      console.error('Password Reset Error', err);
-      sendSafeError(res, err);
-    }
+  const forcePasswordResetHandler = createForcePasswordResetHandler({
+    isInitialized: () => Boolean(adminApp && getDb()),
+    getUser: (uid) => adminApp!.auth().getUser(uid),
+    revokeRefreshTokens: (uid) => adminApp!.auth().revokeRefreshTokens(uid),
+    generatePasswordResetLink: (email) => adminApp!.auth().generatePasswordResetLink(email),
   });
+
+  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
@@ -3738,27 +3730,12 @@ Your answers MUST adhere to the following rules:
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
   // -------------------------------------------------------------------------
 
-  function getPaymentGatewayService(db: any): PaymentGatewayService {
-    const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
-    // Fail closed, matching resolvePaymentProvider(): the mock exists only under
-    // explicit MOCK_PAYFAST=true and PayFast only with BOTH merchant
-    // credentials. The previous `|| !isPayFastConfigured` mapped
-    // "unconfigured" onto the mock, and the hardcoded merchant id/key
-    // defaults below it are the credential defaults the service forbids.
-    const isMock = process.env.MOCK_PAYFAST === 'true';
-
-    const provider = isMock && !isPayFastConfigured
-      ? new MockPaymentProvider()
-      : isPayFastConfigured
-        ? new PayFastPaymentProvider({
-            merchantId: process.env.PAYFAST_MERCHANT_ID!,
-            merchantKey: process.env.PAYFAST_MERCHANT_KEY!,
-            passphrase: process.env.PAYFAST_PASSPHRASE,
-            isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
-          })
-        : null;
-
-    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
+  function getPaymentGatewayService(db: any): PaymentGatewayService | null {
+    const provider = resolvePaymentProvider();
+    const secretKey = resolvePaymentSecretKey();
+    if (!secretKey) {
+      return null;
+    }
     return new PaymentGatewayService({ provider, db, secretKey });
   }
 
@@ -3783,6 +3760,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3823,6 +3806,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       // MockPaymentProvider.verifyWebhook accepts any payload, so a webhook is
       // only verifiable against a real PSP. Without one this route must fail
       // closed instead of writing entitlement records from anonymous requests
@@ -3834,7 +3823,7 @@ Your answers MUST adhere to the following rules:
           code: 'PSP_NOT_CONFIGURED',
         });
       }
-      const isValid = await provider.verifyWebhook(req.headers, payload);
+      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -3898,6 +3887,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
 
       // Check token if passed in header or query
       const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.query.token as string);
@@ -3950,6 +3945,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
@@ -5341,7 +5342,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // --- OUTBOUND MCP DUAL-TRANSPORT SSE / HTTP ENDPOINTS (ADR-0019 / D19 / PBI-012) ---
-  const mcpSseTransports = new Map<string, SSEServerTransport>();
+  const mcpSseTransports = new Map<string, McpSseSessionRecord<SSEServerTransport>>();
 
   const mcpLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
@@ -5390,10 +5391,16 @@ Your answers MUST adhere to the following rules:
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
 
+    const initialPrincipal = extractMcpCallerPrincipal(result.decoded);
+    if (initialPrincipal.authMode === 'bearer' && !initialPrincipal.ownerUid) {
+      res.status(401).json({ error: 'Invalid Firebase Auth token: missing uid', code: 'UNAUTHORIZED_MCP' });
+      return;
+    }
+
+    let sessionId: string | null = null;
     try {
       const transport = new SSEServerTransport('/api/mcp/messages', res);
-      const sessionId = transport.sessionId;
-      mcpSseTransports.set(sessionId, transport);
+      sessionId = transport.sessionId;
 
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
@@ -5411,17 +5418,35 @@ Your answers MUST adhere to the following rules:
         } catch {
           // Identity resolution failure does not block MCP access; actor stays
           // unbound so tools operate on public reference data only.
+          // ownerUid remains strictly bound to result.decoded.uid below.
           actorContext = null;
         }
       }
 
+      const ownerPrincipal = extractMcpCallerPrincipal(result.decoded, actorContext?.tenantId ?? null);
+      const now = Date.now();
+      mcpSseTransports.set(sessionId, {
+        transport,
+        authMode: ownerPrincipal.authMode,
+        ownerUid: ownerPrincipal.ownerUid,
+        tenantId: ownerPrincipal.tenantId,
+        createdAt: now,
+        expiresAt: now + DEFAULT_MCP_SSE_SESSION_TTL_MS,
+      });
+
+      const cleanupSession = () => {
+        if (sessionId) {
+          mcpSseTransports.delete(sessionId);
+        }
+      };
+      req.on('close', cleanupSession);
+
       const mcpServer = createCapewiseMcpServer(actorContext);
       await mcpServer.connect(transport);
-
-      req.on('close', () => {
-        mcpSseTransports.delete(sessionId);
-      });
     } catch (err: unknown) {
+      if (sessionId) {
+        mcpSseTransports.delete(sessionId);
+      }
       console.error('[MCP SSE] Failed to initialize SSE transport:', err);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Failed to initialize MCP SSE connection' });
@@ -5434,14 +5459,22 @@ Your answers MUST adhere to the following rules:
     if (!result.authed) return;
 
     const sessionId = String(req.query.sessionId ?? '');
-    const transport = mcpSseTransports.get(sessionId);
+    const session = mcpSseTransports.get(sessionId);
 
-    if (!transport) {
+    if (!session || isMcpSessionExpired(session)) {
+      if (session) {
+        mcpSseTransports.delete(sessionId);
+      }
       return res.status(404).json({ error: `MCP SSE session '${sessionId}' not found or has expired.` });
     }
 
+    const caller = extractMcpCallerPrincipal(result.decoded);
+    if (!isMcpSessionOwner(session, caller)) {
+      return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+    }
+
     try {
-      await transport.handlePostMessage(req, res, req.body);
+      await session.transport.handlePostMessage(req, res, req.body);
     } catch (err: unknown) {
       console.error('[MCP SSE] Error processing message for session', sessionId, err);
       if (!res.headersSent) {
@@ -5899,7 +5932,7 @@ Your answers MUST adhere to the following rules:
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
 
-      const tenantId = 'tenant_' + Math.random().toString(36).substr(2, 9);
+      const tenantId = 'tenant_' + Math.random().toString(36).slice(2, 11);
       
       // Create Tenant
       await db.collection('tenants').doc(tenantId).set({
@@ -6654,11 +6687,13 @@ Your answers MUST adhere to the following rules:
     if (token) {
       try {
         const paymentService = getPaymentGatewayService(db);
-        const verifyRes = paymentService.verifyEntitlementToken(token);
-        if (verifyRes.valid) {
-          (req as any).entitlementToken = token;
-          (req as any).isTokenEntitled = true;
-          return next();
+        if (paymentService) {
+          const verifyRes = paymentService.verifyEntitlementToken(token);
+          if (verifyRes.valid) {
+            (req as any).entitlementToken = token;
+            (req as any).isTokenEntitled = true;
+            return next();
+          }
         }
       } catch (err) {
         // Fall back to tenant subscription quota on token verification failure
@@ -9767,81 +9802,21 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  const impersonateHandler = async (req: express.Request, res: express.Response) => {
-     const db = getDb();
-     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-     const { targetUid } = req.body;
-
-     if (!targetUid) {
-        return res.status(400).json({error: "Missing targetUid or authorization header"});
-     }
-
-     // Bearer verify + identity resolution handled by requireAuth (Phase 2) at
-     // both route registrations; role/tenant checks stay in this handler.
-     try {
-        const { decodedToken, identity } = (req as AuthedRequest).auth;
-        const adminUid = decodedToken.uid;
-
-        // Claims-first identity. Email is deliberately not consulted: a
-        // re-registered address must never inherit platform privilege.
-        const { role, tenantId: adminTenantId, isSuperAdmin: isSuper } = identity;
-        const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
-
-        if (!isSuper && !isTenantAdmin) {
-          console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
-          return res.status(403).json({error: `Only administrators can impersonate. Detected role: ${role}`});
-        }
-
-       // Auto-provisioning creates new Auth accounts, so it is reserved for
-       // platform admins. A tenant admin may only impersonate an account that
-       // already exists inside their own tenant, checked just below.
-       let targetUser: any = null;
-       if (isSuper) {
-         try {
-           targetUser = await verifyOrProvisionUser(targetUid);
-         } catch (verifyErr: any) {
-           console.warn(`[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`, verifyErr.message);
-         }
-       }
-
-       if (!targetUser) {
-         try {
-           targetUser = await adminApp.auth().getUser(targetUid);
-         } catch (err: any) {
-           return res.status(404).json({ success: false, error: `User account '${targetUid}' does not exist or could not be provisioned. Impersonation aborted.` });
-         }
-       }
-       const targetClaims = targetUser.customClaims || {};
-       const targetTenantId = targetClaims.tenantId;
-
-        if (isTenantAdmin) {
-           if (!adminTenantId || adminTenantId !== targetTenantId) {
-              return res.status(403).json({error: "Cannot impersonate a user from a different tenant"});
-           }
-        }
-
-       await db.collection('impersonation_logs').add({
-          adminUid,
-          targetUid: targetUser.uid,
-          timestamp: FieldValue.serverTimestamp()
-       });
-
-       // Generate custom token
-       const extraClaims = {
-          impersonatedBy: adminUid,
-          impersonatorRole: role,
-          tenantId: targetTenantId,
-          role: targetClaims.role || 'user'
-       };
-       
-       const customToken = await adminApp.auth().createCustomToken(targetUser.uid, extraClaims);
-       
-       res.json({ customToken });
-     } catch (err: any) {
-       console.error("[IMPERSONATION_ERROR]", err);
-       sendSafeError(res, err);
-     }
-  };
+  const impersonateHandler = createImpersonateHandler({
+    isInitialized: () => Boolean(adminApp && getDb()),
+    verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
+    getUser: (uid) => adminApp!.auth().getUser(uid),
+    logImpersonation: async ({ adminUid, targetUid }) => {
+      const db = getDb()!;
+      await db.collection('impersonation_logs').add({
+        adminUid,
+        targetUid,
+        timestamp: FieldValue.serverTimestamp(),
+      });
+    },
+    createCustomToken: (uid, claims) => adminApp!.auth().createCustomToken(uid, claims),
+    forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
+  });
 
   app.post('/api/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
   app.post('/api/auth/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
