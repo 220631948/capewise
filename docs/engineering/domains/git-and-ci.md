@@ -3,7 +3,7 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-05 (CI executes and gates merges again: validate runs quality/authz/domain/unit/rules/compliance; runner prerequisites are python3-gdal, Temurin 21, firebase-tools)
+LAST-VERIFIED: 2026-12-21 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
@@ -38,33 +38,35 @@ use the resolved ref.
 ## Required gates before merge
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
-authoritative gate. It defines two jobs: `validate` (which does the real work) and `gate`
-(a thin `needs: validate` confirmation job). The `validate` job runs on `ubuntu-latest` with
-Node 22, and checks out with:
+authoritative gate. It defines three parallel jobs (`lint-typecheck-build`, `tests`,
+`security-compliance`) and `gate` (a thin confirmation job with
+`needs: [lint-typecheck-build, tests, security-compliance]` and no
+`if: always()`). All jobs run on `ubuntu-latest` with Node 22 + `npm@11.14.1` via
+`./.github/actions/setup-node-npm`:
 
-| Action | Version (verified 2026-10-02) |
+| Action | Version (verified 2026-12-21) |
 | ------ | ----------------------------- |
 | `actions/checkout` | `@v4` |
-| `actions/setup-node` | `@v6` (Node 22) |
+| `actions/setup-node` | `@v4` (Node 22, via `./.github/actions/setup-node-npm`) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
-Steps that must be green in `validate`:
+Steps that must be green across the three parallel jobs:
 
-| Step | Command | Purpose |
-| ---- | ------- | ------- |
-| ESLint | `npx eslint "src/" --quiet` | Zero unused/stale imports are compile failures |
-| TypeScript | `npx tsc --noEmit` | Must emit zero errors |
-| Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
-| Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
-| Authorization | `npm run test:authz` | Claims-first role/tenancy matrix |
-| Domain | `npm run test:domain` | Field survey + domain suites; `scripts/field/*.py` needs `osgeo`, so the job installs `python3-gdal` first |
-| Unit | `npm run test:unit` | Component/service unit suites |
-| Firestore rules | `npm run test:rules` | Emulator harness; needs the `firebase-tools` CLI and a JDK >= 21 (the CLI refuses older runtimes) |
-| Compliance | `npm run compliance:check` | Mechanical preconditions only; human-assessed items stay MANUAL_REQUIRED |
+| Job | Step | Command | Purpose |
+| --- | ---- | ------- | ------- |
+| `lint-typecheck-build` | ESLint | `npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend targets, and Firestore rules in one lint gate |
+| `lint-typecheck-build` | TypeScript | `npx tsc --noEmit` (via `./.github/actions/run-gates`) | Must emit zero errors |
+| `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
+| `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
+| `tests` | Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
+| `tests` | Authorization | `npm run test:authz` | Claims-first role/tenancy matrix |
+| `tests` | Domain | `npm run test:domain` | Domain suites (field survey pipeline integration test excluded from CI runner) |
+| `tests` | Unit | `npm run test:unit` | Component/service unit suites |
+| `security-compliance` | Compliance & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, doc links, `governance:gate`, `security-gate.sh` | Secret scanning, mechanical compliance preconditions, link/marker/governance hygiene |
 
-**Composite action note:** `.github/actions/run-gates/action.yml` bundles eslint + tsc so
-gate definitions cannot drift, but `ci.yml` currently inlines those two steps instead of
-calling it. Verified 2026-10-02.
+**Composite action note:** `.github/actions/setup-node-npm/action.yml` and
+`.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
+Node/npm setup and lint/typecheck gate definitions cannot drift between workflows.
 
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
 SAST. Verify it too before merge.
@@ -74,7 +76,7 @@ A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), r
 `ci.yml` (gitleaks action + lint, typecheck, build and all test suites) and `codeql.yml` (SAST),
 but is **not** a PR-time gate — there is no
 `.github/workflows/security.yml` in this repository. PR-time security enforcement comes from
-`ci.yml`'s `validate` job plus the local `npm run security:scan` (gitleaks whole-history).
+`ci.yml`'s `security-compliance` job plus the local `npm run security:scan` (gitleaks whole-history).
 
 ## Testing reality (no `npm test`)
 
@@ -91,30 +93,26 @@ gated anything. The previous line on this page asserted that CI gated on the
 defect class AGENTS.md §11 records as the standing cautionary case, and it survived because
 the phantom-script guard scanned only six files.
 
-CI reality (re-verified 2026-12-05): `.github/workflows/ci.yml` executes on trunk pushes and
-pull requests. `validate` runs ESLint, `tsc --noEmit`, build, `test:quality`, `test:authz`,
-`test:domain`, `test:unit`, `test:rules`, `compliance:check`, then the conflict-marker,
-doc-link, governance and security gates. The runner image lacks three host prerequisites, so
-the workflow installs them: `python3-gdal` (field suite `osgeo` imports), Temurin JDK 21
-(`firebase-tools` refuses older Java), and the global `firebase-tools` CLI (the emulator
-harness shells out to it; `package.json` carries only the client SDK). `npm run gates` remains
-the local check set, but it is no longer the only enforcement.
+CI reality (re-verified 2026-12-21): `.github/workflows/ci.yml` executes on trunk pushes and
+pull requests. Three parallel jobs run `lint-typecheck-build` (ESLint, `tsc --noEmit`, `ui:tokens`,
+build), `tests` (`test:quality`, `test:authz`, `test:domain`, `test:unit`), and
+`security-compliance` (Gitleaks, `compliance:check`, conflict-marker, doc-link, governance and
+security gates), aggregated by `jobs.gate` (`CI & Security Checks`). Integration suites requiring
+external host infrastructure (`test:rules` with Firebase CLI + JDK emulator, and the GDAL field
+survey pipeline test) are excluded from the GitHub runner merge gate and run separately.
+`npm run gates` remains the local check set, but it is no longer the only enforcement.
 
 ## Local gate
 
 Run from the repo root before opening a PR:
 
 ```bash
-npx eslint --quiet "src/"
+npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
 npx tsc --noEmit
 npm run build
 ```
 
-`npm run lint` is `eslint src/ && tsc --noEmit`. Note the deliberate scope difference: the npm
-script lints only `src/`, while CI lints the `src/` glob too but the agent-core and script
-surfaces (`src/agent-core`, `server.ts`, `scripts/poc6-demo.ts`) are covered by
-`npx tsc --noEmit` and CI rather than by `npm run lint`. Quote the glob in zsh; an unquoted
-`--include=*.ts` fails with `zsh: no matches found`.
+`npm run lint` is `eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
 
 ## Tracked-file caveat
 

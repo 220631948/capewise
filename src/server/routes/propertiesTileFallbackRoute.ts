@@ -44,6 +44,7 @@ import type { RequestHandler } from 'express';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import type { AuthedRequest } from '../authGuard';
+import type { PropertyTileService } from '../tiles/propertyTileService';
 import {
   isValidLonLatPosition,
   type FirestoreDbLike,
@@ -65,6 +66,7 @@ export interface FallbackCadastreParcel {
 export interface PropertiesTileFallbackDeps {
   getDb: () => FirestoreDbLike | null | undefined;
   parcelsStore?: readonly FallbackCadastreParcel[];
+  propertyTileService?: Pick<PropertyTileService, 'getTilePbf'>;
   env?: Record<string, string | undefined>;
   cacheTtlMs?: number;
   logger?: Pick<Console, 'warn' | 'error'>;
@@ -262,6 +264,29 @@ export function createPropertiesTileFallbackHandler(
     res.setHeader('Content-Type', 'application/x-protobuf');
 
     try {
+      if (deps.propertyTileService) {
+        const allowedTenant = (docTenantId: string | undefined | null): boolean => {
+          if (isSuper) return true;
+          if (!docTenantId) return true;
+          return docTenantId === callerTenant;
+        };
+        const pbfBuffer = await deps.propertyTileService.getTilePbf({
+          db: db as unknown as Parameters<PropertyTileService['getTilePbf']>[0]['db'],
+          z: Number(z),
+          x: Number(x),
+          y: Number(y),
+          callerTenant,
+          isSuper,
+          allowedTenant,
+        });
+        if (!pbfBuffer) {
+          res.status(204).end();
+          return;
+        }
+        res.send(pbfBuffer);
+        return;
+      }
+
       const cacheKey = isSuper
         ? 'property_data_tiles_super_admin'
         : `property_data_tiles_${callerTenant || 'public'}`;

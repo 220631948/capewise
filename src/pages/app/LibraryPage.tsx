@@ -58,12 +58,16 @@ import {
   Map as MapIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { CollectionStateView } from '@/components/ui/CollectionStateView';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { cn } from '@/lib/utils';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 type LibraryTabId = 'drawings' | 'notes' | 'bookmarks' | 'saved-maps' | 'watchlists';
 
@@ -84,6 +88,7 @@ const TAB_ICONS: Record<LibraryTabId, React.ReactNode> = {
 };
 
 export const LibraryPage: React.FC = () => {
+  useRouteMeta({ title: 'Library — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as LibraryTabId) || 'drawings';
@@ -92,11 +97,11 @@ export const LibraryPage: React.FC = () => {
   );
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { drawings, isLoading: drawingsLoading } = useDrawings();
-  const { annotations, isLoading: notesLoading } = useAnnotations();
-  const { bookmarks, isLoading: bookmarksLoading } = useBookmarks();
-  const { savedMaps, isLoading: mapsLoading } = useSavedMaps();
-  const { watchlists, matchLogs, isLoading: watchLoading } = useWatchlists();
+  const { drawings, isLoading: drawingsLoading, error: drawingsError, fetchDrawings } = useDrawings();
+  const { annotations, isLoading: notesLoading, error: notesError, fetchAnnotations } = useAnnotations();
+  const { bookmarks, isLoading: bookmarksLoading, error: bookmarksError, fetchBookmarks } = useBookmarks();
+  const { savedMaps, isLoading: mapsLoading, error: mapsError, fetchSavedMaps } = useSavedMaps();
+  const { watchlists, matchLogs, isLoading: watchLoading, error: watchError, retry: retryWatchlists } = useWatchlists();
 
   const counts: Record<LibraryTabId, number> = useMemo(
     () => ({
@@ -109,8 +114,24 @@ export const LibraryPage: React.FC = () => {
     [drawings.length, annotations.length, bookmarks.length, savedMaps.length, watchlists.length],
   );
 
+  const tabLoadingMap: Record<LibraryTabId, boolean> = {
+    drawings: drawingsLoading,
+    notes: notesLoading,
+    bookmarks: bookmarksLoading,
+    'saved-maps': mapsLoading,
+    watchlists: watchLoading,
+  };
+
+  const tabErrorMap: Record<LibraryTabId, string | null> = {
+    drawings: drawingsError,
+    notes: notesError,
+    bookmarks: bookmarksError,
+    'saved-maps': mapsError,
+    watchlists: watchError,
+  };
+
   const totalSaved = Object.values(counts).reduce((s, n) => s + n, 0);
-  const isLoading = drawingsLoading || notesLoading || bookmarksLoading || mapsLoading || watchLoading;
+  const activeTabLoading = tabLoadingMap[activeTab];
   const q = searchQuery.trim().toLowerCase();
 
   const selectTab = (id: LibraryTabId) => {
@@ -149,7 +170,7 @@ export const LibraryPage: React.FC = () => {
                 Studio Collection
               </span>
               <span className="text-surface-500 text-xs font-mono">
-                {isLoading ? 'Syncing…' : `${totalSaved} saved items`}
+                {activeTabLoading ? 'Syncing tab…' : `${totalSaved} saved items`}
               </span>
             </div>
             <h1 className="mt-1 flex items-center gap-2 text-3xl font-extrabold tracking-tight text-surface-900 font-display">
@@ -183,45 +204,46 @@ export const LibraryPage: React.FC = () => {
           />
         </div>
 
-        <div role="tablist" aria-label="Library collections" className="flex gap-1.5 overflow-x-auto border-b border-surface-200 pb-2">
-          {LIB_TABS.map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <button
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => selectTab(value as LibraryTabId)}
+          className="space-y-4"
+        >
+          <TabsList
+            variant="segmented"
+            aria-label="Library collections"
+            className="gap-1.5 border-b border-surface-200 bg-transparent border-0 border-b rounded-none p-0 pb-2"
+          >
+            {LIB_TABS.map((tab) => (
+              <TabsTrigger
                 key={tab.id}
-                role="tab"
-                aria-selected={selected}
-                aria-controls={`library-panel-${tab.id}`}
+                value={tab.id}
+                variant="segmented"
                 id={`library-tab-${tab.id}`}
-                onClick={() => selectTab(tab.id)}
-                className={cn(
-                  'flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selected
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'bg-surface-50 text-surface-600 border border-surface-200 hover:text-surface-900 hover:border-surface-300',
-                )}
+                className="flex-none gap-2 rounded-lg px-4 py-2 text-sm font-semibold bg-surface-50 text-surface-600 border border-surface-200 hover:text-surface-900 hover:border-surface-300 data-[state=active]:bg-primary-600 data-[state=active]:text-surface-50 data-[state=active]:border-primary-600 data-[state=active]:shadow-sm"
               >
                 {TAB_ICONS[tab.id]}
                 {tab.label}
                 <span
                   className={cn(
                     'rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold',
-                    selected ? 'bg-white/20 text-white' : 'bg-surface-100 text-surface-600',
+                    activeTab === tab.id
+                      ? 'bg-surface-50/20 text-surface-50'
+                      : tabErrorMap[tab.id]
+                        ? 'bg-state-error/15 text-state-error'
+                        : 'bg-surface-100 text-surface-600',
                   )}
                 >
-                  {counts[tab.id]}
+                  {tabErrorMap[tab.id] ? '!' : tabLoadingMap[tab.id] ? '…' : counts[tab.id]}
                 </span>
-              </button>
-            );
-          })}
-        </div>
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-        <div
-          role="tabpanel"
-          id={`library-panel-${activeTab}`}
-          aria-labelledby={`library-tab-${activeTab}`}
-          className="space-y-4"
-        >
+          <TabsContent
+            value={activeTab}
+            className="mt-0 space-y-4"
+          >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-surface-500">{activeConfig.hint}</p>
             <Link
@@ -233,94 +255,160 @@ export const LibraryPage: React.FC = () => {
           </div>
 
           {activeTab === 'drawings' && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredDrawings.slice(0, 6).map((d) => (
-                <div key={d.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                  <p className="truncate text-sm font-semibold text-surface-900">{d.title}</p>
-                  <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-surface-500">{d.geometryType}</p>
+            <CollectionStateView
+              isLoading={drawingsLoading}
+              error={drawingsError}
+              isEmpty={filteredDrawings.length === 0}
+              onRetry={fetchDrawings}
+              errorTitle="Failed to load drawings"
+              loadingFallback={
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="Loading drawings">
+                  {[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
                 </div>
-              ))}
-              {filteredDrawings.length === 0 && (
-                <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+              }
+              emptyFallback={
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
                   No drawings match. <Link to="/app/drawings" className="font-semibold text-primary-600 hover:underline">Manage drawings</Link>
                 </p>
-              )}
-            </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredDrawings.slice(0, 6).map((d) => (
+                  <div key={d.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                    <p className="truncate text-sm font-semibold text-surface-900">{d.title}</p>
+                    <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-surface-500">{d.geometryType}</p>
+                  </div>
+                ))}
+              </div>
+            </CollectionStateView>
           )}
 
           {activeTab === 'notes' && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredNotes.slice(0, 6).map((a) => (
-                <div key={a.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                  <p className="truncate text-sm font-semibold text-surface-900">{a.title}</p>
-                  <p className="mt-1 line-clamp-2 text-xs text-surface-500">{a.body}</p>
+            <CollectionStateView
+              isLoading={notesLoading}
+              error={notesError}
+              isEmpty={filteredNotes.length === 0}
+              onRetry={fetchAnnotations}
+              errorTitle="Failed to load notes"
+              loadingFallback={
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="Loading notes">
+                  {[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
                 </div>
-              ))}
-              {filteredNotes.length === 0 && (
-                <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+              }
+              emptyFallback={
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
                   No notes match. <Link to="/app/annotations" className="font-semibold text-primary-600 hover:underline">Manage notes</Link>
                 </p>
-              )}
-            </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredNotes.slice(0, 6).map((a) => (
+                  <div key={a.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                    <p className="truncate text-sm font-semibold text-surface-900">{a.title}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-surface-500">{a.body}</p>
+                  </div>
+                ))}
+              </div>
+            </CollectionStateView>
           )}
 
           {activeTab === 'bookmarks' && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredBookmarks.slice(0, 6).map((b) => (
-                <div key={b.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                  <p className="truncate text-sm font-semibold text-surface-900">{b.label}</p>
-                  <p className="mt-1 line-clamp-2 text-xs text-surface-500">{b.notes || 'No notes.'}</p>
+            <CollectionStateView
+              isLoading={bookmarksLoading}
+              error={bookmarksError}
+              isEmpty={filteredBookmarks.length === 0}
+              onRetry={fetchBookmarks}
+              errorTitle="Failed to load bookmarks"
+              loadingFallback={
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="Loading bookmarks">
+                  {[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
                 </div>
-              ))}
-              {filteredBookmarks.length === 0 && (
-                <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+              }
+              emptyFallback={
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
                   No bookmarks match. <Link to="/app/bookmarks" className="font-semibold text-primary-600 hover:underline">Manage bookmarks</Link>
                 </p>
-              )}
-            </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredBookmarks.slice(0, 6).map((b) => (
+                  <div key={b.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                    <p className="truncate text-sm font-semibold text-surface-900">{b.label}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-surface-500">{b.notes || 'No notes.'}</p>
+                  </div>
+                ))}
+              </div>
+            </CollectionStateView>
           )}
 
           {activeTab === 'saved-maps' && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredMaps.slice(0, 6).map((m) => (
-                <div key={m.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                  <p className="truncate text-sm font-semibold text-surface-900">{m.title}</p>
-                  <p className="mt-1 line-clamp-2 text-xs text-surface-500">{m.description || 'No description.'}</p>
+            <CollectionStateView
+              isLoading={mapsLoading}
+              error={mapsError}
+              isEmpty={filteredMaps.length === 0}
+              onRetry={fetchSavedMaps}
+              errorTitle="Failed to load saved maps"
+              loadingFallback={
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="Loading saved maps">
+                  {[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
                 </div>
-              ))}
-              {filteredMaps.length === 0 && (
-                <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+              }
+              emptyFallback={
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
                   No saved maps match. <Link to="/app/saved-maps" className="font-semibold text-primary-600 hover:underline">Manage saved maps</Link>
                 </p>
-              )}
-            </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredMaps.slice(0, 6).map((m) => (
+                  <div key={m.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                    <p className="truncate text-sm font-semibold text-surface-900">{m.title}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-surface-500">{m.description || 'No description.'}</p>
+                  </div>
+                ))}
+              </div>
+            </CollectionStateView>
           )}
 
           {activeTab === 'watchlists' && (
-            <div className="space-y-3">
-              {unreadAlerts > 0 && (
-                <p className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs font-semibold text-state-warning">
-                  {unreadAlerts} unread match alert{unreadAlerts === 1 ? '' : 's'} — see <Link to="/app/watchlists" className="underline">Watchlists</Link>.
+            <CollectionStateView
+              isLoading={watchLoading}
+              error={watchError}
+              isEmpty={filteredWatchlists.length === 0}
+              onRetry={retryWatchlists}
+              errorTitle="Failed to load watchlists"
+              loadingFallback={
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="Loading watchlists">
+                  {[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
+                </div>
+              }
+              emptyFallback={
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
+                  No watchlists match. <Link to="/app/watchlists" className="font-semibold text-primary-600 hover:underline">Manage watchlists</Link>
                 </p>
-              )}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredWatchlists.slice(0, 6).map((w) => (
-                  <div key={w.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                    <p className="truncate text-sm font-semibold text-surface-900">{w.name}</p>
-                    <p className="mt-1 text-xs text-surface-500">
-                      {[w.filters.allotmentArea, w.filters.zoning].filter(Boolean).join(' · ') || 'No filters'}
-                    </p>
-                  </div>
-                ))}
-                {filteredWatchlists.length === 0 && (
-                  <p className="col-span-full rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                    No watchlists match. <Link to="/app/watchlists" className="font-semibold text-primary-600 hover:underline">Manage watchlists</Link>
+              }
+            >
+              <div className="space-y-3">
+                {unreadAlerts > 0 && (
+                  <p className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs font-semibold text-state-warning">
+                    {unreadAlerts} unread match alert{unreadAlerts === 1 ? '' : 's'} — see <Link to="/app/watchlists" className="underline">Watchlists</Link>.
                   </p>
                 )}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredWatchlists.slice(0, 6).map((w) => (
+                    <div key={w.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                      <p className="truncate text-sm font-semibold text-surface-900">{w.name}</p>
+                      <p className="mt-1 text-xs text-surface-500">
+                        {[w.filters.allotmentArea, w.filters.zoning].filter(Boolean).join(' · ') || 'No filters'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
+            </CollectionStateView>
           )}
-        </div>
+          </TabsContent>
+        </Tabs>
 
         <div className="flex flex-wrap gap-2 border-t border-surface-200 pt-4">
           {LIB_TABS.map((tab) => (
