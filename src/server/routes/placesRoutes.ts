@@ -516,9 +516,9 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       const legacyCombinedKey = `tenant_${tenantId}_parcel_${safeParcelId}_r${numRadius}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
 
       const db = deps.getDb();
-      const cacheLookup = db
+      const cacheLookup: CachedCategoryLookupResult = db
         ? await readCachedCategories(db, tenantId, safeParcelId, numRadius, uniqueCategories, legacyCombinedKey)
-        : { hits: new Map<AmenityCategory, PlaceRecord[]>(), provider: 'google-places' as const, fetchedAt: undefined };
+        : { hits: new Map<AmenityCategory, PlaceRecord[]>(), provider: 'google-places' };
 
       const cachedByCategory = cacheLookup.hits;
       const missedCategories = uniqueCategories.filter((cat) => !cachedByCategory.has(cat));
