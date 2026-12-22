@@ -64,6 +64,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 (spatial-bucket tiles): Replaced full-collection property_data
+ *     scan and sequential erfs read in GET /api/tiles/properties/:z/:x/:y.pbf
+ *     with spatial-bucketed parallel queries (z13 buckets), in-flight request
+ *     coalescing, and bounded LRU + timestamped TTL caching via
+ *     src/server/tiles/propertyTileService.ts.
  *   - 2026-12-13 (proxy hardening): the GET cache lookup now runs before
  *     proxyLimiter so a cache hit costs no token; the upstream timeout is per
  *     attempt (10s each) and a client disconnect aborts the in-flight fetch
@@ -328,6 +333,19 @@ import {
   buildSolarInsightsUrl,
   isSolarCacheFresh,
 } from './src/services/solar/solarProviderKey.ts';
+import {
+  GoogleApiValidationError,
+  validateSingleSegmentId,
+  validateTileCoords,
+  validateCoordinates,
+  validatePhotoMaxWidth,
+  resolveEarthEngineMapId,
+  buildMapsTileUrl,
+  buildElevationUrl,
+  buildPlaceDetailUrl,
+  buildPlacePhotoUrl,
+  buildEarthEngineTileUrl,
+} from './src/server/googleApiUrl.ts';
 import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
 import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
 import { LoadImportService } from './src/services/solar/loadImportService.ts';
@@ -337,6 +355,7 @@ import {
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
+import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -377,7 +396,6 @@ import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/pe
 import {
   PaymentGatewayService,
   MockPaymentProvider,
-  PayFastPaymentProvider,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -395,6 +413,10 @@ import {
   type AuthedRequest,
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
+import {
+  createForcePasswordResetHandler,
+  createImpersonateHandler,
+} from './src/server/routes/adminTargetHandlers.ts';
 import {
   AuditLogService,
   FirestoreAuditLogStore,
@@ -3680,38 +3702,14 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { identity } = (req as AuthedRequest).auth;
-    const isSuper = identity.isSuperAdmin;
-    const callerTenantId = identity.tenantId ?? null;
-
-    const { uid } = req.body;
-    if (!uid) return res.status(400).json({ error: "Missing required parameter: uid" });
-
-    try {
-      // Retrieve target user and verify tenant scoping
-      const targetUserRecord = await adminApp.auth().getUser(uid);
-      const targetClaims = targetUserRecord.customClaims || {};
-      const targetTenantId = targetClaims.tenantId;
-
-      if (!isSuper && callerTenantId !== targetTenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot reset password for a user in a different tenant" });
-      }
-
-      // Revoke refresh tokens to force re-auth
-      await adminApp.auth().revokeRefreshTokens(uid);
-      
-      const resetLink = await adminApp.auth().generatePasswordResetLink(targetUserRecord.email as string);
-
-      res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
-    } catch (err: any) {
-      console.error('Password Reset Error', err);
-      sendSafeError(res, err);
-    }
+  const forcePasswordResetHandler = createForcePasswordResetHandler({
+    isInitialized: () => Boolean(adminApp && getDb()),
+    getUser: (uid) => adminApp!.auth().getUser(uid),
+    revokeRefreshTokens: (uid) => adminApp!.auth().revokeRefreshTokens(uid),
+    generatePasswordResetLink: (email) => adminApp!.auth().generatePasswordResetLink(email),
   });
+
+  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
 
   app.post('/api/property/context/enrich', requireAuth(), async (req, res) => {
     const db = getDb();
@@ -3764,27 +3762,12 @@ Your answers MUST adhere to the following rules:
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
   // -------------------------------------------------------------------------
 
-  function getPaymentGatewayService(db: any): PaymentGatewayService {
-    const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
-    // Fail closed, matching resolvePaymentProvider(): the mock exists only under
-    // explicit MOCK_PAYFAST=true and PayFast only with BOTH merchant
-    // credentials. The previous `|| !isPayFastConfigured` mapped
-    // "unconfigured" onto the mock, and the hardcoded merchant id/key
-    // defaults below it are the credential defaults the service forbids.
-    const isMock = process.env.MOCK_PAYFAST === 'true';
-
-    const provider = isMock && !isPayFastConfigured
-      ? new MockPaymentProvider()
-      : isPayFastConfigured
-        ? new PayFastPaymentProvider({
-            merchantId: process.env.PAYFAST_MERCHANT_ID!,
-            merchantKey: process.env.PAYFAST_MERCHANT_KEY!,
-            passphrase: process.env.PAYFAST_PASSPHRASE,
-            isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
-          })
-        : null;
-
-    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
+  function getPaymentGatewayService(db: any): PaymentGatewayService | null {
+    const provider = resolvePaymentProvider();
+    const secretKey = resolvePaymentSecretKey();
+    if (!secretKey) {
+      return null;
+    }
     return new PaymentGatewayService({ provider, db, secretKey });
   }
 
@@ -3809,6 +3792,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3849,6 +3838,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       // MockPaymentProvider.verifyWebhook accepts any payload, so a webhook is
       // only verifiable against a real PSP. Without one this route must fail
       // closed instead of writing entitlement records from anonymous requests
@@ -3860,7 +3855,7 @@ Your answers MUST adhere to the following rules:
           code: 'PSP_NOT_CONFIGURED',
         });
       }
-      const isValid = await provider.verifyWebhook(req.headers, payload);
+      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -3924,6 +3919,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
 
       // Check token if passed in header or query
       const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.query.token as string);
@@ -3976,6 +3977,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
@@ -4186,7 +4193,20 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, async (req, res) => {
-    const { session, z, x, y } = req.params;
+    let session: string;
+    let z: number;
+    let x: number;
+    let y: number;
+    try {
+      session = validateSingleSegmentId(req.params.session, 'session', 512);
+      ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
+    } catch (err: any) {
+      if (err instanceof GoogleApiValidationError) {
+        return res.status(400).json({ error: err.message });
+      }
+      return res.status(400).json({ error: 'Invalid map tile parameters.' });
+    }
+
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
       res.setHeader('Content-Type', 'image/png');
@@ -4194,7 +4214,7 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const url = `https://tile.googleapis.com/v1/2d-tiles/${z}/${x}/${y}?session=${session}&key=${apiKey}`;
+      const url = buildMapsTileUrl({ session, z, x, y, apiKey });
       const response = await fetch(url);
       
       if (!response.ok) {
@@ -4330,12 +4350,23 @@ Your answers MUST adhere to the following rules:
   });
 
   app.all('/api/maps/elevation', mapsLimiter, async (req, res) => {
-      const lat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
-      const lng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
+      const rawLat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
+      const rawLng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       
-      if (!lat || !lng) {
+      if (rawLat === undefined || rawLat === null || rawLat === '' || rawLng === undefined || rawLng === null || rawLng === '') {
           return res.status(400).json({ error: "Coordinates required" });
+      }
+
+      let lat: number;
+      let lng: number;
+      try {
+        ({ lat, lng } = validateCoordinates(rawLat, rawLng));
+      } catch (err: any) {
+        if (err instanceof GoogleApiValidationError) {
+          return res.status(400).json({ error: err.message });
+        }
+        return res.status(400).json({ error: "Invalid coordinates" });
       }
 
       if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -4343,14 +4374,14 @@ Your answers MUST adhere to the following rules:
           status: "OK",
           results: [{
             elevation: 32.5,
-            location: { lat: Number(lat), lng: Number(lng) },
+            location: { lat, lng },
             resolution: 4.77
           }]
         });
       }
       
       try {
-        const url = `https://maps.googleapis.com/maps/api/elevation/json?locations=${lat},${lng}&key=${apiKey}`;
+        const url = buildElevationUrl({ lat, lng, apiKey });
         const response = await fetch(url);
         
         const responseText = await response.text();
@@ -4360,7 +4391,7 @@ Your answers MUST adhere to the following rules:
              status: "OK",
              results: [{
                elevation: 32.5,
-               location: { lat: Number(lat), lng: Number(lng) },
+               location: { lat, lng },
                resolution: 4.77
              }]
            });
@@ -4373,7 +4404,7 @@ Your answers MUST adhere to the following rules:
            status: "OK",
            results: [{
              elevation: 32.5,
-             location: { lat: Number(lat), lng: Number(lng) },
+             location: { lat, lng },
              resolution: 4.77
            }]
          });
@@ -4585,7 +4616,18 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/maps/places/:placeId', mapsLimiter, async (req, res) => {
-      const { placeId } = req.params;
+      let placeId: string;
+      let placeUrl: string;
+      try {
+        placeId = validateSingleSegmentId(req.params.placeId, 'placeId', 256);
+        placeUrl = buildPlaceDetailUrl({ placeId });
+      } catch (err: any) {
+        if (err instanceof GoogleApiValidationError) {
+          return res.status(400).json({ error: err.message });
+        }
+        return res.status(400).json({ error: "Invalid placeId parameter." });
+      }
+
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
 
@@ -4606,7 +4648,7 @@ Your answers MUST adhere to the following rules:
       }
 
       try {
-        const response = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+        const response = await fetch(placeUrl, {
            method: 'GET',
            headers: {
               'X-Goog-Api-Key': apiKey,
@@ -4635,13 +4677,23 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/maps/places/photo/:photoName', mapsLimiter, async (req, res) => {
-      const { photoName } = req.params;
-      const { maxwidth = 800 } = req.query;
+      let photoName: string;
+      let maxwidth: number;
+      try {
+        photoName = validateSingleSegmentId(req.params.photoName, 'photoName', 512);
+        maxwidth = validatePhotoMaxWidth(req.query.maxwidth);
+      } catch (err: any) {
+        if (err instanceof GoogleApiValidationError) {
+          return res.status(400).json({ error: err.message });
+        }
+        return res.status(400).json({ error: "Invalid place photo parameters." });
+      }
+
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
 
       try {
-        const url = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=${maxwidth}&photoreference=${photoName}&key=${apiKey}`;
+        const url = buildPlacePhotoUrl({ photoName, maxwidth, apiKey });
         const response = await fetch(url);
         
         if (!response.ok) {
@@ -4724,6 +4776,9 @@ Your answers MUST adhere to the following rules:
     res.send(TRANSPARENT_PNG);
   });
   const tileCache: Record<string, any> = {};
+  const propertyTileService = createPropertyTileService({
+    cadastreParcelsStore: CADASTRE_PARCELS_STORE,
+  });
 
   app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
     const db = getDb();
@@ -4744,129 +4799,18 @@ Your answers MUST adhere to the following rules:
     };
 
     try {
-      const cacheKey = `property_data_tiles_${callerTenant || 'public'}`;
-      let tileIndex = tileCache[cacheKey];
-      
-      if (!tileIndex) {
-         const features: GeoJSON.Feature[] = [];
-         
-         // 1. Query property_data if populated (tenant-filtered)
-         try {
-           const snapshot = await db.collection('property_data').get();
-           snapshot.forEach(doc => {
-              const data = doc.data();
-              if (!allowedTenant(data.tenantId)) return;
-              if (data.coordinates && Array.isArray(data.coordinates)) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Polygon',
-                      coordinates: data.coordinates
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuation?.estimatedValue || 0,
-                      riskScore: data.risk?.totalScore || 0,
-                      propertyType: data.propertyType || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              } else if (data.location?.lat && data.location?.lng) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Point',
-                      coordinates: [data.location.lng, data.location.lat]
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuation?.estimatedValue || 0,
-                      riskScore: data.risk?.totalScore || 0,
-                      propertyType: data.propertyType || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              }
-           });
-         } catch (e: any) {
-           console.warn('[TILES] Failed to query property_data:', e?.message || e);
-         }
-
-         // 2. Query erfs collection for polygon parcels (tenant-filtered)
-         try {
-           const erfsSnap = await db.collection('erfs').limit(500).get();
-           erfsSnap.forEach(doc => {
-              const data = doc.data();
-              if (!allowedTenant(data.tenantId)) return;
-              if (data.coordinates && Array.isArray(data.coordinates) && data.coordinates.length > 0) {
-                 features.push({
-                   type: 'Feature',
-                   geometry: {
-                      type: 'Polygon',
-                      coordinates: data.coordinates
-                   },
-                   properties: {
-                      id: doc.id,
-                      erfNumber: data.erfNumber || '',
-                      valuation: data.valuationZar || 0,
-                      propertyType: data.propertyType || '',
-                      suburb: data.allotmentArea || '',
-                      tenantId: data.tenantId || ''
-                   }
-                 });
-              }
-           });
-         } catch (e: any) {
-           console.warn('[TILES] Failed to query erfs collection:', e?.message || e);
-         }
-
-         // 3. Fallback to authoritative CADASTRE_PARCELS_STORE polygon fixtures (public reference data)
-         const hasPolygons = features.some(f => f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon');
-         if (!hasPolygons && Array.isArray(CADASTRE_PARCELS_STORE)) {
-           for (const p of CADASTRE_PARCELS_STORE) {
-             features.push({
-               type: 'Feature',
-               geometry: {
-                 type: 'Polygon',
-                 coordinates: p.coordinates as unknown as number[][][]
-               },
-               properties: {
-                 id: p.id,
-                 objectId: p.objectId,
-                 erfNumber: p.erfNumber,
-                 suburb: p.suburb,
-                 zoning: p.zoningDescription,
-                 valuation: p.valuationZar,
-                 address: p.address,
-                 tenantId: ''
-               }
-             });
-           }
-         }
-         
-         const geojson: GeoJSON.FeatureCollection = {
-            type: 'FeatureCollection',
-            features
-         };
-         
-         // Generate index up to zoom 20 for full cadastral resolution
-         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 });
-         tileCache[cacheKey] = tileIndex;
-         
-         // Setup cache expiration (15 mins)
-         setTimeout(() => {
-            delete tileCache[cacheKey];
-         }, 15 * 60 * 1000);
+      const pbfBuffer = await propertyTileService.getTilePbf({
+        db: db as any,
+        z: Number(z),
+        x: Number(x),
+        y: Number(y),
+        callerTenant,
+        isSuper,
+        allowedTenant,
+      });
+      if (!pbfBuffer) {
+        return res.status(204).end();
       }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
-      }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ 'properties': tile }));
       res.send(pbfBuffer);
     } catch (err: any) {
       console.error('Properties Vector Tile Error:', err);
@@ -5603,10 +5547,22 @@ Your answers MUST adhere to the following rules:
 
   // Earth Engine Tile Proxy (Landsat annual or specific raster layer)
   app.get(['/api/earth-engine/tiles/:layerOrYear/:z/:x/:y', '/api/earth-engine/tiles/:layerId/:z/:x/:y'], async (req, res) => {
-    const layerOrYear = req.params.layerOrYear || req.params.layerId;
-    const { z, x, y } = req.params;
-    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
+    const rawLayerOrYear = req.params.layerOrYear || req.params.layerId;
+    let mapId: string;
+    let z: number;
+    let x: number;
+    let y: number;
+    try {
+      mapId = resolveEarthEngineMapId(rawLayerOrYear);
+      ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
+    } catch (err: any) {
+      if (err instanceof GoogleApiValidationError) {
+        return res.status(400).json({ error: err.message });
+      }
+      return res.status(400).json({ error: 'Invalid Earth Engine tile parameters.' });
+    }
 
+    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
     if (!apiKey) {
       return res.status(503).json({
         error: 'Google Earth Engine unconfigured on server',
@@ -5616,15 +5572,7 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      // Determine upstream map id / path based on layer
-      const layerKey = Array.isArray(layerOrYear) ? layerOrYear[0] : String(layerOrYear || '');
-      const mapId = /^\d{4}$/.test(layerKey)
-        ? `landsat-annual-${layerKey}`
-        : layerKey === 'landsat-annual'
-        ? 'landsat-annual-2024'
-        : layerKey;
-
-      const eeUrl = `https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/${mapId}/tiles/${z}/${x}/${y}?key=${apiKey}`;
+      const eeUrl = buildEarthEngineTileUrl({ mapId, z, x, y, apiKey });
       const imgRes = await fetch(eeUrl);
       if (!imgRes.ok) throw new Error(`EE API returned HTTP ${imgRes.status}`);
 
@@ -5976,7 +5924,7 @@ Your answers MUST adhere to the following rules:
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
 
-      const tenantId = 'tenant_' + Math.random().toString(36).substr(2, 9);
+      const tenantId = 'tenant_' + Math.random().toString(36).slice(2, 11);
       
       // Create Tenant
       await db.collection('tenants').doc(tenantId).set({
@@ -6741,11 +6689,13 @@ Your answers MUST adhere to the following rules:
     if (token) {
       try {
         const paymentService = getPaymentGatewayService(db);
-        const verifyRes = paymentService.verifyEntitlementToken(token);
-        if (verifyRes.valid) {
-          (req as any).entitlementToken = token;
-          (req as any).isTokenEntitled = true;
-          return next();
+        if (paymentService) {
+          const verifyRes = paymentService.verifyEntitlementToken(token);
+          if (verifyRes.valid) {
+            (req as any).entitlementToken = token;
+            (req as any).isTokenEntitled = true;
+            return next();
+          }
         }
       } catch (err) {
         // Fall back to tenant subscription quota on token verification failure
@@ -9854,81 +9804,21 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  const impersonateHandler = async (req: express.Request, res: express.Response) => {
-     const db = getDb();
-     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-     const { targetUid } = req.body;
-
-     if (!targetUid) {
-        return res.status(400).json({error: "Missing targetUid or authorization header"});
-     }
-
-     // Bearer verify + identity resolution handled by requireAuth (Phase 2) at
-     // both route registrations; role/tenant checks stay in this handler.
-     try {
-        const { decodedToken, identity } = (req as AuthedRequest).auth;
-        const adminUid = decodedToken.uid;
-
-        // Claims-first identity. Email is deliberately not consulted: a
-        // re-registered address must never inherit platform privilege.
-        const { role, tenantId: adminTenantId, isSuperAdmin: isSuper } = identity;
-        const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
-
-        if (!isSuper && !isTenantAdmin) {
-          console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
-          return res.status(403).json({error: `Only administrators can impersonate. Detected role: ${role}`});
-        }
-
-       // Auto-provisioning creates new Auth accounts, so it is reserved for
-       // platform admins. A tenant admin may only impersonate an account that
-       // already exists inside their own tenant, checked just below.
-       let targetUser: any = null;
-       if (isSuper) {
-         try {
-           targetUser = await verifyOrProvisionUser(targetUid);
-         } catch (verifyErr: any) {
-           console.warn(`[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`, verifyErr.message);
-         }
-       }
-
-       if (!targetUser) {
-         try {
-           targetUser = await adminApp.auth().getUser(targetUid);
-         } catch (err: any) {
-           return res.status(404).json({ success: false, error: `User account '${targetUid}' does not exist or could not be provisioned. Impersonation aborted.` });
-         }
-       }
-       const targetClaims = targetUser.customClaims || {};
-       const targetTenantId = targetClaims.tenantId;
-
-        if (isTenantAdmin) {
-           if (!adminTenantId || adminTenantId !== targetTenantId) {
-              return res.status(403).json({error: "Cannot impersonate a user from a different tenant"});
-           }
-        }
-
-       await db.collection('impersonation_logs').add({
-          adminUid,
-          targetUid: targetUser.uid,
-          timestamp: FieldValue.serverTimestamp()
-       });
-
-       // Generate custom token
-       const extraClaims = {
-          impersonatedBy: adminUid,
-          impersonatorRole: role,
-          tenantId: targetTenantId,
-          role: targetClaims.role || 'user'
-       };
-       
-       const customToken = await adminApp.auth().createCustomToken(targetUser.uid, extraClaims);
-       
-       res.json({ customToken });
-     } catch (err: any) {
-       console.error("[IMPERSONATION_ERROR]", err);
-       sendSafeError(res, err);
-     }
-  };
+  const impersonateHandler = createImpersonateHandler({
+    isInitialized: () => Boolean(adminApp && getDb()),
+    verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
+    getUser: (uid) => adminApp!.auth().getUser(uid),
+    logImpersonation: async ({ adminUid, targetUid }) => {
+      const db = getDb()!;
+      await db.collection('impersonation_logs').add({
+        adminUid,
+        targetUid,
+        timestamp: FieldValue.serverTimestamp(),
+      });
+    },
+    createCustomToken: (uid, claims) => adminApp!.auth().createCustomToken(uid, claims),
+    forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
+  });
 
   app.post('/api/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
   app.post('/api/auth/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
