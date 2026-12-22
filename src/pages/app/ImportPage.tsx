@@ -355,7 +355,7 @@ export const ImportPage = () => {
       const filename = exportEnrichedImportCsv(jobResult.enrichedRows, headers, { errorsOnly });
       toast({
         title: errorsOnly ? 'Error report exported' : 'Enriched CSV exported',
-        description: `Downloaded ${filename} (UTF-8 BOM, RFC4180).`,
+        description: `Downloaded ${filename}, ready to open in Excel or any spreadsheet app.`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Export failed.';
