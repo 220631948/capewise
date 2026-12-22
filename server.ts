@@ -501,6 +501,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
@@ -526,6 +527,11 @@ import {
   createBigQueryAnalyticsHandler,
   type BigQueryClientLike,
 } from './src/server/routes/bigqueryAnalyticsRoutes.ts';
+import {
+  createEnrichPropertyContextHandler,
+  evaluateEnrichmentTenantAccess,
+  validatePropertyEnrichmentId,
+} from './src/server/routes/propertyEnrichmentRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -3223,52 +3229,10 @@ async function startServer() {
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
 
-  app.post('/api/property/context/enrich', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-
-    const { propertyId, lat, lng, categories, radius = 1000 } = req.body;
-
-    try {
-      const enrichmentRef = db.collection('propertyEnrichment').doc(propertyId || `${lat}_${lng}`);
-      try {
-        const snap = await enrichmentRef.get();
-        
-        if (snap.exists) {
-          const data = snap.data();
-          if (data && data.timestamp > Date.now() - 7 * 24 * 60 * 60 * 1000) {
-             return res.json(data);
-          }
-        }
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore read failed for propertyEnrichment:", cacheErr);
-      }
-
-      // Perform multiple lookups
-      // 1. Nearby POIs (using internal API logic or direct fetch)
-      // 2. Elevation
-      // 3. Solar potential (optional check)
-      
-      const enrichmentData = {
-        propertyId,
-        lat,
-        lng,
-        timestamp: Date.now(),
-        // Mocking for now, in real app would trigger parallel fetches
-        nearbyPoiCount: 0, 
-        accessibilityScore: 85
-      };
-
-      try {
-        await enrichmentRef.set(enrichmentData);
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore write failed for propertyEnrichment:", cacheErr);
-      }
-      res.json(enrichmentData);
-    } catch (err: any) {
-      sendSafeError(res, err);
-    }
-  });
+  const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
+  app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
+    enrichPropertyContextHandler(req, res, next)
+  );
 
   // -------------------------------------------------------------------------
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
@@ -4567,20 +4531,28 @@ async function startServer() {
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
 
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId;
-    if (!callerTenant) {
+    const isSuper = identity.isSuperAdmin;
+    if (!callerTenant && !isSuper) {
       return res.status(403).json({ error: 'Forbidden: No tenant context for caller', code: 'NO_TENANT_CONTEXT' });
     }
-    const isSuper = identity.isSuperAdmin;
-    const propertyId = String(req.params.propertyId);
+    const propertyIdValidation = validatePropertyEnrichmentId(String(req.params.propertyId));
+    if (!propertyIdValidation.ok || !propertyIdValidation.value) {
+      return res.status(400).json({ error: propertyIdValidation.error, code: 'INVALID_PROPERTY_ID' });
+    }
+    const propertyId = propertyIdValidation.value;
 
     try {
       const doc = await db.collection('propertyEnrichment').doc(propertyId).get();
       if (doc.exists) {
         const docData = doc.data();
-        if (docData && !isSuper && docData.tenantId && docData.tenantId !== callerTenant) {
-          return res.status(403).json({ error: "Forbidden: Tenant mismatch for property enrichment record" });
+        const access = evaluateEnrichmentTenantAccess(docData, {
+          tenantId: callerTenant ?? null,
+          isSuperAdmin: Boolean(isSuper),
+        });
+        if (!access.allowed) {
+          return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
         }
         return res.json(docData);
       }
@@ -5619,6 +5591,14 @@ async function startServer() {
     syncUser,
   };
   app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
+
+  // Server-side Google Maps Platform quota increment (tenants/{tenantId}/system_internal/quotaUsage is client-write denied)
+  const quotaUsageDeps: QuotaUsageRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    increment: (n: number) => FieldValue.increment(n),
+  };
+  app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
