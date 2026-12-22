@@ -131,7 +131,7 @@ interface AuthContextType {
 // falls through to an empty permission set (ADM-006).
 const ROLE_PERMISSIONS: Record<string, string[]> = {
   standard_user: ['maps:read:tenant', 'maps:write:tenant', 'audit:read:tenant'],
-  tenant_admin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant'],
+  tenant_admin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant', 'manage_billing'],
   super_admin: ['*:*:*'],
 };
 
