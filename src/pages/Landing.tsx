@@ -18,6 +18,7 @@
  *   - 2026-11-09: Gate the cinematic canvas on isWebGL2Available() and wrap it in
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
  *     letting `new maplibregl.Map` throw and take down the landing route.
+ *   - 2026-12-21: Offset fixed top vignette below mobile header and nav row to preserve nav contrast.
  * ============================================================
  */
 
@@ -333,8 +334,9 @@ export const LandingPage: React.FC = () => {
       {/* ── 6. Unpinned Commercial Conversion Sections (Acts V–VI) ──────────── */}
       <div
         id="commercial-sections"
+        tabIndex={-1}
         ref={unpinnedContainerRef}
-        className="relative z-10 border-t border-surface-50/10 bg-surface-950"
+        className="relative z-10 border-t border-surface-50/10 bg-surface-950 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
         <SectionBoundary label="App workstations and screens">
           <div className="px-4 sm:px-6 py-2">

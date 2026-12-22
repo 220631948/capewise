@@ -66,7 +66,6 @@ import {
   Layers,
   Map as MapIcon,
   MapPin,
-  Search,
   ShieldAlert,
   Video,
   Bot,
@@ -267,9 +266,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
   return (
     <>
       {/* Universal Search & Cadastre Data Workbench */}
-      <div className="p-3.5 border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md shrink-0 z-[var(--z-tool-strip,30)] relative space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium tracking-normal text-surface-500 dark:text-surface-400 font-mono">
+      <div className="p-3.5 border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md shrink-0 z-[var(--z-tool-strip,30)] relative space-y-2">
+        <div className="flex flex-col gap-2">
+          <span className="text-[11px] font-medium tracking-normal text-surface-500 dark:text-surface-400 font-mono whitespace-nowrap truncate">
             Universal GIS Lookup
           </span>
           <div className="flex items-center gap-1.5">
@@ -278,9 +277,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               onClick={() => setIsOpenDataModalOpen(true)}
               title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
               aria-label="Open Data — Open Data Portal Explorer"
-              className="min-h-[44px] text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1.5 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 hover:bg-primary-500/20 dark:hover:bg-primary-500/25 px-2.5 py-1.5 rounded-xl border border-primary-500/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="flex-1 justify-center min-h-[44px] text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1.5 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 hover:bg-primary-500/20 dark:hover:bg-primary-500/25 px-2.5 py-1.5 rounded-xl border border-primary-500/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
             >
-              <Globe className="w-3.5 h-3.5" />
+              <Globe className="w-3.5 h-3.5 shrink-0" />
               <span>Open Data</span>
             </button>
             <button
@@ -288,25 +287,13 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               onClick={() => setIsSpreadsheetOpen(true)}
               title="Open Cadastre Spreadsheet (Excel View)"
               aria-label="Table View — Open Cadastre Spreadsheet"
-              className="min-h-[44px] text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1.5 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 hover:bg-primary-500/20 dark:hover:bg-primary-500/25 px-2.5 py-1.5 rounded-xl border border-primary-500/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="flex-1 justify-center min-h-[44px] text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1.5 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 hover:bg-primary-500/20 dark:hover:bg-primary-500/25 px-2.5 py-1.5 rounded-xl border border-primary-500/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
               <span>Table View</span>
             </button>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
-          title="Search addresses, erven, layers (⌘K)"
-          className="w-full flex items-center gap-3 px-3 min-h-[44px] py-2.5 bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-surface-600 dark:text-surface-400 hover:border-primary-400 transition-colors text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-        >
-          <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
-            <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" aria-hidden="true" />
-            <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium truncate">Search addresses, erven, layers</span>
-          </span>
-          <kbd aria-hidden="true" className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200/80 dark:border-surface-700/80 bg-surface-200/50 dark:bg-surface-800/50 text-[10px] font-mono font-medium text-surface-600 dark:text-surface-400 shadow-2xs pointer-events-none shrink-0 tabular-nums">⌘K</kbd>
-        </button>
       </div>
 
       {/* Collapsible Accordion Components */}
