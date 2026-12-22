@@ -46,18 +46,21 @@
  *     ga4AnalyticsHelper.getAnalyticsConsent(); onCheckedChange persists via
  *     setAnalyticsConsent (granted/denied union); status badge + POPIA
  *     denied-by-default notice card; tab triggers no analytics calls itself.
- *   - 2026-12-21: Wired Upgrade Workspace button to /pilot?intent=team_workspace&source=tenant_settings,
+ *   - 2026-12-21: Wired Upgrade Workspace button to the self-serve Billing & Plans tab (?tab=billing),
  *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
- *     and reconciled personal-workspace upgrade and semantic token compliance.
+ *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
  * ============================================================
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
+import { useAuth } from '@/contexts/AuthContext';
 import { getTenant, updateTenant } from '@/lib/tenancy';
+import { canManageBilling } from '@/lib/roles';
+import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
 import { 
   Shield, 
   Building2, 
@@ -95,15 +98,51 @@ interface TenantSettingsPageProps {
 
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
   useRouteMeta({ title: 'Organization Settings — CapeWise GIS' });
-  const navigate = useNavigate();
   const { profile, updateProfile } = useProfile();
+  const { hasPermission } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
-  
+
+  const hasBillingAccess =
+    canManageBilling(profile?.role) &&
+    typeof hasPermission === 'function' &&
+    hasPermission('manage_billing');
+
+  const requestedTab = searchParams.get('tab');
+  const billingReturnParam = searchParams.get('billing');
+  const billingReturnStatus: 'success' | 'cancelled' | null =
+    billingReturnParam === 'success' || billingReturnParam === 'cancelled'
+      ? billingReturnParam
+      : null;
   // Tab states & active setting values
-  const [activeTab, setActiveTab] = useState('general');
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    if (requestedTab === 'billing') return 'billing';
+    if (requestedTab && ['general', 'security', 'privacy', 'api', 'customization'].includes(requestedTab)) {
+      return requestedTab;
+    }
+    return 'general';
+  });
+
+  const selectTab = (tab: string) => {
+    if (tab === 'billing' && !hasBillingAccess) return;
+    setActiveTab(tab);
+    const nextParams = new URLSearchParams(searchParams);
+    if (tab === 'general') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', tab);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  useEffect(() => {
+    if (activeTab === 'billing' && !hasBillingAccess) {
+      setActiveTab('general');
+    }
+  }, [activeTab, hasBillingAccess]);
   const [orgName, setOrgName] = useState('');
   const [primaryDomain, setPrimaryDomain] = useState('cityanalysts.com');
   const [currency, setCurrency] = useState('ZAR');
@@ -118,7 +157,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
 
   // Privacy & Analytics sub-states (GA4 consent denied by default)
   const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
-  const analyticsStatus = !import.meta.env?.VITE_GA4_MEASUREMENT_ID
+  const analyticsStatus = !(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_GA4_MEASUREMENT_ID
     ? { label: 'Not configured', tone: 'info' }
     : isAnalyticsEnabled()
       ? { label: 'Enabled', tone: 'success' }
@@ -428,7 +467,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
       <Tabs
         orientation="vertical"
         value={activeTab}
-        onValueChange={setActiveTab}
+        onValueChange={selectTab}
         className="grid grid-cols-1 lg:grid-cols-4 gap-8"
       >
         
@@ -475,6 +514,16 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                 <Palette aria-hidden="true" className="w-4 h-4" />
                 Visual Theme
               </TabsTrigger>
+              {hasBillingAccess && (
+                <TabsTrigger
+                  value="billing"
+                  data-testid="settings-tab-billing"
+                  className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                >
+                  <CreditCard aria-hidden="true" className="w-4 h-4" />
+                  Billing &amp; Plans
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
 
@@ -499,29 +548,35 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                   </div>
                 </div>
                 {tenant.tier && (
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-[10px] font-mono opacity-80">
-                      <span>Workspace Tier</span>
-                      <span className="uppercase">{tenant.tier}</span>
-                    </div>
+                  <div className="flex justify-between text-[10px] font-mono opacity-80">
+                    <span>Workspace Tier</span>
+                    <span className="uppercase">{tenant.tier}</span>
                   </div>
                 )}
               </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  if (isPersonalWorkspace) {
+              {hasBillingAccess ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => selectTab('billing')}
+                  data-testid="upgrade-workspace-btn"
+                  className="w-full min-h-[44px] text-xs font-semibold bg-surface-50/10 hover:bg-surface-50/15 border border-surface-50/10 text-surface-50 shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Upgrade Workspace
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
                     setActiveTab('general');
                     setTimeout(() => document.getElementById('tenant-org-name')?.focus(), 0);
-                  } else {
-                    navigate('/pilot?intent=team_workspace&source=tenant_settings');
-                  }
-                }}
-                className="w-full min-h-[44px] text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                {isPersonalWorkspace ? 'Upgrade to Organization' : 'Upgrade Workspace'}
-              </Button>
+                  }}
+                  className="w-full min-h-[44px] text-xs font-semibold bg-surface-50/10 hover:bg-surface-50/15 border border-surface-50/10 text-surface-50 shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {isPersonalWorkspace ? 'Upgrade to Organization' : 'Manage Workspace'}
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -1127,11 +1182,30 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                   </div>
                 </div>
             </TabsContent>
+
+            {/* Billing and Plans Tab content */}
+            {hasBillingAccess && (
+              <TabsContent value="billing" className="mt-0">
+                <BillingPlansTab
+                  tenantId={tenant?.id || profile?.tenantId || ''}
+                  tenantName={tenant?.name || orgName}
+                  canManageBilling={hasBillingAccess}
+                  billingReturnStatus={billingReturnStatus}
+                  onSubscriptionChanged={async () => {
+                    if (profile?.tenantId) {
+                      const refreshed = await loadTenant(profile.tenantId);
+                      if (refreshed) setTenant(refreshed);
+                    }
+                  }}
+                />
+              </TabsContent>
+            )}
           </div>
         </div>
       </Tabs>
 
       {/* Sticky Bottom Action Banner (Jakob's Law compliant) */}
+      {activeTab !== 'billing' && (
       <div className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full">
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
           <div className="hidden sm:flex flex-col text-left">
@@ -1169,6 +1243,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
           </div>
         </div>
       </div>
+      )}
 
       <ConfirmDialog
         open={!!keyToRevoke}
