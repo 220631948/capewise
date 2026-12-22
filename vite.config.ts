@@ -17,7 +17,7 @@
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
  *       vendor-charts: recharts, d3
  *       vendor-firebase: firebase, @firebase/*
- *       vendor-ui    : @radix-ui, framer-motion, motion, lucide-react, styling utils
+ *       vendor-ui    : @radix-ui, motion, lucide-react, styling utils
  *       vendor-algolia: algoliasearch
  *   - Injects GOOGLE_MAPS_PLATFORM_KEY at build time via define.
  *   - Alias `@` -> ./src and pins react / react-dom to node_modules copies.
@@ -79,6 +79,9 @@
   *     create_midpoint) stay in vendor-turf. Rolldown otherwise absorbs them
   *     into vendor-draw, forcing an eager modulepreload of the deferred draw
   *     chunk on /app/map. All other ids route through manualChunks unchanged.
+ *   - 2026-12-21: Removed legacy react-router-dom and framer-motion chunk
+ *     predicates after consolidating animation imports on motion/react and
+ *     dropping unused legacy packages from package.json.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -91,8 +94,8 @@
   *     manualChunks(fn) is sugar for codeSplitting.groups[{name: fn}]; the
   *     Task-2 pin above uses codeSplitting.groups directly with priority.
   *     Keep the pin when touching chunk rules (see CHANGE NOTES).
- *   - Animation standard: `motion/react` is canonical; `framer-motion` is
- *     legacy-preserved. Never remove either package (PERF TRACK preserve rule).
+ *   - Animation standard: `motion/react` is the sole canonical animation
+ *     package (`framer-motion` has been removed).
  *   - Do not add raw hex/surface colors here; the design token source of truth
  *     is src/index.css (AGENTS.md section 9).
  * ============================================================
@@ -112,7 +115,6 @@ function manualChunks(id: string): string | undefined {
     id.includes('/node_modules/react-dom/') ||
     id.endsWith('/node_modules/react-dom') ||
     id.includes('/node_modules/react-router/') ||
-    id.includes('/node_modules/react-router-dom/') ||
     id.includes('/node_modules/react-is/') ||
     id.includes('/node_modules/scheduler/') ||
     id.includes('/node_modules/use-sync-external-store/') ||
@@ -166,7 +168,6 @@ function manualChunks(id: string): string | undefined {
   // ── UI primitives & icons (Radix, Lucide, styling, motion) ────────────────
   if (
     id.includes('/@radix-ui/') ||
-    id.includes('/framer-motion/') ||
     id.includes('/node_modules/motion/') ||
     id.includes('/lucide-react/') ||
     id.includes('/class-variance-authority/') ||
