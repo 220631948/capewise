@@ -344,9 +344,16 @@ test('8. the four deferred chrome components contribute NOTHING at first paint',
 test('9. the same chrome is PRESENT once its chunk resolves', async () => {
   for (const boundary of CHROME_BOUNDARIES) {
     const mod = await boundary.load();
+    const exported = mod[boundary.moduleName] as unknown;
+    const isReactComponent =
+      typeof exported === 'function' ||
+      (typeof exported === 'object' &&
+        exported !== null &&
+        (exported as { $$typeof?: symbol }).$$typeof === Symbol.for('react.memo') &&
+        typeof (exported as { type?: unknown }).type === 'function');
     assert.equal(
-      typeof mod[boundary.moduleName],
-      'function',
+      isReactComponent,
+      true,
       `${boundary.key} must resolve to a real component after the trigger`,
     );
   }

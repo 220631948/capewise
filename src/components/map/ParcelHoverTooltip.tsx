@@ -65,7 +65,7 @@ interface ParcelHoverTooltipProps {
   record?: ParcelRecord | null;
 }
 
-export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature, record }) => {
+export const ParcelHoverTooltip = React.memo<ParcelHoverTooltipProps>(({ feature, record }) => {
   if (!feature) return null;
 
   const props = feature.properties || {};
@@ -154,4 +154,6 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
       </div>
     </motion.div>
   );
-};
+});
+
+ParcelHoverTooltip.displayName = 'ParcelHoverTooltip';
