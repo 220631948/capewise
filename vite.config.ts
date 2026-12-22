@@ -18,7 +18,6 @@
  *       vendor-charts: recharts, d3, @react-spring
  *       vendor-firebase: firebase, @firebase/*
  *       vendor-radix : @radix-ui/*
- *       vendor-framer-motion: framer-motion
  *       vendor-motion: motion
  *       vendor-icons : lucide-react
  *       vendor-algolia: algoliasearch, react-instantsearch
@@ -82,6 +81,9 @@
   *     create_midpoint) stay in vendor-turf. Rolldown otherwise absorbs them
   *     into vendor-draw, forcing an eager modulepreload of the deferred draw
   *     chunk on /app/map. All other ids route through manualChunks unchanged.
+ *   - 2026-12-21: Removed legacy react-router-dom and framer-motion chunk
+ *     predicates after consolidating animation imports on motion/react and
+ *     dropping unused legacy packages from package.json.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -94,8 +96,8 @@
   *     manualChunks(fn) is sugar for codeSplitting.groups[{name: fn}]; the
   *     Task-2 pin above uses codeSplitting.groups directly with priority.
   *     Keep the pin when touching chunk rules (see CHANGE NOTES).
- *   - Animation standard: `motion/react` is canonical; `framer-motion` is
- *     legacy-preserved. Never remove either package (PERF TRACK preserve rule).
+ *   - Animation standard: `motion/react` is the sole canonical animation
+ *     package (`framer-motion` has been removed).
  *   - Do not add raw hex/surface colors here; the design token source of truth
  *     is src/index.css (AGENTS.md section 9).
  * ============================================================
@@ -115,7 +117,6 @@ function manualChunks(id: string): string | undefined {
     id.includes('/node_modules/react-dom/') ||
     id.endsWith('/node_modules/react-dom') ||
     id.includes('/node_modules/react-router/') ||
-    id.includes('/node_modules/react-router-dom/') ||
     id.includes('/node_modules/react-is/') ||
     id.includes('/node_modules/scheduler/') ||
     id.includes('/node_modules/use-sync-external-store/') ||
@@ -175,9 +176,6 @@ function manualChunks(id: string): string | undefined {
   if (id.includes('/@radix-ui/')) {
     return 'vendor-radix';
   }
-  if (id.includes('/framer-motion/')) {
-    return 'vendor-framer-motion';
-  }
   if (id.includes('/node_modules/motion/')) {
     return 'vendor-motion';
   }
@@ -225,7 +223,7 @@ export default defineConfig(({mode}) => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-router-dom|react-is|scheduler|use-sync-external-store|prop-types)(?:\/|$)/,
+                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types)(?:\/|$)/,
                 priority: 10,
               },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
