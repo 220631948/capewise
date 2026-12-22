@@ -62,7 +62,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { DrawerErrorBoundary } from './DrawerErrorBoundary';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { useDeals } from '@/hooks/useDeals';
@@ -136,10 +136,10 @@ export interface RightDetailDrawerProps {
   className?: string;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
-  feature?: ErfRecord | null;
-  selectedParcels?: ErfRecord[];
+  feature?: ParcelRecord | null;
+  selectedParcels?: ParcelRecord[];
   onClearSelection?: () => void;
-  onSelectSingleParcel?: (parcel: ErfRecord) => void;
+  onSelectSingleParcel?: (parcel: ParcelRecord) => void;
   onRemoveParcel?: (id: string) => void;
   onBulkExport?: () => void;
   onBulkAddDeal?: () => void;
@@ -170,7 +170,7 @@ export interface RightDetailDrawerProps {
 export { DrawerErrorBoundary };
 
 interface RightDetailDrawerContentProps extends RightDetailDrawerProps {
-  feature: ErfRecord;
+  feature: ParcelRecord;
 }
 
 const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
