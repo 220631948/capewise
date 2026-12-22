@@ -110,6 +110,7 @@ export const PublicLayout: React.FC = () => {
           '--hud-top-inset': `calc(env(safe-area-inset-top, 0px) + ${headerChromeHeight}px)`,
         } as React.CSSProperties)
       : undefined;
+
   return (
     <div
       style={hudInsetStyle}
