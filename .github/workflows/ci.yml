@@ -16,30 +16,38 @@
 #   repo ruleset, not by deploy-production.yml (separate release flow).
 #
 # KEY ELEMENTS:
-#   - jobs.validate (Lint, Typecheck & Build)
+#   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
+#   - jobs.tests (quality, authz, domain, and unit test suites)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, governance, security gate, workflow lint)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
-#   - npm pinned to 11.14.1 in the install step: runner-bundled npm 10.9.9 cannot
-#     resolve this lockfile (`npm ci` fails EUSAGE, Missing: esbuild@0.18.20)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1)
+#   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
+#   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
 #
 # DATA FLOW:
 #   Input:
 #    every push/PR commit
 #   Output:
-#     Per-job check runs; gate succeeds only if validate succeeds
+#     Per-job check runs; gate succeeds only if all three parallel jobs succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
 #     "CI & Security Checks" context string
 #   - Gate has no if:always on purpose: skipped is not success,
-#     so a failed validate keeps the merge blocked
+#     so any failed upstream job keeps the merge blocked
 #   - Concurrency cancels superseded runs per workflow+ref
 #   - Quality regression step delegates to npm run test:quality
-#   - 2026-11-04: conflict-marker step added to validate. Markers compile, so no
+#   - 2026-11-04: conflict-marker step added. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
+#   - 2026-12-21: split serial validate job into parallel jobs, unified Node/gate
+#     setup via shared composite actions, added explicit timeouts; preserves master's
+#     npm run ui:tokens check and exclusion of runner-blocked GDAL/Firestore emulator steps.
+#   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
+#     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
+#     errors, and overly broad permissions are blocked by CI & Security Checks.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -53,6 +61,8 @@ on:
     branches: [ master, main ]
   pull_request:
     branches: [ master, main ]
+  merge_group:
+    types: [ checks_requested ]
   workflow_dispatch:
 
 permissions:
@@ -64,41 +74,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
+  lint-typecheck-build:
     name: Lint, Typecheck & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Run Gitleaks Secret Scanner
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm install -g npm@11.14.1 && npm ci
-
-      - name: Run ESLint
-        run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
-
-      - name: Run TypeScript typecheck
-        run: npx tsc --noEmit
+      - name: Run ESLint and TypeScript typecheck
+        uses: ./.github/actions/run-gates
 
       - name: Run UI Design Token Check
         run: npm run ui:tokens
 
       - name: Run Production Build
         run: npm run build
+
+  tests:
+    name: Quality, Authz, Domain & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Run Quality Regression Tests
         run: npm run test:quality
@@ -116,6 +123,26 @@ jobs:
       # emulator (JDK + firebase-tools), which are not available on the
       # GitHub runner. These are integration tests run separately with
       # full infrastructure.
+
+  security-compliance:
+    name: Security & Compliance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks Secret Scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
       - name: Run Compliance Check
         run: npm run compliance:check
 
@@ -128,30 +155,51 @@ jobs:
 
       # Documentation link integrity. Nothing else in the pipeline covers this; the gate
       # scans tracked AND unstaged Markdown and fails on unresolvable relative links and on
-      # non-portable file:/// or root-absolute targets (AGENTS.md §19.14 duty 10).
+      # non-portable file:/// or root-absolute targets.
       - name: Verify documentation links
         run: node scripts/qa/verify-doc-links.mjs
 
-      # Governance-leak containment (AGENTS.md §18.10): internal markers such as
-      # `AGENTS.md §5` must not reach rendered JSX, product copy, generated PDF text or
-      # client-facing error strings. This is NOT a secret scan and NOT a link check — no
-      # existing step inspects user-reachable text. Placed in `validate` because a new
-      # top-level job would sit outside the required context and gate nothing.
+      # Governance-leak containment: internal markers such as `AGENTS.md §5` must not
+      # reach rendered JSX, product copy, generated PDF text or client-facing error
+      # strings. This is NOT a secret scan and NOT a link check — no existing step
+      # inspects user-reachable text.
       - name: Governance-leak gate
         run: npm run governance:gate -- --dir .
 
       # Second, independent secret scan. Deliberate duplication of the gitleaks action above
       # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit
       # codes, so a misconfigured or silently-skipped action cannot stop secret scanning.
-      # Redaction is on, so findings never print values.
+      # Redaction is on, so findings never print values. Kept in the same job as
+      # gitleaks/gitleaks-action@v2 because security-gate.sh requires gitleaks on PATH.
       - name: Security gate (working tree)
         run: bash scripts/quality/security-gate.sh --dir .
 
+      # Workflow security & syntax linting (actionlint + zizmor). Fails closed on
+      # non-zero exit codes so template injection, static heredocs, syntax errors,
+      # and overly broad workflow permissions cannot regress into trunk.
+      - name: Lint GitHub Actions workflows (actionlint + zizmor)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTIONLINT_VERSION="1.7.12"
+          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            | tar -xz -C /tmp actionlint
+          /tmp/actionlint
+          if command -v uvx >/dev/null 2>&1; then
+            uvx --from zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+          else
+            pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+          fi
+
   gate:
     name: CI & Security Checks
-    needs: [validate]
+    needs: [lint-typecheck-build, tests, security-compliance]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
       - name: Confirm validation passed
-        run: 'echo "validate result: ${{ needs.validate.result }}"'
+        run: |
+          echo "lint-typecheck-build: ${{ needs.lint-typecheck-build.result }}"
+          echo "tests: ${{ needs.tests.result }}"
+          echo "security-compliance: ${{ needs.security-compliance.result }}"

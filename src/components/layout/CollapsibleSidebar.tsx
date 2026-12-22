@@ -35,6 +35,7 @@
  *     Navigation links; browseMode toggle; context-based rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Aligned sidebar brand header on primary-600 MapPin icon and CapeWise GIS label to match AppLayout; removed animate-spin-slow from Admin Suite Globe icon.
  *   - 2026-12-21: Locked sidebar items (and /app/profile in bottomNavItems) now
  *     route guests to /sign-in with state={{ from: { pathname: item.to, search: '', hash: '' } }}
  *     instead of rendering disabled buttons; added optional onNavigate callback to
@@ -66,11 +67,12 @@
  * ============================================================
  */
 import React, { useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router';
+import { NavLink, Link, useLocation, useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   type LucideIcon,
   Map, 
+  MapPin,
   Globe, 
   LineChart, 
   FolderKanban, 
@@ -87,7 +89,8 @@ import {
   LayoutGrid,
   LayoutDashboard,
   Library,
-  ChevronDown
+  ChevronDown,
+  HelpCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -221,6 +224,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
 
   const bottomNavItems = [
     { to: '/sources', icon: Database, label: 'Source Catalog', public: true },
+    { to: '/support', icon: HelpCircle, label: 'Help & Support', public: true },
     { to: '/app/profile', icon: User, label: 'Profile Settings', public: false },
   ];
 
@@ -246,10 +250,13 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
     >
       {/* Brand Header */}
       <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0 bg-surface-50/50 dark:bg-surface-100/50">
-        <div className="flex items-center gap-3 overflow-hidden">
-          <div className="w-8 h-8 rounded-md bg-primary-600 flex items-center justify-center text-white shrink-0 relative overflow-hidden group">
-            <div className="absolute inset-0 bg-gradient-to-tr from-primary-600 to-primary-400 opacity-80 group-hover:scale-110 transition-transform duration-300" />
-            <Building2 className="h-4.5 w-4.5 z-[var(--z-status,10)] text-primary-50" />
+        <Link
+          to="/app/map"
+          aria-label="CapeWise GIS — go to map"
+          className="flex min-h-[44px] items-center gap-3 overflow-hidden rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <div className="w-8 h-8 rounded-lg bg-primary-600 flex items-center justify-center text-white shrink-0 shadow-sm">
+            <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
           </div>
           
           <AnimatePresence initial={false}>
@@ -261,8 +268,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 transition={{ duration: 0.15 }}
                 className="flex flex-col font-display leading-tight shrink-0"
               >
-                <span className="font-bold text-xs tracking-wider text-surface-900">
-                  CapeWise
+                <span className="font-bold text-sm tracking-tight text-surface-900">
+                  CapeWise GIS
                 </span>
                 <span className="font-mono text-[9px] tracking-widest text-surface-500 mt-0.5">
                   Cape Town property intelligence
@@ -270,7 +277,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
+        </Link>
 
         {/* Toggle Collapse Button Desktop */}
         <button
@@ -293,8 +300,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 <span className={cn(
                   "px-1.5 py-0.5 rounded text-[8px] tracking-wide font-semibold",
                   browseMode === 'admin' 
-                    ? "bg-state-success/10 text-state-success border border-state-success/20" 
-                    : "bg-primary-500/10 text-primary-700 dark:text-primary-400 border border-primary-500/20"
+                    ? "bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/25" 
+                    : "bg-state-info/10 text-state-info border border-state-info/25"
                 )}>
                   {browseMode === 'admin' ? 'ADMIN PANEL' : 'MAP & GIS'}
                 </span>
@@ -311,7 +318,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               )}
               title={browseMode === 'admin' ? "Browse as general user" : "Return to Admin suite"}
             >
-              <Globe className={cn("w-3.5 h-3.5 shrink-0", browseMode === 'general' ? "animate-spin-slow" : "")} />
+              <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {!isCollapsed && (
                 <span className="truncate">
                   {browseMode === 'admin' ? 'Browse General Map' : 'Go to Admin Suite'}
@@ -410,19 +417,19 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                 "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
                                 isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
                                 isActive 
-                                  ? "bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-state-success rounded-l-none" 
+                                  ? "bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-primary-500 rounded-l-none" 
                                   : "hover:bg-surface-100/50 dark:hover:bg-surface-200/50 text-surface-600 hover:text-surface-900"
                               )}
                               title={item.label}
                             >
                               {/* Inner soft glow */}
                               {isActive && (
-                                <div className="absolute inset-0 bg-gradient-to-r from-state-success/5 to-primary-500/5 pointer-events-none" />
+                                <div className="absolute inset-0 bg-gradient-to-r from-primary-500/10 to-primary-400/5 pointer-events-none" />
                               )}
 
                               <item.icon className={cn(
                                 "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
-                                isActive ? "text-state-success" : "text-surface-500 group-hover:text-surface-900"
+                                isActive ? "text-primary-600 dark:text-primary-400" : "text-surface-500 group-hover:text-surface-900"
                               )} />
 
                               <AnimatePresence initial={false}>
@@ -504,8 +511,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 to={item.to}
                 onClick={() => onNavigate?.()}
                 className={cn(
-                  "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
-                  isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                  "relative flex items-center gap-3 rounded-lg min-h-[44px] py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  isCollapsed ? "px-0 justify-center min-w-[44px] w-11 mx-auto" : "px-3.5",
                   isActive 
                     ? "bg-surface-100 dark:bg-surface-200 text-surface-900 border-l-2 border-primary-500 rounded-l-none"
                     : "hover:bg-surface-100/40 dark:hover:bg-surface-200/40 text-surface-600 hover:text-surface-900",
@@ -575,7 +582,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 className="w-8 h-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shrink-0" 
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success flex items-center justify-center text-xs font-semibold shrink-0">
+              <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-primary-700 dark:text-primary-300 flex items-center justify-center text-xs font-semibold shrink-0">
                 {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
               </div>
             )
