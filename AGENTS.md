@@ -19,7 +19,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run lint` — `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
-- `npm run test:quality` — quality regression suite (CI `validate` job)
+- `npm run test:quality` — quality regression suite (CI `tests` job)
 - `npm run test:all` — quality + authz + domain + unit suites
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
@@ -119,6 +119,13 @@ npm run governance:gate -- --dir .
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
+
+GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml`):
+
+```bash
+actionlint
+zizmor --no-online-audits .github/workflows/
+```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.
 

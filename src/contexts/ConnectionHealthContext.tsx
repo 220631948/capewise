@@ -57,8 +57,7 @@
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { doc, getDocFromServer } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { loadFirebaseModule, loadFirestore } from '@/lib/firebaseLazy';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 
 export type ServiceStatus = 'operational' | 'degraded' | 'offline' | 'checking';
@@ -140,6 +139,11 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
           let errMsg = '';
           
           try {
+            // Dynamically load Firebase/Firestore only when a consumer triggers a probe
+            const [{ db }, { doc, getDocFromServer }] = await Promise.all([
+              loadFirebaseModule(),
+              loadFirestore(),
+            ]);
             // Fast check with short timeout
             const timeoutPromise = new Promise((_, reject) => 
               setTimeout(() => reject(new Error('timeout')), 3000)

@@ -216,6 +216,8 @@ function makeWatchlistsHook(options: {
     watchlists: items,
     matchLogs: [],
     isLoading: false,
+    error: null,
+    retry: () => {},
     createWatchlist: async () => 'new-id',
     updateWatchlist: async () => {},
     deleteWatchlist: deleteFn,
