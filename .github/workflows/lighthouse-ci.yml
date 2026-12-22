@@ -123,9 +123,9 @@ jobs:
           # Start server in background
           nohup node dist/server.cjs > server.log 2>&1 &
           SERVER_PID=$!
-          echo "SERVER_PID=$SERVER_PID" >> $GITHUB_ENV
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
           # Wait for server to be ready
-          for i in {1..30}; do
+          for _ in {1..30}; do
             if curl -sf http://localhost:3001/ >/dev/null; then
               echo "Server ready"
               break
@@ -135,7 +135,7 @@ jobs:
           if ! curl -sf http://localhost:3001/ >/dev/null; then
             echo "Server failed to start"
             cat server.log
-            kill $SERVER_PID
+            kill "$SERVER_PID"
             exit 1
           fi
 
@@ -211,7 +211,7 @@ jobs:
         if: always()
         run: |
           if [ -n "$SERVER_PID" ]; then
-            kill $SERVER_PID 2>/dev/null || true
+            kill "$SERVER_PID" 2>/dev/null || true
           fi
 
   aggregate:
@@ -308,4 +308,4 @@ jobs:
 
       - name: Post budget report as job summary
         run: |
-          cat budget-report.md >> $GITHUB_STEP_SUMMARY
+          cat budget-report.md >> "$GITHUB_STEP_SUMMARY"

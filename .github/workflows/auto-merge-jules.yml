@@ -141,24 +141,24 @@ jobs:
           MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
           LABELS=$(echo "$PR_JSON" | jq -r '[.labels[].name] | join(",")')
 
-          echo "state=$STATE" >> "$GITHUB_OUTPUT"
-          echo "is_draft=$IS_DRAFT" >> "$GITHUB_OUTPUT"
-          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
-          echo "mergeable=$MERGEABLE" >> "$GITHUB_OUTPUT"
-          echo "labels=$LABELS" >> "$GITHUB_OUTPUT"
           PR_JSON_EOF="EOF_$(openssl rand -hex 16)"
-          echo "pr_json<<${PR_JSON_EOF}" >> "$GITHUB_OUTPUT"
-          printf '%s\n' "$PR_JSON" >> "$GITHUB_OUTPUT"
-          echo "${PR_JSON_EOF}" >> "$GITHUB_OUTPUT"
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-
-          # Changed file paths for security classification
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '[.files[].path] | join("\n")')
           CHANGED_FILES_EOF="EOF_$(openssl rand -hex 16)"
-          echo "changed_files<<${CHANGED_FILES_EOF}" >> "$GITHUB_OUTPUT"
-          printf '%s\n' "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
-          echo "${CHANGED_FILES_EOF}" >> "$GITHUB_OUTPUT"
+          {
+            echo "state=$STATE"
+            echo "is_draft=$IS_DRAFT"
+            echo "head_sha=$HEAD_SHA"
+            echo "base_ref=$BASE_REF"
+            echo "mergeable=$MERGEABLE"
+            echo "labels=$LABELS"
+            echo "pr_json<<${PR_JSON_EOF}"
+            printf '%s\n' "$PR_JSON"
+            echo "${PR_JSON_EOF}"
+            echo "skip=false"
+            echo "changed_files<<${CHANGED_FILES_EOF}"
+            printf '%s\n' "$CHANGED_FILES"
+            echo "${CHANGED_FILES_EOF}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Check skip condition
         if: steps.pr_meta.outputs.skip == 'true'
@@ -296,6 +296,7 @@ jobs:
             --json id \
             --jq '.id' 2>&1)
 
+          # shellcheck disable=SC2016
           gh api graphql -f query='
             mutation($pullRequestId: ID!) {
               markPullRequestReadyForReview(input: {pullRequestId: $pullRequestId}) {

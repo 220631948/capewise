@@ -114,10 +114,12 @@ jobs:
 
           # Store for downstream steps
           OPEN_PRS_EOF="EOF_$(openssl rand -hex 16)"
-          echo "open_prs<<${OPEN_PRS_EOF}" >> "$GITHUB_OUTPUT"
-          printf '%s\n' "$OPEN_PRS" >> "$GITHUB_OUTPUT"
-          echo "${OPEN_PRS_EOF}" >> "$GITHUB_OUTPUT"
-          echo "pr_count=$PR_COUNT" >> "$GITHUB_OUTPUT"
+          {
+            echo "open_prs<<${OPEN_PRS_EOF}"
+            printf '%s\n' "$OPEN_PRS"
+            echo "${OPEN_PRS_EOF}"
+            echo "pr_count=$PR_COUNT"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Process auto-merge labeled PRs
         shell: bash
@@ -125,10 +127,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
         run: |
-          echo "### Auto-merge eligible PRs" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "| PR | Title | Draft | Mergeable | CI Status | Action |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|----|-------|-------|-----------|-----------|--------|" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Auto-merge eligible PRs"
+            echo ""
+            echo "| PR | Title | Draft | Mergeable | CI Status | Action |"
+            echo "|----|-------|-------|-----------|-----------|--------|"
+          } >> "$GITHUB_STEP_SUMMARY"
 
           ELIGIBLE_COUNT=0
           BLOCKED_COUNT=0
@@ -207,11 +211,13 @@ jobs:
             fi
           done
 
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Summary" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Eligible for auto-merge: $ELIGIBLE_COUNT" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Blocked (label/conflict): $BLOCKED_COUNT" >> "$GITHUB_STEP_SUMMARY"
-          echo "- With merge conflicts: $CONFLICT_COUNT" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo ""
+            echo "### Summary"
+            echo "- Eligible for auto-merge: $ELIGIBLE_COUNT"
+            echo "- Blocked (label/conflict): $BLOCKED_COUNT"
+            echo "- With merge conflicts: $CONFLICT_COUNT"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report unlabeled PRs needing attention
         shell: bash
@@ -219,13 +225,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
         run: |
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "### PRs without auto-merge label" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "These open PRs have no \`auto-merge\` label. They will not be automatically merged." >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "| PR | Title | Draft | Author Type |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|----|-------|-------|-------------|" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo ""
+            echo "### PRs without auto-merge label"
+            echo ""
+            echo "These open PRs have no \`auto-merge\` label. They will not be automatically merged."
+            echo ""
+            echo "| PR | Title | Draft | Author Type |"
+            echo "|----|-------|-------|-------------|"
+          } >> "$GITHUB_STEP_SUMMARY"
 
           echo "$OPEN_PRS" | jq -c '.[]' | while IFS= read -r pr; do
             HAS_AUTO_MERGE=$(echo "$pr" | jq -r '[.labels[].name] | contains(["auto-merge"])' 2>/dev/null || echo "false")
