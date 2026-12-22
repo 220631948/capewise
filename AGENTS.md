@@ -19,10 +19,10 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run lint` — `eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules && tsc --noEmit`
-- `npm run test:discover` — deterministic CI test discovery runner (`scripts/qa/run-discovered-tests.mjs`; runs all CI-safe tracked `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.{ts,mjs}` suites in CI `validate` job; `--list` prints discovered and excluded files)
+- `npm run test:discover` — deterministic CI test discovery runner (`scripts/qa/run-discovered-tests.mjs`; runs all CI-safe tracked `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.{ts,mjs}` suites in CI `tests` job; `--list` prints discovered and excluded files)
 - `npm run test:quality` — focused quality regression suite
 - `npm run test:all` — quality + authz + domain + unit suites
-- `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names` — specification suite, Mermaid diagram, and `VITE_` secret-name QA gates (CI `validate` job)
+- `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names` — specification suite, Mermaid diagram, and `VITE_` secret-name QA gates (CI `security-compliance` job)
 - `npm --prefix functions ci && npm --prefix functions run build` — deterministic install and TypeScript build for `functions/` (CI `functions-build` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
@@ -126,6 +126,13 @@ npm run governance:gate -- --dir .
 ```
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
+
+GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml`):
+
+```bash
+actionlint
+zizmor --no-online-audits .github/workflows/
+```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.
 

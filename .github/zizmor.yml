@@ -1,0 +1,46 @@
+# ============================================================
+# FILE: .github/zizmor.yml
+# PURPOSE:
+#   Repository configuration for zizmor GitHub Actions security
+#   linting (invoked locally and from jobs.validate in ci.yml).
+#
+# RESPONSIBILITIES:
+#   - Keep all injection (template-injection, github-env) and
+#     permission (excessive-permissions) audits strictly enabled.
+#   - Document narrow baselines for pre-existing repo-wide patterns
+#     (version-tag action refs, npm@11.14.1 lockfile workaround,
+#     shared composite action path) so CI fails closed on regressions.
+#
+# CHANGE NOTES:
+#   - 2026-12-21: initial zizmor configuration for fail-closed CI
+#     workflow linting.
+#   - 2026-12-22: updated dependabot-automerge.yml bot-conditions line
+#     number (53 -> 59) and removed stale auto-merge-rebase.yml ignore
+#     after upstream master consolidated automerge workflows.
+# ============================================================
+
+rules:
+  # Repo convention pins actions by major/minor tag (@v4, @v6) rather than commit SHA.
+  # ref-pin still fails on unpinned branch refs such as @main or @master.
+  unpinned-uses:
+    config:
+      policies:
+        "*": ref-pin
+
+  # Pre-existing repo-wide checkout steps do not set persist-credentials: false.
+  artipacked:
+    disable: true
+
+  # CI/deploy workflows intentionally install npm@11.14.1 (lockfile compatibility)
+  # and firebase-tools (emulator CLI) via npm install -g.
+  adhoc-packages:
+    disable: true
+
+  # Shared composite actions use ./.github/actions/setup-node-npm across workflows.
+  self-repository:
+    disable: true
+
+  # Keep bot-conditions enabled globally; ignore only the pre-existing dependabot check.
+  bot-conditions:
+    ignore:
+      - dependabot-automerge.yml:59
