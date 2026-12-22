@@ -7,15 +7,12 @@
 #   internal governance markers escaping into user-reachable text.
 #
 # RESPONSIBILITIES:
-#   - Check for sensitive file names in staged index
-#   - Execute gitleaks protect on staged changes
-#   - Retry gitleaks up to 3x when it crashes (panic) — a tool failure, not a leak verdict
-#   - Fallback to regex pattern scanning if gitleaks binary is unavailable
+#   - Delegate forbidden-file and staged secret scanning to scripts/quality/security-gate.sh --staged (fail-closed)
 #   - Scan staged product source for governance markers in user-reachable strings (AGENTS.md §18.10)
 #   - Reject staged files that still contain unresolved git conflict markers
 #
 # DEPENDENCIES:
-#   - gitleaks (system binary or npx)
+#   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
 #   - git
 #   - node + the `typescript` package (AST classification, stage 3)
 #
@@ -28,60 +25,28 @@ set -euo pipefail
 
 echo "🔒 [Security Gate] Running pre-commit secrets check..."
 
-# 1. Reject forbidden file patterns from being staged.
-# Templates (.env.example/.env.sample) are tracked by design (.gitignore negates them)
-# and contain no secrets; real .env variants remain blocked.
-FORBIDDEN_FILES_REGEX='(\.env(\..+)?$|^seeded_credentials\.json$|credentials_export\.md$|\.pem$|\.key$|\.pfx$|\.pkcs12$)'
-STAGED_FILES=$(git diff --cached --name-only)
-
-if [ -n "$STAGED_FILES" ]; then
-  MATCHED_FORBIDDEN=$(echo "$STAGED_FILES" | grep -E "$FORBIDDEN_FILES_REGEX" | grep -vE '(^|/)\.env\.(example|sample)$' || true)
-  if [ -n "$MATCHED_FORBIDDEN" ]; then
-    echo "❌ [Security Gate Error] Attempting to commit forbidden sensitive files:"
-    echo "$MATCHED_FORBIDDEN"
-    echo "Unstage them using 'git reset HEAD <file>' before committing."
-    exit 1
-  fi
+# 1-2. Forbidden sensitive filenames and staged secret scan (fail-closed via security-gate.sh).
+if [ ! -f scripts/quality/security-gate.sh ]; then
+  echo "⚠️  [Security Gate] BLOCKED — scripts/quality/security-gate.sh is missing."
+  exit 2
 fi
-
-# 2. Run Gitleaks protect against staged changes.
-# A gitleaks crash (`panic:` in output — e.g. its diff parser racing under concurrent
-# index mutation from other agent sessions sharing this worktree) is a TOOL failure,
-# not a leak verdict: retry up to 3 times before failing the commit. A real finding
-# still fails immediately on the first try.
-if command -v gitleaks >/dev/null 2>&1; then
-  echo "🔍 [Security Gate] Scanning staged diff with gitleaks..."
-  GITLEAKS_OUT="$(mktemp)"
-  GITLEAKS_OK=0
-  for GITLEAKS_TRY in 1 2 3; do
-    if gitleaks protect -v --staged --redact >"$GITLEAKS_OUT" 2>&1; then
-      GITLEAKS_OK=1
-      break
-    fi
-    if grep -q "panic:" "$GITLEAKS_OUT"; then
-      echo "⚠️  [Security Gate] gitleaks panicked (try $GITLEAKS_TRY/3) - retrying..."
-      sleep 1
-      continue
-    fi
-    break
-  done
-  cat "$GITLEAKS_OUT"
-  rm -f "$GITLEAKS_OUT"
-  if [ "$GITLEAKS_OK" -ne 1 ]; then
-    echo "❌ [Security Gate Error] Gitleaks detected secrets in staged changes!"
-    echo "Please remove the secrets or update .gitleaks.toml if verified false positive."
-    exit 1
-  fi
-else
-  echo "⚠️ [Security Gate] gitleaks binary not found in PATH; falling back to pattern scan..."
-  SECRET_PATTERNS='(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82}|sk_live_[0-9a-zA-Z]{24}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)'
-  if git diff --cached -U0 | grep -E "$SECRET_PATTERNS" >/dev/null 2>&1; then
-    echo "❌ [Security Gate Error] Detected high-entropy credential or private key pattern in staged diff!"
-    exit 1
-  fi
-fi
-
-echo "✅ [Security Gate] Pre-commit secrets check passed."
+SEC_RC=0
+bash scripts/quality/security-gate.sh --staged || SEC_RC=$?
+case "$SEC_RC" in
+  0)
+    echo "✅ [Security Gate] Pre-commit secrets check passed." ;;
+  1)
+    echo "❌ [Security Gate Error] Security gate detected forbidden files or secrets in staged changes!"
+    echo "Please remediate findings (unstage forbidden files or remove secrets) before committing."
+    exit 1 ;;
+  2)
+    echo "⛔ [Security Gate] BLOCKED — security scanner could not run. This is NOT a pass:"
+    echo "install gitleaks (see docs/engineering/SECURITY_AND_GIT_GATES.md) and re-commit."
+    exit 2 ;;
+  *)
+    echo "⚠️  [Security Gate] Unexpected exit $SEC_RC — treat as BLOCKED, not as a pass."
+    exit "$SEC_RC" ;;
+esac
 
 # 3. Governance-leak gate (AGENTS.md §18.10).
 # Internal markers (`AGENTS.md §5`, `Spec §3F`, folded `Section 5`) must not ship inside

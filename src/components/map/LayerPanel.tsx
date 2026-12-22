@@ -279,6 +279,7 @@ interface LayerPanelProps {
   setShowSuburbChoropleth?: (v: boolean) => void;
   suburbChoroplethLoading?: boolean;
   suburbChoroplethError?: string | null;
+  importedLayersLoading?: boolean;
   showInlineHeader?: boolean;
 }
 
@@ -303,6 +304,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   setShowSuburbChoropleth = (v: boolean) => {},
   suburbChoroplethLoading = false,
   suburbChoroplethError = null,
+  importedLayersLoading = false,
   historicalYear = null,
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
@@ -1273,11 +1275,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               {renderLayerGroup(
                 "Custom Overlays",
                 <FolderOpen className="h-3.5 w-3.5" />,
-                "Your imported GeoJSON datasets.",
+                importedLayersLoading
+                  ? "Loading imported GeoJSON datasets..."
+                  : "Your imported GeoJSON datasets.",
                 [
                   {
                     id: "imported_geojson",
-                    name: "Imported GeoJSON",
+                    name: importedLayersLoading ? "Imported GeoJSON (Loading...)" : "Imported GeoJSON",
                     color: "text-primary-500",
                   },
                 ],

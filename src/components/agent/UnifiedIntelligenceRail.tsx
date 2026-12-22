@@ -172,18 +172,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
   const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
 
-  useEffect(() => {
-    if (isOpen) {
-      setActiveMajorOverlay('gis-agent');
-    } else {
-      setActiveMajorOverlay('none');
-    }
-  }, [isOpen, setActiveMajorOverlay]);
-
   // Close when the registry dismisses this overlay. The registry's Escape handler
   // sets activeMajorOverlay to 'none' on a single press; without this subscription
   // that write is invisible here and the panel stays open with no ESC-close path.
-  // The claim is guarded by a ref set in the effect above, so a first render that
+  // The claim is guarded by a ref set in the effect below, so a first render that
   // still holds the pre-effect 'none' cannot close the panel.
   const hasClaimedRef = useRef(false);
 
@@ -192,9 +184,17 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       setActiveMajorOverlay('gis-agent');
       hasClaimedRef.current = true;
     } else {
-      setActiveMajorOverlay('none');
+      if (useOverlayRegistry.getState().activeMajorOverlay === 'gis-agent') {
+        setActiveMajorOverlay('none');
+      }
       hasClaimedRef.current = false;
     }
+    return () => {
+      if (useOverlayRegistry.getState().activeMajorOverlay === 'gis-agent') {
+        setActiveMajorOverlay('none');
+      }
+      hasClaimedRef.current = false;
+    };
   }, [isOpen, setActiveMajorOverlay]);
 
   useEffect(() => {
