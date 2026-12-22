@@ -98,7 +98,7 @@ export const RegisterTenantPage: React.FC = () => {
         body: JSON.stringify({ tenantName })
       });
 
-      const data = await res.json().catch(() => ({}));
+      const data = await res.json();
       
       if (!res.ok) {
         throw new Error(data.error || 'Failed to register tenant');
@@ -112,21 +112,20 @@ export const RegisterTenantPage: React.FC = () => {
 
       const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
       const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-      const isInternalTarget =
+      const isSafeReturnPath =
         pathname.startsWith('/') &&
         !pathname.startsWith('//') &&
         !pathname.includes('\\') &&
         pathname !== '/register-tenant';
-
       navigate(
-        isInternalTarget
+        isSafeReturnPath
           ? {
               pathname,
               search: typeof from?.search === 'string' ? from.search : '',
               hash: typeof from?.hash === 'string' ? from.hash : '',
             }
           : '/app/map',
-        { replace: true }
+        { replace: true },
       );
     } catch (err: any) {
       console.error(err);
@@ -154,10 +153,10 @@ export const RegisterTenantPage: React.FC = () => {
             Please create an account or sign in to establish your organization's spatial workspace.
           </p>
           <div className="flex flex-col gap-3">
-            <Button asChild className="w-full font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
+            <Button asChild className="w-full font-bold min-h-[48px] rounded-xl border-0 shadow-lg shadow-primary-600/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
               <Link to="/sign-up" state={{ from: location }}>Create Account</Link>
             </Button>
-            <Button variant="ghost" asChild className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800">
+            <Button variant="ghost" asChild className="w-full min-h-[48px] rounded-xl text-surface-300 hover:text-white hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
               <Link to="/sign-in" state={{ from: location }}>Sign In Instead</Link>
             </Button>
           </div>
@@ -242,8 +241,8 @@ export const RegisterTenantPage: React.FC = () => {
         </div>
         
         <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
-          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.3em] font-mono">
-            Encrypted Relay Network Active • City of Cape Town
+          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.2em] font-mono">
+            Encrypted Connection Active • City of Cape Town
           </p>
         </div>
       </motion.div>

@@ -82,6 +82,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { db } from '../../lib/firebase';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
 interface SpatialDiagnosticsOverlayProps {
   className?: string;
@@ -422,36 +423,41 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-surface-200/70 dark:border-surface-700/60 text-[11px] font-mono shrink-0 bg-surface-100/50 dark:bg-surface-800/50 rounded-xl p-0.5 my-2">
-        <button
-          onClick={() => setActiveTab('perf')}
-          className={`flex-1 min-h-[44px] px-2 rounded-lg text-center transition-colors font-bold uppercase cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-            activeTab === 'perf' ? 'bg-surface-50 dark:bg-surface-700 text-state-success shadow-2xs' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-          }`}
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as 'perf' | 'auth' | 'services')}
+        className="flex flex-col flex-1 min-h-0"
+      >
+        <TabsList
+          variant="segmented"
+          aria-label="Spatial diagnostics views"
+          className="w-full border-b border-surface-200/70 dark:border-surface-700/60 text-[11px] font-mono shrink-0 bg-surface-100/50 dark:bg-surface-800/50 rounded-xl p-0.5 my-2"
         >
-          Performance
-        </button>
-        <button
-          onClick={() => setActiveTab('auth')}
-          className={`flex-1 min-h-[44px] px-2 rounded-lg text-center transition-colors font-bold uppercase cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-            activeTab === 'auth' ? 'bg-surface-50 dark:bg-surface-700 text-state-error shadow-2xs' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-          }`}
-        >
-          Identity & DB
-        </button>
-        <button
-          onClick={() => setActiveTab('services')}
-          className={`flex-1 min-h-[44px] px-2 rounded-lg text-center transition-colors font-bold uppercase cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-            activeTab === 'services' ? 'bg-surface-50 dark:bg-surface-700 text-primary-600 dark:text-primary-400 shadow-2xs' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
-          }`}
-        >
-          Services
-        </button>
-      </div>
+          <TabsTrigger
+            variant="segmented"
+            value="perf"
+            className="flex-1 px-2 text-center font-bold uppercase data-[state=active]:text-state-success"
+          >
+            Performance
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="auth"
+            className="flex-1 px-2 text-center font-bold uppercase data-[state=active]:text-state-error"
+          >
+            Identity & DB
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="services"
+            className="flex-1 px-2 text-center font-bold uppercase data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400"
+          >
+            Services
+          </TabsTrigger>
+        </TabsList>
 
-      {/* Tab Contents */}
-      {activeTab === 'perf' && (
-        <>
+        {/* Tab Contents */}
+        <TabsContent value="perf" className="mt-0 flex flex-col flex-1 min-h-0">
           {/* Main Stats Row */}
           <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-surface-200/70 dark:border-surface-700/60">
             <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-1">
@@ -552,12 +558,11 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
               )}
             </div>
           </div>
-        </>
-      )}
+        </TabsContent>
 
-      {activeTab === 'auth' && (
-        /* IDENTITY & FIRESTORE TAB */
-        <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
+        <TabsContent value="auth" className="mt-0">
+          {/* IDENTITY & FIRESTORE TAB */}
+          <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
           {/* User Session Info */}
           <div className="space-y-2">
             <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
@@ -653,11 +658,11 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
             </div>
           </div>
         </div>
-      )}
+        </TabsContent>
 
-      {activeTab === 'services' && (
-        /* CRITICAL SERVICES TAB */
-        <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
+        <TabsContent value="services" className="mt-0">
+          {/* CRITICAL SERVICES TAB */}
+          <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
           <div className="flex items-center justify-between border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
             <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               Real-Time Service Diagnostics
@@ -739,7 +744,8 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
             </span>
           </div>
         </div>
-      )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 };

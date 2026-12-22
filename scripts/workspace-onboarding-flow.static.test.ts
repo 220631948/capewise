@@ -1,0 +1,110 @@
+/**
+ * ============================================================
+ * FILE: scripts/workspace-onboarding-flow.static.test.ts
+ * PURPOSE:
+ *   Static contract regression test ensuring public CTAs route logged-out
+ *   visitors to /sign-up, auth pages do not loop to /register-tenant while
+ *   logged out, redirect state is preserved across RegisterTenantPage and
+ *   TenantAuthGuard, and server.ts mounts personal workspace provisioning
+ *   with requireAuth() and registerTenantLimiter.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify zero public CTAs link to /register-tenant
+ *   - Verify SignUpPage invokes /api/provision-personal-workspace + signInWithCustomToken
+ *   - Verify RegisterTenantPage and TenantAuthGuard preserve state={{ from: location }}
+ *   - Verify server.ts guards POST /api/provision-personal-workspace
+ *
+ * ARCHITECTURE ROLE:
+ *   Static contract guard runnable via tsx --test without Firebase/network.
+ *
+ * KEY ELEMENTS:
+ *   - stripComments helper and source contract assertions
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:fs, node:path
+ *
+ * DATA FLOW:
+ *   Input: Source files read from disk
+ *   Output: TAP assertions
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-21: Created to pin public CTA unification and auto-provisioning flow.
+ *
+ * AI AGENT NOTES:
+ *   - Never match comments; always strip comments before asserting source contracts.
+ * ============================================================
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+function readCode(relPath: string): string {
+  const raw = readFileSync(join(root, relPath), 'utf8');
+  return raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+}
+
+test('Requirement 1: Public CTAs route logged-out visitors to /sign-up instead of /register-tenant', () => {
+  const publicCtaFiles = [
+    'src/layouts/PublicLayout.tsx',
+    'src/components/landing/CTASection.tsx',
+    'src/components/landing/PricingSection.tsx',
+    'src/components/landing/LiveMvpGisCard.tsx',
+    'src/components/landing/CustomerSolutionsSection.tsx',
+  ];
+
+  for (const file of publicCtaFiles) {
+    const code = readCode(file);
+    assert.ok(
+      !code.includes('/register-tenant'),
+      `${file} must not route logged-out CTAs to /register-tenant`,
+    );
+    assert.ok(
+      code.includes('/sign-up'),
+      `${file} must route public workspace CTA to /sign-up`,
+    );
+  }
+});
+
+test('Requirement 2: SignUpPage and SignInPage do not render logged-out /register-tenant loop links', () => {
+  for (const file of ['src/pages/SignUpPage.tsx', 'src/pages/SignInPage.tsx']) {
+    const code = readCode(file);
+    assert.ok(
+      !code.includes('to="/register-tenant"') && !code.includes("to='/register-tenant'"),
+      `${file} must not link logged-out users back to /register-tenant`,
+    );
+  }
+});
+
+test('Requirement 3 & 6: RegisterTenantPage preserves state={{ from: location }} on auth links and restores destination after provisioning', () => {
+  const code = readCode('src/pages/RegisterTenantPage.tsx');
+  assert.match(code, /to="\/sign-up"\s+state=\{\{\s*from:\s*location\s*\}\}/);
+  assert.match(code, /to="\/sign-in"\s+state=\{\{\s*from:\s*location\s*\}\}/);
+  assert.match(code, /location\.state/);
+});
+
+test('Requirement 5: SignUpPage provisions personal workspace and exchanges customToken', () => {
+  const code = readCode('src/pages/SignUpPage.tsx');
+  assert.ok(code.includes('/api/provision-personal-workspace'));
+  assert.ok(code.includes('signInWithCustomToken'));
+  assert.ok(code.includes('refreshCustomClaims'));
+});
+
+test('Requirement 6: TenantAuthGuard renders WorkspaceOnboardingModal inline while preserving sign-in redirect state', () => {
+  const code = readCode('src/components/TenantAuthGuard.tsx');
+  assert.match(code, /<WorkspaceOnboardingModal\s*\/>/);
+  assert.doesNotMatch(code, /<Navigate\s+to="\/register-tenant"/);
+  assert.match(code, /<Navigate\s+to="\/sign-in"\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace/);
+});
+
+test('Requirement 4: server.ts mounts POST /api/provision-personal-workspace with requireAuth() and registerTenantLimiter', () => {
+  const rawServer = readFileSync(join(root, 'server.ts'), 'utf8');
+  assert.match(
+    rawServer,
+    /app\.post\(\s*['"]\/api\/provision-personal-workspace['"]\s*,\s*requireAuth\(\)\s*,\s*registerTenantLimiter/,
+  );
+});

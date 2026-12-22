@@ -22,6 +22,7 @@ import {
   ValuationAppealService,
   SAPOA_LITIGATION_DISCLAIMER
 } from '../src/services/valuationAppealService.ts';
+import { validateObjectorDetails } from '../src/lib/objectorValidation.ts';
 import type {
   ObjectorDetails,
   ComparableAppealEvidence
@@ -256,5 +257,130 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
 
     assert.ok(payload.dualModelComparison !== undefined);
     assert.ok(payload.sapoaLitigationNotice === SAPOA_LITIGATION_DISCLAIMER);
+  });
+
+  // Objector Particulars client validation (MPRA Section 49 lodgeability)
+  it('validates complete owner and authorized representative objector particulars', () => {
+    const ownerResult = validateObjectorDetails({
+      fullName: '  Thabo Mokoena  ',
+      idOrRegistrationNumber: ' 820514 5123 081 ',
+      role: 'OWNER',
+      contactPhone: ' +27 82 555 0192 ',
+      emailAddress: ' thabo.mokoena@propertytrust.co.za ',
+      postalAddress: ' 14 Kloof Street, Gardens, Cape Town, 8001 ',
+    });
+
+    assert.equal(ownerResult.isValid, true);
+    assert.deepEqual(ownerResult.errors, {});
+    assert.equal(ownerResult.sanitized.fullName, 'Thabo Mokoena');
+    assert.equal(ownerResult.sanitized.idOrRegistrationNumber, '820514 5123 081');
+    assert.equal(ownerResult.sanitized.contactPhone, '+27 82 555 0192');
+    assert.equal(ownerResult.sanitized.emailAddress, 'thabo.mokoena@propertytrust.co.za');
+    assert.equal(ownerResult.sanitized.postalAddress, '14 Kloof Street, Gardens, Cape Town, 8001');
+
+    const companyRepResult = validateObjectorDetails({
+      fullName: 'Naledi Jacobs',
+      idOrRegistrationNumber: '2019/412890/07',
+      role: 'AUTHORIZED_REPRESENTATIVE',
+      contactPhone: '021 555 0144',
+      emailAddress: 'naledi@atlanticval.co.za',
+      postalAddress: 'PO Box 4512, Cape Town, 8000',
+      representativeCapacity: 'Director',
+    });
+
+    assert.equal(companyRepResult.isValid, true);
+    assert.deepEqual(companyRepResult.errors, {});
+    assert.equal(companyRepResult.sanitized.representativeCapacity, 'Director');
+
+    const trustRepResult = validateObjectorDetails({
+      fullName: 'Pieter Botha',
+      idOrRegistrationNumber: 'IT002415/2020',
+      role: 'ASSET_MANAGER',
+      contactPhone: '+27 (0)21 555 0188',
+      emailAddress: 'pieter@peninsulatrust.co.za',
+      postalAddress: 'Suite 4, 22 Loop Street, Cape Town',
+    });
+
+    assert.equal(trustRepResult.isValid, true);
+    assert.deepEqual(trustRepResult.errors, {});
+  });
+
+  it('rejects empty and malformed objector particulars with field-level errors', () => {
+    const emptyResult = validateObjectorDetails({
+      fullName: '   ',
+      idOrRegistrationNumber: '',
+      role: 'OWNER',
+      contactPhone: ' ',
+      emailAddress: '',
+      postalAddress: '  ',
+    });
+
+    assert.equal(emptyResult.isValid, false);
+    assert.ok(emptyResult.errors.fullName);
+    assert.ok(emptyResult.errors.idOrRegistrationNumber);
+    assert.ok(emptyResult.errors.contactPhone);
+    assert.ok(emptyResult.errors.emailAddress);
+    assert.ok(emptyResult.errors.postalAddress);
+
+    const malformedResult = validateObjectorDetails({
+      fullName: 'A',
+      idOrRegistrationNumber: '12345',
+      role: 'OWNER',
+      contactPhone: '1234',
+      emailAddress: 'not-an-email',
+      postalAddress: '123',
+    });
+
+    assert.equal(malformedResult.isValid, false);
+    assert.ok(malformedResult.errors.fullName);
+    assert.ok(malformedResult.errors.idOrRegistrationNumber);
+    assert.ok(malformedResult.errors.contactPhone);
+    assert.ok(malformedResult.errors.emailAddress);
+    assert.ok(malformedResult.errors.postalAddress);
+  });
+
+  it('blocks legacy placeholder literals and .test email domains', () => {
+    const legacyPageDefaults = validateObjectorDetails({
+      fullName: 'Registered Property Owner',
+      idOrRegistrationNumber: '8001015009087',
+      role: 'OWNER',
+      contactPhone: '+27 21 400 1111',
+      emailAddress: 'owner@capewise.test',
+      postalAddress: '5 Retreat Road, Cape Town',
+    });
+
+    assert.equal(legacyPageDefaults.isValid, false);
+    assert.ok(legacyPageDefaults.errors.fullName);
+    assert.ok(legacyPageDefaults.errors.idOrRegistrationNumber);
+    assert.ok(legacyPageDefaults.errors.contactPhone);
+    assert.ok(legacyPageDefaults.errors.emailAddress);
+    assert.equal(legacyPageDefaults.errors.postalAddress, undefined);
+
+    const legacyDrawerDefaults = validateObjectorDetails({
+      fullName: 'Registered Property Owner',
+      idOrRegistrationNumber: '8501015024088',
+      role: 'OWNER',
+      contactPhone: '+27 (0)21 400 1111',
+      emailAddress: 'rates-appeal@capewise.co.za',
+      postalAddress: '10 Main Road, Claremont',
+    });
+
+    assert.equal(legacyDrawerDefaults.isValid, false);
+    assert.ok(legacyDrawerDefaults.errors.fullName);
+    assert.ok(legacyDrawerDefaults.errors.idOrRegistrationNumber);
+    assert.ok(legacyDrawerDefaults.errors.contactPhone);
+    assert.ok(legacyDrawerDefaults.errors.emailAddress);
+
+    const testDomainEmail = validateObjectorDetails({
+      fullName: 'Amina Patel',
+      idOrRegistrationNumber: '8907120145082',
+      role: 'OWNER',
+      contactPhone: '+27 83 555 0123',
+      emailAddress: 'amina@custom.test',
+      postalAddress: '18 Wale Street, Bo-Kaap, Cape Town',
+    });
+
+    assert.equal(testDomainEmail.isValid, false);
+    assert.ok(testDomainEmail.errors.emailAddress);
   });
 });
