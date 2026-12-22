@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/utils/__tests__/mapLocalStateCleanup.unit.test.ts
  * PURPOSE:
- *   Unit and import-hygiene tests for src/utils/mapLocalStateCleanup.ts.
+ *   Unit and import-hygiene tests for src/lib/mapLocalStateCleanup.ts.
  *   Verifies that logout cleanup removes capewise_map_session_state, all
  *   capewise_layer_prefs_* keys, and IndexedDB layer preference stores while
  *   preserving unrelated keys, and guarantees that the helper stays decoupled
@@ -21,7 +21,7 @@
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path
  *   - jsdom
- *   - @/utils/mapLocalStateCleanup, @/hooks/useMapSessionPersistence
+ *   - @/lib/mapLocalStateCleanup, @/hooks/useMapSessionPersistence
  *
  * DATA FLOW:
  *   Input:  JSDOM localStorage + mocked IndexedDB stores
@@ -38,7 +38,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { JSDOM } from 'jsdom';
-import { STORAGE_KEY, clearAllMapLocalState } from '@/utils/mapLocalStateCleanup';
+import { MAP_SESSION_STORAGE_KEY, clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { clearAllMapLocalState as reexportedClearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
 
 function setupBrowserEnv() {
@@ -111,8 +111,8 @@ function setupBrowserEnv() {
   };
 }
 
-test('1. STORAGE_KEY preserves exact capewise_map_session_state key name', () => {
-  assert.equal(STORAGE_KEY, 'capewise_map_session_state');
+test('1. MAP_SESSION_STORAGE_KEY preserves exact capewise_map_session_state key name', () => {
+  assert.equal(MAP_SESSION_STORAGE_KEY, 'capewise_map_session_state');
 });
 
 test('2. clearAllMapLocalState removes session state, all capewise_layer_prefs_* keys, and IndexedDB stores while keeping theme', async () => {
@@ -144,7 +144,7 @@ test('3. useMapSessionPersistence re-exports the exact clearAllMapLocalState fun
 
 test('4. mapLocalStateCleanup stays decoupled from GIS registry and AuthContext imports it directly', () => {
   const helperSrc = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/utils/mapLocalStateCleanup.ts'),
+    path.resolve(process.cwd(), 'src/lib/mapLocalStateCleanup.ts'),
     'utf8',
   );
   const importLines = helperSrc
@@ -160,7 +160,7 @@ test('4. mapLocalStateCleanup stays decoupled from GIS registry and AuthContext 
   );
   assert.match(
     authSrc,
-    /import\s+\{\s*clearAllMapLocalState\s*\}\s+from\s+['"]@\/utils\/mapLocalStateCleanup['"]/,
+    /import\s+\{\s*clearAllMapLocalState\s*\}\s+from\s+['"]@\/lib\/mapLocalStateCleanup['"]/,
   );
   assert.doesNotMatch(authSrc, /from\s+['"]@\/hooks\/useMapSessionPersistence['"]/);
 });

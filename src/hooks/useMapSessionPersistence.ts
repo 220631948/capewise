@@ -28,7 +28,7 @@
  *   - react (useEffect, useCallback, useRef)
  *   - ./useDebouncedValue (useDebouncedValue)
  *   - @/registry/mapLayerRegistry (resolveCanonicalId)
- *   - @/utils/mapLocalStateCleanup (STORAGE_KEY, clearAllMapLocalState re-export)
+ *   - @/lib/mapLocalStateCleanup (MAP_SESSION_STORAGE_KEY, clearAllMapLocalState re-export)
  *
  * DATA FLOW:
  *   Input:
@@ -62,7 +62,7 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { useDebouncedValue } from './useDebouncedValue';
 import { resolveCanonicalId } from '@/registry/mapLayerRegistry';
-import { STORAGE_KEY, clearAllMapLocalState } from '@/utils/mapLocalStateCleanup';
+import { clearAllMapLocalState, MAP_SESSION_STORAGE_KEY } from '@/lib/mapLocalStateCleanup';
 
 export { clearAllMapLocalState };
 
@@ -78,6 +78,8 @@ export interface MapSessionState {
 
 /** Bumping this version invalidates all previously-stored sessions. */
 const SCHEMA_VERSION = 1;
+
+const STORAGE_KEY = MAP_SESSION_STORAGE_KEY;
 
 // Canonical layer ids per mapLayerRegistry (P2). Firestore
 // userPreferences/{uid} remains the conflict winner over this snapshot:
@@ -132,6 +134,10 @@ export function getSavedMapSessionState(): MapSessionState {
   }
   return DEFAULT_SESSION_STATE;
 }
+
+// clearAllMapLocalState is extracted to src/lib/mapLocalStateCleanup.ts and
+// re-exported above so AuthContext does not pull mapLayerRegistry into the
+// public landing bundle.
 
 export interface UseMapSessionPersistenceOptions {
   writeEnabled?: boolean;

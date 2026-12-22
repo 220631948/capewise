@@ -95,7 +95,7 @@ import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
 import { LandingPage } from '@/pages/Landing';
-import { AuthProvider } from '@/contexts/AuthContext';
+import { AuthProvider, ensureAuthInitialized } from '@/contexts/AuthContext';
 import { ProfileProvider } from '@/contexts/useProfile';
 import { RequireAuth } from '@/components/RequireAuth';
 import { RequireRole } from '@/components/RequireRole';
@@ -212,8 +212,8 @@ import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { Toaster } from '@/components/ui/Toaster';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
 // P7b (2026-09-05): do NOT statically import '@/utils/firestoreDiagnostics' or
-// '@/utils/mapsDiagnostics' here — keep /app-only diagnostics out of the public
-// landing chunk. Both are loaded dynamically below only for /app routes.
+// '@/utils/mapsDiagnostics' here — both are loaded dynamically below only when
+// entering /app/* routes so the public landing chunk stays lean.
 
 import { useProfile } from '@/contexts/useProfile';
 
@@ -246,17 +246,23 @@ const SeoHeroRouteGate = () => {
   return null;
 };
 
-export default function App() {
+/**
+ * Triggers `/app/*`-only lazy hydration (Firebase Auth listener + maps and
+ * Firestore diagnostics) on both cold loads and client-side SPA transitions
+ * into `/app/*`, without pulling any of those modules onto public routes.
+ */
+const AppRouteEffects = () => {
+  const location = useLocation();
+  const diagnosticsStartedRef = React.useRef(false);
+
   useEffect(() => {
-    const el = document.getElementById('debug-initial-load');
-    if (el) el.remove();
+    if (!location.pathname.startsWith('/app')) return;
 
-    // Diagnostics + backend health ping run only inside the authenticated app
-    // (/app/*). The public landing must paint without this main-thread and
-    // network cost (2026-09-05 perf workstream).
-    if (!window.location.pathname.startsWith('/app')) return;
+    void ensureAuthInitialized();
 
-    // Initialize diagnostic monitor for Google Maps Platform (/app-only dynamic import)
+    if (diagnosticsStartedRef.current) return;
+    diagnosticsStartedRef.current = true;
+
     void import('@/utils/mapsDiagnostics')
       .then(({ initializeMapsDiagnosticMonitor }) => {
         initializeMapsDiagnosticMonitor();
@@ -264,13 +270,19 @@ export default function App() {
       .catch((e) => {
         console.error("Failed to initialize maps diagnostic monitor:", e);
       });
+
     // Firestore diagnostics: /app-only dynamic import (keeps vendor-firebase
     // out of the public landing chunk graph).
     void import('@/utils/firestoreDiagnostics').catch(() => { /* dev-only tool */ });
+  }, [location.pathname]);
 
-    return () => {
-      // Keep it stable to capture asynchronous map loads
-    };
+  return null;
+};
+
+export default function App() {
+  useEffect(() => {
+    const el = document.getElementById('debug-initial-load');
+    if (el) el.remove();
   }, []);
   
   return (
@@ -289,6 +301,7 @@ export default function App() {
                 {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
                     non-home route, including client-side navigation. */}
                 <SeoHeroRouteGate />
+                <AppRouteEffects />
                 <Suspense fallback={<LoadingFallback />}>
                   <Routes>
                     {/* Public Routes */}
