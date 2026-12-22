@@ -128,7 +128,8 @@ import {
   X, 
   Wifi,
   WifiOff,
-  MapPin
+  MapPin,
+  HelpCircle
 } from 'lucide-react';
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
@@ -149,6 +150,7 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
@@ -173,6 +175,9 @@ export const AppLayout = () => {
   const location = useLocation();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
+  // WCAG 2.2 SC 2.4.2: clear stale public titles during auth-gate / Suspense transitions
+  // without overwriting a mounted child route's useRouteMeta title.
+  useRouteTitleFallback('Workspace — CapeWise GIS', `${location.pathname}:${isAuthReady}`);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
@@ -507,6 +512,10 @@ export const AppLayout = () => {
                   <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
                     <span>Profile &amp; Settings</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/support')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <HelpCircle className="h-4 w-4 shrink-0 text-surface-500 dark:text-surface-400" aria-hidden="true" />
+                    <span>Help &amp; Support</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">

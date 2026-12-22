@@ -16,7 +16,7 @@
 #   - inputs.node-version (default 22), runs.using composite
 #
 # DEPENDENCIES:
-#   - actions/setup-node@v4 (verified 2026-10-27 against the pin in runs.steps)
+#   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
 #
 # DATA FLOW:
 #   Input:
