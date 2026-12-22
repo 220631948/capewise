@@ -41,7 +41,7 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, 
   FileText, 
@@ -84,6 +84,17 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
   const [formLng, setFormLng] = useState('18.4721');
   const [formLat, setFormLat] = useState('-34.0531');
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isModalOpen]);
 
   const filteredEvidence = selectedType === 'all'
     ? evidence

@@ -231,6 +231,17 @@ export const AppLayout = () => {
     }
   }, [sidebarCollapsed]);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
+
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
   // to the /pilot intake flow while online payment checkout is unavailable.
   useCommercialCheckoutRouting(navigate);

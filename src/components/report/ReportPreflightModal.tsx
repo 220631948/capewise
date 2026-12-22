@@ -124,6 +124,17 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
     }
   }, [isOpen, propertyId, erfNumber, suburb, municipality, coordinates, findings, evidence, researchBrief, user]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !preflightResult) return null;
 
   const handleSealAndPublish = () => {

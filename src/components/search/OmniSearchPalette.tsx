@@ -120,7 +120,6 @@ import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
-import { IconButton } from '@/components/ui/IconButton';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -947,14 +946,18 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         <OmniSearchErrorBoundary onClose={() => setIsOpen(false)}>
           <div
             data-overlay-modal-lock="true"
-            className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-surface-900/75 backdrop-blur-sm animate-in fade-in duration-150"
-            onClick={() => setIsOpen(false)}
+            className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in duration-150"
           >
             <div
+              aria-hidden="true"
+              className="fixed inset-0 bg-surface-900/75 backdrop-blur-sm"
+              onClick={() => setIsOpen(false)}
+            />
+            <div
+              ref={paletteRef}
               {...paletteDialogProps}
               data-overlay-id="omni-search"
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
+              className="relative z-10 w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
             >
             {/* Header Search Bar */}
             <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50">
@@ -1159,20 +1162,24 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     {matchingLayers.map((layer) => {
                       const isActive = activeLayers.includes(layer.id);
                       return (
-                        <div
+                        <button
                           key={layer.id}
+                          type="button"
+                          aria-pressed={isActive}
                           onClick={() => handleToggleLayerItem(layer.id)}
                           className={cn(
-                            "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer",
+                            "flex w-full items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             isActive
                               ? "bg-state-success/15 border-state-success/30"
                               : "bg-surface-100/50 border-surface-200 hover:bg-surface-200/60"
                           )}
+                          title={isActive ? `Disable ${layer.name} layer` : `Enable ${layer.name} layer`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <span
                               className="w-2.5 h-2.5 rounded-full shrink-0"
                               style={{ backgroundColor: layer.color && layer.color !== 'transparent' ? layer.color : '#0ea5e9' }}
+                              aria-hidden="true"
                             />
                             <div className="flex flex-col min-w-0">
                               <span className="text-xs font-semibold text-surface-900 truncate" title={layer.name}>
@@ -1183,26 +1190,18 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               </span>
                             </div>
                           </div>
-                          <IconButton
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            icon={isActive ? Eye : EyeOff}
-                            label={isActive ? `Disable ${layer.name} layer` : `Enable ${layer.name} layer`}
-                            title={isActive ? "Disable Layer" : "Enable Layer"}
-                            aria-pressed={isActive}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleLayerItem(layer.id);
-                            }}
+                          <span
+                            aria-hidden="true"
                             className={cn(
-                              "shrink-0 ml-2",
+                              "p-1 rounded-md shrink-0 ml-2",
                               isActive
                                 ? "text-state-success bg-state-success-bg"
-                                : "text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
+                                : "text-surface-400"
                             )}
-                          />
-                        </div>
+                          >
+                            {isActive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </span>
+                        </button>
                       );
                     })}
                   </div>
@@ -1225,12 +1224,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     const confidenceTier = extractConfidenceTier(hit);
 
                     return (
-                      <div
+                      <button
                         key={hit.objectID || hit.id || idx}
+                        type="button"
                         onClick={() => handleSelectHit(hit)}
                         onMouseEnter={() => setSelectedIndex(idx)}
                         className={cn(
-                          "flex items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group",
+                          "flex w-full items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                           selectedIndex === idx && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
                         )}
                       >
@@ -1315,9 +1315,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               R {(Number(hit.lastValuation) / 1000000).toFixed(1)}M
                             </span>
                           )}
-                          <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" />
+                          <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                   {totalSearching && (
@@ -1347,22 +1347,27 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     {recentSearches.map((item, idx) => (
                       <span
                         key={idx}
-                        onClick={() => {
-                          setQuery(item);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-xs font-medium text-surface-700 dark:text-surface-200 transition-colors cursor-pointer group"
+                        className="inline-flex items-center rounded-lg bg-surface-100 dark:bg-surface-800 text-xs font-medium text-surface-700 dark:text-surface-200 overflow-hidden"
                       >
-                        <Clock className="w-3 h-3 text-surface-400" />
-                        <span className="truncate max-w-[200px]">{item}</span>
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          type="button"
+                          onClick={() => {
+                            setQuery(item);
+                          }}
+                          className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+                        >
+                          <Clock className="w-3 h-3 text-surface-400 shrink-0" aria-hidden="true" />
+                          <span className="truncate max-w-[200px]">{item}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
                             removeRecentSearch(item);
                           }}
-                          className="text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 ml-0.5"
+                          className="px-1.5 py-1.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
                           aria-label={`Remove ${item} from recent searches`}
                         >
-                          <X className="w-3 h-3" />
+                          <X className="w-3 h-3" aria-hidden="true" />
                         </button>
                       </span>
                     ))}

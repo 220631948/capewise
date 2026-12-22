@@ -38,6 +38,9 @@
  *   - 2026-11-07: SheetTitle changed from text-surface-950 to text-surface-900;
  *     surface-950 is sanctioned only inside .public-editorial (LPD-005) and must
  *     never appear in authenticated app surfaces.
+ *   - 2026-12-21: Migrated overlay, content, title, description, and close trigger
+ *     to semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
+ *     text-fg-secondary) to eliminate dark-mode double-inversion.
  *
  * AI AGENT NOTES:
  *   - Keep per-side slide classes in sideClasses map
@@ -62,7 +65,7 @@ export const SheetOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-surface-900/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}
@@ -93,7 +96,7 @@ export const SheetContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed z-50 gap-4 bg-surface-50 dark:bg-surface-900 p-5 sm:p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-surface-50",
+          "fixed z-50 gap-4 bg-elevated p-5 sm:p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500 border border-border-default text-fg-primary",
           sideClasses[side],
           className
         )}
@@ -105,7 +108,7 @@ export const SheetContent = React.forwardRef<
             <IconButton
               icon={X}
               label="Close panel"
-              className="absolute right-4 top-4 data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800 data-[state=open]:text-surface-500"
+              className="absolute right-4 top-4"
             />
           </DialogPrimitive.Close>
         )}
@@ -129,7 +132,7 @@ export const SheetTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-semibold text-surface-900 dark:text-surface-50", className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-semibold text-fg-primary", className)} {...props} />
 ));
 SheetTitle.displayName = DialogPrimitive.Title.displayName;
 
@@ -137,6 +140,6 @@ export const SheetDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-600 dark:text-surface-300", className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-fg-secondary", className)} {...props} />
 ));
 SheetDescription.displayName = DialogPrimitive.Description.displayName;

@@ -140,21 +140,16 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   return (
     <>
-    <div
-      role={available ? "button" : undefined}
-      tabIndex={available ? 0 : undefined}
-      aria-label={available ? "Expand Street View preview" : "Street View preview"}
+    <button
+      type="button"
+      disabled={!available}
+      aria-label={available ? "Expand Street View preview" : "Street View preview unavailable"}
       className={cn(
-        "relative group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
+        "relative block w-full p-0 text-left group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
+        available ? "cursor-pointer" : "cursor-default",
         className
       )}
       onClick={() => { if (available) setExpanded(true); }}
-      onKeyDown={(e) => {
-        if (available && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          setExpanded(true);
-        }
-      }}
     >
       <AnimatePresence mode="wait">
         {loading && (
@@ -208,7 +203,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           </div>
         </>
       ) : null}
-    </div>
+    </button>
 
     {/* Immersive Lightbox Modal Container */}
     {src && (

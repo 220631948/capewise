@@ -45,6 +45,9 @@
  *   - 2026-11-07: DialogOverlay changed from bg-surface-950/50 to bg-surface-900/50;
  *     surface-950 is sanctioned only inside .public-editorial (LPD-005) and must never
  *     appear in authenticated app surfaces such as modals.
+ *   - 2026-12-21: Migrated overlay, content, title, description, and close trigger to
+ *     semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
+ *     text-fg-secondary, bg-inverse/60) so portals inherit dark/light themes cleanly.
  *
  * AI AGENT NOTES:
  *   - Keep Radix subcomponents re-exported alongside styled wrappers
@@ -69,7 +72,7 @@ export const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-surface-900/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}
@@ -92,7 +95,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-1.5rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-surface-200 bg-surface-50 p-4 sm:p-6 text-surface-900 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto",
+        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-1.5rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto",
         className
       )}
       {...props}
@@ -103,7 +106,7 @@ export const DialogContent = React.forwardRef<
           <IconButton
             icon={X}
             label="Close dialog"
-            className="absolute right-3 top-3 data-[state=open]:bg-surface-100 data-[state=open]:text-surface-500"
+            className="absolute right-3 top-3"
           />
         </DialogPrimitive.Close>
       )}
@@ -126,7 +129,7 @@ export const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-bold leading-none tracking-tight text-surface-900", className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-bold leading-none tracking-tight text-fg-primary", className)} {...props} />
 ));
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
 
@@ -134,6 +137,6 @@ export const DialogDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-600", className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-fg-secondary", className)} {...props} />
 ));
 DialogDescription.displayName = DialogPrimitive.Description.displayName;
