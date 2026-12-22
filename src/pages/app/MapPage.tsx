@@ -1994,12 +1994,12 @@ export const MapPage = () => {
                  const bufferedGeom = buffered.type === 'FeatureCollection' ? buffered.features[0]?.geometry : buffered.geometry;
                  if (bufferedGeom) {
                    const newId = await createDrawing({
-                      projectId: drawingCode.projectId ?? null,
                       title: `${drawingCode.title} (${radius}m Buffer)`,
                       geometryType: bufferedGeom.type as any,
                       geometry: bufferedGeom,
                       privacy: 'private',
                       sourceRefs: [],
+                      projectId: activeProject?.id ?? null,
                       style: {
                          fillColor: '#818cf8',
                          fillOpacity: 0.2,
@@ -4815,7 +4815,7 @@ export const MapPage = () => {
 
         {showProjectPulse && (
           <Suspense fallback={null}>
-            <ProjectPulseLayer projectId={activeProject?.id ?? null} visible={showProjectPulse} />
+            <ProjectPulseLayer visible={showProjectPulse} projectId={activeProject?.id ?? null} />
           </Suspense>
         )}
         {showSuburbScan && (
