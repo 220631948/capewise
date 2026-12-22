@@ -426,6 +426,16 @@ import {
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
+import {
+  PLAN_CATALOG,
+  isPaidPlanTier,
+  listPublicPlans,
+  calculateVatBreakdownZar,
+} from './src/services/billing/planCatalog.ts';
+import { isPlanTier } from './src/services/billing/types.ts';
+import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
+import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
@@ -500,6 +510,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
@@ -525,6 +536,11 @@ import {
   createBigQueryAnalyticsHandler,
   type BigQueryClientLike,
 } from './src/server/routes/bigqueryAnalyticsRoutes.ts';
+import {
+  createEnrichPropertyContextHandler,
+  evaluateEnrichmentTenantAccess,
+  validatePropertyEnrichmentId,
+} from './src/server/routes/propertyEnrichmentRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -2638,6 +2654,137 @@ async function startServer() {
     }
   });
 
+  // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
+  app.post('/api/tenants/invites', adminRequireRole(['tenant_admin', 'owner', 'super_admin']), adminWriteLimiter, async (req, res) => {
+    const db = getDb();
+    if (!db) {
+      return res.status(500).json({ error: 'Database not initialized' });
+    }
+
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const requestedTenantId = typeof req.body?.tenantId === 'string' ? req.body.tenantId.trim() : '';
+    const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
+
+    if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+      return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+    }
+
+    const resolvedTenantId = identity.isSuperAdmin
+      ? (requestedTenantId || identity.tenantId || '')
+      : (identity.tenantId || '');
+
+    if (!resolvedTenantId) {
+      return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    }
+
+    if (!identity.isSuperAdmin && requestedTenantId && requestedTenantId !== resolvedTenantId) {
+      return res.status(403).json({ error: 'Cross-tenant invite access denied', code: 'TENANT_MISMATCH' });
+    }
+
+    const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
+    if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
+      return res.status(403).json({ error: 'Cannot invite super_admin role', code: 'ROLE_ESCALATION_FORBIDDEN' });
+    }
+
+    try {
+      const tenantSnap = await db.collection('tenants').doc(resolvedTenantId).get();
+      if (!tenantSnap.exists) {
+        return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
+      }
+      const tenantData = tenantSnap.data() || {};
+      const subStore = new SubscriptionStore({ db });
+      const subscription = await subStore.getSubscription(resolvedTenantId);
+      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
+      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
+      const currentUsers = Number(tenantData.currentUsers ?? 1);
+
+      if (currentUsers >= maxUsers) {
+        return res.status(409).json({
+          error: `Workspace seat limit reached (${currentUsers} of ${maxUsers} seats used). Upgrade your plan to add more team members.`,
+          code: 'SEAT_LIMIT_REACHED',
+          upgradeRequired: true,
+          upgradeUrl: '/app/settings?tab=billing',
+          currentUsers,
+          maxUsers,
+        });
+      }
+
+      const requester = {
+        uid: decodedToken.uid,
+        role: identity.role || 'tenant_admin',
+        tenantId: resolvedTenantId,
+      };
+
+      const inviteService = getTenantInviteService();
+      const invite = await inviteService.createInvite(requester, {
+        tenantId: resolvedTenantId,
+        tenantName: typeof tenantData.name === 'string' && tenantData.name ? tenantData.name : resolvedTenantId,
+        role: normalizedRequestedRole,
+        maxUses: 1,
+        expiresInHours: 72,
+        targetEmail: emailRaw,
+      });
+
+      const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
+        ? req.headers.origin
+        : (process.env.APP_BASE_URL || 'https://capewise.co.za');
+      const inviteUrl = `/join?invite=${encodeURIComponent(invite.code)}`;
+      const claimUrl = `${originHeader.replace(/\/$/, '')}${inviteUrl}`;
+
+      const emailService = new InviteEmailService({ db });
+      const dispatch = await emailService.sendInviteEmail({
+        inviteCode: invite.code,
+        toEmail: emailRaw,
+        tenantId: resolvedTenantId,
+        tenantName: invite.tenantName,
+        role: invite.role,
+        claimUrl,
+        invitedByEmail: decodedToken.email ?? null,
+        expiresAt: invite.expiresAt,
+      });
+
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: resolvedTenantId,
+          action: 'tenant.member.invited',
+          outcome: 'success',
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          resourceType: 'tenant_invite',
+          resourceId: invite.code,
+          metadata: {
+            targetEmail: emailRaw,
+            role: invite.role,
+            deliveryChannel: dispatch.channel,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[Tenant Invites] Failed to record audit log:', auditErr);
+      }
+
+      return res.status(201).json({
+        success: true,
+        invite,
+        code: invite.code,
+        inviteUrl,
+        claimUrl,
+        emailDispatched: dispatch.dispatched,
+        deliveryChannel: dispatch.channel,
+        expiresAt: invite.expiresAt,
+      });
+    } catch (err: any) {
+      if (err instanceof TenantInviteError) {
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
+      }
+      return sendSafeError(res, err, { message: 'Failed to create member invitation' });
+    }
+  });
+
   const authDiagnosticsDeps: AuthDiagnosticsRouteDependencies = {
     getDb,
     getAdminApp: () => adminApp,
@@ -3091,52 +3238,10 @@ async function startServer() {
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
 
-  app.post('/api/property/context/enrich', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-
-    const { propertyId, lat, lng, categories, radius = 1000 } = req.body;
-
-    try {
-      const enrichmentRef = db.collection('propertyEnrichment').doc(propertyId || `${lat}_${lng}`);
-      try {
-        const snap = await enrichmentRef.get();
-        
-        if (snap.exists) {
-          const data = snap.data();
-          if (data && data.timestamp > Date.now() - 7 * 24 * 60 * 60 * 1000) {
-             return res.json(data);
-          }
-        }
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore read failed for propertyEnrichment:", cacheErr);
-      }
-
-      // Perform multiple lookups
-      // 1. Nearby POIs (using internal API logic or direct fetch)
-      // 2. Elevation
-      // 3. Solar potential (optional check)
-      
-      const enrichmentData = {
-        propertyId,
-        lat,
-        lng,
-        timestamp: Date.now(),
-        // Mocking for now, in real app would trigger parallel fetches
-        nearbyPoiCount: 0, 
-        accessibilityScore: 85
-      };
-
-      try {
-        await enrichmentRef.set(enrichmentData);
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore write failed for propertyEnrichment:", cacheErr);
-      }
-      res.json(enrichmentData);
-    } catch (err: any) {
-      sendSafeError(res, err);
-    }
-  });
+  const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
+  app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
+    enrichPropertyContextHandler(req, res, next)
+  );
 
   // -------------------------------------------------------------------------
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
@@ -3146,13 +3251,110 @@ async function startServer() {
     return buildPaymentGatewayService(db);
   }
 
-  // 1. Checkout session initialization (Provider-agnostic / PayFast / Mock)
+  function resolveAuthorizedBillingTenant(req: any, res: any): string | null {
+    const identity = req.auth?.identity;
+    const rawRole = identity?.role ?? null;
+    const tokenPermissions = Array.isArray(req.auth?.decodedToken?.permissions)
+      ? (req.auth.decodedToken.permissions as string[])
+      : undefined;
+
+    if (!identity?.isSuperAdmin && !canManageBilling(rawRole, tokenPermissions)) {
+      res.status(403).json({ error: 'Billing management permission required', code: 'BILLING_FORBIDDEN' });
+      return null;
+    }
+
+    const requestedTenantId =
+      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
+      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
+      '';
+    const tenantId = identity?.isSuperAdmin
+      ? (requestedTenantId || identity?.tenantId || '')
+      : (identity?.tenantId || '');
+
+    if (!tenantId) {
+      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+      return null;
+    }
+
+    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
+      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
+      return null;
+    }
+
+    return tenantId;
+  }
+
+  // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
   app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
     }
 
+    const body = req.body || {};
+    const uid = req.auth?.identity?.uid || req.auth?.uid;
+    const buyerEmail = req.auth?.identity?.email || req.auth?.email || body.buyerEmail || 'buyer@capewise.co.za';
+
+    // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
+    if (body.planId !== undefined) {
+      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      if (!tenantId) return;
+
+      if (!isPaidPlanTier(body.planId)) {
+        return res.status(400).json({
+          error: "Invalid subscription plan tier. Choose pro, team, or enterprise.",
+          code: "INVALID_PLAN_TIER",
+        });
+      }
+
+      const provider = resolvePaymentProvider(process.env);
+      if (!provider) {
+        return res.status(503).json({
+          error: "Payment gateway not configured",
+          code: "PSP_NOT_CONFIGURED",
+        });
+      }
+
+      const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
+        ? req.headers.origin.replace(/\/$/, '')
+        : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
+      const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
+        ? body.returnUrl
+        : `${originHeader}/app/settings?tab=billing&billing=success`;
+      const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
+        ? body.cancelUrl
+        : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
+      const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+
+      try {
+        const paymentService = getPaymentGatewayService(db);
+        if (!paymentService) {
+          return res.status(503).json({
+            error: 'Payment gateway not configured',
+            code: 'PSP_NOT_CONFIGURED',
+          });
+        }
+        const session = await paymentService.createSubscriptionCheckoutSession({
+          planId: body.planId,
+          tenantId,
+          userId: String(uid || ''),
+          buyerEmail: String(buyerEmail),
+          returnUrl,
+          cancelUrl,
+          notifyUrl,
+        });
+
+        return res.json(session);
+      } catch (err: any) {
+        if (err?.message === 'PSP_NOT_CONFIGURED') {
+          return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
+        }
+        console.error('[Billing] Failed to create subscription checkout session:', err);
+        return sendSafeError(res, err, { message: "Failed to create subscription checkout session" });
+      }
+    }
+
+    // Legacy single-parcel dossier checkout flow
     const {
       profile = 'TIER_1_FACTUAL',
       erfNumber = 'Unknown',
@@ -3160,10 +3362,7 @@ async function startServer() {
       sg26,
       returnUrl = 'https://capewise.co.za/app/map',
       cancelUrl = 'https://capewise.co.za/app/map',
-    } = req.body || {};
-
-    const uid = req.auth?.identity?.uid || req.auth?.uid;
-    const buyerEmail = req.auth?.identity?.email || req.auth?.email || req.body?.buyerEmail || 'buyer@capewise.co.za';
+    } = body;
 
     try {
       const paymentService = getPaymentGatewayService(db);
@@ -3194,12 +3393,15 @@ async function startServer() {
         isMock: session.isMock ?? false,
       });
     } catch (err: any) {
+      if (err?.message === 'PSP_NOT_CONFIGURED') {
+        return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
+      }
       console.error('[Billing] Failed to create checkout session:', err);
       return sendSafeError(res, err, { message: "Failed to create checkout session" });
     }
   });
 
-  // 2. Incoming PSP Webhook (PayFast ITN / Mock webhook)
+  // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
     if (!db) {
@@ -3233,6 +3435,48 @@ async function startServer() {
       const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
+      }
+
+      const isSubscriptionWebhook =
+        payload.custom_str3 === 'subscription' ||
+        String(payload.subscription_type || '') === '1' ||
+        (typeof payload.custom_str1 === 'string' && isPlanTier(payload.custom_str2));
+
+      if (isSubscriptionWebhook) {
+        const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
+        const planId = payload.custom_str2 || payload.planId;
+        const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
+        const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
+        const normalizedStatus =
+          rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+
+        const processor = new SubscriptionWebhookProcessor({ db });
+        const subResult = await Promise.race([
+          processor.process({
+            tenantId,
+            planId,
+            gatewayPaymentId,
+            gatewayId: provider.name || 'payfast',
+            status: normalizedStatus,
+            amountZar: Number(payload.amount_gross || payload.amountZar || 0),
+            subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
+          ),
+        ]);
+
+        if (!subResult.success && subResult.message === 'INVALID_PLAN_TIER') {
+          return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
+        }
+
+        return res.status(200).json({
+          received: true,
+          success: subResult.success,
+          alreadyProcessed: subResult.alreadyProcessed,
+          subscription: subResult.subscription,
+          invoiceNumber: subResult.transaction?.invoiceNumber,
+        });
       }
 
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
@@ -3404,37 +3648,192 @@ async function startServer() {
     }
   });
 
-  // 3. Query current tenant subscription state
+  // 5. Query current tenant subscription state, live seat usage, and plan catalog
   app.get("/api/billing/subscription", requireAuth(), async (req: any, res) => {
     const db = getDb();
     if (!db) {
       res.status(500).json({ error: "Database not initialized" });
       return;
     }
-    const tenantId = req.auth?.identity?.tenantId;
-    if (!tenantId) {
-      res.status(403).json({ error: "Tenant context required" });
-      return;
-    }
+    const tenantId = resolveAuthorizedBillingTenant(req, res);
+    if (!tenantId) return;
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const subscription = await subStore.getSubscription(tenantId);
-      res.json({ subscription });
+      const [storedSub, tenantSnap] = await Promise.all([
+        subStore.getSubscription(tenantId),
+        db.collection('tenants').doc(tenantId).get(),
+      ]);
+
+      const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
+      const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
+      const plan = PLAN_CATALOG[planId];
+
+      const subscription = storedSub
+        ? {
+            ...storedSub,
+            maxUsers: storedSub.maxUsers ?? plan.maxUsers,
+            monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
+            cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
+          }
+        : {
+            tenantId,
+            planId: 'free' as const,
+            status: 'active' as const,
+            currentPeriodStart: null,
+            currentPeriodEnd: null,
+            exportQuota: PLAN_CATALOG.free.exportQuota,
+            exportsUsed: 0,
+            maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
+            monthlyPriceZar: 0,
+            cancelAtPeriodEnd: false,
+            canceledAt: null,
+            updatedAt: null,
+          };
+
+      const seatUsage = {
+        currentUsers: Number(tenantData.currentUsers ?? 1),
+        maxUsers: Number(tenantData.maxUsers ?? subscription.maxUsers ?? plan.maxUsers),
+      };
+
+      res.json({
+        subscription,
+        seatUsage,
+        plans: listPublicPlans(),
+        pspConfigured: resolvePaymentProvider(process.env) !== null,
+      });
     } catch (err: any) {
       sendSafeError(res, err);
     }
   });
 
-  // 4. Customer portal session initialization (Tenant Admin only)
+  // 6. List tenant-scoped VAT-ready invoices from TransactionLedger (Tenant Admin / Owner only)
+  app.get(
+    "/api/billing/invoices",
+    adminRequireRole(["tenant_admin", "owner"]),
+    async (req: any, res) => {
+      const db = getDb();
+      if (!db) {
+        return res.status(500).json({ error: "Database not initialized" });
+      }
+      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      if (!tenantId) return;
+
+      try {
+        const ledger = new TransactionLedger({ db });
+        const rawTransactions = await ledger.listByTenant(tenantId, 50);
+        const invoices = rawTransactions
+          .map((tx) => {
+            const vat = calculateVatBreakdownZar(tx.amountZar);
+            return {
+              ...tx,
+              currency: tx.currency || 'ZAR',
+              subtotalZar: tx.subtotalZar ?? vat.subtotalZar,
+              vatZar: tx.vatZar ?? vat.vatZar,
+              invoiceNumber: tx.invoiceNumber || `CW-${tx.id.slice(-8).toUpperCase()}`,
+              description: tx.description || (tx.planId ? `CapeWise ${PLAN_CATALOG[tx.planId]?.name || tx.planId} Plan` : 'CapeWise Subscription Payment'),
+            };
+          })
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+        return res.json({ invoices });
+      } catch (err: any) {
+        return sendSafeError(res, err, { message: "Failed to list tenant invoices" });
+      }
+    }
+  );
+
+  // 7. Cancel recurring auto-renewal at period end (Tenant Admin / Owner only)
+  app.post(
+    "/api/billing/subscription/cancel",
+    adminRequireRole(["tenant_admin", "owner"]),
+    async (req: any, res) => {
+      const db = getDb();
+      if (!db) {
+        return res.status(500).json({ error: "Database not initialized" });
+      }
+      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      if (!tenantId) return;
+
+      try {
+        const subStore = new SubscriptionStore({ db });
+        const existing = await subStore.getSubscription(tenantId);
+        if (!existing || existing.planId === 'free') {
+          return res.status(400).json({
+            error: "No active paid subscription to cancel.",
+            code: "NO_ACTIVE_PAID_SUBSCRIPTION",
+          });
+        }
+
+        const updated = await subStore.cancelSubscriptionAtPeriodEnd(tenantId);
+        const { decodedToken, identity } = (req as AuthedRequest).auth;
+
+        try {
+          await getAuditLogService().logEvent({
+            tenantId,
+            action: 'billing.subscription.cancel_scheduled',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'subscription',
+            resourceId: tenantId,
+            metadata: {
+              planId: existing.planId,
+              currentPeriodEnd: existing.currentPeriodEnd,
+            },
+          });
+        } catch (auditErr) {
+          console.warn('[Billing] Failed to log cancellation audit event:', auditErr);
+        }
+
+        return res.json({
+          success: true,
+          subscription: updated,
+          message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
+        });
+      } catch (err: any) {
+        return sendSafeError(res, err, { message: "Failed to cancel subscription" });
+      }
+    }
+  );
+
+  // 8. Customer billing portal metadata (Tenant Admin / Owner only — replaces 503 stub)
   app.post(
     "/api/billing/create-customer-portal",
     adminRequireRole(["tenant_admin", "owner"]),
-    async (req, res) => {
-      res.status(503).json({
-        error: "Customer billing portal not configured yet",
-        code: "PORTAL_NOT_CONFIGURED",
-      });
+    async (req: any, res) => {
+      const db = getDb();
+      if (!db) {
+        return res.status(500).json({ error: "Database not initialized" });
+      }
+      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      if (!tenantId) return;
+
+      try {
+        const subStore = new SubscriptionStore({ db });
+        const ledger = new TransactionLedger({ db });
+        const [subscription, invoices] = await Promise.all([
+          subStore.getSubscription(tenantId),
+          ledger.listByTenant(tenantId, 20),
+        ]);
+
+        return res.json({
+          portalUrl: "/app/settings?tab=billing",
+          subscription,
+          invoicesCount: invoices.length,
+          capabilities: {
+            canUpgrade: true,
+            canCancel: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
+            canDownloadInvoices: true,
+          },
+        });
+      } catch (err: any) {
+        return sendSafeError(res, err, { message: "Failed to initialize billing portal" });
+      }
     }
   );
 
@@ -4141,20 +4540,28 @@ async function startServer() {
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
 
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId;
-    if (!callerTenant) {
+    const isSuper = identity.isSuperAdmin;
+    if (!callerTenant && !isSuper) {
       return res.status(403).json({ error: 'Forbidden: No tenant context for caller', code: 'NO_TENANT_CONTEXT' });
     }
-    const isSuper = identity.isSuperAdmin;
-    const propertyId = String(req.params.propertyId);
+    const propertyIdValidation = validatePropertyEnrichmentId(String(req.params.propertyId));
+    if (!propertyIdValidation.ok || !propertyIdValidation.value) {
+      return res.status(400).json({ error: propertyIdValidation.error, code: 'INVALID_PROPERTY_ID' });
+    }
+    const propertyId = propertyIdValidation.value;
 
     try {
       const doc = await db.collection('propertyEnrichment').doc(propertyId).get();
       if (doc.exists) {
         const docData = doc.data();
-        if (docData && !isSuper && docData.tenantId && docData.tenantId !== callerTenant) {
-          return res.status(403).json({ error: "Forbidden: Tenant mismatch for property enrichment record" });
+        const access = evaluateEnrichmentTenantAccess(docData, {
+          tenantId: callerTenant ?? null,
+          isSuperAdmin: Boolean(isSuper),
+        });
+        if (!access.allowed) {
+          return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
         }
         return res.json(docData);
       }
@@ -5209,6 +5616,14 @@ async function startServer() {
     syncUser,
   };
   app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
+
+  // Server-side Google Maps Platform quota increment (tenants/{tenantId}/system_internal/quotaUsage is client-write denied)
+  const quotaUsageDeps: QuotaUsageRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    increment: (n: number) => FieldValue.increment(n),
+  };
+  app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
