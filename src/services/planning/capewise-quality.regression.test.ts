@@ -1164,11 +1164,17 @@ async function main(): Promise<void> {
     try {
       fs.mkdirSync(path.join(tmp, '.githooks'), { recursive: true });
       fs.mkdirSync(path.join(tmp, 'scripts', 'qa'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'scripts', 'quality'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'bin'), { recursive: true });
       fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
       fs.mkdirSync(path.join(tmp, 'src'), { recursive: true });
       fs.copyFileSync(
         path.resolve(process.cwd(), '.githooks/pre-commit'),
         path.join(tmp, '.githooks/pre-commit'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/quality/security-gate.sh'),
+        path.join(tmp, 'scripts/quality/security-gate.sh'),
       );
       fs.copyFileSync(
         path.resolve(process.cwd(), 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
@@ -1178,6 +1184,13 @@ async function main(): Promise<void> {
         path.resolve(process.cwd(), 'scripts/qa/verify-no-conflict-markers.mjs'),
         path.join(tmp, 'scripts/qa/verify-no-conflict-markers.mjs'),
       );
+      const stubGitleaks = path.join(tmp, 'bin', 'gitleaks');
+      fs.writeFileSync(stubGitleaks, '#!/usr/bin/env bash\nexit 0\n');
+      fs.chmodSync(stubGitleaks, 0o755);
+      const hookEnv = {
+        ...process.env,
+        PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
+      };
 
       const git = (args: string[]) => spawnSync('git', args, { cwd: tmp, encoding: 'utf8' });
       assert.equal(git(['init', '-q']).status, 0);
@@ -1187,14 +1200,14 @@ async function main(): Promise<void> {
 
       fs.writeFileSync(path.join(tmp, 'docs', 'example.md'), '# Doc\n');
       assert.equal(git(['add', 'docs/example.md']).status, 0);
-      const docsOnly = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      const docsOnly = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, env: hookEnv, encoding: 'utf8' });
       assert.equal(docsOnly.status, 0, `docs-only hook failed: ${String(docsOnly.stdout)}${String(docsOnly.stderr)}`);
       assert.match(String(docsOnly.stdout), /nothing to certify/);
 
       assert.equal(git(['reset', '-q']).status, 0);
       fs.writeFileSync(path.join(tmp, 'src', 'example.ts'), "export const label = 'AGENTS.md §5';\n");
       assert.equal(git(['add', 'src/example.ts']).status, 0);
-      const sourceNoTs = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      const sourceNoTs = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, env: hookEnv, encoding: 'utf8' });
       assert.equal(sourceNoTs.status, 1, `source hook must fail closed: ${String(sourceNoTs.stdout)}${String(sourceNoTs.stderr)}`);
       assert.match(String(sourceNoTs.stdout), /BLOCKED/);
 
@@ -1203,7 +1216,7 @@ async function main(): Promise<void> {
       assert.equal(git(['reset', '-q']).status, 0);
       fs.writeFileSync(path.join(tmp, 'docs', 'broken.md'), '# Doc\n\n<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> other\n');
       assert.equal(git(['add', 'docs/broken.md']).status, 0);
-      const markerStaged = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      const markerStaged = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, env: hookEnv, encoding: 'utf8' });
       const markerOutput = `${String(markerStaged.stdout)}${String(markerStaged.stderr)}`;
       assert.equal(markerStaged.status, 1, `marker-bearing commit must fail: ${markerOutput}`);
       assert.match(markerOutput, /conflict marker/i);
