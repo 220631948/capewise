@@ -54,7 +54,12 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
-import { WorkspaceOnboardingModal } from '@/components/WorkspaceOnboardingModal';
+
+const WorkspaceOnboardingModal = React.lazy(() =>
+  import('@/components/WorkspaceOnboardingModal').then((m) => ({
+    default: m.WorkspaceOnboardingModal,
+  }))
+);
 
 interface TenantAuthGuardProps {
   children: React.ReactNode;
@@ -133,7 +138,24 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
         className="flex min-h-[60vh] flex-1 items-center justify-center bg-surface-50 p-6 text-surface-900"
         data-testid="tenant-onboarding-gate"
       >
-        <WorkspaceOnboardingModal />
+        <React.Suspense
+          fallback={
+            <div
+              role="status"
+              aria-live="polite"
+              aria-busy="true"
+              className="flex flex-col items-center gap-3 text-surface-600"
+            >
+              <div
+                aria-hidden="true"
+                className="animate-spin rounded-full h-8 w-8 border-t-2 border-primary-500 border-r-2 border-r-primary-500/30"
+              />
+              <span className="text-xs font-medium">Loading workspace setup...</span>
+            </div>
+          }
+        >
+          <WorkspaceOnboardingModal />
+        </React.Suspense>
       </div>
     );
   }

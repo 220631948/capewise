@@ -63,6 +63,7 @@
  */
 
 import crypto from 'node:crypto';
+import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -146,6 +147,57 @@ export interface TokenVerificationResult {
   expiresAt?: number;
 }
 
+export interface CreateSubscriptionCheckoutParams {
+  planId: PaidPlanTier;
+  tenantId: string;
+  userId: string;
+  buyerEmail: string;
+  returnUrl: string;
+  cancelUrl: string;
+  notifyUrl?: string;
+}
+
+export interface SubscriptionCheckoutSessionResult {
+  sessionId: string;
+  checkoutUrl: string;
+  amountZar: number;
+  currency: 'ZAR';
+  planId: PaidPlanTier;
+  maxUsers: number;
+  exportQuota: number;
+  billingCycle: 'monthly';
+  isMock?: boolean;
+}
+
+export interface PaymentSessionSubscriptionOptions {
+  subscriptionType: 1;
+  billingDate: string;
+  recurringAmountZar: number;
+  frequency: 3; // 3 = Monthly in PayFast recurring billing
+  cycles: 0; // 0 = Indefinite until cancelled
+}
+
+export interface CreateProviderSessionParams {
+  amountZar: number;
+  reference: string;
+  buyerEmail: string;
+  itemName: string;
+  returnUrl: string;
+  cancelUrl: string;
+  notifyUrl?: string;
+  customStr1?: string;
+  customStr2?: string;
+  customStr3?: string;
+  customStr4?: string;
+  customFields?: {
+    erfNumber?: string;
+    suburb?: string;
+    profile?: DossierProfile;
+    sg26?: string;
+  };
+  subscription?: PaymentSessionSubscriptionOptions;
+}
+
 const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
   TIER_1_FACTUAL: 1,
   TIER_2_FEASIBILITY: 2,
@@ -211,37 +263,21 @@ export function doesEntitlementTokenMatchRequest(
 
 export interface IPaymentProvider {
   name: string;
-  createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-    notifyUrl?: string;
-    customFields?: {
-      erfNumber?: string;
-      suburb?: string;
-      profile?: DossierProfile;
-      sg26?: string;
-    };
-  }): Promise<{ sessionId: string; checkoutUrl: string }>;
+  createSession(
+    params: CreateProviderSessionParams
+  ): Promise<{ sessionId: string; checkoutUrl: string }>;
   verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
 }
 
 export class MockPaymentProvider implements IPaymentProvider {
   name = 'mock';
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(
+    params: CreateProviderSessionParams
+  ): Promise<{ sessionId: string; checkoutUrl: string }> {
     const sessionId = `sess_${crypto.randomBytes(8).toString('hex')}`;
-    const checkoutUrl = `${params.returnUrl}?session_id=${sessionId}&ref=${params.reference}`;
+    const separator = params.returnUrl.includes('?') ? '&' : '?';
+    const checkoutUrl = `${params.returnUrl}${separator}session_id=${sessionId}&ref=${params.reference}`;
     return { sessionId, checkoutUrl };
   }
 
@@ -262,21 +298,9 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     }
   ) {}
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-    notifyUrl?: string;
-    customFields?: {
-      erfNumber?: string;
-      suburb?: string;
-      profile?: DossierProfile;
-      sg26?: string;
-    };
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(
+    params: CreateProviderSessionParams
+  ): Promise<{ sessionId: string; checkoutUrl: string }> {
     const baseUrl = this.config.isSandbox
       ? 'https://sandbox.payfast.co.za/eng/process'
       : 'https://www.payfast.co.za/eng/process';
@@ -288,24 +312,32 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       return_url: params.returnUrl,
       cancel_url: params.cancelUrl,
     };
+
     if (params.notifyUrl) {
       orderedParams.notify_url = params.notifyUrl;
     }
+
     orderedParams.email_address = params.buyerEmail;
     orderedParams.m_payment_id = params.reference;
     orderedParams.amount = params.amountZar.toFixed(2);
     orderedParams.item_name = params.itemName;
-    if (params.customFields?.erfNumber) {
-      orderedParams.custom_str1 = params.customFields.erfNumber;
-    }
-    if (params.customFields?.suburb) {
-      orderedParams.custom_str2 = params.customFields.suburb;
-    }
-    if (params.customFields?.profile) {
-      orderedParams.custom_str3 = params.customFields.profile;
-    }
-    if (params.customFields?.sg26) {
-      orderedParams.custom_str4 = params.customFields.sg26;
+
+    const customStr1 = params.customStr1 ?? params.customFields?.erfNumber;
+    const customStr2 = params.customStr2 ?? params.customFields?.suburb;
+    const customStr3 = params.customStr3 ?? params.customFields?.profile;
+    const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+
+    if (customStr1) orderedParams.custom_str1 = customStr1;
+    if (customStr2) orderedParams.custom_str2 = customStr2;
+    if (customStr3) orderedParams.custom_str3 = customStr3;
+    if (customStr4) orderedParams.custom_str4 = customStr4;
+
+    if (params.subscription) {
+      orderedParams.subscription_type = String(params.subscription.subscriptionType);
+      orderedParams.billing_date = params.subscription.billingDate;
+      orderedParams.recurring_amount = params.subscription.recurringAmountZar.toFixed(2);
+      orderedParams.frequency = String(params.subscription.frequency);
+      orderedParams.cycles = String(params.subscription.cycles);
     }
 
     const searchParams = new URLSearchParams(orderedParams);
@@ -527,7 +559,7 @@ export function buildPaymentGatewayService(
 }
 
 export interface PaymentGatewayServiceDeps {
-  provider?: IPaymentProvider;
+  provider?: IPaymentProvider | null;
   db: {
     collection: (name: string) => {
       doc: (id: string) => any;
@@ -544,7 +576,7 @@ export class PaymentGatewayService {
   private secretKey: string;
 
   constructor(deps: PaymentGatewayServiceDeps) {
-    this.provider = deps.provider;
+    this.provider = deps.provider ?? undefined;
     this.db = deps.db;
     this.secretKey = deps.secretKey;
   }
@@ -709,6 +741,58 @@ export class PaymentGatewayService {
       currency: 'ZAR',
       profile: params.profile,
       isUpgrade,
+      isMock: this.provider.name === 'mock',
+    };
+  }
+
+  /**
+   * Create a recurring monthly ZAR subscription checkout session for a workspace tier.
+   * Server computes all pricing, seat limits, and export quotas from PLAN_CATALOG.
+   */
+  async createSubscriptionCheckoutSession(
+    params: CreateSubscriptionCheckoutParams
+  ): Promise<SubscriptionCheckoutSessionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    if (!isPaidPlanTier(params.planId)) {
+      throw new Error('INVALID_PLAN_TIER');
+    }
+
+    const plan = PLAN_CATALOG[params.planId];
+    const reference = `sub_${params.tenantId.replace(/[^a-zA-Z0-9_-]/g, '')}_${crypto.randomBytes(6).toString('hex')}`;
+    const billingDate = new Date().toISOString().slice(0, 10);
+    const itemName = `CapeWise ${plan.name} Plan (Monthly)`;
+
+    const session = await this.provider.createSession({
+      amountZar: plan.monthlyPriceZar,
+      reference,
+      buyerEmail: params.buyerEmail,
+      itemName,
+      returnUrl: params.returnUrl,
+      cancelUrl: params.cancelUrl,
+      notifyUrl: params.notifyUrl,
+      customStr1: params.tenantId,
+      customStr2: plan.id,
+      customStr3: 'subscription',
+      subscription: {
+        subscriptionType: 1,
+        billingDate,
+        recurringAmountZar: plan.monthlyPriceZar,
+        frequency: 3,
+        cycles: 0,
+      },
+    });
+
+    return {
+      sessionId: session.sessionId,
+      checkoutUrl: session.checkoutUrl,
+      amountZar: plan.monthlyPriceZar,
+      currency: 'ZAR',
+      planId: params.planId,
+      maxUsers: plan.maxUsers,
+      exportQuota: plan.exportQuota,
+      billingCycle: 'monthly',
       isMock: this.provider.name === 'mock',
     };
   }

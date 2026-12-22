@@ -195,48 +195,57 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     [user?.uid, user?.tenantId, projectId, targetId]
   );
 
-  const createAnnotation = async (
-    annotation: Omit<Annotation, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'parcelId'> & {
-      parcelId?: string | null;
-    }
-  ) => {
-    if (!user) throw new Error('Must be logged in.');
-    const id = crypto.randomUUID();
+  const createAnnotation = useCallback(
+    async (
+      annotation: Omit<Annotation, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'parcelId'> & {
+        parcelId?: string | null;
+      }
+    ) => {
+      if (!user) throw new Error('Must be logged in.');
+      const id = crypto.randomUUID();
 
-    const newAnnotation: Annotation = {
-      ...annotation,
-      id,
-      ownerUid: user.uid,
-      tenantId: user.tenantId || user.uid,
-      projectId: annotation.projectId || null,
-      parcelId: annotation.parcelId || null,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-
-    await setDoc(doc(db, 'annotations', id), sanitizeForFirestore(newAnnotation));
-    await fetchAnnotations();
-    return id;
-  };
-
-  const updateAnnotation = async (id: string, updates: Partial<Annotation>) => {
-    if (!user) return;
-
-    await updateDoc(
-      doc(db, 'annotations', id),
-      sanitizeForFirestore({
-        ...updates,
+      const newAnnotation: Annotation = {
+        ...annotation,
+        id,
+        ownerUid: user.uid,
+        tenantId: user.tenantId || user.uid,
+        projectId: annotation.projectId || null,
+        parcelId: annotation.parcelId || null,
+        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      })
-    );
-    await fetchAnnotations();
-  };
+      };
 
-  const deleteAnnotation = async (id: string) => {
-    if (!user) return;
-    await deleteDoc(doc(db, 'annotations', id));
-    await fetchAnnotations();
-  };
+      await setDoc(doc(db, 'annotations', id), sanitizeForFirestore(newAnnotation));
+      await fetchAnnotations();
+      return id;
+    },
+    [user, fetchAnnotations]
+  );
+
+  const updateAnnotation = useCallback(
+    async (id: string, updates: Partial<Annotation>) => {
+      if (!user) return;
+
+      await updateDoc(
+        doc(db, 'annotations', id),
+        sanitizeForFirestore({
+          ...updates,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await fetchAnnotations();
+    },
+    [user, fetchAnnotations]
+  );
+
+  const deleteAnnotation = useCallback(
+    async (id: string) => {
+      if (!user) return;
+      await deleteDoc(doc(db, 'annotations', id));
+      await fetchAnnotations();
+    },
+    [user, fetchAnnotations]
+  );
 
   return {
     annotations,

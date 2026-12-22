@@ -293,62 +293,85 @@ export const updateTenant = async (tenantId: string, data: Partial<Tenant>) => {
   await updateDoc(docRef, { ...data, updatedAt: serverTimestamp() });
 };
 
+export class SeatLimitReachedError extends Error {
+  readonly code = 'SEAT_LIMIT_REACHED' as const;
+  readonly upgradeRequired = true as const;
+  readonly upgradeUrl: string;
+  readonly currentUsers: number;
+  readonly maxUsers: number;
+
+  constructor(
+    message: string,
+    details: { currentUsers: number; maxUsers: number; upgradeUrl?: string }
+  ) {
+    super(message);
+    this.name = 'SeatLimitReachedError';
+    this.currentUsers = details.currentUsers;
+    this.maxUsers = details.maxUsers;
+    this.upgradeUrl = details.upgradeUrl || '/app/settings?tab=billing';
+  }
+}
+
+export interface AddMemberInviteResult {
+  success: boolean;
+  inviteCode: string;
+  claimUrl: string;
+  emailDispatched: boolean;
+  deliveryChannel?: string;
+  expiresAt?: string;
+}
+
 export const addMemberToTenant = async (
   tenantId: string,
   email: string,
-  role: string = 'viewer'
-) => {
-  const tenantRef = doc(db, 'tenants', tenantId);
-  const tenantDoc = await getDoc(tenantRef);
-  if (!tenantDoc.exists()) throw new Error('Tenant not found.');
-
-  const tenantData = tenantDoc.data() as Tenant;
-  if (tenantData.currentUsers >= tenantData.maxUsers) {
-    throw new Error(`Tenant user limit reached (${tenantData.maxUsers} users).`);
+  role: string = 'standard_user'
+): Promise<AddMemberInviteResult> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to invite team members.');
   }
 
-  const usersRef = collection(db, 'users');
-  const q = query(usersRef, where('email', '==', email));
-  const snap = await getDocs(q);
-
-  if (snap.empty) {
-    // Dynamically create user document on-the-fly
-    const nameFromEmail = email.split('@')[0];
-    const newUserRef = doc(collection(db, 'users'));
-    await setDoc(newUserRef, {
-      uid: newUserRef.id,
-      email,
-      fullName:
-        nameFromEmail.charAt(0).toUpperCase() + nameFromEmail.slice(1).replace(/[._-]/g, ' '),
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch('/api/tenants/invites', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
       tenantId,
+      email: email.trim().toLowerCase(),
       role,
-      crudPermissions: [],
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    // Increment tenant user count
-    await updateDoc(tenantRef, {
-      currentUsers: increment(1),
-    });
-    return;
-  }
-
-  const userDoc = snap.docs[0];
-  if (userDoc.data().tenantId) {
-    throw new Error('User is already associated with an organization.');
-  }
-
-  await updateDoc(userDoc.ref, {
-    tenantId,
-    role,
-    updatedAt: serverTimestamp(),
+    }),
   });
 
-  // Increment tenant user count
-  await updateDoc(tenantRef, {
-    currentUsers: increment(1),
-  });
+  const payload = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    if (response.status === 409 && payload?.code === 'SEAT_LIMIT_REACHED') {
+      throw new SeatLimitReachedError(
+        payload.error || 'Workspace seat limit reached. Upgrade your plan to invite more members.',
+        {
+          currentUsers: Number(payload.currentUsers ?? 0),
+          maxUsers: Number(payload.maxUsers ?? 0),
+          upgradeUrl:
+            typeof payload.upgradeUrl === 'string'
+              ? payload.upgradeUrl
+              : '/app/settings?tab=billing',
+        }
+      );
+    }
+    throw new Error(payload?.error || 'Failed to send invitation.');
+  }
+
+  return {
+    success: true,
+    inviteCode: payload.code || payload.invite?.code || '',
+    claimUrl: payload.claimUrl || payload.inviteUrl || '',
+    emailDispatched: Boolean(payload.emailDispatched),
+    deliveryChannel: payload.deliveryChannel,
+    expiresAt: payload.expiresAt || payload.invite?.expiresAt,
+  };
 };
 
 export const updateMemberRole = async (

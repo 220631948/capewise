@@ -51,9 +51,7 @@
  * ============================================================
  */
 import { useState, useEffect, useCallback } from 'react';
-import { doc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';
-import { db, getDocWithRetry } from '@/lib/firebase';
+import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getLocalPreferences,
@@ -104,6 +102,11 @@ export function useLayerPreferences() {
       const userItems = queue.filter((item) => item.uid === uid);
       if (userItems.length === 0) return;
 
+      const [{ db }, { doc, serverTimestamp }, { updateDoc }] = await Promise.all([
+        loadFirebaseModule(),
+        loadFirestore(),
+        loadSafeFirestore(),
+      ]);
       const prefRef = doc(db, 'userPreferences', uid);
 
       // Merge-batch: queued updates are partial patches to the same document,
@@ -152,6 +155,12 @@ export function useLayerPreferences() {
         if (localPrefs && isMounted) {
           setPreferences(localPrefs);
         }
+
+        const [{ db, getDocWithRetry }, { doc, serverTimestamp }, { setDoc }] = await Promise.all([
+          loadFirebaseModule(),
+          loadFirestore(),
+          loadSafeFirestore(),
+        ]);
 
         const prefRef = doc(db, 'userPreferences', user.uid);
         let snap;
@@ -294,6 +303,11 @@ export function useLayerPreferences() {
         if (!navigator.onLine) {
           throw new Error('Local offline state detected');
         }
+        const [{ db }, { doc, serverTimestamp }, { updateDoc }] = await Promise.all([
+          loadFirebaseModule(),
+          loadFirestore(),
+          loadSafeFirestore(),
+        ]);
         const prefRef = doc(db, 'userPreferences', user.uid);
         await updateDoc(prefRef, {
           ...updates,

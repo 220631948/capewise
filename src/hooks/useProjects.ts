@@ -46,9 +46,7 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, orderBy, limit, doc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc, getDocs, deleteDoc, waitForAuthToBeReady } from '@/lib/safeFirestore';
-import { db } from '@/lib/firebase';
+import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { useAuth } from '@/contexts/AuthContext';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
 
@@ -79,6 +77,11 @@ export function useProjects() {
   const fetchProjects = useCallback(
     async (isMounted = true) => {
       if (!user) return;
+      const [
+        { db },
+        { collection, query, where, orderBy, limit },
+        { getDocs, waitForAuthToBeReady },
+      ] = await Promise.all([loadFirebaseModule(), loadFirestore(), loadSafeFirestore()]);
       await waitForAuthToBeReady();
       if (isMounted) {
         setIsLoading(true);
@@ -87,7 +90,7 @@ export function useProjects() {
       try {
         const q = query(
           collection(db, 'saved_projects'),
-          where('tenantId', '==', user.tenantId || user.uid),
+          where('tenantId', '==', (user as any).tenantId || user.uid),
           orderBy('updatedAt', 'desc'),
           limit(50)
         );
@@ -148,12 +151,14 @@ export function useProjects() {
   const createProject = useCallback(
     async (title: string, description: string = '') => {
       if (!user) throw new Error('Must be logged in.');
+      const [{ db }, { doc, serverTimestamp }, { setDoc, waitForAuthToBeReady }] =
+        await Promise.all([loadFirebaseModule(), loadFirestore(), loadSafeFirestore()]);
       await waitForAuthToBeReady();
       const id = crypto.randomUUID();
       const newProject: SavedProject = {
         id,
         ownerUid: user.uid,
-        tenantId: user.tenantId || user.uid,
+        tenantId: (user as any).tenantId || user.uid,
         title,
         description,
         privacy: 'private',
@@ -180,6 +185,8 @@ export function useProjects() {
   const updateProject = useCallback(
     async (id: string, updates: Partial<SavedProject>) => {
       if (!user || !id || id.startsWith('proj-default-') || id === 'default-workspace') return;
+      const [{ db }, { doc, serverTimestamp }, { updateDoc, waitForAuthToBeReady }] =
+        await Promise.all([loadFirebaseModule(), loadFirestore(), loadSafeFirestore()]);
       await waitForAuthToBeReady();
       try {
         await updateDoc(doc(db, 'saved_projects', id), {
@@ -200,6 +207,11 @@ export function useProjects() {
   const deleteProject = useCallback(
     async (id: string) => {
       if (!user) return;
+      const [{ db }, { doc }, { deleteDoc, waitForAuthToBeReady }] = await Promise.all([
+        loadFirebaseModule(),
+        loadFirestore(),
+        loadSafeFirestore(),
+      ]);
       await waitForAuthToBeReady();
       await deleteDoc(doc(db, 'saved_projects', id));
       await fetchProjects();
@@ -210,6 +222,7 @@ export function useProjects() {
   const linkSavedMap = useCallback(
     async (projectId: string, mapId: string) => {
       if (!user) return;
+      const { waitForAuthToBeReady } = await loadSafeFirestore();
       await waitForAuthToBeReady();
       const project = projects.find((p) => p.id === projectId);
       if (project && !project.linkedSavedMapIds.includes(mapId)) {
@@ -224,6 +237,7 @@ export function useProjects() {
   const unlinkSavedMap = useCallback(
     async (projectId: string, mapId: string) => {
       if (!user) return;
+      const { waitForAuthToBeReady } = await loadSafeFirestore();
       await waitForAuthToBeReady();
       const project = projects.find((p) => p.id === projectId);
       if (project && project.linkedSavedMapIds.includes(mapId)) {

@@ -33,36 +33,53 @@
  * ============================================================
  */
 
-import {
-  Toast,
-  ToastClose,
-  ToastDescription,
-  ToastProvider,
-  ToastTitle,
-  ToastViewport,
-} from '@/components/ui/Toast';
+import React, { lazy, Suspense } from 'react';
 import { useToast } from '@/components/ui/useToast';
-import { toastIconMap } from '@/components/ui/Toast';
+
+const LazyToastStack = lazy(() =>
+  import('@/components/ui/Toast').then((mod) => ({
+    default: function ToastStack({ toasts }: { toasts: ReturnType<typeof useToast>['toasts'] }) {
+      const {
+        Toast,
+        ToastClose,
+        ToastDescription,
+        ToastProvider,
+        ToastTitle,
+        ToastViewport,
+        toastIconMap,
+      } = mod;
+      return (
+        <ToastProvider>
+          {toasts.map(({ id, title, description, action, variant, ...props }) => (
+            <Toast key={id} variant={variant} {...props}>
+              <div className="flex items-start gap-3">
+                {variant && toastIconMap[variant]}
+                <div className="grid gap-1">
+                  {title && <ToastTitle>{title}</ToastTitle>}
+                  {description && <ToastDescription>{description}</ToastDescription>}
+                </div>
+              </div>
+              {action}
+              <ToastClose />
+            </Toast>
+          ))}
+          <ToastViewport />
+        </ToastProvider>
+      );
+    },
+  }))
+);
 
 export function Toaster() {
   const { toasts } = useToast();
 
+  if (toasts.length === 0) {
+    return null;
+  }
+
   return (
-    <ToastProvider>
-      {toasts.map(({ id, title, description, action, variant, ...props }) => (
-        <Toast key={id} variant={variant} {...props}>
-          <div className="flex items-start gap-3">
-            {variant && toastIconMap[variant]}
-            <div className="grid gap-1">
-              {title && <ToastTitle>{title}</ToastTitle>}
-              {description && <ToastDescription>{description}</ToastDescription>}
-            </div>
-          </div>
-          {action}
-          <ToastClose />
-        </Toast>
-      ))}
-      <ToastViewport />
-    </ToastProvider>
+    <Suspense fallback={null}>
+      <LazyToastStack toasts={toasts} />
+    </Suspense>
   );
 }

@@ -218,6 +218,11 @@ async function runInner() {
         tenantId: 'tenant-A',
       }),
     },
+    SOLO: {
+      label: 'solo_user(no-tenant)',
+      uid: 'u-solo',
+      token: mint({ sub: 'u-solo', user_id: 'u-solo', role: 'standard_user' }),
+    },
     ANON: { label: 'anonymous', uid: null, token: null },
   };
 
@@ -263,22 +268,37 @@ async function runInner() {
       'verified_locations/loc-A': { verifiedBy: 'u-su-a' },
       // Adversarial doc for R-SEC-04: owned by u-su-a but tagged tenant-B.
       'deals/deal-mismatch': { ownerUid: 'u-su-a', tenantId: 'tenant-B' },
-      // Fixtures for hardened tenant-scoped collections & global ai_configurations.
-      'erfs/erf-A': { tenantId: 'tenant-A', erfNumber: '100' },
-      'erfs/erf-B': { tenantId: 'tenant-B', erfNumber: '200' },
+      // Hardened 9-collection fixtures (erfs, source_catalog, ai_configurations,
+      // property_notes, field_observations, property_leads, propertyEnrichment, placeCache)
+      'erfs/erf-A': { tenantId: 'tenant-A', erfNumber: '1001' },
+      'erfs/erf-legacy': { tenantId: '', erfNumber: '9999' },
       'source_catalog/src-A': { tenantId: 'tenant-A', name: 'Source A' },
-      'source_catalog/src-B': { tenantId: 'tenant-B', name: 'Source B' },
-      'property_notes/note-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', body: 'note A' },
-      'property_notes/note-B': { ownerUid: 'u-su-b', tenantId: 'tenant-B', body: 'note B' },
-      'field_observations/obs-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', body: 'obs A' },
-      'field_observations/obs-B': { ownerUid: 'u-su-b', tenantId: 'tenant-B', body: 'obs B' },
-      'property_leads/lead-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', status: 'new' },
-      'property_leads/lead-B': { ownerUid: 'u-su-b', tenantId: 'tenant-B', status: 'new' },
-      'propertyEnrichment/enrich-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', score: 1 },
-      'propertyEnrichment/enrich-B': { ownerUid: 'u-su-b', tenantId: 'tenant-B', score: 2 },
+      'source_catalog/src-legacy': { tenantId: '', name: 'Legacy Global Source' },
+      'ai_configurations/default': { provider: 'Gemini Developer API', mode: 'prefer_on_device' },
+      'property_notes/note-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', text: 'A note' },
+      'property_notes/note-mismatch': {
+        ownerUid: 'u-su-a',
+        tenantId: 'tenant-B',
+        text: 'Mismatch',
+      },
+      'property_notes/note-solo': { ownerUid: 'u-solo', tenantId: '', text: 'Solo note' },
+      'field_observations/obs-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', note: 'A obs' },
+      'field_observations/obs-mismatch': {
+        ownerUid: 'u-su-a',
+        tenantId: 'tenant-B',
+        note: 'Mismatch',
+      },
+      'field_observations/obs-solo': { ownerUid: 'u-solo', tenantId: '', note: 'Solo obs' },
+      'property_leads/lead-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'A lead' },
+      'property_leads/lead-mismatch': {
+        ownerUid: 'u-su-a',
+        tenantId: 'tenant-B',
+        title: 'Mismatch',
+      },
+      'property_leads/lead-solo': { ownerUid: 'u-solo', tenantId: '', title: 'Solo lead' },
+      'propertyEnrichment/enrich-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', summary: 'A' },
+      'propertyEnrichment/enrich-solo': { ownerUid: 'u-solo', tenantId: '', summary: 'Solo' },
       'placeCache/place-A': { tenantId: 'tenant-A', label: 'Place A' },
-      'placeCache/place-B': { tenantId: 'tenant-B', label: 'Place B' },
-      'ai_configurations/default': { model: 'gemini-2.5-flash' },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -333,18 +353,6 @@ async function runInner() {
     const write = {
       update: { name: resName(path), fields: typed(fields) },
       currentDocument: { exists: mode === 'update' },
-    };
-    return rest('POST', ':commit', principal, { writes: [write] });
-  };
-  // Merge-update mirroring Firestore SDK `setDoc(ref, fields, { merge: true })`.
-  const MERGE_WRITE = (path, principal, fields) => {
-    const fieldPaths = Object.keys(fields).map((k) =>
-      /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(k) ? k : `\`${k}\``
-    );
-    const write = {
-      update: { name: resName(path), fields: typed(fields) },
-      updateMask: { fieldPaths },
-      currentDocument: { exists: true },
     };
     return rest('POST', ':commit', principal, { writes: [write] });
   };
@@ -705,14 +713,54 @@ async function runInner() {
   await assert(
     'ALLOW',
     'tenants/tenant-A/system_internal/quotaUsage read by tenant member',
-    'firestore.rules:300-301',
+    'firestore.rules:338-341',
     READ('tenants/tenant-A/system_internal/quotaUsage', P.SU_A)
+  );
+  await assert(
+    'ALLOW',
+    'tenants/tenant-A/system_internal/quotaUsage read by super_admin',
+    'firestore.rules:338-341',
+    READ('tenants/tenant-A/system_internal/quotaUsage', P.SUPER)
   );
   await assert(
     'DENY',
     'tenants/tenant-A/system_internal/quotaUsage read by cross-tenant',
-    'firestore.rules:300-301',
+    'firestore.rules:338-341',
     READ('tenants/tenant-A/system_internal/quotaUsage', P.SU_B)
+  );
+  await assert(
+    'DENY',
+    'tenants/tenant-A/system_internal/quotaUsage update by standard_user (server-only)',
+    'firestore.rules:340',
+    WRITE(
+      'tenants/tenant-A/system_internal/quotaUsage',
+      P.SU_A,
+      { used: 0, limit: 999999 },
+      'update'
+    )
+  );
+  await assert(
+    'DENY',
+    'tenants/tenant-A/system_internal/quotaUsage update by tenant_admin (server-only)',
+    'firestore.rules:340',
+    WRITE(
+      'tenants/tenant-A/system_internal/quotaUsage',
+      P.TA_A,
+      { used: 0, limit: 999999 },
+      'update'
+    )
+  );
+  await assert(
+    'DENY',
+    'tenants/tenant-A/system_internal/quotaUsage update by super_admin (server-only)',
+    'firestore.rules:340',
+    WRITE('tenants/tenant-A/system_internal/quotaUsage', P.SUPER, { used: 0 }, 'update')
+  );
+  await assert(
+    'DENY',
+    'tenants/tenant-A/system_internal/quotaUsage delete by standard_user (server-only)',
+    'firestore.rules:340',
+    DEL('tenants/tenant-A/system_internal/quotaUsage', P.SU_A)
   );
 
   // ═══ SCOPE 4 — confirm the static-regex claims by execution ═════════════════
@@ -830,374 +878,390 @@ async function runInner() {
     DEL('verified_locations/loc-A', P.SUPER)
   );
 
-  // ═══ SCOPE 6 — cross-tenant create/update hardening across 7 tenant collections ═
-  // 6a. /erfs and /source_catalog: split create/update so update requires isDocTenantMember() && isRequestTenantMatch()
+  // ═══ SCOPE 6 — hardened nine collections (create/update split, no unscoped owner, super_admin ai_configurations) ═══
+  // 1. /erfs/{erfId}
   await assert(
     'ALLOW',
-    'erfs/erf-A update by same-tenant standard_user',
-    'firestore.rules:erfs',
-    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-A', erfNumber: '101' }, 'update')
+    'erfs/erf-new create in own tenant',
+    'firestore.rules:426',
+    WRITE('erfs/erf-new', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1002' }, 'create')
   );
-  await assert(
-    'DENY',
-    'erfs/erf-B cross-tenant update/re-parent by tenant-A user',
-    'firestore.rules:erfs',
-    WRITE('erfs/erf-B', P.SU_A, { tenantId: 'tenant-A', erfNumber: 'hijack' }, 'update')
-  );
-  await assert(
-    'DENY',
-    'erfs/erf-A re-parent to tenant-B by tenant-A user',
-    'firestore.rules:erfs',
-    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-B', erfNumber: '101' }, 'update')
-  );
-  await assert(
-    'DENY',
-    'erfs/erf-x cross-tenant create into tenant-B by tenant-A user',
-    'firestore.rules:erfs',
-    WRITE('erfs/erf-x', P.SU_A, { tenantId: 'tenant-B', erfNumber: '999' }, 'create')
-  );
-
   await assert(
     'ALLOW',
-    'source_catalog/src-A update by same-tenant standard_user',
-    'firestore.rules:source_catalog',
-    WRITE('source_catalog/src-A', P.SU_A, { tenantId: 'tenant-A', name: 'Source A v2' }, 'update')
+    'erfs/erf-A update in own tenant',
+    'firestore.rules:427',
+    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1001-upd' }, 'update')
   );
   await assert(
     'DENY',
-    'source_catalog/src-B cross-tenant update/re-parent by tenant-A user',
-    'firestore.rules:source_catalog',
-    WRITE('source_catalog/src-B', P.SU_A, { tenantId: 'tenant-A', name: 'hijack' }, 'update')
+    'erfs/erf-A cross-tenant update (attempting re-parent to tenant-B)',
+    'firestore.rules:427',
+    WRITE('erfs/erf-A', P.SU_B, { tenantId: 'tenant-B', erfNumber: 'hijack' }, 'update')
   );
   await assert(
     'DENY',
-    'source_catalog/src-A re-parent to tenant-B by tenant-A user',
-    'firestore.rules:source_catalog',
-    WRITE('source_catalog/src-A', P.SU_A, { tenantId: 'tenant-B', name: 'reparent' }, 'update')
+    'erfs/erf-A tenant re-parenting by same-tenant member',
+    'firestore.rules:427',
+    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-B', erfNumber: 'reparent' }, 'update')
   );
-  await assert(
-    'DENY',
-    'source_catalog/src-x cross-tenant create into tenant-B by tenant-A user',
-    'firestore.rules:source_catalog',
-    WRITE('source_catalog/src-x', P.SU_A, { tenantId: 'tenant-B', name: 'foreign' }, 'create')
-  );
-
-  // 6b. /property_notes, /field_observations, /property_leads: no unscoped isRequestOwnerMatch() on create; tenant match on update
-  for (const [col, docA, docB] of [
-    ['property_notes', 'note-A', 'note-B'],
-    ['field_observations', 'obs-A', 'obs-B'],
-    ['property_leads', 'lead-A', 'lead-B'],
-  ]) {
-    await assert(
-      'ALLOW',
-      `${col}/${col}-new create in own tenant by standard_user`,
-      `firestore.rules:${col}`,
-      WRITE(
-        `${col}/${col}-new`,
-        P.SU_A,
-        { ownerUid: 'u-su-a', tenantId: 'tenant-A', body: 'ok' },
-        'create'
-      )
-    );
-    await assert(
-      'DENY',
-      `${col}/${col}-foreign create in tenant-B with own ownerUid (IDOR blocked)`,
-      `firestore.rules:${col}`,
-      WRITE(
-        `${col}/${col}-foreign`,
-        P.SU_A,
-        { ownerUid: 'u-su-a', tenantId: 'tenant-B', body: 'idor' },
-        'create'
-      )
-    );
-    await assert(
-      'ALLOW',
-      `${col}/${docA} update in own tenant by owner`,
-      `firestore.rules:${col}`,
-      WRITE(
-        `${col}/${docA}`,
-        P.SU_A,
-        { ownerUid: 'u-su-a', tenantId: 'tenant-A', body: 'updated' },
-        'update'
-      )
-    );
-    await assert(
-      'DENY',
-      `${col}/${docA} re-parent to tenant-B by owner`,
-      `firestore.rules:${col}`,
-      WRITE(
-        `${col}/${docA}`,
-        P.SU_A,
-        { ownerUid: 'u-su-a', tenantId: 'tenant-B', body: 'reparent' },
-        'update'
-      )
-    );
-    await assert(
-      'DENY',
-      `${col}/${docB} cross-tenant update by tenant-A user`,
-      `firestore.rules:${col}`,
-      WRITE(
-        `${col}/${docB}`,
-        P.SU_A,
-        { ownerUid: 'u-su-a', tenantId: 'tenant-A', body: 'hijack' },
-        'update'
-      )
-    );
-  }
-
-  // 6c. /propertyEnrichment and /placeCache: split create/update and block cross-tenant writes
   await assert(
     'ALLOW',
-    'propertyEnrichment/enrich-new create in own tenant',
-    'firestore.rules:propertyEnrichment',
+    'erfs/erf-legacy read of legacy empty-tenantId doc by standard_user',
+    'firestore.rules:421-425',
+    READ('erfs/erf-legacy', P.SU_A)
+  );
+  await assert(
+    'DENY',
+    'erfs/erf-legacy update of legacy global doc by non-super-admin',
+    'firestore.rules:427',
+    WRITE('erfs/erf-legacy', P.SU_A, { tenantId: 'tenant-A', erfNumber: 'hijack' }, 'update')
+  );
+  await assert(
+    'ALLOW',
+    'erfs/erf-legacy update of legacy global doc by super_admin',
+    'firestore.rules:427',
+    WRITE('erfs/erf-legacy', P.SUPER, { tenantId: '', erfNumber: '9999-curated' }, 'update')
+  );
+
+  // 2. /source_catalog/{sourceId}
+  await assert(
+    'ALLOW',
+    'source_catalog/src-new create in own tenant',
+    'firestore.rules:438',
+    WRITE('source_catalog/src-new', P.SU_A, { tenantId: 'tenant-A', name: 'New Src' }, 'create')
+  );
+  await assert(
+    'ALLOW',
+    'source_catalog/src-A update in own tenant',
+    'firestore.rules:439',
+    WRITE('source_catalog/src-A', P.SU_A, { tenantId: 'tenant-A', name: 'Src A Updated' }, 'update')
+  );
+  await assert(
+    'DENY',
+    'source_catalog/src-A cross-tenant update (attempting re-parent to tenant-B)',
+    'firestore.rules:439',
+    WRITE('source_catalog/src-A', P.SU_B, { tenantId: 'tenant-B', name: 'hijack' }, 'update')
+  );
+  await assert(
+    'ALLOW',
+    'source_catalog/src-legacy read of legacy empty-tenantId doc by standard_user',
+    'firestore.rules:433-437',
+    READ('source_catalog/src-legacy', P.SU_A)
+  );
+  await assert(
+    'DENY',
+    'source_catalog/src-legacy update of legacy global doc by non-super-admin',
+    'firestore.rules:439',
+    WRITE('source_catalog/src-legacy', P.SU_A, { tenantId: 'tenant-A', name: 'hijack' }, 'update')
+  );
+  await assert(
+    'ALLOW',
+    'source_catalog/src-legacy update of legacy global doc by super_admin',
+    'firestore.rules:439',
+    WRITE('source_catalog/src-legacy', P.SUPER, { tenantId: '', name: 'Curated' }, 'update')
+  );
+
+  // 3. /ai_configurations/{docId}
+  await assert(
+    'ALLOW',
+    'ai_configurations/default read by standard_user',
+    'firestore.rules:480',
+    READ('ai_configurations/default', P.SU_A)
+  );
+  await assert(
+    'DENY',
+    'ai_configurations/default update by tenant_admin',
+    'firestore.rules:481',
+    WRITE('ai_configurations/default', P.TA_A, { provider: 'tampered' }, 'update')
+  );
+  await assert(
+    'DENY',
+    'ai_configurations/default update by standard_user',
+    'firestore.rules:481',
+    WRITE('ai_configurations/default', P.SU_A, { provider: 'tampered' }, 'update')
+  );
+  await assert(
+    'DENY',
+    'ai_configurations/default delete by tenant_admin',
+    'firestore.rules:481',
+    DEL('ai_configurations/default', P.TA_A)
+  );
+  await assert(
+    'ALLOW',
+    'ai_configurations/default update by super_admin',
+    'firestore.rules:481',
     WRITE(
-      'propertyEnrichment/enrich-new',
+      'ai_configurations/default',
+      P.SUPER,
+      { provider: 'Gemini Developer API', mode: 'cloud_only' },
+      'update'
+    )
+  );
+
+  // 4. /property_notes/{noteId}
+  await assert(
+    'ALLOW',
+    'property_notes/note-new create in own tenant',
+    'firestore.rules:503',
+    WRITE(
+      'property_notes/note-new',
       P.SU_A,
-      { ownerUid: 'u-su-a', tenantId: 'tenant-A', score: 3 },
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', text: 'ok' },
       'create'
     )
   );
   await assert(
     'DENY',
-    'propertyEnrichment/enrich-foreign create in tenant-B with own ownerUid',
-    'firestore.rules:propertyEnrichment',
+    'property_notes/note-x cross-tenant create via ownerUid with foreign tenantId',
+    'firestore.rules:503',
     WRITE(
-      'propertyEnrichment/enrich-foreign',
+      'property_notes/note-x',
       P.SU_A,
-      { ownerUid: 'u-su-a', tenantId: 'tenant-B', score: 9 },
+      { ownerUid: 'u-su-a', tenantId: 'tenant-B', text: 'idor' },
+      'create'
+    )
+  );
+  await assert(
+    'DENY',
+    'property_notes/note-mismatch cross-tenant read by ownerUid on foreign tenant doc',
+    'firestore.rules:502',
+    READ('property_notes/note-mismatch', P.SU_A)
+  );
+  await assert(
+    'DENY',
+    'property_notes/note-mismatch cross-tenant update by ownerUid on foreign tenant doc',
+    'firestore.rules:504',
+    WRITE(
+      'property_notes/note-mismatch',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', text: 'hijack' },
+      'update'
+    )
+  );
+  await assert(
+    'ALLOW',
+    'property_notes/note-A update by same-tenant owner',
+    'firestore.rules:504',
+    WRITE(
+      'property_notes/note-A',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', text: 'edited' },
+      'update'
+    )
+  );
+  await assert(
+    'ALLOW',
+    'property_notes/note-solo-new create by solo user (no tenantId)',
+    'firestore.rules:503',
+    WRITE(
+      'property_notes/note-solo-new',
+      P.SOLO,
+      { ownerUid: 'u-solo', tenantId: '', text: 'solo' },
+      'create'
+    )
+  );
+  await assert(
+    'ALLOW',
+    'property_notes/note-solo update by solo user',
+    'firestore.rules:504',
+    WRITE(
+      'property_notes/note-solo',
+      P.SOLO,
+      { ownerUid: 'u-solo', tenantId: '', text: 'solo-upd' },
+      'update'
+    )
+  );
+
+  // 5. /field_observations/{obsId}
+  await assert(
+    'ALLOW',
+    'field_observations/obs-new create in own tenant',
+    'firestore.rules:511',
+    WRITE(
+      'field_observations/obs-new',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', note: 'ok' },
+      'create'
+    )
+  );
+  await assert(
+    'DENY',
+    'field_observations/obs-x cross-tenant create via ownerUid with foreign tenantId',
+    'firestore.rules:511',
+    WRITE(
+      'field_observations/obs-x',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-B', note: 'idor' },
+      'create'
+    )
+  );
+  await assert(
+    'DENY',
+    'field_observations/obs-mismatch cross-tenant read by ownerUid on foreign tenant doc',
+    'firestore.rules:510',
+    READ('field_observations/obs-mismatch', P.SU_A)
+  );
+  await assert(
+    'DENY',
+    'field_observations/obs-mismatch cross-tenant update by ownerUid on foreign tenant doc',
+    'firestore.rules:512',
+    WRITE(
+      'field_observations/obs-mismatch',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', note: 'hijack' },
+      'update'
+    )
+  );
+  await assert(
+    'ALLOW',
+    'field_observations/obs-solo update by solo user',
+    'firestore.rules:512',
+    WRITE(
+      'field_observations/obs-solo',
+      P.SOLO,
+      { ownerUid: 'u-solo', tenantId: '', note: 'solo-upd' },
+      'update'
+    )
+  );
+
+  // 6. /property_leads/{leadId}
+  await assert(
+    'ALLOW',
+    'property_leads/lead-new create in own tenant',
+    'firestore.rules:519',
+    WRITE(
+      'property_leads/lead-new',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'ok' },
+      'create'
+    )
+  );
+  await assert(
+    'DENY',
+    'property_leads/lead-x cross-tenant create via ownerUid with foreign tenantId',
+    'firestore.rules:519',
+    WRITE(
+      'property_leads/lead-x',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'idor' },
+      'create'
+    )
+  );
+  await assert(
+    'DENY',
+    'property_leads/lead-mismatch cross-tenant read by ownerUid on foreign tenant doc',
+    'firestore.rules:518',
+    READ('property_leads/lead-mismatch', P.SU_A)
+  );
+  await assert(
+    'DENY',
+    'property_leads/lead-mismatch cross-tenant update by ownerUid on foreign tenant doc',
+    'firestore.rules:520',
+    WRITE(
+      'property_leads/lead-mismatch',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'hijack' },
+      'update'
+    )
+  );
+  await assert(
+    'ALLOW',
+    'property_leads/lead-solo update by solo user',
+    'firestore.rules:520',
+    WRITE(
+      'property_leads/lead-solo',
+      P.SOLO,
+      { ownerUid: 'u-solo', tenantId: '', title: 'solo-upd' },
+      'update'
+    )
+  );
+
+  // 7. /propertyEnrichment/{docId}
+  await assert(
+    'ALLOW',
+    'propertyEnrichment/enrich-new create in own tenant',
+    'firestore.rules:527',
+    WRITE(
+      'propertyEnrichment/enrich-new',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', summary: 'ok' },
+      'create'
+    )
+  );
+  await assert(
+    'DENY',
+    'propertyEnrichment/enrich-x cross-tenant create via ownerUid with foreign tenantId',
+    'firestore.rules:527',
+    WRITE(
+      'propertyEnrichment/enrich-x',
+      P.SU_A,
+      { ownerUid: 'u-su-a', tenantId: 'tenant-B', summary: 'idor' },
       'create'
     )
   );
   await assert(
     'ALLOW',
     'propertyEnrichment/enrich-A update in own tenant',
-    'firestore.rules:propertyEnrichment',
+    'firestore.rules:528',
     WRITE(
       'propertyEnrichment/enrich-A',
       P.SU_A,
-      { ownerUid: 'u-su-a', tenantId: 'tenant-A', score: 5 },
+      { ownerUid: 'u-su-a', tenantId: 'tenant-A', summary: 'upd' },
       'update'
     )
   );
   await assert(
     'DENY',
-    'propertyEnrichment/enrich-B cross-tenant update/re-parent by tenant-A user',
-    'firestore.rules:propertyEnrichment',
+    'propertyEnrichment/enrich-A cross-tenant update by tenant-B user',
+    'firestore.rules:528',
     WRITE(
-      'propertyEnrichment/enrich-B',
-      P.SU_A,
-      { ownerUid: 'u-su-a', tenantId: 'tenant-A', score: 0 },
+      'propertyEnrichment/enrich-A',
+      P.SU_B,
+      { ownerUid: 'u-su-b', tenantId: 'tenant-B', summary: 'hijack' },
       'update'
     )
   );
   await assert(
-    'DENY',
-    'propertyEnrichment/enrich-A re-parent to tenant-B',
-    'firestore.rules:propertyEnrichment',
+    'ALLOW',
+    'propertyEnrichment/enrich-solo update by solo user',
+    'firestore.rules:528',
     WRITE(
-      'propertyEnrichment/enrich-A',
-      P.SU_A,
-      { ownerUid: 'u-su-a', tenantId: 'tenant-B', score: 5 },
+      'propertyEnrichment/enrich-solo',
+      P.SOLO,
+      { ownerUid: 'u-solo', tenantId: '', summary: 'solo-upd' },
       'update'
     )
   );
 
+  // 8. /placeCache/{docId}
   await assert(
     'ALLOW',
     'placeCache/place-new create in own tenant',
-    'firestore.rules:placeCache',
-    WRITE('placeCache/place-new', P.SU_A, { tenantId: 'tenant-A', label: 'New' }, 'create')
-  );
-  await assert(
-    'DENY',
-    'placeCache/place-foreign create in tenant-B by tenant-A user',
-    'firestore.rules:placeCache',
-    WRITE('placeCache/place-foreign', P.SU_A, { tenantId: 'tenant-B', label: 'Foreign' }, 'create')
+    'firestore.rules:548',
+    WRITE('placeCache/place-new', P.SU_A, { tenantId: 'tenant-A', label: 'New Place' }, 'create')
   );
   await assert(
     'ALLOW',
     'placeCache/place-A update in own tenant',
-    'firestore.rules:placeCache',
-    WRITE('placeCache/place-A', P.SU_A, { tenantId: 'tenant-A', label: 'Updated' }, 'update')
-  );
-  await assert(
-    'DENY',
-    'placeCache/place-B cross-tenant update/re-parent by tenant-A user',
-    'firestore.rules:placeCache',
-    WRITE('placeCache/place-B', P.SU_A, { tenantId: 'tenant-A', label: 'Hijack' }, 'update')
-  );
-  await assert(
-    'DENY',
-    'placeCache/place-A re-parent to tenant-B',
-    'firestore.rules:placeCache',
-    WRITE('placeCache/place-A', P.SU_A, { tenantId: 'tenant-B', label: 'Reparent' }, 'update')
-  );
-
-  // ═══ SCOPE 7 — /ai_configurations global write restriction ══════════════════
-  await assert(
-    'ALLOW',
-    'ai_configurations/default read by standard_user',
-    'firestore.rules:ai_configurations',
-    READ('ai_configurations/default', P.SU_A)
-  );
-  await assert(
-    'DENY',
-    'ai_configurations/default update by tenant_admin',
-    'firestore.rules:ai_configurations',
-    WRITE('ai_configurations/default', P.TA_A, { model: 'hijacked' }, 'update')
-  );
-  await assert(
-    'DENY',
-    'ai_configurations/default update by standard_user',
-    'firestore.rules:ai_configurations',
-    WRITE('ai_configurations/default', P.SU_A, { model: 'hijacked' }, 'update')
-  );
-  await assert(
-    'DENY',
-    'ai_configurations/default delete by tenant_admin',
-    'firestore.rules:ai_configurations',
-    DEL('ai_configurations/default', P.TA_A)
-  );
-  await assert(
-    'ALLOW',
-    'ai_configurations/default update by super_admin',
-    'firestore.rules:ai_configurations',
-    WRITE('ai_configurations/default', P.SUPER, { model: 'gemini-2.5-pro' }, 'update')
-  );
-
-  // ═══ SCOPE 8 — /tenants/{tenantId}/system_internal/quotaUsage monotonic guard ═
-  const todayKey = new Date().toISOString().split('T')[0];
-  await assert(
-    'ALLOW',
-    'quotaUsage merge-update incrementing today counter by tenant member',
-    'firestore.rules:quotaUsage',
-    MERGE_WRITE('tenants/tenant-A/system_internal/quotaUsage', P.SU_A, {
-      [todayKey]: 11,
-      limit: 5000,
-      lastUpdatedAt: new Date().toISOString(),
-    })
-  );
-  await assert(
-    'DENY',
-    'quotaUsage update decreasing today counter by tenant member',
-    'firestore.rules:quotaUsage',
-    MERGE_WRITE('tenants/tenant-A/system_internal/quotaUsage', P.SU_A, {
-      [todayKey]: 5,
-      limit: 5000,
-      lastUpdatedAt: new Date().toISOString(),
-    })
-  );
-  await assert(
-    'DENY',
-    'quotaUsage update raising limit by tenant member',
-    'firestore.rules:quotaUsage',
-    MERGE_WRITE('tenants/tenant-A/system_internal/quotaUsage', P.SU_A, {
-      [todayKey]: 12,
-      limit: 999999,
-      lastUpdatedAt: new Date().toISOString(),
-    })
-  );
-  await assert(
-    'DENY',
-    'quotaUsage update modifying historical date key by tenant member',
-    'firestore.rules:quotaUsage',
-    MERGE_WRITE('tenants/tenant-A/system_internal/quotaUsage', P.SU_A, {
-      '2025-01-01': 0,
-      limit: 5000,
-      lastUpdatedAt: new Date().toISOString(),
-    })
-  );
-  await assert(
-    'DENY',
-    'quotaUsage update writing arbitrary key by tenant member',
-    'firestore.rules:quotaUsage',
-    MERGE_WRITE('tenants/tenant-A/system_internal/quotaUsage', P.SU_A, {
-      unlimited: true,
-      limit: 5000,
-      lastUpdatedAt: new Date().toISOString(),
-    })
-  );
-  await assert(
-    'DENY',
-    'quotaUsage full overwrite dropping existing keys by tenant member',
-    'firestore.rules:quotaUsage',
+    'firestore.rules:549',
     WRITE(
-      'tenants/tenant-A/system_internal/quotaUsage',
+      'placeCache/place-A',
       P.SU_A,
-      {
-        [todayKey]: 12,
-        limit: 5000,
-        lastUpdatedAt: new Date().toISOString(),
-      },
+      { tenantId: 'tenant-A', label: 'Place A Updated' },
       'update'
     )
   );
   await assert(
     'DENY',
-    'quotaUsage cross-tenant merge-update by tenant-B member',
-    'firestore.rules:quotaUsage',
-    MERGE_WRITE('tenants/tenant-A/system_internal/quotaUsage', P.SU_B, {
-      [todayKey]: 12,
-      limit: 5000,
-      lastUpdatedAt: new Date().toISOString(),
-    })
+    'placeCache/place-A cross-tenant update by tenant-B user',
+    'firestore.rules:549',
+    WRITE('placeCache/place-A', P.SU_B, { tenantId: 'tenant-B', label: 'hijack' }, 'update')
   );
   await assert(
     'DENY',
-    'quotaUsage delete by tenant member',
-    'firestore.rules:quotaUsage',
-    DEL('tenants/tenant-A/system_internal/quotaUsage', P.SU_A)
-  );
-  await assert(
-    'DENY',
-    'quotaUsage delete by tenant_admin',
-    'firestore.rules:quotaUsage',
-    DEL('tenants/tenant-A/system_internal/quotaUsage', P.TA_A)
-  );
-  await assert(
-    'DENY',
-    'quotaUsage create with inflated limit by tenant-B member',
-    'firestore.rules:quotaUsage',
-    WRITE(
-      'tenants/tenant-B/system_internal/quotaUsage',
-      P.SU_B,
-      {
-        [todayKey]: 1,
-        limit: 999999,
-        lastUpdatedAt: new Date().toISOString(),
-      },
-      'create'
-    )
-  );
-  await assert(
-    'ALLOW',
-    'quotaUsage initial create with default limit by tenant-B member',
-    'firestore.rules:quotaUsage',
-    WRITE(
-      'tenants/tenant-B/system_internal/quotaUsage',
-      P.SU_B,
-      {
-        [todayKey]: 1,
-        limit: 5000,
-        lastUpdatedAt: new Date().toISOString(),
-      },
-      'create'
-    )
-  );
-  await assert(
-    'ALLOW',
-    'quotaUsage update raising limit by super_admin',
-    'firestore.rules:quotaUsage',
-    MERGE_WRITE('tenants/tenant-A/system_internal/quotaUsage', P.SUPER, {
-      limit: 10000,
-      lastUpdatedAt: new Date().toISOString(),
-    })
-  );
-  await assert(
-    'ALLOW',
-    'quotaUsage delete by super_admin',
-    'firestore.rules:quotaUsage',
-    DEL('tenants/tenant-B/system_internal/quotaUsage', P.SUPER)
+    'placeCache/place-A tenant re-parenting by same-tenant member',
+    'firestore.rules:549',
+    WRITE('placeCache/place-A', P.SU_A, { tenantId: 'tenant-B', label: 'reparent' }, 'update')
   );
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══

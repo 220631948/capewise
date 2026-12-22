@@ -68,9 +68,7 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { doc, serverTimestamp, onSnapshot } from 'firebase/firestore';
-import { setDoc } from '@/lib/safeFirestore';
-import { db } from '@/lib/firebase';
+import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
@@ -195,57 +193,79 @@ function useProfileInternal(enabled = true): ProfileContextValue {
     };
 
     let resolved = false;
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
 
     const timeoutId = setTimeout(() => {
-      if (!resolved) {
+      if (!resolved && !cancelled) {
         setProfile(fallbackProfile);
         setLoading(false);
       }
     }, 2500);
-
-    const profileRef = doc(db, 'user_profiles', userUid);
-    const unsubscribe = onSnapshot(
-      profileRef,
-      (snap) => {
-        resolved = true;
-        clearTimeout(timeoutId);
-        if (snap.exists()) {
-          const data = snap.data();
-          setProfile({ ...fallbackProfile, ...data } as UserProfile);
-          setSnapshotClaims((prev) => {
-            const next: ProfileClaimSnapshot = {
-              role: data.role as string | null | undefined,
-              tenantId: data.tenantId as string | null | undefined,
-            };
-            if (prev && prev.role === next.role && prev.tenantId === next.tenantId) {
-              return prev;
+    void Promise.all([loadFirebaseModule(), loadFirestore()])
+      .then(([{ db }, { doc, onSnapshot }]) => {
+        if (cancelled) return;
+        const profileRef = doc(db, 'user_profiles', userUid);
+        unsubscribe = onSnapshot(
+          profileRef,
+          (snap) => {
+            resolved = true;
+            clearTimeout(timeoutId);
+            if (cancelled) return;
+            if (snap.exists()) {
+              const data = snap.data();
+              setProfile({ ...fallbackProfile, ...data } as UserProfile);
+              setSnapshotClaims((prev) => {
+                const next: ProfileClaimSnapshot = {
+                  role: data.role as string | null | undefined,
+                  tenantId: data.tenantId as string | null | undefined,
+                };
+                if (prev && prev.role === next.role && prev.tenantId === next.tenantId) {
+                  return prev;
+                }
+                return next;
+              });
+            } else {
+              setProfile(fallbackProfile);
+              setSnapshotClaims(null);
             }
-            return next;
-          });
-        } else {
-          setProfile(fallbackProfile);
-          setSnapshotClaims(null);
-        }
-        setLoading(false);
-      },
-      (err) => {
+            setLoading(false);
+          },
+          (err) => {
+            resolved = true;
+            clearTimeout(timeoutId);
+            if (cancelled) return;
+            setProfile(fallbackProfile);
+            // S2-001: never silence a failed profile read — surface it for diagnostics while
+            // keeping the neutral (fabrication-free) fallback so guards stay fail-closed.
+            setError('profile_read_failed');
+            console.warn(
+              '[useProfile] user_profiles/{uid} snapshot failed; falling back to claim-scoped profile.',
+              err?.code || err
+            );
+            setLoading(false);
+          }
+        );
+      })
+      .catch((err) => {
         resolved = true;
         clearTimeout(timeoutId);
+        if (cancelled) return;
         setProfile(fallbackProfile);
-        // S2-001: never silence a failed profile read — surface it for diagnostics while
-        // keeping the neutral (fabrication-free) fallback so guards stay fail-closed.
         setError('profile_read_failed');
         console.warn(
-          '[useProfile] user_profiles/{uid} snapshot failed; falling back to claim-scoped profile.',
-          err?.code || err
+          '[useProfile] Failed to dynamically load Firestore for profile snapshot.',
+          err
         );
         setLoading(false);
-      }
-    );
+      });
 
     return () => {
+      cancelled = true;
       clearTimeout(timeoutId);
-      unsubscribe();
+      if (unsubscribe) {
+        unsubscribe();
+      }
     };
   }, [enabled, userUid, userEmail, userDisplayName, userTenantId]);
 
@@ -262,6 +282,12 @@ function useProfileInternal(enabled = true): ProfileContextValue {
   const updateProfile = useCallback(
     async (updates: Partial<UserProfile>) => {
       if (!user) throw new Error('Must be logged in to update profile');
+
+      const [{ db }, { doc, serverTimestamp }, { setDoc }] = await Promise.all([
+        loadFirebaseModule(),
+        loadFirestore(),
+        loadSafeFirestore(),
+      ]);
 
       const profileRef = doc(db, 'user_profiles', user.uid);
       await setDoc(

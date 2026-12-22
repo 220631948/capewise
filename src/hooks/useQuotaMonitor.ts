@@ -22,17 +22,22 @@
  *
  * DEPENDENCIES:
  *   - firebase/firestore (doc)
- *   - @/lib/safeFirestore (setDoc, getDoc)
+ *   - @/lib/safeFirestore (getDoc)
  *   - @/lib/firebase (db, auth)
  *   - @/contexts/useProfile, @/services/AuditService
+ *   - POST /api/quota/maps/increment (server-side Admin SDK increment)
  *
  * DATA FLOW:
  *   Input:
  *     tenant profile context; recordApiCall invocations
  *   Output:
- *     quota metrics; Firestore writes under tenants/{id}/system_internal/quotaUsage
+ *     quota metrics; server-side Firestore increments under tenants/{id}/system_internal/quotaUsage
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 SECURITY: Replaced direct client Firestore setDoc on
+ *     tenants/{id}/system_internal/quotaUsage with authenticated POST
+ *     /api/quota/maps/increment so standard users cannot tamper with quota
+ *     counters or limits. Network failures are non-blocking.
  *   - Default quota limit: 5000 calls/day; warning at 80%
  *   - local storage keys: 'gmp_quota_<tenant>_<date>', 'gmp_quota_limit_<tenant>'
  *   - Falls back to tenant 'tenant_coct_statutory' when profile is unavailable
@@ -45,7 +50,7 @@
 import { useState, useEffect } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { doc } from 'firebase/firestore';
-import { setDoc, getDoc } from '@/lib/safeFirestore';
+import { getDoc } from '@/lib/safeFirestore';
 import { useProfile } from '@/contexts/useProfile';
 import { auditService } from '@/services/AuditService';
 
@@ -124,21 +129,26 @@ export function useQuotaMonitor() {
     const localKey = `gmp_quota_${tenantId}_${todayKey}`;
     localStorage.setItem(localKey, String(newCount));
 
-    // Async sync to firestore
+    // Async sync via authenticated server endpoint (Admin SDK FieldValue.increment).
+    // Non-blocking so map interactions continue if the backend is temporarily unreachable.
     if (auth.currentUser && tenantId) {
       try {
-        const quotaDocRef = doc(db, 'tenants', tenantId, 'system_internal', 'quotaUsage');
-        await setDoc(
-          quotaDocRef,
-          {
-            [todayKey]: newCount,
-            limit: quotaLimit,
-            lastUpdatedAt: new Date().toISOString(),
+        const idToken = await auth.currentUser.getIdToken();
+        const response = await fetch('/api/quota/maps/increment', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
           },
-          { merge: true }
-        );
+          body: JSON.stringify({ amount }),
+        });
+        if (!response.ok) {
+          console.warn(
+            `[useQuotaMonitor] Server quota increment returned HTTP ${response.status}.`
+          );
+        }
       } catch (err) {
-        console.warn('[useQuotaMonitor] Could not write API increment logs to cloud storage.', err);
+        console.warn('[useQuotaMonitor] Could not record API quota increment on server.', err);
       }
     }
 

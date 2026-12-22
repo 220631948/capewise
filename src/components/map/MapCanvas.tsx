@@ -136,30 +136,29 @@ export interface MapCanvasControlsProps {
   className?: string;
 }
 
-export const MapCanvasControls: React.FC<MapCanvasControlsProps> = ({
-  showNavigation = true,
-  showGeolocate = true,
-  showFullscreen = true,
-  showScale = true,
-}) => {
-  return (
-    <>
-      {showNavigation && (
-        <NavigationControl position="bottom-right" showCompass showZoom visualizePitch />
-      )}
-      {showGeolocate && (
-        <GeolocateControl
-          position="bottom-right"
-          trackUserLocation
-          showUserLocation
-          showAccuracyCircle
-        />
-      )}
-      {showFullscreen && <FullscreenControl position="bottom-right" />}
-      {showScale && <ScaleControl position="bottom-left" maxWidth={180} unit="metric" />}
-    </>
-  );
-};
+export const MapCanvasControls = React.memo<MapCanvasControlsProps>(
+  ({ showNavigation = true, showGeolocate = true, showFullscreen = true, showScale = true }) => {
+    return (
+      <>
+        {showNavigation && (
+          <NavigationControl position="bottom-right" showCompass showZoom visualizePitch />
+        )}
+        {showGeolocate && (
+          <GeolocateControl
+            position="bottom-right"
+            trackUserLocation
+            showUserLocation
+            showAccuracyCircle
+          />
+        )}
+        {showFullscreen && <FullscreenControl position="bottom-right" />}
+        {showScale && <ScaleControl position="bottom-left" maxWidth={180} unit="metric" />}
+      </>
+    );
+  }
+);
+
+MapCanvasControls.displayName = 'MapCanvasControls';
 
 // Compact inline zoom/compass/locate cluster for pages that prefer custom chrome
 export const MapCanvasInlineControls: React.FC<{
@@ -259,198 +258,204 @@ export interface LayerFetchStatus {
   startTime?: number;
 }
 
-export const MapCanvasStatusOverlay: React.FC<{
+export interface MapCanvasStatusOverlayProps {
   activeLayers: string[];
   emptyTitle?: string;
   hasSelection?: boolean;
   onRetry?: (layerId: string) => void;
-}> = ({ activeLayers, emptyTitle, hasSelection = false, onRetry }) => {
-  const [statusByLayer, setStatusByLayer] = useState<Record<string, LayerFetchStatus>>({});
-  const [isInitialMapLoading, setIsInitialMapLoading] = useState(true);
-  const loadStartTimes = useRef<Record<string, number>>({});
+}
 
-  // Stuck-load detection: any layer loading > 10s without a terminal event
-  // is converted to an error state with a retry affordance (DEF-006).
-  const STUCK_LOAD_MS = 10_000;
-  useEffect(() => {
-    const t = setInterval(() => {
-      const now = Date.now();
-      setStatusByLayer((prev) => {
-        const next = { ...prev };
-        for (const [id, status] of Object.entries(next)) {
-          if (!status.loading) continue;
-          const start = loadStartTimes.current[id] ?? now;
-          loadStartTimes.current[id] = start;
-          if (now - start > STUCK_LOAD_MS) {
-            next[id] = {
-              ...status,
-              loading: false,
-              error:
-                'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
-            };
+export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(
+  ({ activeLayers, emptyTitle, hasSelection = false, onRetry }) => {
+    const [statusByLayer, setStatusByLayer] = useState<Record<string, LayerFetchStatus>>({});
+    const [isInitialMapLoading, setIsInitialMapLoading] = useState(true);
+    const loadStartTimes = useRef<Record<string, number>>({});
+
+    // Stuck-load detection: any layer loading > 10s without a terminal event
+    // is converted to an error state with a retry affordance (DEF-006).
+    const STUCK_LOAD_MS = 10_000;
+    useEffect(() => {
+      const t = setInterval(() => {
+        const now = Date.now();
+        setStatusByLayer((prev) => {
+          const next = { ...prev };
+          for (const [id, status] of Object.entries(next)) {
+            if (!status.loading) continue;
+            const start = loadStartTimes.current[id] ?? now;
+            loadStartTimes.current[id] = start;
+            if (now - start > STUCK_LOAD_MS) {
+              next[id] = {
+                ...status,
+                loading: false,
+                error:
+                  'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
+              };
+            }
           }
-        }
-        return next;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
+          return next;
+        });
+      }, 1000);
+      return () => clearInterval(t);
+    }, []);
 
-  useEffect(() => {
-    const t = setTimeout(() => setIsInitialMapLoading(false), 900);
-    return () => clearTimeout(t);
-  }, []);
+    useEffect(() => {
+      const t = setTimeout(() => setIsInitialMapLoading(false), 900);
+      return () => clearTimeout(t);
+    }, []);
 
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const { id, loading, error, loaded, total, zoomGated, minzoom } = (e as CustomEvent).detail;
-      setStatusByLayer((prev) => {
-        // Prune entries for layers no longer active so counts never inflate with stale layers
-        const next = Object.fromEntries(
-          Object.entries(prev).filter(([layerId]) => activeLayers.includes(layerId))
-        );
-        if (loading) {
-          // Record start time when entering loading state
-          if (!prev[id] || !prev[id].loading) {
-            loadStartTimes.current[id] = Date.now();
+    useEffect(() => {
+      const handler = (e: Event) => {
+        const { id, loading, error, loaded, total, zoomGated, minzoom } = (e as CustomEvent).detail;
+        setStatusByLayer((prev) => {
+          // Prune entries for layers no longer active so counts never inflate with stale layers
+          const next = Object.fromEntries(
+            Object.entries(prev).filter(([layerId]) => activeLayers.includes(layerId))
+          );
+          if (loading) {
+            // Record start time when entering loading state
+            if (!prev[id] || !prev[id].loading) {
+              loadStartTimes.current[id] = Date.now();
+            }
+          } else {
+            // Clear start time on terminal state
+            delete loadStartTimes.current[id];
           }
-        } else {
-          // Clear start time on terminal state
-          delete loadStartTimes.current[id];
-        }
-        next[id] = {
-          loading: !!loading,
-          error: error ?? null,
-          loaded,
-          total,
-          zoomGated: !!zoomGated,
-          minzoom,
-          startTime: loadStartTimes.current[id],
-        };
-        return next;
-      });
-    };
-    window.addEventListener('vector-layer-status', handler as EventListener);
-    return () => window.removeEventListener('vector-layer-status', handler as EventListener);
-  }, [activeLayers]);
+          next[id] = {
+            loading: !!loading,
+            error: error ?? null,
+            loaded,
+            total,
+            zoomGated: !!zoomGated,
+            minzoom,
+            startTime: loadStartTimes.current[id],
+          };
+          return next;
+        });
+      };
+      window.addEventListener('vector-layer-status', handler as EventListener);
+      return () => window.removeEventListener('vector-layer-status', handler as EventListener);
+    }, [activeLayers]);
 
-  const loadingLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([, s]) => s.loading),
-    [statusByLayer]
-  );
-  const errorLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([, s]) => !!s.error),
-    [statusByLayer]
-  );
-  const zoomGatedLayers = useMemo(
-    () =>
-      Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
-    [statusByLayer, activeLayers]
-  );
-  const loadingCount = loadingLayers.length;
-  const hasActiveLayers = activeLayers.length > 0;
-  const isAnyLoading = loadingLayers.length > 0 || isInitialMapLoading;
-  const isEmpty = !hasActiveLayers && !isAnyLoading && !hasSelection;
+    const loadingLayers = useMemo(
+      () => Object.entries(statusByLayer).filter(([, s]) => s.loading),
+      [statusByLayer]
+    );
+    const errorLayers = useMemo(
+      () => Object.entries(statusByLayer).filter(([, s]) => !!s.error),
+      [statusByLayer]
+    );
+    const zoomGatedLayers = useMemo(
+      () =>
+        Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
+      [statusByLayer, activeLayers]
+    );
+    const loadingCount = loadingLayers.length;
+    const hasActiveLayers = activeLayers.length > 0;
+    const isAnyLoading = loadingLayers.length > 0 || isInitialMapLoading;
+    const isEmpty = !hasActiveLayers && !isAnyLoading && !hasSelection;
 
-  // Error banner — always surfaced when any WFS fails, with retry affordance
-  const activeError = errorLayers[0];
+    // Error banner — always surfaced when any WFS fails, with retry affordance
+    const activeError = errorLayers[0];
 
-  return (
-    <>
-      {/* Top-center loading pill — skeleton + live count */}
-      {isAnyLoading && hasActiveLayers && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
-        >
-          <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
-          <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
-            {loadingLayers.length > 0
-              ? `Loading ${loadingLayers.length} layer${loadingLayers.length > 1 ? 's' : ''}…`
-              : 'Preparing map canvas…'}
-          </span>
-          {loadingLayers[0] && (loadingLayers[0][1].loaded ?? 0) > 0 && (
-            <span className="rounded-full bg-surface-100 dark:bg-surface-800 px-2 py-0.5 text-[10px] font-mono font-semibold text-surface-600 dark:text-surface-300">
-              {loadingLayers[0][1].loaded}
-              {loadingLayers[0][1].total ? ` / ${loadingLayers[0][1].total}` : ''}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Error banner with retry */}
-      {activeError && !isAnyLoading && (
-        <div
-          role="alert"
-          className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
-        >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error/10">
-            <AlertTriangle className="h-4 w-4 text-state-error" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold leading-tight text-surface-900 dark:text-surface-50">
-              Layer failed to load
-            </p>
-            <p className="truncate text-[11px] leading-tight text-surface-600 dark:text-surface-400">
-              {activeError[0]}: {activeError[1].error}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              const layerId = activeError[0];
-              // Re-dispatch a soft retry by emitting a synthetic idle; consumers re-query on moveend
-              if (onRetry) onRetry(layerId);
-              window.dispatchEvent(
-                new CustomEvent('vector-layer-status', {
-                  detail: { id: layerId, loading: true, error: null, loaded: 0, total: null },
-                })
-              );
-              // Nudge map to re-trigger load listeners
-              window.dispatchEvent(new Event('map:retry-layer'));
-            }}
-            className="shrink-0 gap-1.5 border-surface-200 dark:border-surface-800 text-xs"
+    return (
+      <>
+        {/* Top-center loading pill — skeleton + live count */}
+        {isAnyLoading && hasActiveLayers && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Retry
-          </Button>
-        </div>
-      )}
+            <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
+            <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
+              {loadingLayers.length > 0
+                ? `Loading ${loadingLayers.length} layer${loadingLayers.length > 1 ? 's' : ''}…`
+                : 'Preparing map canvas…'}
+            </span>
+            {loadingLayers[0] && (loadingLayers[0][1].loaded ?? 0) > 0 && (
+              <span className="rounded-full bg-surface-100 dark:bg-surface-800 px-2 py-0.5 text-[10px] font-mono font-semibold text-surface-600 dark:text-surface-300">
+                {loadingLayers[0][1].loaded}
+                {loadingLayers[0][1].total ? ` / ${loadingLayers[0][1].total}` : ''}
+              </span>
+            )}
+          </div>
+        )}
 
-      {/* Zoom-gated pill — surfaced when active layers require zooming in, without errors or loading */}
-      {zoomGatedLayers.length > 0 && !isAnyLoading && !activeError && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
-        >
-          <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
-            Zoom in to view{' '}
-            {zoomGatedLayers.length === 1
-              ? getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]
-              : `${zoomGatedLayers.length} layers`}{' '}
-            (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
-          </span>
-        </div>
-      )}
+        {/* Error banner with retry */}
+        {activeError && !isAnyLoading && (
+          <div
+            role="alert"
+            className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error/10">
+              <AlertTriangle className="h-4 w-4 text-state-error" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold leading-tight text-surface-900 dark:text-surface-50">
+                Layer failed to load
+              </p>
+              <p className="truncate text-[11px] leading-tight text-surface-600 dark:text-surface-400">
+                {activeError[0]}: {activeError[1].error}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const layerId = activeError[0];
+                // Re-dispatch a soft retry by emitting a synthetic idle; consumers re-query on moveend
+                if (onRetry) onRetry(layerId);
+                window.dispatchEvent(
+                  new CustomEvent('vector-layer-status', {
+                    detail: { id: layerId, loading: true, error: null, loaded: 0, total: null },
+                  })
+                );
+                // Nudge map to re-trigger load listeners
+                window.dispatchEvent(new Event('map:retry-layer'));
+              }}
+              className="shrink-0 gap-1.5 border-surface-200 dark:border-surface-800 text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </Button>
+          </div>
+        )}
 
-      {/* Empty state when no layers visible and not loading */}
-      {isEmpty && (
-        <div
-          data-overlay-id="map-empty-state"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-surface-200/90 dark:border-surface-800/90 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-lg backdrop-blur-md max-w-[calc(100vw-2rem)]"
-        >
-          <Layers className="h-4 w-4 text-primary-500 shrink-0" />
-          <span className="text-xs font-medium text-surface-700 dark:text-surface-300">
-            {emptyTitle ?? 'Basemap mode • Enable layers in Property Intelligence panel'}
-          </span>
-        </div>
-      )}
-    </>
-  );
-};
+        {/* Zoom-gated pill — surfaced when active layers require zooming in, without errors or loading */}
+        {zoomGatedLayers.length > 0 && !isAnyLoading && !activeError && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          >
+            <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
+              Zoom in to view{' '}
+              {zoomGatedLayers.length === 1
+                ? getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]
+                : `${zoomGatedLayers.length} layers`}{' '}
+              (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
+            </span>
+          </div>
+        )}
+
+        {/* Empty state when no layers visible and not loading */}
+        {isEmpty && (
+          <div
+            data-overlay-id="map-empty-state"
+            className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-surface-200/90 dark:border-surface-800/90 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-lg backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          >
+            <Layers className="h-4 w-4 text-primary-500 shrink-0" />
+            <span className="text-xs font-medium text-surface-700 dark:text-surface-300">
+              {emptyTitle ?? 'Basemap mode • Enable layers in Property Intelligence panel'}
+            </span>
+          </div>
+        )}
+      </>
+    );
+  }
+);
+
+MapCanvasStatusOverlay.displayName = 'MapCanvasStatusOverlay';
 
 // ============================================================
 // Draw-order enforcement — gated replacement for the previous

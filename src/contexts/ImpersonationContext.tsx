@@ -40,10 +40,9 @@
  * ============================================================
  */
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { auth } from '../lib/firebase';
-import { signInWithCustomToken } from 'firebase/auth';
 import { AlertTriangle } from 'lucide-react';
-import { auditService } from '@/services/AuditService';
+import { AuthContext } from '@/contexts/AuthContext';
+import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
 
 interface ImpersonationContextType {
   isImpersonating: boolean;
@@ -58,6 +57,8 @@ interface ImpersonationContextType {
 const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
 
 export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const authCtx = useContext(AuthContext);
+  const authUser = authCtx?.user ?? null;
   const [isImpersonating, setIsImpersonating] = useState<boolean>(false);
   const [impersonatingAdminUid, setImpersonatingAdminUid] = useState<string | null>(null);
   const [impersonatorRole, setImpersonatorRole] = useState<string | null>(null);
@@ -75,36 +76,64 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [toast]);
 
-  // Check ID token on mount or auth change to see if we're currently impersonating
+  // Check ID token on active auth session to see if we're currently impersonating
+  const authUserUid = authUser?.uid;
+
   useEffect(() => {
-    const unsubscribe = auth.onIdTokenChanged(async (user) => {
-      if (user) {
-        try {
-          const result = await user.getIdTokenResult();
-          if (result.claims.impersonatedBy) {
-            setIsImpersonating(true);
-            setImpersonatingAdminUid(result.claims.impersonatedBy as string);
-            const impRole = (result.claims.impersonatorRole as string) || null;
-            setImpersonatorRole(impRole);
-            setIsReadOnly(impRole === 'super_admin' || impRole === 'superadmin');
+    if (!authUserUid) {
+      setIsImpersonating(false);
+      setImpersonatingAdminUid(null);
+      setImpersonatorRole(null);
+      setIsReadOnly(false);
+      return;
+    }
+
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+
+    void loadFirebaseModule()
+      .then(({ auth }) => {
+        if (cancelled) return;
+        unsubscribe = auth.onIdTokenChanged(async (user) => {
+          if (cancelled) return;
+          if (user) {
+            try {
+              const result = await user.getIdTokenResult();
+              if (cancelled) return;
+              if (result.claims.impersonatedBy) {
+                setIsImpersonating(true);
+                setImpersonatingAdminUid(result.claims.impersonatedBy as string);
+                const impRole = (result.claims.impersonatorRole as string) || null;
+                setImpersonatorRole(impRole);
+                setIsReadOnly(impRole === 'super_admin' || impRole === 'superadmin');
+              } else {
+                setIsImpersonating(false);
+                setImpersonatingAdminUid(null);
+                setImpersonatorRole(null);
+                setIsReadOnly(false);
+              }
+            } catch (e) {
+              console.error('Error reading token claims:', e);
+            }
           } else {
             setIsImpersonating(false);
             setImpersonatingAdminUid(null);
             setImpersonatorRole(null);
             setIsReadOnly(false);
           }
-        } catch (e) {
-          console.error('Error reading token claims:', e);
-        }
-      } else {
-        setIsImpersonating(false);
-        setImpersonatingAdminUid(null);
-        setImpersonatorRole(null);
-        setIsReadOnly(false);
+        });
+      })
+      .catch((e) => {
+        console.error('Error loading Firebase Auth for impersonation listener:', e);
+      });
+
+    return () => {
+      cancelled = true;
+      if (unsubscribe) {
+        unsubscribe();
       }
-    });
-    return () => unsubscribe();
-  }, []);
+    };
+  }, [authUserUid]);
 
   // 30-minute inactivity auto-timeout for active impersonation sessions
   const stopImpersonationRef = React.useRef<() => Promise<void>>(async () => {});
@@ -193,6 +222,11 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
   const impersonateUser = async (targetUid: string) => {
     setError(null);
     try {
+      const [{ auth }, { signInWithCustomToken }, { auditService }] = await Promise.all([
+        loadFirebaseModule(),
+        loadFirebaseAuth(),
+        import('@/services/AuditService'),
+      ]);
       if (!auth.currentUser) throw new Error('Must be logged in to impersonate');
       const idToken = await auth.currentUser.getIdToken();
 
@@ -256,6 +290,11 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
   const stopImpersonation = async () => {
     setError(null);
     try {
+      const [{ auth }, { signInWithCustomToken }, { auditService }] = await Promise.all([
+        loadFirebaseModule(),
+        loadFirebaseAuth(),
+        import('@/services/AuditService'),
+      ]);
       if (!auth.currentUser) throw new Error('Not logged in');
       const idToken = await auth.currentUser.getIdToken();
 

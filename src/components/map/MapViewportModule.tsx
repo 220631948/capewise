@@ -64,7 +64,9 @@ type MapViewportModuleProps = {
   children?: React.ReactNode;
 };
 
-function MapViewportModule({
+const DEFAULT_MAP_STYLE: React.CSSProperties = { width: '100%', height: '100%' };
+
+const MapViewportModule = React.memo(function MapViewportModule({
   bridge,
   className,
   id,
@@ -95,6 +97,14 @@ function MapViewportModule({
     [bridge]
   );
 
+  const handleLoad = useCallback(
+    (event: any) => {
+      bridge.markReady();
+      onLoad?.(event);
+    },
+    [bridge, onLoad]
+  );
+
   return (
     <div className={cn('w-full h-full relative', className)}>
       <Map
@@ -114,16 +124,13 @@ function MapViewportModule({
         onMouseOut={onMouseOut}
         onClick={onClick}
         onContextMenu={onContextMenu}
-        onLoad={(event) => {
-          bridge.markReady();
-          onLoad?.(event);
-        }}
+        onLoad={handleLoad}
         onIdle={onIdle}
         onError={onError}
         mapStyle={mapStyle as never}
         interactiveLayerIds={interactiveLayerIds}
         terrain={terrain as never}
-        style={style ?? { width: '100%', height: '100%' }}
+        style={style ?? DEFAULT_MAP_STYLE}
       >
         {children}
         {attributionControl && (
@@ -136,7 +143,9 @@ function MapViewportModule({
       </Map>
     </div>
   );
-}
+});
+
+MapViewportModule.displayName = 'MapViewportModule';
 
 export type { MapViewportModuleProps };
 export default MapViewportModule;
