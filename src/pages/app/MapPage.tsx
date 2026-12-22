@@ -252,6 +252,8 @@
  *     activation (drawToolsActivated latch) or while user_drawings is visible;
  *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
  *     tools/lasso/box/radius activate identically on the deferred chunk.
+ *   - 2026-12-21: Mounted dismissible GuestMapTip inside #app-root-container for
+ *     unauthenticated visitors (persisted via capewise_guest_map_tip_dismissed).
  *   - 2026-12-21 perf: replaced unfiltered map.queryRenderedFeatures() calls across all five
  *     buffer/radius analysis handlers with queryScopedRenderedFeatures scoped to projected
  *     query bounds and active analysis layers.
@@ -353,6 +355,7 @@ import { type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useAnnotations, type Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps, type SavedMap } from "@/hooks/useSavedMaps";
 import { RailBookmarksPanel } from "@/components/map/rail/RailBookmarksPanel";
@@ -390,6 +393,7 @@ import {
 
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -1998,12 +2002,12 @@ export const MapPage = () => {
                  const bufferedGeom = buffered.type === 'FeatureCollection' ? buffered.features[0]?.geometry : buffered.geometry;
                  if (bufferedGeom) {
                    const newId = await createDrawing({
+                      projectId: drawingCode.projectId ?? activeProject?.id ?? null,
                       title: `${drawingCode.title} (${radius}m Buffer)`,
                       geometryType: bufferedGeom.type as any,
                       geometry: bufferedGeom,
                       privacy: 'private',
                       sourceRefs: [],
-                      projectId: activeProject?.id ?? null,
                       style: {
                          fillColor: '#818cf8',
                          fillOpacity: 0.2,
@@ -2873,6 +2877,8 @@ export const MapPage = () => {
     [deleteAnnotation, toast],
   );
 
+  const compareItemsRef = useRef(compareItems);
+  compareItemsRef.current = compareItems;
   const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
 
   // Focus ERF handling from Search, Planning Studio, or Saved Map
@@ -2951,7 +2957,56 @@ export const MapPage = () => {
         handledSavedMapIdRef.current = stateA.savedMapId;
         const sm = savedMaps.find((m) => m.id === stateA.savedMapId);
         if (sm) {
-          restoreSavedMap(sm, { isCancelled: () => cancelled });
+          setViewState({
+            longitude: sm.viewport.longitude,
+            latitude: sm.viewport.latitude,
+            zoom: sm.viewport.zoom,
+            pitch: sm.viewport.pitch || 0,
+            bearing: sm.viewport.bearing || 0,
+          });
+          if (sm.visibleLayers && sm.visibleLayers.length > 0) {
+            setActiveLayers(sm.visibleLayers);
+          } else {
+            console.info(`[SavedView] ${legacySaveReason(sm)}`);
+          }
+          try {
+            const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
+            if (extras.baseMap) setBaseMap(extras.baseMap as any);
+            if (extras.mapTheme) setMapTheme(extras.mapTheme);
+            if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
+            if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
+              console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
+            }
+          } catch (err) {
+            void err;
+          }
+          // Restore workspace context: selected parcel + compare tray
+          if (sm.selectedParcelId) {
+            (async () => {
+              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
+              const { db } = await import('@/lib/firebase');
+              try {
+                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
+                const snap = await getDocs(q);
+                if (cancelled) return;
+                if (!snap.empty) {
+                  setSelectedErf(snap.docs[0].data() as ParcelRecord);
+                } else {
+                  const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
+                  if (match) setSelectedErf(match as unknown as ParcelRecord);
+                }
+              } catch {
+                // ignore lookup errors
+              }
+            })();
+          }
+          if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
+            sm.compareTrayIds.slice(0, 4).forEach(cid => {
+              if (!compareItemsRef.current.find(ci => ci.id === cid)) {
+                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
+              }
+            });
+          }
         }
       }
     } else if (stateA?.focusErf) {
@@ -3014,7 +3069,7 @@ export const MapPage = () => {
       }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, restoreSavedMap, setActiveLayers, setDrawerOpen, setSelectedErf, setShowBuffer]);
+  }, [location.state, savedMaps, addToCompare, setActiveLayers, setDrawerOpen, setLayerOpacities, setMapTheme, setSelectedErf, setShowBuffer, setViewState]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -3393,7 +3448,7 @@ export const MapPage = () => {
     }
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
-    let newDrawingId: string | null = null;
+    let newDrawingId: string | null;
     try {
       newDrawingId = await createDrawing({
         title: "New Drawing",
@@ -3530,41 +3585,57 @@ export const MapPage = () => {
     return () => window.removeEventListener('keydown', h);
   }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
 
+  const { execute: executeDeleteDrawing, isPending: isDeletingDrawing } = useAsyncAction(
+    async (drawingId: string) => {
+      await deleteDrawing(drawingId);
+      drawRef.current?.delete(drawingId);
+      setSelectedDrawingId(null);
+      setConfirmDialog(prev => ({ ...prev, open: false }));
+    },
+    {
+      errorTitle: 'Failed to Delete Drawing',
+    },
+  );
+
   const handleDeleteDrawing = async () => {
-    if (selectedDrawingId) {
+    if (selectedDrawingId && !isDeletingDrawing) {
+      const targetDrawingId = selectedDrawingId;
       setConfirmDialog({
         open: true,
         title: 'Delete Drawing',
         description: 'Are you sure you want to delete this drawing? This action cannot be undone.',
         onConfirm: async () => {
-          await deleteDrawing(selectedDrawingId);
-          drawRef.current?.delete(selectedDrawingId);
-          setSelectedDrawingId(null);
+          await executeDeleteDrawing(targetDrawingId);
         },
       });
     }
   };
 
-  const handleSaveDrawingProps = async () => {
-    if (selectedDrawingId && editingDrawing) {
-      await updateDrawing(selectedDrawingId, {
-        title: editingDrawing.title,
-        style: editingDrawing.style,
-        projectId: editingDrawing.projectId,
-        imageUrl: editingDrawing.imageUrl,
-      });
-      // Update properties in MapboxDraw for immediate visual feedback
-      drawRef.current?.setFeatureProperty(
-        selectedDrawingId,
-        "user_title",
-        editingDrawing.title,
-      );
-      Object.entries(editingDrawing.style).forEach(([k, v]) => {
-        drawRef.current?.setFeatureProperty(selectedDrawingId, `user_${k}`, v);
-      });
-      setShowStyleEditor(false);
-    }
-  };
+  const { execute: handleSaveDrawingProps } = useAsyncAction(
+    async () => {
+      if (selectedDrawingId && editingDrawing) {
+        await updateDrawing(selectedDrawingId, {
+          title: editingDrawing.title,
+          style: editingDrawing.style,
+          projectId: editingDrawing.projectId,
+          imageUrl: editingDrawing.imageUrl,
+        });
+        // Update properties in MapboxDraw for immediate visual feedback
+        drawRef.current?.setFeatureProperty(
+          selectedDrawingId,
+          "user_title",
+          editingDrawing.title,
+        );
+        Object.entries(editingDrawing.style).forEach(([k, v]) => {
+          drawRef.current?.setFeatureProperty(selectedDrawingId, `user_${k}`, v);
+        });
+        setShowStyleEditor(false);
+      }
+    },
+    {
+      errorTitle: 'Failed to Save Drawing',
+    },
+  );
 
   const handleSaveAnnotation = async (data: any) => {
     if (selectedDrawingId || selectedErf) {
@@ -3611,7 +3682,7 @@ export const MapPage = () => {
   const handleCreateAnnotationAt = async (lng: number, lat: number) => {
     const title = `Erf Annotation Node (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
     const geom = { type: "Point", coordinates: [lng, lat] };
-    let newDrawingId: string | null = null;
+    let newDrawingId: string | null;
     try {
       newDrawingId = await createDrawing({
         title,
@@ -4012,12 +4083,20 @@ export const MapPage = () => {
     }
   };
 
-  const handleCaptureView = () => {
-    const map = mapRef.current?.getMap();
-    if (map) {
+  const captureMapSnapshotDataUrl = useCallback((): string | null => {
+    try {
+      const map = mapRef.current?.getMap();
+      if (!map) return null;
       const canvas = map.getCanvas();
-      const dataUrl = canvas.toDataURL('image/png');
-      
+      return canvas ? canvas.toDataURL('image/png') : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleCaptureView = () => {
+    const dataUrl = captureMapSnapshotDataUrl();
+    if (dataUrl) {
       const link = document.createElement('a');
       link.href = dataUrl;
       link.download = `capewise-capture-${Date.now()}.png`;
@@ -4179,6 +4258,7 @@ export const MapPage = () => {
     <MapWorkspaceProvider>
       <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
+      <GuestMapTip />
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
@@ -5981,6 +6061,7 @@ export const MapPage = () => {
               <Suspense fallback={null}>
                 <CadastreDataTableModal
                   isOpen={isSpreadsheetOpen}
+                  onCaptureMapSnapshot={captureMapSnapshotDataUrl}
                   onClose={() => {
                     setIsSpreadsheetOpen(false);
                     setSpreadsheetParcels(undefined);
@@ -6710,11 +6791,14 @@ export const MapPage = () => {
       </Suspense>
       <ConfirmDialog
         open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        onOpenChange={(open) => {
+          if (!isDeletingDrawing) setConfirmDialog(prev => ({ ...prev, open }));
+        }}
         title={confirmDialog.title}
         description={confirmDialog.description}
         confirmText="Delete"
         variant="destructive"
+        isLoading={isDeletingDrawing}
         onConfirm={confirmDialog.onConfirm}
       />
       </div>
