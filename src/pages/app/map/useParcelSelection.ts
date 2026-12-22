@@ -27,7 +27,7 @@
  *
  * DEPENDENCIES:
  *   - react (useState)
- *   - type ErfRecord from @/hooks/useErfSearch
+ *   - type ParcelRecord from @/types/domain
  *   - type AssembledParcel / BulkScenario from @/types/siteAssembly
  *   - type RightDetailDrawerTab from @/components/map/RightDetailDrawer
  *
@@ -58,13 +58,13 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- payload shapes preserved verbatim from MapPage; typing them is a separate concern */
 import { useState } from 'react';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import type { RightDetailDrawerTab } from '@/components/map/RightDetailDrawer';
 
 export function useParcelSelection() {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedErf, setSelectedErf] = useState<ErfRecord | null>(null);
+  const [selectedErf, setSelectedErf] = useState<ParcelRecord | null>(null);
   const [popupInfo, setPopupInfo] = useState<{ lngLat: [number, number]; feature: any; layerId: string } | null>(null);
   const [hoveredFeature, setHoveredFeature] = useState<any>(null);
   // Site Assembly State & 3D Envelope Modeling

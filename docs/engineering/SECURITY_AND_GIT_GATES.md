@@ -1,8 +1,15 @@
 <!--
 FILE: docs/engineering/SECURITY_AND_GIT_GATES.md
 PURPOSE: DevSecOps security scanning, compliance verification, Git trunk protection, and PR governance protocols for CapeWise.
-LAST-VERIFIED: 2026-10-09
-CHANGE NOTES: 2026-10-09: Created per Master Task v3.0 DevSecOps and Git safety governance specification.
+LAST-VERIFIED: 2026-12-17
+CHANGE NOTES:
+  2026-12-17 (BL-01): VQ-001 row and the regression-test note updated. The table previously
+    asserted a control that the live route did not implement: `scrubObject(payload)` existed only in
+    the unwired extracted handler (`src/server/routes/geminiRoutes.ts`), so a caller with a valid token
+    could reach Gemini with owner fields. The live `server.ts` `/api/gemini` handler now scrubs (fail
+    closed), the dead `scrubLlmPayload` middleware was deleted rather than repaired, and free-text
+    payloads gained length caps. New tests assert the ordering against real source text.
+  2026-10-09: Created per Master Task v3.0 DevSecOps and Git safety governance specification.
 -->
 
 # CapeWise Security, Secrets, and Git Safety Protocol
@@ -213,7 +220,7 @@ are **gitignored** — local evidence, not committed policy:
 
 | ID | Severity | Category | Patch | Verified by |
 |----|----------|----------|-------|-------------|
-| VQ-001 | HIGH | LLM data leak | `/api/gemini` scrubs `payload` with `scrubObject` before any SDK call | `scripts/security-regression.test.ts` |
+| VQ-001 | HIGH | LLM data leak | `/api/gemini` scrubs `payload` with `scrubObject` before any SDK call — enforced on the **live** route in `server.ts` and in the extracted handler; scrub failure returns 500 instead of forwarding. Before 2026-12-17 the live route did **not** scrub (it existed only in the unwired `src/server/routes/geminiRoutes.ts`), so this row was aspirational rather than true. Free-text `payload.prompt`/`userPrompt` are length-bounded, since a denylist cannot scrub them | `scripts/security-regression.test.ts` (asserts scrub-before-model on real `server.ts` source text) |
 | VQ-002 | HIGH | Authentication bypass | `/api/admin/bootstrap`: `adminBootstrapLimiter` + `requireAuth()` + `adminRequireRole(['super_admin','tenant_admin'])`, 3-role allowlist, shared secret retained; only a `super_admin` actor may assign `super_admin` | guard-chain contract in `scripts/auth-guard.test.ts`; no route-specific test |
 | VQ-003 | HIGH | CORS misconfiguration | `/api` CORS uses an exact origin allowlist; `credentials` is granted only to allowlisted origins; methods narrowed to GET/POST/OPTIONS; origin-less clients proceed with **no** CORS grant (health probes) | `scripts/route-reachability.test.ts` exercises origin-less requests |
 | VQ-004 | MEDIUM | Information disclosure | `/api/auth/status` stays public by contract and returns a generic `{status:'ok'}` after a bounded read — no existence oracle | `src/server/routes/authDiagnosticsRoutes.test.ts` |
@@ -238,5 +245,6 @@ gitleaks, and `npm run security:gate` scans the staged index.
 ### Regression tests
 
 `scripts/security-regression.test.ts` is wired into `npm run test:quality` and covers VQ-001
-(LLM PII scrub via `scrubObject`) and VQ-008 (audit salt + strict writes). Run it alone with
+(LLM PII scrub via `scrubObject`), BL-01 (live-route scrub ordering, dead-middleware removal,
+prompt length caps) and VQ-008 (audit salt + strict writes). Run it alone with
 `npx tsx --test scripts/security-regression.test.ts`.

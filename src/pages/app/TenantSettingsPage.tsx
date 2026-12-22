@@ -52,7 +52,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { getTenant, updateTenant } from '@/lib/tenancy';
 import { 
@@ -81,8 +81,14 @@ import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
-export const TenantSettingsPage: React.FC = () => {
+interface TenantSettingsPageProps {
+  loadTenant?: typeof getTenant;
+}
+
+export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
+  const navigate = useNavigate();
   const { profile, updateProfile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -105,7 +111,7 @@ export const TenantSettingsPage: React.FC = () => {
 
   // Privacy & Analytics sub-states (GA4 consent denied by default)
   const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
-  const analyticsStatus = !import.meta.env.VITE_GA4_MEASUREMENT_ID
+  const analyticsStatus = !import.meta.env?.VITE_GA4_MEASUREMENT_ID
     ? { label: 'Not configured', tone: 'info' }
     : isAnalyticsEnabled()
       ? { label: 'Enabled', tone: 'success' }
@@ -143,7 +149,7 @@ export const TenantSettingsPage: React.FC = () => {
     async function loadData() {
       if (profile?.tenantId) {
         try {
-          const t = await getTenant(profile.tenantId);
+          const t = await loadTenant(profile.tenantId);
           if (!isMounted) return;
           setTenant(t);
           setOrgName(t?.name || '');
@@ -168,7 +174,7 @@ export const TenantSettingsPage: React.FC = () => {
       isMounted = false;
       unsubscribeDiagnostics();
     };
-  }, [profile?.tenantId]);
+  }, [profile?.tenantId, loadTenant]);
 
   const isPersonalWorkspace =
     (tenant?.workspaceType || profile?.workspaceType) === 'personal';
@@ -367,26 +373,26 @@ export const TenantSettingsPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
-          <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-surface-200">
+          <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-semibold border border-surface-200">
             {isPersonalWorkspace ? 'Personal Workspace' : 'Organization Workspace'}
           </div>
-          <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-primary-100">
-            Tenant: {tenant?.id || profile?.tenantId || 'unassigned'}
+          <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-semibold border border-primary-100">
+            Workspace: {formatWorkspaceLabel({ tenantName: tenant?.name || profile?.tenantName, tenantId: tenant?.id || profile?.tenantId, fallback: 'Unassigned workspace' })}
           </div>
         </div>
       </div>
 
       {/* Visual Feedback Alerts */}
       {successMsg && (
-        <div role="status" aria-live="polite" className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
-          <Check aria-hidden="true" className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+          <Check aria-hidden="true" className="w-5 h-5 text-state-success shrink-0" />
           <span className="font-medium">{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div role="alert" aria-live="assertive" className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
-          <AlertTriangle aria-hidden="true" className="w-5 h-5 text-rose-600 shrink-0" />
+        <div role="alert" aria-live="assertive" className="bg-state-error-bg border border-state-error-border text-state-error p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+          <AlertTriangle aria-hidden="true" className="w-5 h-5 text-state-error shrink-0" />
           <span className="font-medium">{errorMsg}</span>
         </div>
       )}
@@ -452,7 +458,7 @@ export const TenantSettingsPage: React.FC = () => {
             <div className="bg-gradient-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
               <div className="flex items-center gap-2 text-primary-400">
                 <CreditCard className="w-4 h-4" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">Storage & Seats</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider">Workspace Seats</span>
               </div>
               <div className="space-y-4">
                 <div className="space-y-1.5">
@@ -462,32 +468,34 @@ export const TenantSettingsPage: React.FC = () => {
                   </div>
                   <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
                     <div 
-                      className="h-full bg-emerald-400 transition-all duration-500" 
+                      className="h-full bg-state-success transition-all duration-500" 
                       style={{ width: `${((tenant.currentUsers || 1) / (tenant.maxUsers || 50)) * 100}%` }} 
                     />
                   </div>
                 </div>
-                
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-[10px] font-mono opacity-80">
-                    <span>GeoJSON Buffer</span>
-                    <span>240MB / 1GB</span>
+                {tenant.tier && (
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-[10px] font-mono opacity-80">
+                      <span>Workspace Tier</span>
+                      <span className="uppercase">{tenant.tier}</span>
+                    </div>
                   </div>
-                  <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-                    <div className="h-full bg-primary-400 bg-primary-500 w-1/4 transition-all duration-500" />
-                  </div>
-                </div>
+                )}
               </div>
               <Button
                 type="button"
                 size="sm"
                 onClick={() => {
-                  setActiveTab('general');
-                  setTimeout(() => document.getElementById('tenant-org-name')?.focus(), 0);
+                  if (isPersonalWorkspace) {
+                    setActiveTab('general');
+                    setTimeout(() => document.getElementById('tenant-org-name')?.focus(), 0);
+                  } else {
+                    navigate('/pilot?intent=team_workspace&source=tenant_settings');
+                  }
                 }}
                 className="w-full min-h-[44px] text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                {isPersonalWorkspace ? 'Upgrade to Organization' : 'Manage Workspace'}
+                {isPersonalWorkspace ? 'Upgrade to Organization' : 'Upgrade Workspace'}
               </Button>
             </div>
           )}
@@ -557,11 +565,11 @@ export const TenantSettingsPage: React.FC = () => {
                       placeholder="e.g. Cape Town Property Analysts"
                       aria-label="Organization Name"
                       className={`w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
-                        ${!orgName.trim() ? 'border-rose-400 bg-rose-50/10' : ''}
+                        ${!orgName.trim() ? 'border-state-error bg-state-error/10' : ''}
                       `}
                     />
                     {!orgName.trim() && (
-                       <span className="text-[10px] text-rose-500 font-semibold block">Organization Name is mandatory.</span>
+                       <span className="text-[10px] text-state-error font-semibold block">Organization Name is mandatory.</span>
                     )}
                   </div>
 
@@ -638,22 +646,37 @@ export const TenantSettingsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="border-t border-surface-100 pt-5 space-y-1.5">
-                  <label htmlFor="tenant-geo-region" className="block text-xs font-bold uppercase tracking-wider text-surface-400">
-                    Geographic Region (Statutory Lock)
+                <div className="border-t border-surface-100 pt-5 space-y-2">
+                  <label htmlFor="tenant-geo-region" className="block text-xs font-bold uppercase tracking-wider text-surface-500">
+                    Geographic Region
                   </label>
                   <input 
                     id="tenant-geo-region"
                     name="tenantGeoRegion"
                     type="text" 
                     readOnly 
-                    value="Western Cape Municipality (CoCT Invariant EPSG:4326)"
-                    aria-label="Geographic Region (Statutory Lock)"
-                    className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-500 cursor-not-allowed font-mono"
+                    value="City of Cape Town & Western Cape (Municipal Standard)"
+                    aria-label="Geographic Region"
+                    className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-600 cursor-not-allowed"
                   />
-                  <span className="text-[10px] text-surface-400 block leading-relaxed">
-                    This workspace is anchored to standard CoCT Municipal structures. It is non-modifiable to enforce mathematical coordinate system properties.
+                  <span className="text-[11px] text-surface-500 block leading-relaxed">
+                    This workspace is anchored to City of Cape Town municipal property records and standard geographic coordinates.
                   </span>
+                  <details className="rounded-xl border border-surface-200 bg-surface-100/70 px-3.5 py-2.5 text-xs text-surface-600">
+                    <summary className="cursor-pointer font-semibold text-surface-700 select-none">
+                      Technical workspace details
+                    </summary>
+                    <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                      <div>
+                        <dt className="text-surface-500">Workspace ID</dt>
+                        <dd className="text-surface-800 break-all">{tenant?.id || profile?.tenantId || 'unassigned'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-surface-500">Coordinate Reference System</dt>
+                        <dd className="text-surface-800">EPSG:4326 (WGS84)</dd>
+                      </div>
+                    </dl>
+                  </details>
                 </div>
               </div>
             )}
@@ -674,14 +697,14 @@ export const TenantSettingsPage: React.FC = () => {
                 <div className="space-y-4 pt-3">
                   
                   {/* Dynamic security cards */}
-                  <div className="flex items-start gap-4 p-4 bg-emerald-50 border border-emerald-100 rounded-xl shadow-xs">
-                    <div className="p-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
-                      <Lock className="w-4 h-4 text-emerald-600" />
+                  <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
+                    <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
+                      <Lock className="w-4 h-4 text-state-success" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-emerald-950">System Invariant: Row-Level Isolation (RLS)</h4>
-                      <p className="text-[11px] text-emerald-800 leading-relaxed mt-0.5">
-                        Multi-tenant boundaries are validated at the Firebase database level. Users cannot cross-request elements of adjacent tenant ids.
+                      <h4 className="text-xs font-bold text-state-success">Workspace Data Isolation</h4>
+                      <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
+                        Organization boundaries are enforced at the server level so members can only view and manage records belonging to their workspace.
                       </p>
                     </div>
                   </div>
@@ -794,7 +817,7 @@ export const TenantSettingsPage: React.FC = () => {
                       </button>
                       <button 
                         onClick={() => { MapsDiagnostics.clearEvents(); setMapsEvents([]); }}
-                        className="p-1 px-2.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded text-[10px] font-bold transition flex items-center gap-1.5"
+                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
                       >
                         <Trash2 className="w-3" /> Clear
                       </button>
@@ -960,7 +983,7 @@ export const TenantSettingsPage: React.FC = () => {
                           type="button"
                           onClick={() => handleRevokeApiKey(key)}
                           aria-label={`Revoke API token ${key.name}`}
-                          className="flex items-center gap-1.5 text-[10px] font-bold text-rose-600 px-3 py-1.5 hover:bg-rose-50 border border-transparent hover:border-rose-100 rounded-xl transition cursor-pointer"
+                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
                         >
                           <Trash2 className="w-3" />
                           Revoke
@@ -995,8 +1018,8 @@ export const TenantSettingsPage: React.FC = () => {
                     <div className="grid grid-cols-4 gap-2">
                       {[
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
-                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-teal-600 border-teal-200' },
-                        { id: 'emerald', name: 'Bio Emerald', class: 'bg-emerald-600 border-emerald-200' },
+                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-state-success-solid border-state-success-border' },
+                        { id: 'emerald', name: 'Bio Emerald', class: 'bg-state-success-solid border-state-success-border' },
                         { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-surface-200' }
                       ].map((preset) => (
                         <button
