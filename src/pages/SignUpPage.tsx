@@ -51,12 +51,14 @@
  *   - Tenant context is required before provisioning user documents
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
+import { auth } from '@/lib/firebase';
+import { signInWithCustomToken, type User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus } from 'lucide-react';
@@ -69,13 +71,16 @@ export const SignUpPage = () => {
     description:
       'Create a CapeWise analyst account for evidence-led property valuation, zoning and spatial buffer work in the City of Cape Town.',
   });
-  const { signUpWithEmail, signInWithGoogle, user } = useAuth();
+  const { signUpWithEmail, signInWithGoogle, refreshCustomClaims, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<'email' | 'confirmPassword' | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isProvisioning, setIsProvisioning] = useState(false);
+  const [provisioningFailed, setProvisioningFailed] = useState(false);
+  const isProvisioningRef = useRef(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
 
   useEffect(() => {
@@ -92,24 +97,50 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
-  useEffect(() => {
-    if (user) {
-      const from = location.state?.from;
-      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-      const isInternalPath =
-        pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
-      navigate(
-        isInternalPath
-          ? {
-              pathname,
-              search: typeof from.search === 'string' ? from.search : '',
-              hash: typeof from.hash === 'string' ? from.hash : '',
-            }
-          : '/app/map',
-        { replace: true }
-      );
+  const resolveTargetDestination = useCallback(() => {
+    const from = (
+      location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null
+    )?.from;
+    const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
+    const isInternalPath =
+      pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
+    if (!isInternalPath) {
+      return '/app/map';
     }
-  }, [user, navigate, location]);
+    return {
+      pathname,
+      search: typeof from?.search === 'string' ? from.search : '',
+      hash: typeof from?.hash === 'string' ? from.hash : '',
+    };
+  }, [location.state]);
+
+  const provisionPersonalWorkspace = useCallback(
+    async (firebaseUser: User) => {
+      const idToken = await firebaseUser.getIdToken();
+      const res = await fetch('/api/provision-personal-workspace', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to set up personal workspace.');
+      }
+      if (data.customToken) {
+        await signInWithCustomToken(auth, data.customToken);
+      }
+      await refreshCustomClaims();
+    },
+    [refreshCustomClaims]
+  );
+
+  useEffect(() => {
+    if (user && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
+      navigate(resolveTargetDestination(), { replace: true });
+    }
+  }, [user, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -125,7 +156,30 @@ export const SignUpPage = () => {
       case 'auth/popup-blocked':
         return 'Popup blocked. Please allow popups or open app in a new tab.';
       default:
-        return 'An unexpected error occurred.';
+        return error instanceof Error && error.message
+          ? error.message
+          : 'An unexpected error occurred.';
+    }
+  };
+
+  const handleRetryWorkspaceProvisioning = async () => {
+    const currentUser = auth.currentUser || user;
+    if (!currentUser) return;
+    try {
+      setError('');
+      setProvisioningFailed(false);
+      isProvisioningRef.current = true;
+      setIsProvisioning(true);
+      await provisionPersonalWorkspace(currentUser);
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      navigate(resolveTargetDestination(), { replace: true });
+    } catch (err: unknown) {
+      console.error(err);
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      setProvisioningFailed(true);
+      setError(getAuthErrorMessage(err));
     }
   };
 
@@ -141,33 +195,67 @@ export const SignUpPage = () => {
     try {
       setError('');
       setErrorField(null);
+      setProvisioningFailed(false);
+      isProvisioningRef.current = true;
       setIsLoading(true);
+      setIsProvisioning(true);
       await signUpWithEmail(email, password);
+      const activeUser = auth.currentUser;
+      if (!activeUser) {
+        throw new Error('Account created, but session could not be verified.');
+      }
+      await provisionPersonalWorkspace(activeUser);
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      setIsLoading(false);
+      navigate(resolveTargetDestination(), { replace: true });
     } catch (err: unknown) {
       console.error(err);
-      setError(getAuthErrorMessage(err));
-      setErrorField('email');
-      document.getElementById('email')?.focus();
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
       setIsLoading(false);
+      if (auth.currentUser) {
+        setProvisioningFailed(true);
+      } else {
+        setErrorField('email');
+        document.getElementById('email')?.focus();
+      }
+      setError(getAuthErrorMessage(err));
     }
   };
 
-  const handleGoogleSignUp = () => {
+  const handleGoogleSignUp = async () => {
     setError('');
     setErrorField(null);
+    setProvisioningFailed(false);
+    isProvisioningRef.current = true;
     setIsGoogleLoading(true);
-    signInWithGoogle()
-      .catch((err: unknown) => {
-        console.error(err);
-        setError(getAuthErrorMessage(err));
-      })
-      .finally(() => {
-        setIsGoogleLoading(false);
-      });
+    setIsProvisioning(true);
+    try {
+      const signedInUser = await signInWithGoogle();
+      const activeUser = signedInUser || auth.currentUser;
+      if (!activeUser) {
+        throw new Error('Google sign-up completed, but session could not be verified.');
+      }
+      await provisionPersonalWorkspace(activeUser);
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      setIsGoogleLoading(false);
+      navigate(resolveTargetDestination(), { replace: true });
+    } catch (err: unknown) {
+      console.error(err);
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      setIsGoogleLoading(false);
+      if (auth.currentUser) {
+        setProvisioningFailed(true);
+      }
+      setError(getAuthErrorMessage(err));
+    }
   };
 
   return (
-    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-state-error/30">
+    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-rose-500/30">
       <WebGLBackground className="opacity-40" />
       <motion.div
         initial={{ opacity: 0, y: 20, scale: 0.98 }}
@@ -259,20 +347,33 @@ export const SignUpPage = () => {
                     id="signup-error"
                     role="alert"
                     aria-live="assertive"
-                    className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"
+                    className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"
                   >
-                    <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-                    {error}
+                    <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <span>{error}</span>
                   </div>
                 )}
               </div>
-              <Button
-                type="submit"
-                className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
-                disabled={isLoading || isGoogleLoading}
-              >
-                {isLoading ? 'Verifying...' : 'Complete Registration'}
-              </Button>
+              {provisioningFailed && (auth.currentUser || user) ? (
+                <Button
+                  type="button"
+                  onClick={handleRetryWorkspaceProvisioning}
+                  className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
+                  disabled={isProvisioning}
+                >
+                  {isProvisioning ? 'Setting up workspace...' : 'Retry Workspace Setup'}
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
+                  disabled={isLoading || isGoogleLoading || isProvisioning}
+                >
+                  {isLoading || isProvisioning
+                    ? 'Setting up workspace...'
+                    : 'Complete Registration'}
+                </Button>
+              )}
             </form>
 
             <div className="relative">
@@ -294,7 +395,7 @@ export const SignUpPage = () => {
               disabled={isLoading || isGoogleLoading}
             >
               <div className="flex items-center justify-center gap-3 font-semibold">
-                <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+                <svg className="h-5 w-5" viewBox="0 0 24 24">
                   <path
                     d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                     fill="#4285F4"
@@ -328,7 +429,7 @@ export const SignUpPage = () => {
                 </Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
-                <ShieldCheck className="h-3 w-3 text-state-success/50" />
+                <ShieldCheck className="h-3 w-3 text-emerald-500/50" />
                 <span>Verified Endpoints</span>
               </div>
             </div>

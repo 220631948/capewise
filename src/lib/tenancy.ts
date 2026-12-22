@@ -61,6 +61,7 @@ export interface Tenant {
   maxUsers: number;
   currentUsers: number;
   status: 'active' | 'suspended';
+  workspaceType?: 'personal' | 'organization';
   // Optional commercial metadata (ADM-011). Both fields are absent-by-default:
   // they render only when a tenant document actually carries them, and no
   // fallback, placeholder, or inferred value is ever synthesised for them.

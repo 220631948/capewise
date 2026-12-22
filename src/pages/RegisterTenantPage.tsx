@@ -96,7 +96,7 @@ export const RegisterTenantPage: React.FC = () => {
         body: JSON.stringify({ tenantName }),
       });
 
-      const data = await res.json().catch(() => ({}));
+      const data = await res.json();
 
       if (!res.ok) {
         throw new Error(data.error || 'Failed to register tenant');
@@ -112,14 +112,13 @@ export const RegisterTenantPage: React.FC = () => {
         location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null
       )?.from;
       const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-      const isInternalTarget =
+      const isSafeReturnPath =
         pathname.startsWith('/') &&
         !pathname.startsWith('//') &&
         !pathname.includes('\\') &&
         pathname !== '/register-tenant';
-
       navigate(
-        isInternalTarget
+        isSafeReturnPath
           ? {
               pathname,
               search: typeof from?.search === 'string' ? from.search : '',
@@ -158,7 +157,7 @@ export const RegisterTenantPage: React.FC = () => {
           <div className="flex flex-col gap-3">
             <Button
               asChild
-              className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25"
+              className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold min-h-[48px] rounded-xl border-0 shadow-lg shadow-primary-600/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Link to="/sign-up" state={{ from: location }}>
                 Create Account
@@ -167,7 +166,7 @@ export const RegisterTenantPage: React.FC = () => {
             <Button
               variant="ghost"
               asChild
-              className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800"
+              className="w-full min-h-[48px] rounded-xl text-surface-300 hover:text-white hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Link to="/sign-in" state={{ from: location }}>
                 Sign In Instead
@@ -247,7 +246,7 @@ export const RegisterTenantPage: React.FC = () => {
                 id="register-tenant-error"
                 role="alert"
                 aria-live="assertive"
-                className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"
+                className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"
               >
                 <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
                 {error}

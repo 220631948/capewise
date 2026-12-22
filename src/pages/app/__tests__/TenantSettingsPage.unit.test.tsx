@@ -88,9 +88,7 @@ async function withTenantSettingsDom(
                 null,
                 React.createElement(Route, {
                   path: '/app/settings',
-                  element: React.createElement(TenantSettingsPage, {
-                    loadTenant: async () => tenant,
-                  }),
+                  element: React.createElement(TenantSettingsPage),
                 }),
                 React.createElement(Route, {
                   path: '/pilot',

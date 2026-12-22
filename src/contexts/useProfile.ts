@@ -83,6 +83,7 @@ export interface UserProfile {
   role?: 'user' | 'analyst' | 'admin' | 'owner' | 'viewer' | string;
   tenantId?: string;
   tenantName?: string;
+  workspaceType?: 'personal' | 'organization';
   defaultMapCenter: { lat: number; lng: number };
   defaultZoom: number;
   defaultBasemap: string;

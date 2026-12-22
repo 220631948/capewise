@@ -232,6 +232,22 @@ export const LeftDiscoveryRail = lazy(() =>
 );
 
 /**
+ * RadiusResultsPanel — legacy buffer results panel.
+ * Dormant: only rendered when localStorage 'capewise:legacy-radius' === '1'.
+ * Stub preserved so MapPage.tsx can keep the import path.
+ */
+import React from 'react';
+export interface RadiusResultsPanelProps {
+  radius: number;
+  center: [number, number];
+  results: unknown;
+  isLoading: boolean;
+  onRadiusChange?: (newRadius: number) => void;
+  onClose?: () => void;
+}
+export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = () => null;
+
+/**
  * The deferred-chrome registry: the four map overlays that are no longer eagerly parsed
  * with MapPage. Exported as the observable seam for
  * src/pages/app/__tests__/MapPageEagerImports.test.tsx — consumers should render the
