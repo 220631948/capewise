@@ -139,21 +139,16 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   return (
     <>
-    <div
-      role={available ? "button" : undefined}
-      tabIndex={available ? 0 : undefined}
-      aria-label={available ? "Expand Street View preview" : "Street View preview"}
+    <button
+      type="button"
+      disabled={!available}
+      aria-label={available ? "Expand Street View preview" : "Street View preview unavailable"}
       className={cn(
-        "relative group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
+        "relative block w-full p-0 text-left group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
+        available ? "cursor-pointer" : "cursor-default",
         className
       )}
       onClick={() => { if (available) setExpanded(true); }}
-      onKeyDown={(e) => {
-        if (available && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          setExpanded(true);
-        }
-      }}
     >
       <AnimatePresence mode="wait">
         {loading && (
@@ -207,7 +202,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           </div>
         </>
       ) : null}
-    </div>
+    </button>
 
     {/* Immersive Lightbox Modal Container */}
     <AnimatePresence>
@@ -217,15 +212,24 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
-          onClick={() => setExpanded(false)}
+          className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6 pointer-events-auto cursor-default"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setExpanded(false);
+          }}
         >
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 bg-surface-900/80 backdrop-blur-md"
+            onClick={() => setExpanded(false)}
+          />
           <motion.div 
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ground-Level Visual Reference"
             initial={{ scale: 0.95, y: 15 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.95, y: 15 }}
-            className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200/70 dark:border-surface-700/60 rounded-2xl overflow-hidden shadow-2xl p-2.5"
-            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200/70 dark:border-surface-700/60 rounded-2xl overflow-hidden shadow-2xl p-2.5"
           >
             {/* Header */}
             <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
