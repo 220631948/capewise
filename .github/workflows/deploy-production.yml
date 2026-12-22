@@ -114,14 +114,7 @@ jobs:
         run: npm run build
 
       - name: Package Azure App Service Zip
-        run: |
-          mkdir -p azure-pkg/dist
-          cp dist/server.cjs azure-pkg/dist/
-          cp package.json azure-pkg/
-          if [ -f "firebase-applet-config.json" ]; then
-            cp firebase-applet-config.json azure-pkg/
-          fi
-          cd azure-pkg && zip -r ../azure-app.zip . && cd ..
+        run: bash scripts/package-azure-artifact.sh azure-app.zip
 
       - name: Deploy to Azure WebApp
         uses: azure/webapps-deploy@v3
@@ -132,8 +125,8 @@ jobs:
 
   deploy_firebase:
     name: Deploy to Firebase Hosting (Vite SPA)
-    needs: deploy_azure
-    if: ${{ inputs.target == 'all' || inputs.target == 'firebase-only' }}
+    needs: [validate_and_test, deploy_azure]
+    if: always() && needs.validate_and_test.result == 'success' && (needs.deploy_azure.result == 'success' || needs.deploy_azure.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'firebase-only')
     runs-on: ubuntu-latest
     environment: production
     steps:

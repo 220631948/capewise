@@ -46,14 +46,15 @@ import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
-import { EmptyState, Skeleton, Button } from '@/components/ui';
+import { EmptyState, Skeleton, Button, CollectionStateView } from '@/components/ui';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
 
 export const AnnotationsPage = () => {
   const navigate = useNavigate();
-  const { annotations, isLoading, deleteAnnotation, updateAnnotation } = useAnnotations();
+  const { annotations, isLoading, error, fetchAnnotations, deleteAnnotation, updateAnnotation } = useAnnotations();
   const { projects } = useProjects();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<string>('all');
@@ -80,29 +81,28 @@ export const AnnotationsPage = () => {
     return matchesSearch;
   });
 
-  const handleUpdate = async (data: any) => {
-    if (!editingAnnotation) return;
-    await updateAnnotation(editingAnnotation.id, data);
-    setEditingAnnotation(null);
-  };
+  const { execute: handleUpdate, isPending: isSavingAnnotation } = useAsyncAction(
+    async (data: any) => {
+      if (!editingAnnotation) return;
+      await updateAnnotation(editingAnnotation.id, data);
+    },
+    {
+      onSuccess: () => {
+        setEditingAnnotation(null);
+      },
+      errorTitle: 'Failed to Update Annotation',
+    },
+  );
 
   const handleView = (annotation: Annotation) => {
     navigate('/app/map', { state: { focusAnnotation: annotation } });
   };
 
-  if (isLoading) {
-    return (
-      <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-8">
-        <div className="flex justify-between items-end">
-           <Skeleton className="h-10 w-48" />
-           <Skeleton className="h-8 w-24" />
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3].map(i => <Skeleton key={i} className="h-48 w-full" />)}
-        </div>
-      </div>
-    );
-  }
+  const loadingFallback = (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" role="status" aria-label="Loading annotations">
+      {[1, 2, 3].map(i => <Skeleton key={i} className="h-48 w-full" />)}
+    </div>
+  );
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full relative">
@@ -152,41 +152,51 @@ export const AnnotationsPage = () => {
         </div>
       </div>
 
-      {annotations.length === 0 ? (
-        <EmptyState
-          icon={MessageSquare}
-          title="No annotations yet"
-          description="Add notes to drawings, saved maps, or your current workspace to track your analysis."
-          action={{
-            label: "Explore Map",
-            onClick: () => navigate('/app/map')
-          }}
-        />
-      ) : filteredAnnotations.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-           <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
-              <Search className="h-8 w-8 text-surface-300" />
-           </div>
-           <h3 className="text-lg font-semibold text-surface-900">No matching notes</h3>
-           <p className="text-surface-500 max-w-xs mt-1">Try refining your search terms or clearing filters.</p>
-           <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-surface-900 font-bold uppercase tracking-widest text-[10px]">
-              Clear all filters
-           </Button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredAnnotations.map((annotation) => (
-            <AnnotationCard 
-              key={annotation.id} 
-              annotation={annotation} 
-              onEdit={setEditingAnnotation}
-              onDelete={deleteAnnotation}
-              onView={handleView}
-              projectName={getProjectName(annotation.projectId)}
-            />
-          ))}
-        </div>
-      )}
+      <CollectionStateView
+        isLoading={isLoading}
+        error={error}
+        isEmpty={annotations.length === 0}
+        onRetry={fetchAnnotations}
+        errorTitle="Failed to load annotations"
+        loadingFallback={loadingFallback}
+        emptyFallback={
+          <EmptyState
+            icon={MessageSquare}
+            title="No annotations yet"
+            description="Add notes to drawings, saved maps, or your current workspace to track your analysis."
+            action={{
+              label: "Explore Map",
+              onClick: () => navigate('/app/map')
+            }}
+          />
+        }
+      >
+        {filteredAnnotations.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+             <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
+                <Search className="h-8 w-8 text-surface-300" />
+             </div>
+             <h3 className="text-lg font-semibold text-surface-900">No matching notes</h3>
+             <p className="text-surface-500 max-w-xs mt-1">Try refining your search terms or clearing filters.</p>
+             <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-surface-900 font-bold uppercase tracking-widest text-[10px]">
+                Clear all filters
+             </Button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredAnnotations.map((annotation) => (
+              <AnnotationCard 
+                key={annotation.id} 
+                annotation={annotation} 
+                onEdit={setEditingAnnotation}
+                onDelete={deleteAnnotation}
+                onView={handleView}
+                projectName={getProjectName(annotation.projectId)}
+              />
+            ))}
+          </div>
+        )}
+      </CollectionStateView>
 
       {editingAnnotation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/60 backdrop-blur-sm p-4">
@@ -200,7 +210,8 @@ export const AnnotationsPage = () => {
              sourceRefs={editingAnnotation.sourceRefs}
              initialGeometry={editingAnnotation.geometry}
              onSave={handleUpdate}
-             onClose={() => setEditingAnnotation(null)}
+             onClose={() => { if (!isSavingAnnotation) setEditingAnnotation(null); }}
+             isSaving={isSavingAnnotation}
            />
         </div>
       )}

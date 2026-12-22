@@ -36,7 +36,7 @@
  *
  * DEPENDENCIES:
  *   - react, lucide-react, @/components/ui/Button, @/lib/utils (cn)
- *   - @/hooks/useErfSearch (ErfRecord), ./types (DrawerTabComponentProps)
+ *   - @/types/domain (ParcelRecord), ./types (DrawerTabComponentProps)
  *   - @/contexts/AuthContext (useAuth), @/hooks/useEntitlement (useEntitlement)
  *   - @/services/SpatialComputationService (coctFY2025)
  *
@@ -58,7 +58,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
@@ -111,14 +111,14 @@ function deriveTier(role: string | null | undefined, isProEntitled: boolean): Se
   return { kind: isPro ? 'pro' : 'free', role: normalizedRole, isProEntitled };
 }
 
-function getSectionalScheme(feature: ErfRecord): SectionalScheme | undefined {
+function getSectionalScheme(feature: ParcelRecord): SectionalScheme | undefined {
   const feat = feature as unknown as Record<string, unknown>;
   const raw = feat.sectionalScheme ?? (feat.properties as Record<string, unknown> | undefined)?.sectionalScheme;
   if (!raw || typeof raw !== 'object') return undefined;
   return raw as SectionalScheme;
 }
 
-function parentValuationZar(feature: ErfRecord): number | null {
+function parentValuationZar(feature: ParcelRecord): number | null {
   const raw =
     feature.lastValuation ??
     (feature as unknown as Record<string, unknown>).valuationZar ??
