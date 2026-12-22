@@ -52,7 +52,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { getTenant, updateTenant } from '@/lib/tenancy';
 import { 
@@ -83,7 +83,12 @@ import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
-export const TenantSettingsPage: React.FC = () => {
+interface TenantSettingsPageProps {
+  loadTenant?: typeof getTenant;
+}
+
+export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
+  const navigate = useNavigate();
   const { profile, updateProfile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -144,7 +149,7 @@ export const TenantSettingsPage: React.FC = () => {
     async function loadData() {
       if (profile?.tenantId) {
         try {
-          const t = await getTenant(profile.tenantId);
+          const t = await loadTenant(profile.tenantId);
           if (!isMounted) return;
           setTenant(t);
           setOrgName(t?.name || '');
@@ -169,7 +174,7 @@ export const TenantSettingsPage: React.FC = () => {
       isMounted = false;
       unsubscribeDiagnostics();
     };
-  }, [profile?.tenantId]);
+  }, [profile?.tenantId, loadTenant]);
 
   const isPersonalWorkspace =
     (tenant?.workspaceType || profile?.workspaceType) === 'personal';
@@ -453,7 +458,7 @@ export const TenantSettingsPage: React.FC = () => {
             <div className="bg-gradient-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
               <div className="flex items-center gap-2 text-primary-400">
                 <CreditCard className="w-4 h-4" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">Storage & Seats</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider">Workspace Seats</span>
               </div>
               <div className="space-y-4">
                 <div className="space-y-1.5">
@@ -468,27 +473,20 @@ export const TenantSettingsPage: React.FC = () => {
                     />
                   </div>
                 </div>
-                
-                <div className="space-y-1.5">
+                {tenant.tier && (
                   <div className="flex justify-between text-[10px] font-mono opacity-80">
-                    <span>GeoJSON Buffer</span>
-                    <span>240MB / 1GB</span>
+                    <span>Workspace Tier</span>
+                    <span className="uppercase">{tenant.tier}</span>
                   </div>
-                  <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-                    <div className="h-full bg-primary-400 bg-primary-500 w-1/4 transition-all duration-500" />
-                  </div>
-                </div>
+                )}
               </div>
               <Button
                 type="button"
                 size="sm"
-                onClick={() => {
-                  setActiveTab('general');
-                  setTimeout(() => document.getElementById('tenant-org-name')?.focus(), 0);
-                }}
+                onClick={() => navigate('/pilot?intent=team_workspace&source=tenant_settings')}
                 className="w-full min-h-[44px] text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                {isPersonalWorkspace ? 'Upgrade to Organization' : 'Manage Workspace'}
+                Upgrade Workspace
               </Button>
             </div>
           )}

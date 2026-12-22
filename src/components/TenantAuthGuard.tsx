@@ -52,6 +52,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { WorkspaceOnboardingModal } from '@/components/WorkspaceOnboardingModal';
 
 interface TenantAuthGuardProps {
   children: React.ReactNode;
@@ -114,13 +115,21 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
   // Resolve active tenant ID from profile or custom claims (belt and suspenders)
   const activeTenantId = profile?.tenantId || claims?.tenantId;
 
-  // If the user has no tenantId resolved, redirect them to register-tenant
+  // If the user has no tenantId resolved, render the inline workspace onboarding modal
+  // inside AppLayout without mounting protected children.
   if (!activeTenantId) {
-    // Avoid redirect loops if we are already headed to register-tenant
+    // Avoid blocking the standalone /register-tenant route if ever wrapped
     if (location.pathname === '/register-tenant') {
       return <>{children}</>;
     }
-    return <Navigate to="/register-tenant" state={{ from: location }} replace />;
+    return (
+      <div
+        className="flex min-h-[60vh] flex-1 items-center justify-center bg-surface-50 p-6 text-surface-900"
+        data-testid="tenant-onboarding-gate"
+      >
+        <WorkspaceOnboardingModal />
+      </div>
+    );
   }
 
   return <>{children}</>;
