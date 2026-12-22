@@ -145,7 +145,7 @@ const ACCESS_TIERS: AccessTier[] = [
     tag: 'Managed accounts',
     description: 'High-volume programmatic API access and spatial vector tile syndication.',
     features: [
-      'Dedicated Firestore partition and custom municipal scheme rule configuration',
+      'Dedicated organization workspace and custom municipal scheme rule configuration',
       'SSO federation, tenant boundary enforcement, and SHA-256 report fingerprints',
       'Conveyancer, valuer, and developer platform integration',
       'Service-level guarantees and priority data refresh',

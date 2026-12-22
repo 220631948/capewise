@@ -54,6 +54,13 @@ import { getSuburbList } from '../../services/suburbRegistryService.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 
 /** public/data/suburb-choropleth.geojson, written by `npm run data:suburbs`. */
+// Anchored on process.cwd(), matching how server.ts resolves its own assets
+// (`path.resolve(process.cwd(), 'dist')`). Module-location resolution cannot be
+// used here: this file is loaded as ESM (tsx / --test) and also bundled into the
+// esbuild CJS artifact (dist/server.cjs), where __dirname points at dist/ and
+// esbuild shims import.meta.url to {} - both resolve to the wrong directory.
+// Limit: the process must be started from the app root (true for `npm run dev`,
+// `npm start`, and the Azure App Service).
 const CHOROPLETH_PATH = resolve(process.cwd(), 'public/data/suburb-choropleth.geojson');
 
 const CHOROPLETH_METRICS = [

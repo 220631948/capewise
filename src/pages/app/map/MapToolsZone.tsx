@@ -174,7 +174,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
-  const isSpatialBuilderOpen = workspace?.showSpatialBuilder ?? false;
+  const isSpatialBuilderOpen = useOverlayRegistry((s) => s.showSpatialBuilder);
 
   if (isMobileSheetOpen) {
     return null;

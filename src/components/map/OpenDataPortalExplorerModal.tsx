@@ -97,6 +97,7 @@ import {
 import { geospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
+import { formatExportToastSummary } from '@/utils/displayCopy';
 
 export interface OpenDataExplorerModalProps {
   isOpen: boolean;
@@ -331,8 +332,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
       toast({
         variant: 'success',
-        title: 'GeoJSON Validated (EPSG:4326)',
-        description: `Successfully parsed ${collection.features.length} features. Zero Null-Island anomalies detected.`,
+        title: 'GeoJSON feed verified',
+        description: `Successfully parsed ${collection.features.length} map features with valid coordinates.`,
       });
     } catch (err) {
       toast({
@@ -368,7 +369,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'success',
         title: 'GeoJSON Exported',
-        description: `Downloaded ${payload.recordCount} features formatted in EPSG:4326.`,
+        description: formatExportToastSummary('geojson', payload.recordCount),
       });
     } catch (err) {
       toast({

@@ -17,9 +17,11 @@
  *
  * ARCHITECTURE ROLE:
  *   Backend route module for the Express host in server.ts. Registration,
- *   geminiLimiter, requireAuth and scrubLlmPayload stay inline in server.ts so
- *   middleware composition is untouched and scripts/route-auth-parity.test.ts
- *   keeps asserting against real source text.
+ *   geminiLimiter and requireAuth stay inline in server.ts so middleware
+ *   composition is untouched and scripts/route-auth-parity.test.ts keeps
+ *   asserting against real source text. (scrubLlmPayload lived here as a
+ *   middleware and was deleted 2026-12-17: it had no importer, could not scrub
+ *   req.body, and failed open.)
  *
  * KEY ELEMENTS:
  *   - GeminiRouteDependencies
@@ -749,13 +751,16 @@ Return JSON only.`;
           ? 'The AI model is currently experiencing high demand. Please try again later.'
           : err.message;
 
+      // No raw err.message in the response: on a provider failure it carries
+      // the upstream error JSON verbatim, in `error` as well as `details`.
+      // Clients read only text/fallback/error/isQuotaExceeded/isUnavailable;
+      // the detail belongs in the server log above.
       res.status(statusCode).json({
         text: null,
         fallback: true,
         error: errorMessage,
         isQuotaExceeded: isQuotaError,
         isUnavailable: isUnavailableError,
-        details: err.message,
       });
     }
   };

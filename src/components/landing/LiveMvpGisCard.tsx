@@ -388,7 +388,7 @@ export const LiveMvpGisCard: React.FC = () => {
             </div>
             <div className="mt-3 flex items-center gap-2 rounded-xl bg-state-success/10 border border-state-success/20 px-3 py-2 text-[11px] text-state-success">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              Geodesic maths, computed in the browser · Null-island guarded
+              Geodesic maths, computed in the browser · Coordinate bounds validated
             </div>
           </div>
           <div className="rounded-2xl bg-surface-950/60 border border-surface-800 p-4">

@@ -119,9 +119,16 @@ export interface SpatialQueryFilters {
 export const geminiService = {
   /**
    * PII Scrubber: Strips protected owner data before passing to LLM.
+   *
+   * `owner` is the field that actually exists on ErfRecord; the other names are
+   * defensive for parcel-shaped payloads from other sources. This matters
+   * because the insights prompt is built by JSON.stringify()ing the scrubbed
+   * object into a free-text string, which the server-side key scrubber cannot
+   * reach - so the field must be removed here, before serialisation.
    */
   scrubParcelData(parcel: Partial<ErfRecord>): Partial<ErfRecord> {
     const cleanData = { ...parcel };
+    delete (cleanData as any).owner;
     delete (cleanData as any).ownerName;
     delete (cleanData as any).ownerType;
     delete (cleanData as any).ownershipCategory;

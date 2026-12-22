@@ -2,47 +2,60 @@
  * ============================================================
  * FILE: src/server/middleware/llmPayloadScrubber.ts
  * PURPOSE:
- *   Shared Express middleware to strip PII/owner data from request bodies
- *   before they reach LLM endpoints. Single source of truth for what
- *   fields must never leave the server in outbound prompts.
+ *   Shared PII scrubber for LLM-bound payloads. Single source of truth for
+ *   which fields must never leave the server in an outbound prompt.
  *
  * RESPONSIBILITIES:
- *   - Remove ownerName, ownerType, ownershipCategory, idNumber from any parcel-like objects
- *   - Recursively scrub nested objects and arrays
- *   - Preserve all non-PII fields for legitimate LLM context
+ *   - SCRUB_KEYS: the field names removed from any payload
+ *   - scrubObject(): recursive, in-place scrubber for objects/arrays
  *
  * ARCHITECTURE ROLE:
- *   Centralized PII guard for /api/gemini, /api/spatial-analyze, /api/gisAgent,
- *   /api/analytics/area-summary, and future agent/spatial routes.
+ *   A helper module, NOT a middleware. Enforcement is in the route handler
+ *   that is about to call the model, because that is the only place that is
+ *   guaranteed to run for every request:
+ *     server.ts                -> POST /api/gemini (live route)
+ *     src/server/routes/geminiRoutes.ts:createGeminiHandler() (extracted handler)
+ *   Any new LLM-bound route must call scrubObject() the same way.
  *
  * KEY ELEMENTS:
- *   - SCRUB_KEYS: fields to delete from any object
- *   - scrubObject(): recursive scrubber for objects/arrays
- *   - scrubLlmPayload(): Express middleware factory
+ *   - SCRUB_KEYS
+ *   - scrubObject
  *
  * DEPENDENCIES:
- *   - express (Request, Response, NextFunction)
+ *   - none
  *
  * DATA FLOW:
- *   Input: req.body (may contain parcel objects with PII)
- *   Output: req.body mutated with PII fields removed
+ *   Input: a payload object (req.body.payload, or a handler-built packet)
+ *   Output: the same object with SCRUB_KEYS removed at every depth
  *
  * CHANGE NOTES:
- *   - 2026-11-13: Created as single source replacing ad-hoc scrubParcelData calls
- *   - Fields match src/services/geminiService.ts:scrubParcelData
- *   - Applied to /api/gemini, /api/spatial-analyze, /api/gisAgent, /api/analytics/area-summary via server.ts
+ *   - 2026-11-13: Created as single source replacing ad-hoc scrubParcelData calls.
+ *   - 2026-12-17: Removed scrubLlmPayload()/scrubLlmPayloadSync(). The middleware
+ *     was never mounted (no importer in server.ts) and only ever touched
+ *     res.locals, so it could not scrub req.body and its catch block failed open.
+ *     Its header also falsely claimed it was applied to four routes. Deleted
+ *     rather than repaired: the handler-level scrubObject() is the enforcement
+ *     point and dead code here was a documentation hazard.
+ *   - 2026-12-17: Header corrected. This module does not defend any route by itself.
  *
  * AI AGENT NOTES:
- *   - Add this middleware BEFORE the route handler for any LLM endpoint
- *   - Does not affect response bodies, only outbound request payloads
- *   - Never log the scrubbed values
+ *   - Field list is a DENYLIST. A new parcel field must be added here AND to
+ *     src/services/geminiService.ts:scrubParcelData, or it will reach the model.
+ *   - Never log the scrubbed values.
+ *   - Known limitation: free-text fields (payload.prompt, userPrompt) cannot be
+ *     denylist-scrubbed. They are bounded by length caps in server.ts instead.
  * ============================================================
  */
 
-import type { Request, Response, NextFunction } from 'express';
-
 // Fields that must never be sent to LLMs (POPIA / tenant isolation)
+// NOTE: 'owner' is the field that actually exists on ErfRecord
+// (src/types/spatial.ts) and the one the previous list missed - a review found
+// that the four ownerName/ownerType/ownershipCategory/idNumber names deleted by
+// the client scrubber do not exist on that type, so the real owner name was
+// passing through. The legacy names are kept deliberately: they cost nothing and
+// cover other parcel-shaped payloads.
 const SCRUB_KEYS = new Set([
+  'owner',
   'ownerName',
   'ownerType',
   'ownershipCategory',
@@ -85,67 +98,6 @@ export function scrubObject<T>(obj: T): T {
   }
 
   return obj;
-}
-
-/**
- * Express middleware that scrubs req.body of PII before it reaches the handler.
- * Call this middleware AFTER body parsing but BEFORE the route handler.
- */
-export function scrubLlmPayload(_req: Request, res: Response, next: NextFunction): void {
-  try {
-    if (res.locals?.llmPayloadScrubbed) {
-      // Already scrubbed by a previous middleware in the chain
-      return next();
-    }
-
-    if (res.locals?.skipLlmScrub) {
-      // Opt-out for routes that need raw data (e.g., internal server-to-server)
-      return next();
-    }
-
-    if (res.locals?.llmScrubKeys) {
-      // Allow route-specific additional keys
-      const customKeys = new Set(res.locals.llmScrubKeys);
-      const originalKeys = SCRUB_KEYS;
-      (scrubLlmPayload as any).SCRUB_KEYS = new Set([...originalKeys, ...customKeys]);
-    }
-
-    if (res.locals?.body) {
-      // If body was already parsed by a previous middleware
-      scrubObject(res.locals.body);
-    } else if (typeof res.locals?.body === 'object' && res.locals.body !== null) {
-      scrubObject(res.locals.body);
-    } else if (typeof res.locals?.body === 'undefined' && res.locals?.rawBody) {
-      // Some routes might use rawBody
-      scrubObject(res.locals.rawBody);
-    }
-
-    // Also scrub the standard req.body
-    if (res.locals?.body) {
-      scrubObject(res.locals.body);
-    } else if (res.locals?.body === undefined && res.locals?.rawBody === undefined) {
-      // Fallback: scrub req.body directly if no middleware has touched it yet
-      if (typeof res.locals?.body === 'undefined' && typeof res.locals?.rawBody === 'undefined') {
-        // We can't easily modify req.body here without body-parser context,
-        // so we rely on the route handler calling scrubObject on its input
-      }
-    }
-
-    res.locals.llmPayloadScrubbed = true;
-    next();
-  } catch (err) {
-    // Never block the request on scrub failure — log and continue
-    console.warn('[LLM_SCRUB] Failed to scrub payload:', err instanceof Error ? err.message : err);
-    next();
-  }
-}
-
-/**
- * Standalone function for route handlers that need to scrub a specific payload
- * (e.g., when the payload is constructed inside the handler).
- */
-export function scrubLlmPayloadSync<T extends object>(payload: T): T {
-  return scrubObject(payload);
 }
 
 // Export SCRUB_KEYS for testing/inspection

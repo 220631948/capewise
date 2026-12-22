@@ -122,14 +122,6 @@ export interface MapWorkspaceContextValue {
   setActiveTool: (tool: string) => void;
   isMeasuringMode: boolean;
   setIsMeasuringMode: (m: boolean) => void;
-  showBuffer: boolean;
-  setShowBuffer: (b: boolean) => void;
-  isBufferPicking: boolean;
-  setIsBufferPicking: (b: boolean) => void;
-  isBufferPanelOpen: boolean;
-  setIsBufferPanelOpen: (b: boolean) => void;
-  showSpatialBuilder: boolean;
-  setShowSpatialBuilder: (show: boolean) => void;
   showGeoprocessing: boolean;
   setShowGeoprocessing: (show: boolean) => void;
 
@@ -252,16 +244,6 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   const [isMeasuringMode, setIsMeasuringMode] = useState<boolean>(
     initialState?.isMeasuringMode ?? false
   );
-  const [showBuffer, setShowBuffer] = useState<boolean>(initialState?.showBuffer ?? false);
-  const [isBufferPicking, setIsBufferPicking] = useState<boolean>(
-    initialState?.isBufferPicking ?? false
-  );
-  const [isBufferPanelOpen, setIsBufferPanelOpen] = useState<boolean>(
-    initialState?.isBufferPanelOpen ?? false
-  );
-  const [showSpatialBuilder, setShowSpatialBuilder] = useState<boolean>(
-    initialState?.showSpatialBuilder ?? false
-  );
   const [showGeoprocessing, setShowGeoprocessing] = useState<boolean>(
     initialState?.showGeoprocessing ?? false
   );
@@ -356,14 +338,6 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
       setActiveTool,
       isMeasuringMode,
       setIsMeasuringMode,
-      showBuffer,
-      setShowBuffer,
-      isBufferPicking,
-      setIsBufferPicking,
-      isBufferPanelOpen,
-      setIsBufferPanelOpen,
-      showSpatialBuilder,
-      setShowSpatialBuilder,
       showGeoprocessing,
       setShowGeoprocessing,
       drawerOpen,
@@ -414,10 +388,6 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
       drawMode,
       activeTool,
       isMeasuringMode,
-      showBuffer,
-      isBufferPicking,
-      isBufferPanelOpen,
-      showSpatialBuilder,
       showGeoprocessing,
       drawerOpen,
       rightOffset,

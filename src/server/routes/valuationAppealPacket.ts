@@ -41,9 +41,8 @@
  *   formType, seal, summary, pdfBase64 } or a structured error.
  *
  * CHANGE NOTES:
- *   - The handler body was moved byte-identically; only the wrapper is new.
- *   - Tenant identity for sealing comes from the x-tenant-id header exactly as
- *     before; do not "improve" this without a tenancy review.
+ *   - Tenant identity for sealing and quota usage is strictly derived from
+ *     verified req.auth.identity.tenantId (missing/empty rejects with 403 TENANT_REQUIRED).
  *   - coctFY2025() is the only permitted source of statutory rates.
  *
  * AI AGENT NOTES:
@@ -77,6 +76,15 @@ export function createValuationAppealPacketHandler(
   const { getDb, sanitizeAgentText, clampInt, planningError } = deps;
   return async (req, res) => {
     try {
+      const rawTenantId = (req as any).auth?.identity?.tenantId;
+      const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
+      if (!tenantId) {
+        return res.status(403).json({
+          error: 'Missing tenant isolation context',
+          code: 'TENANT_REQUIRED',
+        });
+      }
+
       const raw = req.body || {};
       const formType =
         raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
@@ -913,8 +921,7 @@ export function createValuationAppealPacketHandler(
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
       const filename = `coct_mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`;
 
-      // Cryptographic Report Sealing & Usage Tracking
-      const tenantId = (req.headers['x-tenant-id'] as string) || 'default-tenant';
+      // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
       const sealDigest = computeCanonicalPayloadDigest({
         erfNumber,
         allotmentArea: suburb,

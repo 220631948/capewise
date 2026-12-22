@@ -92,6 +92,7 @@
  */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   X,
@@ -721,7 +722,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
       );
       toast({
         title: 'CSV exported',
-        description: `${filename} — ${exportTargets.length} records (EPSG:4326, BOM).`,
+        description: formatExportToastSummary('csv', exportTargets.length, filename),
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -734,7 +735,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
       const filename = exportCadastreCsv(sortedData as unknown as never, 'filtered');
       toast({
         title: 'CSV exported',
-        description: `${filename} — ${sortedData.length} records (EPSG:4326, BOM).`,
+        description: formatExportToastSummary('csv', sortedData.length, filename),
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -751,7 +752,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
       });
       toast({
         title: 'GeoJSON exported',
-        description: `${filename} — EPSG:4326 FeatureCollection.`,
+        description: formatExportToastSummary('geojson', sortedData.length, filename),
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

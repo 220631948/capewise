@@ -36,7 +36,7 @@
  *   - ../../types/neighborhood.ts (PlaceRecord, NeighborhoodErrorResponse)
  *
  * DATA FLOW:
- *   Input: HTTP query/body with EPSG:4326 coords, optional Bearer token + x-tenant-id
+ *   Input: HTTP query/body with EPSG:4326 coords, optional Bearer token
  *   Output: PlaceRecord[] or structured NeighborhoodErrorResponse JSON
  *
  * CHANGE NOTES:
@@ -44,6 +44,9 @@
  *     Router under a pathless app.use(mapsLimiter, router) to explicit
  *     per-route registration. The pathless mount ran the 100 req/min limiter
  *     on every later request, not just /api/places/*.
+ *   - 2026-12-21: Removed x-tenant-id header trust; placeCache keys now bind
+ *     strictly to Bearer-verified decoded.tenantId || decoded.uid (or 'default')
+ *     and sanitize tenantId before Firestore document ID interpolation.
  *
  * AI AGENT NOTES:
  *   - Invariant: Never add requireAuth to these routes — they are intentionally
@@ -81,6 +84,35 @@ export interface PlacesRouteDependencies {
   };
   /** Applied per route to preserve the original one-route middleware scope. */
   mapsLimiter: RequestHandler;
+}
+
+function sanitizePlacesTenantId(raw: unknown): string {
+  if (typeof raw !== 'string') return 'default';
+  const sanitized = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return sanitized || 'default';
+}
+
+async function resolvePlacesTenantId(
+  req: Request,
+  adminApp: PlacesRouteDependencies['adminApp'] | null | undefined
+): Promise<string> {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.split('Bearer ')[1];
+    try {
+      if (adminApp) {
+        const decoded = await adminApp.auth().verifyIdToken(token);
+        const claimTenant =
+          typeof decoded.tenantId === 'string' && decoded.tenantId.trim()
+            ? decoded.tenantId
+            : decoded.uid;
+        return sanitizePlacesTenantId(claimTenant);
+      }
+    } catch {
+      // Token verification is non-fatal for intentionally public places routes
+    }
+  }
+  return 'default';
 }
 
 export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies): void {
@@ -263,22 +295,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(400).json(errPayload);
       }
 
-      let tenantId = 'default';
-      const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.split('Bearer ')[1];
-        try {
-          if (deps.adminApp) {
-            const decoded = await deps.adminApp.auth().verifyIdToken(token);
-            tenantId = decoded.tenantId || decoded.uid || 'default';
-          }
-        } catch {
-          // Token verification non-fatal for local dev
-        }
-      }
-      if (req.headers['x-tenant-id']) {
-        tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
-      }
+      const tenantId = await resolvePlacesTenantId(req, deps.adminApp);
 
       const isFixtureMode =
         req.headers['x-places-fixture'] === 'true' || process.env.PLACES_FIXTURE_MODE === 'true';
@@ -582,22 +599,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(503).json(errPayload);
       }
 
-      let tenantId = 'default';
-      const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.split('Bearer ')[1];
-        try {
-          if (deps.adminApp) {
-            const decoded = await deps.adminApp.auth().verifyIdToken(token);
-            tenantId = decoded.tenantId || decoded.uid || 'default';
-          }
-        } catch {
-          /* token verify non-fatal */
-        }
-      }
-      if (req.headers['x-tenant-id']) {
-        tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
-      }
+      const tenantId = await resolvePlacesTenantId(req, deps.adminApp);
 
       const safePlaceKey = rawPlaceId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const cacheKey = `tenant_${tenantId}_place_details_${safePlaceKey}`;

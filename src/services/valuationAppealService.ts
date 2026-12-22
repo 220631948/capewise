@@ -537,7 +537,6 @@ export class ValuationAppealService {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-tenant-id': payload.tenantId || 'capewise-default-tenant',
       },
       body: JSON.stringify(payload),
     });

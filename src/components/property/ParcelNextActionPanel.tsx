@@ -204,8 +204,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({
           </Button>
         </div>
         <p className="mt-2 text-[11px] text-surface-500">
-          Deals: {relatedDeals.length} linked · tenant-scoped via{' '}
-          <span className="font-mono">useDeals</span> (ownerUid + tenantId)
+          Deals: {relatedDeals.length} linked · scoped to your active workspace
         </p>
       </div>
 
