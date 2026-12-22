@@ -453,19 +453,25 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
               {/* Carousel Viewport Frame */}
               <div className="relative h-36 w-full rounded-lg border border-surface-200 dark:border-surface-700 overflow-hidden group bg-surface-100 dark:bg-surface-800">
-                <img
-                  src={propertyPhotos[carouselIndex].url}
-                  alt={propertyPhotos[carouselIndex].title}
-                  className="w-full h-full object-cover transition-opacity duration-300 cursor-pointer"
+                <button
+                  type="button"
+                  aria-label={`Open Street View for ${propertyPhotos[carouselIndex].title}`}
+                  className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
                   onClick={() => {
                     setSvHeading(propertyPhotos[carouselIndex].heading);
                     setSvPitch(propertyPhotos[carouselIndex].pitch);
                     setShowStreetViewModal(true);
                   }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
-                  }}
-                />
+                >
+                  <img
+                    src={propertyPhotos[carouselIndex].url}
+                    alt={propertyPhotos[carouselIndex].title}
+                    className="w-full h-full object-cover transition-opacity duration-300"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
+                    }}
+                  />
+                </button>
 
                 {/* Left Arrow */}
                 <button
@@ -689,13 +695,22 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
       {/* Full Interactive Google Street View Window Modal */}
       {showStreetViewModal && (
-        <div 
-          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto"
-          onClick={() => setShowStreetViewModal(false)}
+        <div
+          className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6 pointer-events-auto"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setShowStreetViewModal(false);
+          }}
         >
-          <div 
-            className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-surface-900 dark:text-surface-100"
-            onClick={(e) => e.stopPropagation()}
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 bg-surface-900/80 backdrop-blur-md"
+            onClick={() => setShowStreetViewModal(false)}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Google Street View for ERF ${erfNo}`}
+            className="relative z-10 max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-surface-900 dark:text-surface-100"
           >
             {/* Modal Header */}
             <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 p-3.5 sm:p-4 flex items-center justify-between shrink-0">
