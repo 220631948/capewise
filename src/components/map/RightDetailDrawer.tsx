@@ -993,16 +993,19 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       {/* Note Editor Overlay Modal */}
       {isEditingNote && feature && (
         <div
-          className="fixed inset-0 z-[var(--z-drawer)] flex items-center justify-center bg-surface-900/40 backdrop-blur-xs p-4"
-          onClick={() => {
-            setIsEditingNote(false);
-            setEditingNote(null);
-          }}
+          className="fixed inset-0 z-[var(--z-drawer)] flex items-center justify-center p-4"
         >
           <div
+            aria-hidden="true"
+            className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs"
+            onClick={() => {
+              setIsEditingNote(false);
+              setEditingNote(null);
+            }}
+          />
+          <div
             {...noteEditorDialogProps}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg"
+            className="relative z-10 w-full max-w-lg"
           >
             <AnnotationEditor
               targetType="parcel"
