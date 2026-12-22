@@ -194,6 +194,212 @@ test('t11. mapsLimiter is scoped per route, not global', async () => {
   assert.equal(limiterCalls, beforePlaces + 1, 'limiter must run for the places route');
 });
 
+test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never reads another tenant placeCache', async () => {
+  const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+  process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
+
+  const center = [18.4241, -33.9249];
+  const radiusMeters = 1500;
+  const categories = ['public_transport'];
+  const catHash = categories.slice().sort().join(',');
+  const safeParcelId = 'erf_1042';
+  const suffix = `parcel_${safeParcelId}_r${radiusMeters}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
+
+  const cacheDocs: Record<string, any> = {
+    [`tenant_tenant-b_${suffix}`]: {
+      tenantId: 'tenant-b',
+      places: [{ id: 'secret-tenant-b-place', name: 'Tenant B Private Cache' }],
+      provider: 'google-places',
+      fetchedAt: '2026-12-21T00:00:00Z',
+      expiresAt: Date.now() + 60_000,
+    },
+    [`tenant_tenant-a_${suffix}`]: {
+      tenantId: 'tenant-a',
+      places: [{ id: 'tenant-a-place', name: 'Tenant A Cache' }],
+      provider: 'google-places',
+      fetchedAt: '2026-12-21T00:00:00Z',
+      expiresAt: Date.now() + 60_000,
+    },
+    [`tenant_default_${suffix}`]: {
+      tenantId: 'default',
+      places: [{ id: 'public-default-place', name: 'Public Default Cache' }],
+      provider: 'google-places',
+      fetchedAt: '2026-12-21T00:00:00Z',
+      expiresAt: Date.now() + 60_000,
+    },
+  };
+
+  const readDocIds: string[] = [];
+  const mockDb: any = {
+    collection: (_col: string) => ({
+      doc: (docId: string) => ({
+        get: async () => {
+          readDocIds.push(docId);
+          return {
+            exists: Boolean(cacheDocs[docId]),
+            data: () => cacheDocs[docId],
+          };
+        },
+        set: async (data: any) => {
+          cacheDocs[docId] = data;
+        },
+      }),
+    }),
+  };
+
+  const mockAdminApp = {
+    auth: () => ({
+      verifyIdToken: async (token: string) => {
+        if (token === 'token-tenant-a') return { tenantId: 'tenant-a', uid: 'uid-a' };
+        if (token === 'token-dirty-tenant') return { tenantId: '../tenant-b/evil', uid: 'uid-dirty' };
+        throw new Error('invalid token');
+      },
+    }),
+  };
+
+  const app = express();
+  app.use(express.json());
+  registerPlacesRoutes(app, {
+    getDb: () => mockDb,
+    adminApp: mockAdminApp,
+    mapsLimiter: (_req, _res, next) => next(),
+  });
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  const localBase = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Authenticated as tenant-a with spoofed x-tenant-id: tenant-b -> must read tenant-a cache only
+    const authedRes = await fetch(`${localBase}/api/places/nearbySearch`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer token-tenant-a',
+        'x-tenant-id': 'tenant-b',
+      },
+      body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
+    });
+    assert.equal(authedRes.status, 200);
+    assert.equal(authedRes.headers.get('x-places-cache'), 'HIT');
+    const authedJson: any = await authedRes.json();
+    assert.equal(authedJson.places[0].id, 'tenant-a-place');
+    assert.ok(!readDocIds.some((id) => id.includes('tenant-b')), 'must never query tenant-b cache key');
+
+    // 2. Unauthenticated request with spoofed x-tenant-id: tenant-b -> must use default namespace
+    readDocIds.length = 0;
+    const publicRes = await fetch(`${localBase}/api/places/nearbySearch`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-tenant-id': 'tenant-b',
+      },
+      body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
+    });
+    assert.equal(publicRes.status, 200);
+    const publicJson: any = await publicRes.json();
+    assert.equal(publicJson.places[0].id, 'public-default-place');
+    assert.equal(readDocIds[0], `tenant_default_${suffix}`);
+
+    // 3. Unsafe characters in verified tenantId claim are sanitized before Firestore doc ID interpolation
+    readDocIds.length = 0;
+    const dirtyRes = await fetch(`${localBase}/api/places/nearbySearch`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer token-dirty-tenant',
+      },
+      body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
+    });
+    assert.equal(dirtyRes.status, 503);
+    assert.equal(readDocIds[0], `tenant____tenant-b_evil_${suffix}`);
+  } finally {
+    process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scopes placeCache to verified token', async () => {
+  const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key-for-cache-test';
+
+  const cacheDocs: Record<string, any> = {
+    'tenant_tenant-b_place_details_ChIJ_test': {
+      tenantId: 'tenant-b',
+      payload: { id: 'ChIJ_test', displayName: { text: 'Tenant B Secret Place' } },
+      expiresAt: Date.now() + 60_000,
+    },
+    'tenant_tenant-a_place_details_ChIJ_test': {
+      tenantId: 'tenant-a',
+      payload: { id: 'ChIJ_test', displayName: { text: 'Tenant A Place' } },
+      expiresAt: Date.now() + 60_000,
+    },
+  };
+
+  const readDocIds: string[] = [];
+  const mockDb: any = {
+    collection: (_col: string) => ({
+      doc: (docId: string) => ({
+        get: async () => {
+          readDocIds.push(docId);
+          return {
+            exists: Boolean(cacheDocs[docId]),
+            data: () => cacheDocs[docId],
+          };
+        },
+        set: async (data: any) => {
+          cacheDocs[docId] = data;
+        },
+      }),
+    }),
+  };
+
+  const mockAdminApp = {
+    auth: () => ({
+      verifyIdToken: async (token: string) => {
+        if (token === 'token-tenant-a') return { tenantId: 'tenant-a', uid: 'uid-a' };
+        throw new Error('invalid token');
+      },
+    }),
+  };
+
+  const app = express();
+  app.use(express.json());
+  registerPlacesRoutes(app, {
+    getDb: () => mockDb,
+    adminApp: mockAdminApp,
+    mapsLimiter: (_req, _res, next) => next(),
+  });
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  const localBase = `http://127.0.0.1:${port}`;
+
+  try {
+    const res = await fetch(`${localBase}/api/places/details/ChIJ_test`, {
+      method: 'GET',
+      headers: {
+        authorization: 'Bearer token-tenant-a',
+        'x-tenant-id': 'tenant-b',
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-places-cache'), 'HIT');
+    const json: any = await res.json();
+    assert.equal(json.displayName.text, 'Tenant A Place');
+    assert.deepEqual(readDocIds, ['tenant_tenant-a_place_details_ChIJ_test']);
+  } finally {
+    process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
 test('teardown: stop test server', async () => {
   await new Promise<void>((resolve) => (server as any).close(() => resolve()));
 });
