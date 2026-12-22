@@ -45,18 +45,39 @@ import type { Server } from 'node:http';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
 let baseUrl = '';
 
-function mount() {
+function mount(options?: {
+  auth?: { identity?: { uid?: string; tenantId?: string | null; role?: string; isSuperAdmin?: boolean } } | null;
+  db?: any;
+}) {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    if (options && 'auth' in options) {
+      if (options.auth) {
+        (req as any).auth = options.auth;
+      }
+    } else {
+      (req as any).auth = {
+        identity: {
+          uid: 'char-test-user',
+          tenantId: 'char-test',
+          role: 'standard_user',
+          isSuperAdmin: false,
+        },
+      };
+    }
+    next();
+  });
   app.post(
     '/api/valuation/appeal/generate-packet',
     createValuationAppealPacketHandler({
-      getDb: () => undefined,
+      getDb: () => options?.db,
       sanitizeAgentText,
       clampInt: (v, def, min, max) => {
         const n = v === undefined ? def : Number(v);
@@ -75,19 +96,25 @@ function mount() {
   return app;
 }
 
-async function start() {
-  server = await new Promise<Server>((resolve) => {
-    const s = mount().listen(0, '127.0.0.1', () => resolve(s));
+async function startServerFor(app: express.Express) {
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
-  const address = server.address();
+  const address = srv.address();
   if (!address || typeof address === 'string') throw new Error('no ephemeral port');
-  baseUrl = `http://127.0.0.1:${address.port}`;
+  return { server: srv, baseUrl: `http://127.0.0.1:${address.port}` };
 }
 
-async function post(body: unknown) {
+async function start() {
+  const started = await startServerFor(mount());
+  server = started.server;
+  baseUrl = started.baseUrl;
+}
+
+async function post(body: unknown, extraHeaders: Record<string, string> = {}) {
   return realFetch(`${baseUrl}/api/valuation/appeal/generate-packet`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-tenant-id': 'char-test' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
     body: JSON.stringify(body),
   });
 }
@@ -138,4 +165,134 @@ test('promoted sanitizeAgentText keeps its exact byte semantics', () => {
   assert.equal(sanitizeAgentText('a\u0000b\u000Bc\u0009d'), 'abc\u0009d');
   assert.equal(sanitizeAgentText('abcdef', 3), 'abc');
   assert.equal(sanitizeAgentText(undefined as any, 5), '');
+});
+
+test('generate-packet ignores spoofed x-tenant-id header and seals/charges verified req.auth.identity.tenantId', async () => {
+  const store: Record<string, Record<string, any>> = {
+    report_seals: {},
+    subscriptions: {
+      'tenant-a': { tenantId: 'tenant-a', status: 'active', exportsUsed: 0, exportQuota: 10 },
+      'tenant-b': { tenantId: 'tenant-b', status: 'active', exportsUsed: 0, exportQuota: 10 },
+    },
+  };
+
+  const mockDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => ({
+        __col: col,
+        __id: id,
+        get: async () => ({
+          exists: Boolean(store[col]?.[id]),
+          data: () => store[col]?.[id],
+        }),
+        set: async (data: any) => {
+          store[col] = store[col] || {};
+          store[col][id] = data;
+        },
+      }),
+      where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
+    }),
+    runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
+      const tx = {
+        get: async (docRef: any) => ({
+          exists: Boolean(store[docRef.__col]?.[docRef.__id]),
+          data: () => store[docRef.__col]?.[docRef.__id],
+        }),
+        update: (docRef: any, patch: any) => {
+          store[docRef.__col][docRef.__id] = {
+            ...store[docRef.__col][docRef.__id],
+            ...patch,
+          };
+        },
+      };
+      return fn(tx);
+    },
+  };
+
+  const started = await startServerFor(
+    mount({
+      auth: {
+        identity: {
+          uid: 'user-a',
+          tenantId: 'tenant-a',
+          role: 'standard_user',
+          isSuperAdmin: false,
+        },
+      },
+      db: mockDb,
+    })
+  );
+
+  try {
+    const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-tenant-id': 'tenant-b',
+      },
+      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat' }),
+    });
+
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    const proposedRates = coctFY2025(3950000, 'Single Residential 1').monthlyPropertyRatesZar;
+
+    const expectedTenantADigest = computeCanonicalPayloadDigest({
+      erfNumber: '1042',
+      allotmentArea: 'Retreat',
+      valuationZar: 3950000,
+      monthlyRatesZar: proposedRates,
+      zoningCode: 'SR1',
+      coordinates: [18.4241, -33.9249],
+      generatedAt: json.generatedAt,
+      tenantId: 'tenant-a',
+    });
+    const forgedTenantBDigest = computeCanonicalPayloadDigest({
+      erfNumber: '1042',
+      allotmentArea: 'Retreat',
+      valuationZar: 3950000,
+      monthlyRatesZar: proposedRates,
+      zoningCode: 'SR1',
+      coordinates: [18.4241, -33.9249],
+      generatedAt: json.generatedAt,
+      tenantId: 'tenant-b',
+    });
+
+    assert.equal(json.seal.hash, expectedTenantADigest, 'seal hash must bind to verified tenant-a');
+    assert.notEqual(json.seal.hash, forgedTenantBDigest, 'seal hash must not bind to spoofed tenant-b');
+    assert.equal(store.report_seals[expectedTenantADigest]?.tenantId, 'tenant-a');
+    assert.equal(store.subscriptions['tenant-a'].exportsUsed, 1, 'tenant-a quota must increment');
+    assert.equal(store.subscriptions['tenant-b'].exportsUsed, 0, 'tenant-b quota must remain untouched');
+  } finally {
+    await new Promise<void>((resolve) => started.server.close(() => resolve()));
+  }
+});
+
+test('generate-packet rejects missing or empty req.auth.identity.tenantId with 403 TENANT_REQUIRED even when x-tenant-id is sent', async () => {
+  const cases = [
+    { label: 'no req.auth', auth: null },
+    { label: 'empty tenantId', auth: { identity: { uid: 'u1', tenantId: '   ', role: 'standard_user', isSuperAdmin: false } } },
+    { label: 'super_admin with null tenantId', auth: { identity: { uid: 'sa1', tenantId: null, role: 'super_admin', isSuperAdmin: true } } },
+  ];
+
+  for (const tc of cases) {
+    const started = await startServerFor(mount({ auth: tc.auth }));
+    try {
+      const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-tenant-id': 'tenant-b',
+        },
+        body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat' }),
+      });
+      assert.equal(res.status, 403, `${tc.label}: expected 403`);
+      assert.deepEqual(await res.json(), {
+        error: 'Missing tenant isolation context',
+        code: 'TENANT_REQUIRED',
+      });
+    } finally {
+      await new Promise<void>((resolve) => started.server.close(() => resolve()));
+    }
+  }
 });

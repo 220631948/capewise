@@ -61,8 +61,9 @@ import { auth } from '@/lib/firebase';
 import { signInWithCustomToken, type User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { ShieldCheck, UserPlus } from 'lucide-react';
+import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignUpPage = () => {
@@ -91,6 +92,8 @@ export const SignUpPage = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const getAuthErrorCode = (error: unknown): string =>
     typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
@@ -260,8 +263,8 @@ export const SignUpPage = () => {
           <div className="w-16 h-16 bg-white/5 rounded-3xl flex items-center justify-center border border-white/10 mb-6 backdrop-blur-xl rotate-3 shadow-2xl">
             <UserPlus className="h-8 w-8 text-white opacity-80" />
           </div>
-          <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">Create Credentials</h1>
-          <p className="text-surface-200 font-light tracking-wide italic">Join the secure spatial intelligence network</p>
+          <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">{AUTH_COPY.signUpTitle}</h1>
+          <p className="text-surface-200 font-light tracking-wide">{AUTH_COPY.signUpSubtitle}</p>
         </div>
 
         <Card 
@@ -273,15 +276,15 @@ export const SignUpPage = () => {
           <CardContent className="p-10 space-y-8">
             <form onSubmit={handleEmailSignUp} className="space-y-6">
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="email" className="text-xs font-medium text-surface-200 pl-1">Email Address</label>
+                <div className="space-y-2">
+                  <label htmlFor="email" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">{AUTH_COPY.emailLabel}</label>
                   <Input 
                     id="email"
                     name="email"
                     type="email" 
                     autoComplete="email"
                     placeholder="name@company.com" 
-                    aria-label="Email Address"
+                    aria-label={AUTH_COPY.emailLabel}
                     aria-invalid={errorField === 'email' ? true : undefined}
                     aria-describedby={errorField === 'email' ? 'signup-error' : undefined}
                     className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
@@ -290,37 +293,59 @@ export const SignUpPage = () => {
                     required 
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="password" className="text-xs font-medium text-surface-200 pl-1">Password</label>
-                  <Input 
-                    id="password"
-                    name="password"
-                    type="password" 
-                    autoComplete="new-password"
-                    placeholder="••••••••" 
-                    aria-label="Password"
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={password} 
-                    onChange={(e) => setPassword(e.target.value)} 
-                    required 
-                  />
+                <div className="space-y-2">
+                  <label htmlFor="password" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">{AUTH_COPY.passwordLabel}</label>
+                  <div className="relative">
+                    <Input 
+                      id="password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      placeholder="••••••••" 
+                      aria-label={AUTH_COPY.passwordLabel}
+                      className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 pr-12 focus:ring-primary-500 ring-offset-surface-950" 
+                      value={password} 
+                      onChange={(e) => setPassword(e.target.value)} 
+                      required 
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="confirmPassword" className="text-xs font-medium text-surface-200 pl-1">Confirm Password</label>
-                  <Input 
-                    id="confirmPassword"
-                    name="confirmPassword"
-                    type="password" 
-                    autoComplete="new-password"
-                    placeholder="••••••••" 
-                    aria-label="Confirm Password"
-                    aria-invalid={errorField === 'confirmPassword' ? true : undefined}
-                    aria-describedby={errorField === 'confirmPassword' ? 'signup-error' : undefined}
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
-                    value={confirmPassword} 
-                    onChange={(e) => setConfirmPassword(e.target.value)} 
-                    required 
-                  />
+                <div className="space-y-2">
+                  <label htmlFor="confirmPassword" className="text-xs uppercase font-semibold tracking-widest text-primary-400 pl-1">{AUTH_COPY.confirmPasswordLabel}</label>
+                  <div className="relative">
+                    <Input 
+                      id="confirmPassword"
+                      name="confirmPassword"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      placeholder="••••••••" 
+                      aria-label={AUTH_COPY.confirmPasswordLabel}
+                      aria-invalid={errorField === 'confirmPassword' ? true : undefined}
+                      aria-describedby={errorField === 'confirmPassword' ? 'signup-error' : undefined}
+                      className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 pr-12 focus:ring-primary-500 ring-offset-surface-950" 
+                      value={confirmPassword} 
+                      onChange={(e) => setConfirmPassword(e.target.value)} 
+                      required 
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      aria-pressed={showConfirmPassword}
+                    >
+                      {showConfirmPassword ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
                 {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
               </div>
@@ -335,7 +360,7 @@ export const SignUpPage = () => {
                 </Button>
               ) : (
                 <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading || isProvisioning}>
-                  {isLoading || isProvisioning ? 'Setting up workspace...' : 'Complete Registration'}
+                  {isProvisioning ? 'Setting up workspace...' : isLoading ? AUTH_COPY.signUpBusy : AUTH_COPY.signUpAction}
                 </Button>
               )}
             </form>
@@ -344,8 +369,8 @@ export const SignUpPage = () => {
               <div className="absolute inset-0 flex items-center">
                 <span className="w-full border-t border-white/5" />
               </div>
-              <div className="relative flex justify-center text-[10px] uppercase tracking-[0.3em] font-bold">
-                <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">Identity Sync</span>
+              <div className="relative flex justify-center text-[10px] uppercase tracking-[0.2em] font-semibold">
+                <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">{AUTH_COPY.orContinueWith}</span>
               </div>
             </div>
 
@@ -357,7 +382,7 @@ export const SignUpPage = () => {
               disabled={isLoading || isGoogleLoading}
             >
               <div className="flex items-center justify-center gap-3 font-semibold">
-                <svg className="h-5 w-5" viewBox="0 0 24 24">
+                <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                     fill="#4285F4"
@@ -384,9 +409,9 @@ export const SignUpPage = () => {
               <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
                 <Link to="/sign-in" state={location.state}>Existing Account</Link>
               </Button>
-              <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
+              <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />
-                <span>Verified Endpoints</span>
+                <span>{AUTH_COPY.verifiedAccountBadge}</span>
               </div>
             </div>
           </CardFooter>

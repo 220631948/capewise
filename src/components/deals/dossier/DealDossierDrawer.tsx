@@ -84,6 +84,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
 export interface DealDossierDrawerProps {
   deal: (DealRecord & {
@@ -379,76 +380,49 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           </div>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="flex border-b border-surface-800 bg-surface-900/40 px-4 text-xs font-mono">
-          <button
-            type="button"
-            onClick={() => setActiveTab('underwriting')}
-            className={cn(
-              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer',
-              activeTab === 'underwriting'
-                ? 'border-primary-500 text-primary-400'
-                : 'border-transparent text-surface-400 hover:text-surface-200'
-            )}
+        {/* Tab Navigation & Content */}
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as DossierTab)}
+          className="flex flex-col flex-1 min-h-0"
+        >
+          <TabsList
+            variant="underline"
+            aria-label="Deal dossier sections"
+            className="border-surface-800 bg-surface-900/40 px-4 text-xs font-mono"
           >
-            Underwriting
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('zoning')}
-            className={cn(
-              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer',
-              activeTab === 'zoning'
-                ? 'border-primary-500 text-primary-400'
-                : 'border-transparent text-surface-400 hover:text-surface-200'
-            )}
-          >
-            Zoning & Rights
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('evidence')}
-            className={cn(
-              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5',
-              activeTab === 'evidence'
-                ? 'border-primary-500 text-primary-400'
-                : 'border-transparent text-surface-400 hover:text-surface-200'
-            )}
-          >
-            <span>Spatial Evidence</span>
-            {spatialFindings.length > 0 && (
-              <span className="text-[10px] bg-surface-800 px-1.5 py-0.2 rounded-full text-surface-300">
-                {spatialFindings.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('checklist')}
-            className={cn(
-              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5',
-              activeTab === 'checklist'
-                ? 'border-primary-500 text-primary-400'
-                : 'border-transparent text-surface-400 hover:text-surface-200'
-            )}
-          >
-            <span>Due Diligence</span>
-            {dueDiligenceList.length > 0 && (
-              <span className={cn(
-                'text-[10px] px-1.5 py-0.2 rounded-full',
-                isAllVerified ? 'bg-state-success/20 text-state-success' : 'bg-state-warning/20 text-state-warning'
-              )}>
-                {dueDiligenceList.length - verifiedCount} open
-              </span>
-            )}
-          </button>
-        </div>
+            <TabsTrigger variant="underline" value="underwriting">
+              Underwriting
+            </TabsTrigger>
+            <TabsTrigger variant="underline" value="zoning">
+              Zoning & Rights
+            </TabsTrigger>
+            <TabsTrigger variant="underline" value="evidence" className="gap-1.5">
+              <span>Spatial Evidence</span>
+              {spatialFindings.length > 0 && (
+                <span className="text-[10px] bg-surface-800 px-1.5 py-0.2 rounded-full text-surface-300">
+                  {spatialFindings.length}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger variant="underline" value="checklist" className="gap-1.5">
+              <span>Due Diligence</span>
+              {dueDiligenceList.length > 0 && (
+                <span className={cn(
+                  'text-[10px] px-1.5 py-0.2 rounded-full',
+                  isAllVerified ? 'bg-state-success/20 text-state-success' : 'bg-state-warning/20 text-state-warning'
+                )}>
+                  {dueDiligenceList.length - verifiedCount} open
+                </span>
+              )}
+            </TabsTrigger>
+          </TabsList>
 
-        {/* Tab Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {/* TAB 1: UNDERWRITING */}
-          {activeTab === 'underwriting' && (
-            <div className="space-y-4">
+          {/* Tab Content Body */}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            {/* TAB 1: UNDERWRITING */}
+            <TabsContent value="underwriting" className="mt-0">
+              <div className="space-y-4">
               {/* Valuation & Yield Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
@@ -530,10 +504,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 </div>
               </div>
             </div>
-          )}
+          </TabsContent>
 
           {/* TAB 2: ZONING & RIGHTS */}
-          {activeTab === 'zoning' && (
+          <TabsContent value="zoning" className="mt-0">
             <div className="space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
@@ -572,10 +546,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 </div>
               )}
             </div>
-          )}
+          </TabsContent>
 
           {/* TAB 3: SPATIAL EVIDENCE */}
-          {activeTab === 'evidence' && (
+          <TabsContent value="evidence" className="mt-0">
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-surface-400 font-mono">
                 <span>Frozen Spatial Findings ({spatialFindings.length})</span>
@@ -601,10 +575,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 ))
               )}
             </div>
-          )}
+          </TabsContent>
 
           {/* TAB 4: DUE DILIGENCE CHECKLIST */}
-          {activeTab === 'checklist' && (
+          <TabsContent value="checklist" className="mt-0">
             <div className="space-y-4">
               <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                 <div className="flex items-center justify-between mb-2">
@@ -681,8 +655,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 )}
               </div>
             </div>
-          )}
+          </TabsContent>
         </div>
+        </Tabs>
 
         {/* Drawer Footer Actions (Pipeline Stage Controls) */}
         <div className="p-4 border-t border-surface-800 bg-surface-900/80 flex items-center justify-between gap-3">
