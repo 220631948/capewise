@@ -104,7 +104,7 @@ export const PrivacyPage: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-surface-200">Firebase Auth profile</h3>
                   <p className="text-sm text-surface-300">
-                    Email address, display name, and role claim (super_admin, tenant_admin, or standard_user). Collected when you sign in.
+                    Email address, display name, and workspace role (Platform Administrator, Workspace Administrator, or Property Analyst). Collected when you sign in.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Until you delete your account.{' '}

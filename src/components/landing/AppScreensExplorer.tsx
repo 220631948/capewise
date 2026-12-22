@@ -290,20 +290,20 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
     isAuthGated: true,
     headline: "Role-Based Team Collaboration & Tenant-Isolated Workspaces",
     description:
-      "Enterprise multi-tenancy with strict data isolation. Organize real estate analysis by projects, share custom spatial drawings, vector polygon annotations, and parcel watchlists with role-based access control (super_admin, tenant_admin, standard_user).",
+      "Enterprise multi-tenancy with strict data isolation. Organize real estate analysis by projects, share custom spatial drawings, vector polygon annotations, and parcel watchlists with role-based access control (Platform Administrator, Workspace Administrator, Property Analyst).",
     keyFeatures: [
-      "Strict multi-tenant security boundary enforcing Firestore rules and server-side tenant isolation",
+      "Strict multi-tenant security boundary enforcing server-side workspace isolation",
       "Shared project workspaces with custom parcel bookmarks, map views, and drawing layers",
       "Collaborative vector map annotations with polygon notes, distance markers, and area tags",
-      "Tenant user management with invitations, custom roles, and immutable audit logs",
+      "Workspace user management with invitations, custom roles, and immutable audit logs",
     ],
     telemetry: [
-      { label: "Tenancy Model", value: "Strict Tenant ID Isolation" },
-      { label: "Access Roles", value: "SuperAdmin / TenantAdmin / Analyst" },
+      { label: "Tenancy Model", value: "Strict Workspace Isolation" },
+      { label: "Access Roles", value: "Platform Admin / Workspace Admin / Analyst" },
       { label: "Drawing Formats", value: "GeoJSON FeatureCollections" },
-      { label: "Cloud Storage", value: "Azure SAS Encrypted Direct" },
+      { label: "Cloud Storage", value: "Encrypted Cloud Storage" },
     ],
-    sources: ["capewise-tenant-db", "firestore-rules"],
+    sources: ["capewise-workspace-directory", "server-access-controls"],
     mockupData: {
       status: "Tenant Workspace Active",
       hudTitle: "Workspace: Atlantic Seaboard Development Group • 8 Analysts",
