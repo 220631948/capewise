@@ -32,6 +32,14 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 SECURITY: Tightened cross-tenant write guards on /erfs,
+ *     /source_catalog, /property_notes, /field_observations, /property_leads,
+ *     /propertyEnrichment, and /placeCache (requiring isDocTenantMember() &&
+ *     isRequestTenantMatch() on update and removing unscoped isRequestOwnerMatch()
+ *     from create); restricted /ai_configurations writes to isSuperAdmin();
+ *     replaced unrestricted /tenants/{tenantId}/system_internal/quotaUsage
+ *     writes with monotonic daily-counter create/update guards and super_admin-only
+ *     delete.
  *   - 2026-12-11 SECURITY: Consolidated duplicate /gis_reports/{reportId}
  *     match blocks into one canonical tenant+solo-owner rule and tightened
  *     /report_seals/{sealId} reads to isSuperAdmin() (verification routes via
@@ -218,6 +226,54 @@ service cloud.firestore {
       );
     }
 
+    // Format a UTC Timestamp as YYYY-MM-DD to match useQuotaMonitor's todayKey.
+    function utcDateKey(ts) {
+      let y = string(ts.year());
+      let m = ts.month() < 10 ? '0' + string(ts.month()) : string(ts.month());
+      let d = ts.day() < 10 ? '0' + string(ts.day()) : string(ts.day());
+      return y + '-' + m + '-' + d;
+    }
+
+    function isNonNegativeQuotaCounter(key) {
+      return !(key in request.resource.data) || (
+        request.resource.data[key] is number &&
+        request.resource.data[key] >= 0
+      );
+    }
+
+    function isMonotonicQuotaCounter(key) {
+      return !(key in request.resource.data.diff(resource.data).affectedKeys()) || (
+        request.resource.data[key] is number &&
+        request.resource.data[key] >= resource.data.get(key, 0)
+      );
+    }
+
+    function isValidQuotaUsageCreate() {
+      let today = utcDateKey(request.time);
+      let yesterday = utcDateKey(request.time - duration.value(1, 'd'));
+      let tomorrow = utcDateKey(request.time + duration.value(1, 'd'));
+      return request.resource.data.keys().hasOnly([today, yesterday, tomorrow, 'limit', 'lastUpdatedAt']) &&
+        request.resource.data.get('limit', 5000) == 5000 &&
+        (!('lastUpdatedAt' in request.resource.data) || request.resource.data.lastUpdatedAt is string) &&
+        isNonNegativeQuotaCounter(today) &&
+        isNonNegativeQuotaCounter(yesterday) &&
+        isNonNegativeQuotaCounter(tomorrow);
+    }
+
+    function isValidQuotaUsageUpdate() {
+      let today = utcDateKey(request.time);
+      let yesterday = utcDateKey(request.time - duration.value(1, 'd'));
+      let tomorrow = utcDateKey(request.time + duration.value(1, 'd'));
+      let diff = request.resource.data.diff(resource.data);
+      return diff.removedKeys().size() == 0 &&
+        diff.affectedKeys().hasOnly([today, yesterday, tomorrow, 'limit', 'lastUpdatedAt']) &&
+        request.resource.data.get('limit', 5000) == resource.data.get('limit', 5000) &&
+        (!('lastUpdatedAt' in diff.affectedKeys()) || request.resource.data.lastUpdatedAt is string) &&
+        isMonotonicQuotaCounter(today) &&
+        isMonotonicQuotaCounter(yesterday) &&
+        isMonotonicQuotaCounter(tomorrow);
+    }
+
     // ─── System Collections (authenticated read) ──────────────────────
     match /system/{docId} {
       allow read: if isAuth();
@@ -330,7 +386,10 @@ service cloud.firestore {
       }
 
       match /system_internal/quotaUsage {
-        allow read, write: if isTenantMember(tenantId) || isSuperAdmin();
+        allow read: if isTenantMember(tenantId) || isSuperAdmin();
+        allow create: if isSuperAdmin() || (isTenantMember(tenantId) && isValidQuotaUsageCreate());
+        allow update: if isSuperAdmin() || (isTenantMember(tenantId) && isValidQuotaUsageUpdate());
+        allow delete: if isSuperAdmin();
       }
 
       match /users/{userId}/mapPresets/{presetId} {
@@ -416,7 +475,8 @@ service cloud.firestore {
         resource.data.get('tenantId', '') == '' ||
         resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
       );
-      allow create, update: if isRequestTenantMatch();
+      allow create: if isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch();
       allow delete: if isSuperAdmin();
     }
 
@@ -427,7 +487,8 @@ service cloud.firestore {
         resource.data.get('tenantId', '') == '' ||
         resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
       );
-      allow create, update: if isRequestTenantMatch();
+      allow create: if isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch();
       allow delete: if isSuperAdmin();
     }
 
@@ -467,10 +528,10 @@ service cloud.firestore {
       allow update, delete: if isDocOwner() || isSuperAdmin();
     }
 
-    // ─── AI Configurations (admin-curated; no open authenticated write) ──
+    // ─── AI Configurations (super_admin-curated global config) ──────────
     match /ai_configurations/{docId} {
       allow read: if isAuth();
-      allow write: if isSuperAdmin() || hasRole('tenant_admin');
+      allow write: if isSuperAdmin();
     }
 
     // ─── Background Jobs (tenant-scoped; owner or tenant admin writes) ──
@@ -492,31 +553,32 @@ service cloud.firestore {
     // ─── Property Notes (tenant-scoped) ───────────────────────────────
     match /property_notes/{noteId} {
       allow read: if isDocTenantMember() || isDocOwner();
-      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
-      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow create: if isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
       allow delete: if isDocOwner() || isSuperAdmin();
     }
 
     // ─── Field Observations (tenant-scoped) ──────────────────────────
     match /field_observations/{obsId} {
       allow read: if isDocTenantMember() || isDocOwner();
-      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
-      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow create: if isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
       allow delete: if isDocOwner() || isSuperAdmin();
     }
 
     // ─── Property Leads (tenant-scoped) ──────────────────────────────
     match /property_leads/{leadId} {
       allow read: if isDocTenantMember() || isDocOwner();
-      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
-      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow create: if isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
       allow delete: if isDocOwner() || isSuperAdmin();
     }
 
     // ─── Property Enrichment (tenant-scoped) ──────────────────────────
     match /propertyEnrichment/{docId} {
       allow read: if isDocTenantMember();
-      allow create, update: if isRequestTenantMatch() || isRequestOwnerMatch() || isSuperAdmin();
+      allow create: if isRequestTenantMatch() || isSuperAdmin();
+      allow update: if (isDocTenantMember() && isRequestTenantMatch()) || isSuperAdmin();
       allow delete: if isSuperAdmin();
     }
 
@@ -537,7 +599,8 @@ service cloud.firestore {
     // ─── Place Cache (tenant-scoped) ──────────────────────────────────
     match /placeCache/{docId} {
       allow read: if isDocTenantMember() || isSuperAdmin();
-      allow create, update: if isRequestTenantMatch() || isSuperAdmin();
+      allow create: if isRequestTenantMatch() || isSuperAdmin();
+      allow update: if (isDocTenantMember() && isRequestTenantMatch()) || isSuperAdmin();
       allow delete: if isSuperAdmin();
     }
 

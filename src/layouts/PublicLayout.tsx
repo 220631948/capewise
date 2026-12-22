@@ -49,6 +49,7 @@
  *     (d) Footer copy "Verified geospatial provenance" and "CapeWise Spatial Node • City of Cape Town"
  *     asserted verification and a municipal affiliation the code does not substantiate; replaced with the
  *     data jurisdiction and a pointer to the catalog.
+ *   - 2026-12-21: Added relative z-40 to mobile nav bar so fixed landing canvas and vignette overlays cannot dim mobile navigation links.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* design tokens only
