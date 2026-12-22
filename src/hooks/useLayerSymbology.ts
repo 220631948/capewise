@@ -107,7 +107,7 @@ export function useLayerSymbology(uid?: string | null): UseLayerSymbologyReturn 
         setLoading(false);
       }
     },
-    [user, uid, db]
+    [user, uid]
   );
 
   const saveSymbology = useCallback(
@@ -146,7 +146,7 @@ export function useLayerSymbology(uid?: string | null): UseLayerSymbologyReturn 
         setLoading(false);
       }
     },
-    [user, uid, db]
+    [user, uid]
   );
 
   // Clear error when uid changes

@@ -457,7 +457,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
             <div className="bg-gradient-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
               <div className="flex items-center gap-2 text-primary-400">
                 <CreditCard className="w-4 h-4" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">Workspace Seats</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider">Storage & Seats</span>
               </div>
               <div className="space-y-4">
                 <div className="space-y-1.5">
@@ -473,19 +473,28 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                   </div>
                 </div>
                 {tenant.tier && (
-                  <div className="flex justify-between text-[10px] font-mono opacity-80">
-                    <span>Workspace Tier</span>
-                    <span className="uppercase">{tenant.tier}</span>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-[10px] font-mono opacity-80">
+                      <span>Workspace Tier</span>
+                      <span className="uppercase">{tenant.tier}</span>
+                    </div>
                   </div>
                 )}
               </div>
               <Button
                 type="button"
                 size="sm"
-                onClick={() => navigate('/pilot?intent=team_workspace&source=tenant_settings')}
+                onClick={() => {
+                  if (isPersonalWorkspace) {
+                    setActiveTab('general');
+                    setTimeout(() => document.getElementById('tenant-org-name')?.focus(), 0);
+                  } else {
+                    navigate('/pilot?intent=team_workspace&source=tenant_settings');
+                  }
+                }}
                 className="w-full min-h-[44px] text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                Upgrade Workspace
+                {isPersonalWorkspace ? 'Upgrade to Organization' : 'Upgrade Workspace'}
               </Button>
             </div>
           )}

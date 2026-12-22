@@ -602,10 +602,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   );
 };
 
-export const useOptionalAuth = () => {
-  return useContext(AuthContext) ?? null;
-};
-
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {
@@ -615,5 +611,5 @@ export const useAuth = () => {
 };
 
 export const useOptionalAuth = () => {
-  return useContext(AuthContext);
+  return useContext(AuthContext) ?? null;
 };

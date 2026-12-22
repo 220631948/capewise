@@ -75,6 +75,7 @@ export interface UserProfile {
   role?: 'user' | 'analyst' | 'admin' | 'owner' | 'viewer' | string;
   tenantId?: string;
   tenantName?: string;
+  workspaceType?: 'personal' | 'organization';
   defaultMapCenter: { lat: number; lng: number };
   defaultZoom: number;
   defaultBasemap: string;
@@ -110,9 +111,14 @@ function useProfileInternal(enabled = true): ProfileContextValue {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const userUid = user?.uid;
+  const userEmail = user?.email ?? null;
+  const userDisplayName = user?.displayName ?? null;
+  const userTenantId = (user as any)?.tenantId;
+
   useEffect(() => {
     if (!enabled) return;
-    if (!user) {
+    if (!userUid) {
       setProfile(null);
       setLoading(false);
       return;
@@ -121,12 +127,12 @@ function useProfileInternal(enabled = true): ProfileContextValue {
     setLoading(true);
     setError(null);
 
-    const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(user.email) || user.email === 'admin@companya.com');
+    const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(userEmail) || userEmail === 'admin@companya.com');
     const fallbackProfile: UserProfile = {
-      uid: user.uid,
-      fullName: user.displayName || user.email?.split('@')[0] || 'User Profile',
-      role: emailIsAdmin ? (user.email === 'admin@companya.com' ? 'tenant_admin' : 'super_admin') : undefined,
-      tenantId: (user as any).tenantId,
+      uid: userUid,
+      fullName: userDisplayName || userEmail?.split('@')[0] || 'User Profile',
+      role: emailIsAdmin ? (userEmail === 'admin@companya.com' ? 'tenant_admin' : 'super_admin') : undefined,
+      tenantId: userTenantId,
       defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
       defaultZoom: 14,
       defaultBasemap: 'hybrid',
@@ -143,7 +149,7 @@ function useProfileInternal(enabled = true): ProfileContextValue {
       }
     }, 2500);
     
-    const profileRef = doc(db, 'user_profiles', user.uid);
+    const profileRef = doc(db, 'user_profiles', userUid);
     const unsubscribe = onSnapshot(profileRef, (snap) => {
       resolved = true;
       clearTimeout(timeoutId);
@@ -168,7 +174,7 @@ function useProfileInternal(enabled = true): ProfileContextValue {
       clearTimeout(timeoutId);
       unsubscribe();
     };
-  }, [enabled, user?.uid]);
+  }, [enabled, userUid, userEmail, userDisplayName, userTenantId]);
 
   const updateProfile = useCallback(async (updates: Partial<UserProfile>) => {
     if (!user) throw new Error("Must be logged in to update profile");
@@ -197,14 +203,17 @@ function useProfileInternal(enabled = true): ProfileContextValue {
 
   const attemptedRolePromotionRef = useRef<string | null>(null);
 
+  const profileRole = profile?.role;
+  const hasProfile = Boolean(profile);
+
   useEffect(() => {
     if (!enabled) return;
     if (
       user &&
       IS_DEV_EMULATOR_MODE &&
       emailIsAdmin &&
-      profile &&
-      profile.role !== 'super_admin' &&
+      hasProfile &&
+      profileRole !== 'super_admin' &&
       attemptedRolePromotionRef.current !== user.uid
     ) {
       attemptedRolePromotionRef.current = user.uid;
@@ -212,7 +221,7 @@ function useProfileInternal(enabled = true): ProfileContextValue {
         console.warn("Could not automatically update role to super_admin in Firestore:", err);
       });
     }
-  }, [enabled, user, emailIsAdmin, profile?.role, updateProfile]);
+  }, [enabled, user, emailIsAdmin, hasProfile, profileRole, updateProfile]);
 
   const [browseMode, setBrowseModeState] = useState<'admin' | 'general'>(() => {
     if (typeof window !== 'undefined') {
