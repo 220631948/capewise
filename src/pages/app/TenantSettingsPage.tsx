@@ -46,6 +46,9 @@
  *     ga4AnalyticsHelper.getAnalyticsConsent(); onCheckedChange persists via
  *     setAnalyticsConsent (granted/denied union); status badge + POPIA
  *     denied-by-default notice card; tab triggers no analytics calls itself.
+ *   - 2026-12-21: Wired Upgrade Workspace button to /pilot?intent=team_workspace&source=tenant_settings,
+ *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
+ *     and reconciled personal-workspace upgrade and semantic token compliance.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
