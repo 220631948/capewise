@@ -472,21 +472,29 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     />
                   </div>
                 </div>
-                
                 {tenant.tier && (
-                  <div className="flex justify-between text-[10px] font-mono opacity-80">
-                    <span>Workspace Tier</span>
-                    <span className="uppercase">{tenant.tier}</span>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-[10px] font-mono opacity-80">
+                      <span>Workspace Tier</span>
+                      <span className="uppercase">{tenant.tier}</span>
+                    </div>
                   </div>
                 )}
               </div>
               <Button
                 type="button"
                 size="sm"
-                onClick={() => navigate('/pilot?intent=team_workspace&source=tenant_settings')}
+                onClick={() => {
+                  if (isPersonalWorkspace) {
+                    setActiveTab('general');
+                    setTimeout(() => document.getElementById('tenant-org-name')?.focus(), 0);
+                  } else {
+                    navigate('/pilot?intent=team_workspace&source=tenant_settings');
+                  }
+                }}
                 className="w-full min-h-[44px] text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                Upgrade Workspace
+                {isPersonalWorkspace ? 'Upgrade to Organization' : 'Upgrade Workspace'}
               </Button>
             </div>
           )}
@@ -556,7 +564,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                       placeholder="e.g. Cape Town Property Analysts"
                       aria-label="Organization Name"
                       className={`w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
-                        ${!orgName.trim() ? 'border-state-error bg-state-error-bg/10' : ''}
+                        ${!orgName.trim() ? 'border-state-error bg-state-error/10' : ''}
                       `}
                     />
                     {!orgName.trim() && (
@@ -793,7 +801,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                       </button>
                       <button 
                         onClick={() => { MapsDiagnostics.clearEvents(); setMapsEvents([]); }}
-                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/20 rounded text-[10px] font-bold transition flex items-center gap-1.5"
+                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
                       >
                         <Trash2 className="w-3" /> Clear
                       </button>
@@ -959,7 +967,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                           type="button"
                           onClick={() => handleRevokeApiKey(key)}
                           aria-label={`Revoke API token ${key.name}`}
-                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error-bg border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
+                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
                         >
                           <Trash2 className="w-3" />
                           Revoke
