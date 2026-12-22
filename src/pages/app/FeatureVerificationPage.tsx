@@ -68,6 +68,7 @@ import {
   Activity
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { 
   ResponsiveContainer, 
   LineChart, 
@@ -82,6 +83,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { auth, db } from '@/lib/firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 // 1. Bitmask Permission definition
 const PERMISSION_BITS = [
@@ -111,6 +113,7 @@ const PREDICTIVE_SURVEYS = [
 ];
 
 export const FeatureVerificationPage: React.FC = () => {
+  useRouteMeta({ title: 'Diagnostics Lab — CapeWise GIS' });
   const { user } = useAuth();
   const { profile } = useProfile();
 
@@ -412,35 +415,47 @@ export const FeatureVerificationPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         
         {/* Verification controls */}
-        <div className="lg:col-span-8 space-y-8">
-          
-          <div className="flex border-b border-surface-200 pb-2 overflow-x-auto gap-2">
-            <button 
-              onClick={() => setActiveTab('all')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'all' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as 'all' | 'rbac' | 'analytics' | 'osint')}
+          className="lg:col-span-8 space-y-8"
+        >
+          <TabsList
+            variant="segmented"
+            aria-label="Feature verification categories"
+            className="border-0 border-b border-surface-200 bg-transparent rounded-none p-0 pb-2 gap-2"
+          >
+            <TabsTrigger
+              variant="segmented"
+              value="all"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               All Integrations
-            </button>
-            <button 
-              onClick={() => setActiveTab('rbac')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'rbac' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+            </TabsTrigger>
+            <TabsTrigger
+              variant="segmented"
+              value="rbac"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Workspace & Security
-            </button>
-            <button 
-              onClick={() => setActiveTab('osint')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'osint' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+            </TabsTrigger>
+            <TabsTrigger
+              variant="segmented"
+              value="osint"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Automated OSINT & Validation
-            </button>
-            <button 
-              onClick={() => setActiveTab('analytics')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'analytics' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
+            </TabsTrigger>
+            <TabsTrigger
+              variant="segmented"
+              value="analytics"
+              className="flex-none px-4 py-2 text-xs font-bold text-surface-700 hover:text-primary-700 hover:bg-primary-50 data-[state=active]:bg-primary-700 data-[state=active]:text-surface-50 data-[state=active]:border-primary-700 data-[state=active]:shadow"
             >
               Predictive Models
-            </button>
-          </div>
+            </TabsTrigger>
+          </TabsList>
 
+          <TabsContent value={activeTab} className="mt-0 space-y-8">
           <AnimatePresence mode="popLayout">
             
             {/* 1. TENANT WORKSPACE VISUALIZER */}
@@ -922,7 +937,8 @@ export const FeatureVerificationPage: React.FC = () => {
             )}
 
           </AnimatePresence>
-        </div>
+          </TabsContent>
+        </Tabs>
 
         {/* Console / Subsystem logs */}
         <div className="lg:col-span-4 space-y-8">

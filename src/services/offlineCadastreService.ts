@@ -27,7 +27,7 @@
  *
  * KEY ELEMENTS:
  *   - OfflineParcelMetadata, OfflineParcelGeometry, OfflineShardMetadata interfaces
- *   - searchOfflineCadastre, getOfflineGeometry, getOfflineRecordById
+ *   - searchOfflineCadastre, getOfflineGeometry, getOfflineRecordById, getLastSearchMetrics
  *   - normalizeStreetName, tokenizeAddress, validateCapeTownLngLat, validateCoordinatesArray
  *   - hydrateCadastreRecords, initializeOfflineCadastre, startProgressiveHydration, forceInMemoryFallback
  *   - isIndexedDbSupported, isInMemoryFallbackActive, getOfflineCadastreStats
@@ -49,6 +49,9 @@
  *   - Supported MultiPolygon and Polygon depth auto-detection and vertex validation.
  *   - Enhanced Erf query parsing with suburb hints ('Erf 1029 Retreat') and prefix token immunity.
  *   - Enabled id or erfNumber dual lookup in getOfflineRecordById.
+ *   - Precomputed normalized address/suburb strings and lowercase fields at hydration and IndexedDB
+ *     warm load; added in-memory secondary indexes (exact erf, erf prefix, token, token prefix,
+ *     suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
  *
  * AI AGENT NOTES:
  *   - Never flip coordinates: EPSG:4326 format is strictly [longitude, latitude].
@@ -74,8 +77,18 @@ export interface OfflineParcelMetadata {
   hasGeometry: boolean;
   shardKey: string;
   normalizedTokens: string[];
+  normalizedAddress?: string;
+  normalizedSuburb?: string;
+  addressLower?: string;
+  suburbLower?: string;
   provenance: 'offline_cadastre';
   isOffline: true;
+}
+
+export interface OfflineSearchMetrics {
+  candidatesEvaluated: number;
+  totalRecords: number;
+  durationMs: number;
 }
 
 export interface OfflineParcelGeometry {
@@ -161,15 +174,262 @@ const STORE_RECORDS = 'records';
 const STORE_GEOMETRIES = 'geometries';
 const STORE_SHARDS = 'shards';
 
-// In-memory fallback storage
+interface IndexedParcelEntry {
+  record: OfflineParcelMetadata;
+  normalizedAddress: string;
+  normalizedSuburb: string;
+  addressLower: string;
+  suburbLower: string;
+  tokenSet: Set<string>;
+  insertionOrder: number;
+}
+
+interface SuburbBucket {
+  suburbLower: string;
+  normalizedSuburb: string;
+  ids: Set<string>;
+}
+
+interface ScoredCandidate {
+  record: OfflineParcelMetadata;
+  score: number;
+  insertionOrder: number;
+}
+
+// In-memory storage and secondary indexes
 const inMemoryRecords = new Map<string, OfflineParcelMetadata>();
+const inMemoryEntries = new Map<string, IndexedParcelEntry>();
 const inMemoryGeometries = new Map<string, OfflineParcelGeometry>();
 const inMemoryShards = new Map<string, OfflineShardMetadata>();
+
+const erfExactIndex = new Map<string, Set<string>>();
+const erfPrefixIndex = new Map<string, Set<string>>();
+const tokenIndex = new Map<string, Set<string>>();
+const tokenPrefixIndex = new Map<string, Set<string>>();
+const suburbIndex = new Map<string, SuburbBucket>();
+
+let nextInsertionOrder = 0;
+let lastSearchMetrics: OfflineSearchMetrics = {
+  candidatesEvaluated: 0,
+  totalRecords: 0,
+  durationMs: 0,
+};
+
 let forcedFallback = false;
 let isInitialized = false;
 let isHydrating = false;
 let initPromise: Promise<void> | null = null;
 let hydrationWorker: Worker | null = null;
+
+function addToMapSet(map: Map<string, Set<string>>, key: string, value: string): boolean {
+  let set = map.get(key);
+  const created = !set;
+  if (!set) {
+    set = new Set<string>();
+    map.set(key, set);
+  }
+  set.add(value);
+  return created;
+}
+
+function removeFromMapSet(map: Map<string, Set<string>>, key: string, value: string): boolean {
+  const set = map.get(key);
+  if (!set) return false;
+  set.delete(value);
+  if (set.size === 0) {
+    map.delete(key);
+    return true;
+  }
+  return false;
+}
+
+function removeEntryFromIndexes(entry: IndexedParcelEntry): void {
+  const id = entry.record.id;
+  const erf = entry.record.erfNumber;
+
+  if (erf) {
+    removeFromMapSet(erfExactIndex, erf, id);
+    for (let len = 1; len <= erf.length; len++) {
+      removeFromMapSet(erfPrefixIndex, erf.slice(0, len), id);
+    }
+  }
+
+  for (const token of entry.tokenSet) {
+    const emptied = removeFromMapSet(tokenIndex, token, id);
+    if (emptied) {
+      for (let len = 1; len <= token.length; len++) {
+        removeFromMapSet(tokenPrefixIndex, token.slice(0, len), token);
+      }
+    }
+  }
+
+  const suburbBucket = suburbIndex.get(entry.suburbLower);
+  if (suburbBucket) {
+    suburbBucket.ids.delete(id);
+    if (suburbBucket.ids.size === 0) {
+      suburbIndex.delete(entry.suburbLower);
+    }
+  }
+}
+
+/**
+ * Populates any missing precomputed fields (for legacy IndexedDB records) and
+ * atomically indexes the record across all in-memory secondary indexes.
+ */
+function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
+  const existing = inMemoryEntries.get(record.id);
+  const insertionOrder = existing ? existing.insertionOrder : nextInsertionOrder++;
+  if (existing) {
+    removeEntryFromIndexes(existing);
+  }
+
+  const normalizedAddress = record.normalizedAddress ?? normalizeStreetName(record.address);
+  const normalizedSuburb = record.normalizedSuburb ?? normalizeStreetName(record.suburb);
+  const addressLower = record.addressLower ?? record.address.toLowerCase();
+  const suburbLower = record.suburbLower ?? record.suburb.toLowerCase();
+
+  // Backfill onto record in memory so legacy IndexedDB records never re-normalize
+  if (record.normalizedAddress === undefined) record.normalizedAddress = normalizedAddress;
+  if (record.normalizedSuburb === undefined) record.normalizedSuburb = normalizedSuburb;
+  if (record.addressLower === undefined) record.addressLower = addressLower;
+  if (record.suburbLower === undefined) record.suburbLower = suburbLower;
+
+  const tokenSet = new Set<string>(record.normalizedTokens || []);
+  const entry: IndexedParcelEntry = {
+    record,
+    normalizedAddress,
+    normalizedSuburb,
+    addressLower,
+    suburbLower,
+    tokenSet,
+    insertionOrder,
+  };
+
+  inMemoryRecords.set(record.id, record);
+  inMemoryEntries.set(record.id, entry);
+
+  // 1. Exact erf and erf prefix indexes
+  const erf = record.erfNumber;
+  if (erf) {
+    addToMapSet(erfExactIndex, erf, record.id);
+    for (let len = 1; len <= erf.length; len++) {
+      addToMapSet(erfPrefixIndex, erf.slice(0, len), record.id);
+    }
+  }
+
+  // 2. Token and token-prefix indexes
+  for (const token of tokenSet) {
+    if (!token) continue;
+    const isNewToken = addToMapSet(tokenIndex, token, record.id);
+    if (isNewToken) {
+      for (let len = 1; len <= token.length; len++) {
+        addToMapSet(tokenPrefixIndex, token.slice(0, len), token);
+      }
+    }
+  }
+
+  // 3. Suburb index
+  let suburbBucket = suburbIndex.get(suburbLower);
+  if (!suburbBucket) {
+    suburbBucket = {
+      suburbLower,
+      normalizedSuburb,
+      ids: new Set<string>(),
+    };
+    suburbIndex.set(suburbLower, suburbBucket);
+  }
+  suburbBucket.ids.add(record.id);
+
+  return entry;
+}
+
+/**
+ * Returns true if candidate `a` ranks strictly ahead of `b` (higher score,
+ * breaking ties by earlier insertion order to match stable baseline sort).
+ */
+function isBetterCandidate(a: ScoredCandidate, b: ScoredCandidate): boolean {
+  return a.score > b.score || (a.score === b.score && a.insertionOrder < b.insertionOrder);
+}
+
+/**
+ * Inserts a scored candidate into a min-heap bounded to `limit` items.
+ * The root (`heap[0]`) is always the worst-ranked element in the current top-K.
+ */
+function pushTopK(heap: ScoredCandidate[], item: ScoredCandidate, limit: number): void {
+  if (limit <= 0) return;
+
+  if (heap.length < limit) {
+    heap.push(item);
+    let idx = heap.length - 1;
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      // Min-heap by rank: worse item bubbles up to root
+      if (isBetterCandidate(heap[parent], heap[idx])) {
+        const tmp = heap[parent];
+        heap[parent] = heap[idx];
+        heap[idx] = tmp;
+        idx = parent;
+      } else {
+        break;
+      }
+    }
+    return;
+  }
+
+  if (!isBetterCandidate(item, heap[0])) {
+    return;
+  }
+
+  heap[0] = item;
+  let idx = 0;
+  const len = heap.length;
+  while (true) {
+    const left = (idx << 1) + 1;
+    const right = left + 1;
+    let worst = idx;
+
+    if (left < len && isBetterCandidate(heap[worst], heap[left])) {
+      worst = left;
+    }
+    if (right < len && isBetterCandidate(heap[worst], heap[right])) {
+      worst = right;
+    }
+    if (worst !== idx) {
+      const tmp = heap[idx];
+      heap[idx] = heap[worst];
+      heap[worst] = tmp;
+      idx = worst;
+    } else {
+      break;
+    }
+  }
+}
+
+function addSetWithFilter(source: Set<string> | undefined, target: Set<string>, allowedSet?: Set<string>): void {
+  if (!source || source.size === 0) return;
+  if (!allowedSet) {
+    for (const id of source) {
+      target.add(id);
+    }
+    return;
+  }
+  if (allowedSet.size < source.size) {
+    for (const id of allowedSet) {
+      if (source.has(id)) target.add(id);
+    }
+  } else {
+    for (const id of source) {
+      if (allowedSet.has(id)) target.add(id);
+    }
+  }
+}
+
+/**
+ * Returns lightweight diagnostics from the most recent searchOfflineCadastre call.
+ */
+export function getLastSearchMetrics(): OfflineSearchMetrics {
+  return { ...lastSearchMetrics };
+}
 
 /**
  * Validates coordinates against EPSG:4326, Null-Island guardrails, and Cape Town BBox.
@@ -350,6 +610,10 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
   const erfTokens = [erfClean, `erf${erfClean}`, 'erf'];
 
   const allTokens = Array.from(new Set([...erfTokens, ...addressTokens, ...suburbTokens]));
+  const normalizedAddress = normalizeStreetName(input.address);
+  const normalizedSuburb = normalizeStreetName(input.suburb);
+  const addressLower = input.address.toLowerCase();
+  const suburbLower = input.suburb.toLowerCase();
 
   const hasGeom = !!(input.coordinates && input.coordinates.length > 0);
 
@@ -370,6 +634,10 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
     hasGeometry: hasGeom,
     shardKey,
     normalizedTokens: allTokens,
+    normalizedAddress,
+    normalizedSuburb,
+    addressLower,
+    suburbLower,
     provenance: 'offline_cadastre',
     isOffline: true,
   };
@@ -409,9 +677,9 @@ export async function hydrateCadastreRecords(seeds: CadastreSeedInput[]): Promis
 
   if (validItems.length === 0) return 0;
 
-  // Always mirror in memory for rapid instant cache read
+  // Always mirror in memory and update secondary indexes for rapid instant cache read
   for (const item of validItems) {
-    inMemoryRecords.set(item.metadata.id, item.metadata);
+    indexRecord(item.metadata);
     if (item.geometry) {
       inMemoryGeometries.set(item.geometry.id, item.geometry);
     }
@@ -477,8 +745,16 @@ export async function searchOfflineCadastre(
   query: string,
   options: SearchOfflineOptions = {}
 ): Promise<OfflineParcelMetadata[]> {
+  const startTime = performance.now();
   const cleanQuery = query.trim();
-  if (!cleanQuery) return [];
+  if (!cleanQuery) {
+    lastSearchMetrics = {
+      candidatesEvaluated: 0,
+      totalRecords: inMemoryRecords.size,
+      durationMs: performance.now() - startTime,
+    };
+    return [];
+  }
 
   const limit = options.limit || 10;
   const mapCenter = options.mapCenter;
@@ -511,11 +787,8 @@ export async function searchOfflineCadastre(
   const meaningfulTokens = queryTokens.filter(t => !['erf', 'prty', 'parcel'].includes(t));
   const normalizedQueryString = normalizeStreetName(cleanQuery);
 
-  // Read candidate records (prefer in-memory map for instantaneous lookup)
-  let candidates: OfflineParcelMetadata[] = Array.from(inMemoryRecords.values());
-
-  // If memory store is empty and IndexedDB is active, attempt to load all records into memory
-  if (candidates.length === 0 && isIndexedDbSupported()) {
+  // If memory store is empty and IndexedDB is active, warm-load records and build in-memory indexes
+  if (inMemoryEntries.size === 0 && isIndexedDbSupported()) {
     try {
       const db = await openOfflineDB();
       const allIndexedRecords = await new Promise<OfflineParcelMetadata[]>((resolve) => {
@@ -526,27 +799,168 @@ export async function searchOfflineCadastre(
         req.onerror = () => resolve([]);
       });
       for (const r of allIndexedRecords) {
-        inMemoryRecords.set(r.id, r);
+        indexRecord(r);
       }
-      candidates = allIndexedRecords;
     } catch (e) {
       console.warn('[OfflineCadastre] Failed reading from IndexedDB:', e);
     }
   }
 
   // If still empty, auto-seed defaults
-  if (candidates.length === 0) {
+  if (inMemoryEntries.size === 0) {
     await initializeOfflineCadastre();
-    candidates = Array.from(inMemoryRecords.values());
   }
 
-  const scoredResults: { record: OfflineParcelMetadata; score: number }[] = [];
+  // Optional suburb filter pre-narrowing via suburbIndex
+  let allowedSuburbIds: Set<string> | undefined;
+  if (suburbFilter) {
+    let firstMatch: Set<string> | undefined;
+    for (const bucket of suburbIndex.values()) {
+      if (bucket.suburbLower.includes(suburbFilter)) {
+        if (!firstMatch && !allowedSuburbIds) {
+          firstMatch = bucket.ids;
+        } else {
+          if (!allowedSuburbIds) {
+            allowedSuburbIds = new Set<string>(firstMatch);
+          }
+          for (const id of bucket.ids) {
+            allowedSuburbIds.add(id);
+          }
+        }
+      }
+    }
+    if (!allowedSuburbIds) {
+      allowedSuburbIds = firstMatch;
+    }
+    if (!allowedSuburbIds || allowedSuburbIds.size === 0) {
+      lastSearchMetrics = {
+        candidatesEvaluated: 0,
+        totalRecords: inMemoryRecords.size,
+        durationMs: performance.now() - startTime,
+      };
+      return [];
+    }
+  }
 
-  for (const record of candidates) {
-    if (suburbFilter && !record.suburb.toLowerCase().includes(suburbFilter)) {
+  // Resolve candidate record IDs from secondary indexes without copying all records
+  const candidateIds = new Set<string>();
+
+  // 1. ERF exact and prefix candidates
+  if (targetErf) {
+    addSetWithFilter(erfExactIndex.get(targetErf), candidateIds, allowedSuburbIds);
+    if (isExplicitErf || isPureNumeric) {
+      addSetWithFilter(erfPrefixIndex.get(targetErf), candidateIds, allowedSuburbIds);
+    }
+  }
+
+  // 2. Token and token-prefix candidates with exact Pigeonhole threshold pruning
+  const effectiveTokens = meaningfulTokens.length > 0 ? meaningfulTokens : queryTokens;
+  const tokenPrefixMatches: (Set<string> | undefined)[] = new Array(effectiveTokens.length);
+
+  if (effectiveTokens.length > 0) {
+    const tokenPostingInfo: { matchingTokens: Set<string> | undefined; estimatedSize: number }[] = [];
+
+    for (let i = 0; i < effectiveTokens.length; i++) {
+      const qToken = effectiveTokens[i];
+      const matchingTokens = tokenPrefixIndex.get(qToken);
+      tokenPrefixMatches[i] = matchingTokens;
+
+      let estimatedSize = 0;
+      if (matchingTokens) {
+        for (const matchedToken of matchingTokens) {
+          estimatedSize += tokenIndex.get(matchedToken)?.size || 0;
+        }
+      }
+      tokenPostingInfo.push({ matchingTokens, estimatedSize });
+    }
+
+    // A record earns token-intersection points only if matchedTokens >= 0.5 * k,
+    // which requires appearing in at least m = ceil(0.5 * k) token posting groups.
+    // By Pigeonhole Principle, every such record must appear in at least one of the
+    // (k - m + 1) smallest posting groups.
+    const minTokenMatches = Math.ceil(effectiveTokens.length * 0.5);
+    const groupsToInspect = effectiveTokens.length - minTokenMatches + 1;
+
+    const sortedGroups = tokenPostingInfo.slice().sort((a, b) => a.estimatedSize - b.estimatedSize);
+    for (let i = 0; i < groupsToInspect; i++) {
+      const group = sortedGroups[i];
+      if (!group.matchingTokens) continue;
+      for (const matchedToken of group.matchingTokens) {
+        addSetWithFilter(tokenIndex.get(matchedToken), candidateIds, allowedSuburbIds);
+      }
+    }
+  }
+
+  // 3. Multi-word address substring candidates (recordAddressNorm.includes(normalizedQueryString))
+  // For multi-word normalized queries, any matching address must contain every interior word
+  // as an exact token and the final word as a token prefix, so it must belong to the smallest
+  // posting list among normalizedWords[1..end].
+  if (normalizedQueryString.length >= 2) {
+    const normWords = normalizedQueryString.split(' ');
+    if (normWords.length >= 2) {
+      let smallestWordIdx = -1;
+      let smallestSize = Infinity;
+
+      for (let i = 1; i < normWords.length; i++) {
+        const word = normWords[i];
+        const isLast = i === normWords.length - 1;
+        let size = 0;
+        if (isLast) {
+          const matchingTokens = tokenPrefixIndex.get(word);
+          if (matchingTokens) {
+            for (const mt of matchingTokens) {
+              size += tokenIndex.get(mt)?.size || 0;
+            }
+          }
+        } else {
+          size = tokenIndex.get(word)?.size || 0;
+        }
+        if (size < smallestSize) {
+          smallestSize = size;
+          smallestWordIdx = i;
+        }
+      }
+
+      if (smallestWordIdx >= 1 && smallestSize > 0) {
+        const word = normWords[smallestWordIdx];
+        const isLast = smallestWordIdx === normWords.length - 1;
+        if (isLast) {
+          const matchingTokens = tokenPrefixIndex.get(word);
+          if (matchingTokens) {
+            for (const mt of matchingTokens) {
+              addSetWithFilter(tokenIndex.get(mt), candidateIds, allowedSuburbIds);
+            }
+          }
+        } else {
+          addSetWithFilter(tokenIndex.get(word), candidateIds, allowedSuburbIds);
+        }
+      }
+    }
+  }
+
+  // 4. Suburb substring candidates (O(unique suburbs))
+  if (normalizedQueryString.length >= 3) {
+    for (const bucket of suburbIndex.values()) {
+      if (bucket.normalizedSuburb.includes(normalizedQueryString)) {
+        addSetWithFilter(bucket.ids, candidateIds, allowedSuburbIds);
+      }
+    }
+  }
+
+  // Bounded top-K min-heap (avoids full O(M log M) sort across all scored matches)
+  const topKHeap: ScoredCandidate[] = [];
+  let candidatesEvaluated = 0;
+
+  for (const id of candidateIds) {
+    const entry = inMemoryEntries.get(id);
+    if (!entry) continue;
+    const record = entry.record;
+
+    if (suburbFilter && !entry.suburbLower.includes(suburbFilter)) {
       continue;
     }
 
+    candidatesEvaluated++;
     let score = 0;
 
     // 1. EXACT ERF NUMBER MATCH: Highest priority
@@ -554,7 +968,7 @@ export async function searchOfflineCadastre(
       if (record.erfNumber === targetErf) {
         score += 10000;
         // Suburb or address hint bonus if provided in query
-        if (erfHint && (record.suburb.toLowerCase().includes(erfHint) || record.address.toLowerCase().includes(erfHint))) {
+        if (erfHint && (entry.suburbLower.includes(erfHint) || entry.addressLower.includes(erfHint))) {
           score += 3000;
         }
       } else if ((isExplicitErf || isPureNumeric) && record.erfNumber.startsWith(targetErf)) {
@@ -563,22 +977,36 @@ export async function searchOfflineCadastre(
       }
     }
 
-    // 2. STREET ADDRESS MATCH (with synonym normalization)
-    const recordAddressNorm = normalizeStreetName(record.address);
-    const recordSuburbNorm = normalizeStreetName(record.suburb);
-
-    if (recordAddressNorm.includes(normalizedQueryString) && normalizedQueryString.length >= 2) {
+    // 2. STREET ADDRESS MATCH (using precomputed normalized strings, zero per-query regex)
+    if (normalizedQueryString.length >= 2 && entry.normalizedAddress.includes(normalizedQueryString)) {
       score += 3000;
     }
 
-    // 3. TOKEN INTERSECTION MATCHING
-    const effectiveTokens = meaningfulTokens.length > 0 ? meaningfulTokens : queryTokens;
+    // 3. TOKEN INTERSECTION MATCHING (O(1) Set lookup + prefix fallback only when prefix index has matches)
     let matchedTokens = 0;
-    for (const qToken of effectiveTokens) {
-      if (record.normalizedTokens.includes(qToken)) {
+    for (let i = 0; i < effectiveTokens.length; i++) {
+      const qToken = effectiveTokens[i];
+      if (entry.tokenSet.has(qToken)) {
         matchedTokens++;
-      } else if (record.normalizedTokens.some(t => t.startsWith(qToken))) {
-        matchedTokens += 0.5;
+      } else {
+        const prefixMatches = tokenPrefixMatches[i];
+        if (prefixMatches && (prefixMatches.size > 1 || !prefixMatches.has(qToken))) {
+          if (prefixMatches.size <= entry.tokenSet.size) {
+            for (const matchedToken of prefixMatches) {
+              if (entry.tokenSet.has(matchedToken)) {
+                matchedTokens += 0.5;
+                break;
+              }
+            }
+          } else {
+            for (const token of entry.tokenSet) {
+              if (token.startsWith(qToken)) {
+                matchedTokens += 0.5;
+                break;
+              }
+            }
+          }
+        }
       }
     }
 
@@ -591,8 +1019,8 @@ export async function searchOfflineCadastre(
       }
     }
 
-    // 4. SUBURB EXACT / PARTIAL BOOST
-    if (recordSuburbNorm.includes(normalizedQueryString) && normalizedQueryString.length >= 3) {
+    // 4. SUBURB EXACT / PARTIAL BOOST (using precomputed normalized suburb)
+    if (normalizedQueryString.length >= 3 && entry.normalizedSuburb.includes(normalizedQueryString)) {
       score += 1500;
     }
 
@@ -606,14 +1034,20 @@ export async function searchOfflineCadastre(
         score += Math.max(0, 100 - distSq * 10000);
       }
 
-      scoredResults.push({ record, score });
+      pushTopK(topKHeap, { record, score, insertionOrder: entry.insertionOrder }, limit);
     }
   }
 
-  // Sort by score descending
-  scoredResults.sort((a, b) => b.score - a.score);
+  // Sort only the bounded top-K results by score descending, breaking ties by insertion order
+  topKHeap.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.insertionOrder - b.insertionOrder));
 
-  return scoredResults.slice(0, limit).map(item => item.record);
+  lastSearchMetrics = {
+    candidatesEvaluated,
+    totalRecords: inMemoryRecords.size,
+    durationMs: performance.now() - startTime,
+  };
+
+  return topKHeap.map(item => item.record);
 }
 
 /**
@@ -654,10 +1088,23 @@ export async function getOfflineRecordById(idOrErf: string): Promise<OfflineParc
   const memoryRecord = inMemoryRecords.get(clean);
   if (memoryRecord) return memoryRecord;
 
-  // 2. Check memory store by erfNumber
-  for (const rec of inMemoryRecords.values()) {
-    if (rec.erfNumber === clean || rec.erfNumber === cleanErf) {
-      return rec;
+  // 2. Check memory store by erfNumber via O(1) secondary erf index
+  const byCleanErfSet = erfExactIndex.get(clean);
+  if (byCleanErfSet && byCleanErfSet.size > 0) {
+    const firstId = byCleanErfSet.values().next().value;
+    if (firstId !== undefined) {
+      const rec = inMemoryRecords.get(firstId);
+      if (rec) return rec;
+    }
+  }
+  if (cleanErf && cleanErf !== clean) {
+    const byStrippedErfSet = erfExactIndex.get(cleanErf);
+    if (byStrippedErfSet && byStrippedErfSet.size > 0) {
+      const firstId = byStrippedErfSet.values().next().value;
+      if (firstId !== undefined) {
+        const rec = inMemoryRecords.get(firstId);
+        if (rec) return rec;
+      }
     }
   }
 
@@ -712,8 +1159,20 @@ export async function getOfflineCadastreStats(): Promise<{
  */
 export async function clearOfflineCadastre(): Promise<void> {
   inMemoryRecords.clear();
+  inMemoryEntries.clear();
   inMemoryGeometries.clear();
   inMemoryShards.clear();
+  erfExactIndex.clear();
+  erfPrefixIndex.clear();
+  tokenIndex.clear();
+  tokenPrefixIndex.clear();
+  suburbIndex.clear();
+  nextInsertionOrder = 0;
+  lastSearchMetrics = {
+    candidatesEvaluated: 0,
+    totalRecords: 0,
+    durationMs: 0,
+  };
   isInitialized = false;
   isHydrating = false;
   initPromise = null;
