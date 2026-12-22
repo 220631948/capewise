@@ -130,11 +130,17 @@ function resolveAuthorizedTenant(req: Request): { tenantId: string } | { error: 
   }
 }
 
+export interface SurveyRouterOptions {
+  extractorScript?: string;
+}
+
 export function createSurveyRouter(
   requireAuthMiddleware: any,
-  requireRoleMiddleware: (roles: string[]) => any
+  requireRoleMiddleware: (roles: string[]) => any,
+  options?: SurveyRouterOptions
 ): Router {
   const router = Router();
+  const extractorScript = options?.extractorScript ?? EXTRACTOR_SCRIPT;
 
   /**
    * 1. POST /api/survey/import-package
@@ -224,7 +230,7 @@ export function createSurveyRouter(
       // F. Run Python extractor to safely inspect SQLite / OGR layers
       const { stdout: extractOutput } = await execFileAsync(
         'python3',
-        [EXTRACTOR_SCRIPT, tempGpkgPath],
+        [extractorScript, tempGpkgPath],
         {
           encoding: 'utf8',
           timeout: EXTRACTOR_TIMEOUT_MS,

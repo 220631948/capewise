@@ -34,8 +34,11 @@
  *           concurrent health latency, and /tmp directory cleanup
  *
  * AI AGENT NOTES:
- *   - Requires python3 with osgeo/gdal bindings (installed before test:domain in CI).
- *   - Cleans up test uploads under uploads/survey/tenant_survey_concurrency_test.
+ *   - Uses a temporary pure-stdlib Python stub extractor script injected via
+ *     createSurveyRouter(..., { extractorScript }) so the suite runs portably
+ *     in CI without requiring osgeo/gdal bindings.
+ *   - Cleans up test uploads under uploads/survey/tenant_survey_concurrency_test
+ *     and the temporary stub extractor directory.
  * ============================================================
  */
 
@@ -43,18 +46,73 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import express from 'express';
 import AdmZip from 'adm-zip';
 import { createSurveyRouter } from './surveyRoutes.ts';
 
 const ROOT_DIR = process.cwd();
-const PKG_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'package_survey_pilot.py');
-const OUTPUT_DIR = path.join(ROOT_DIR, 'dist', 'field_pilot');
 const TEST_TENANT = 'tenant_survey_concurrency_test';
+
+const STUB_EXTRACTOR_PY = `
+import json
+import os
+import sys
+import time
+
+gpkg_path = sys.argv[1] if len(sys.argv) > 1 else ""
+if not gpkg_path or not os.path.exists(gpkg_path) or os.path.getsize(gpkg_path) == 0:
+    print(json.dumps({"error": f"GeoPackage missing or empty: {gpkg_path}"}))
+    sys.exit(0)
+
+# Simulate real GeoPackage extraction latency so any synchronous execFileSync
+# regression immediately blocks the Node.js event loop and fails the test.
+time.sleep(0.25)
+
+print(json.dumps({
+    "parcels": [
+        {
+            "parcel_id": "PRCL_CONCURRENCY_001",
+            "erf_number": "1234",
+            "suburb": "Retreat",
+            "zoning_code": "SR1",
+        }
+    ],
+    "inspections": [
+        {
+            "id": "insp_concurrency_001",
+            "parcel_id": "PRCL_CONCURRENCY_001",
+            "tenant_id": "${TEST_TENANT}",
+            "surveyor_user_id": "surveyor_concurrency_test",
+            "access_status": "full_access",
+            "blockage_reason": "none",
+            "building_condition": "good",
+            "observed_land_use": "single_residential",
+            "lat": "-34.0598",
+            "lng": "18.4728",
+            "gnss_accuracy_m": "1.2",
+            "survey_timestamp": "2026-12-21T10:00:00Z",
+            "notes": "Concurrency regression test inspection",
+            "qa_status": "pending_review",
+            "qa_notes": "",
+        }
+    ],
+    "photos": [
+        {
+            "id": "photo_concurrency_001",
+            "inspection_id": "insp_concurrency_001",
+            "file_path": "DCIM/photo_concurrency_001.jpg",
+            "caption": "Front facade",
+            "compass_heading_deg": "180.0",
+            "photo_timestamp": "2026-12-21T10:00:05Z",
+            "sha256_hash": "",
+        }
+    ],
+}))
+`.trimStart();
 
 function listCapewiseImportTmpDirs(): Set<string> {
   return new Set(
@@ -79,15 +137,16 @@ describe('POST /api/survey/import-package async I/O & concurrency', () => {
   let srv: http.Server;
   let baseUrl: string;
   let validPackageBase64: string;
+  let stubDir: string;
 
   before(async () => {
-    const gpkgPath = path.join(OUTPUT_DIR, 'survey_data.gpkg');
-    if (!fs.existsSync(gpkgPath)) {
-      execFileSync('python3', [PKG_SCRIPT], { encoding: 'utf8' });
-    }
+    stubDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'capewise_survey_stub_'));
+    const stubExtractorPath = path.join(stubDir, 'stub_extract_gpkg.py');
+    await fs.promises.writeFile(stubExtractorPath, STUB_EXTRACTOR_PY, 'utf8');
 
-    const gpkgBytes = fs.readFileSync(gpkgPath);
+    const gpkgBytes = Buffer.from('SQLite format 3\0capewise-synthetic-survey-gpkg', 'utf8');
     const gpkgSha = crypto.createHash('sha256').update(gpkgBytes).digest('hex');
+    const photoBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
     const manifest = {
       package_uuid: 'concurrency-test-pkg-001',
       checksums: { 'survey_data.gpkg': gpkgSha },
@@ -96,6 +155,7 @@ describe('POST /api/survey/import-package async I/O & concurrency', () => {
     const zip = new AdmZip();
     zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest), 'utf8'));
     zip.addFile('survey_data.gpkg', gpkgBytes);
+    zip.addFile('DCIM/photo_concurrency_001.jpg', photoBytes);
     validPackageBase64 = zip.toBuffer().toString('base64');
 
     const app = express();
@@ -118,7 +178,7 @@ describe('POST /api/survey/import-package async I/O & concurrency', () => {
     };
     const mockRole = () => (_req: any, _res: any, next: any) => next();
 
-    app.use(createSurveyRouter(mockAuth, mockRole));
+    app.use(createSurveyRouter(mockAuth, mockRole, { extractorScript: stubExtractorPath }));
 
     srv = http.createServer(app);
     await new Promise<void>((resolve) => srv.listen(0, resolve));
@@ -133,6 +193,9 @@ describe('POST /api/survey/import-package async I/O & concurrency', () => {
   after(async () => {
     if (srv) {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+    if (stubDir) {
+      await fs.promises.rm(stubDir, { recursive: true, force: true });
     }
     await fs.promises.rm(path.join(ROOT_DIR, 'uploads', 'survey', TEST_TENANT), {
       recursive: true,
@@ -180,6 +243,8 @@ describe('POST /api/survey/import-package async I/O & concurrency', () => {
 
     assert.equal(importRes.status, 200, `Expected 200 from import-package, got ${importRes.status}`);
     assert.equal(importBody.success, true);
+    assert.equal(importBody.importedInspections, 1);
+    assert.equal(importBody.importedPhotos, 1);
     assert.ok(
       healthLatencies.length >= 5,
       `Expected at least 5 concurrent /api/health requests to complete during import (${importDurationMs.toFixed(1)}ms), got ${healthLatencies.length}`
