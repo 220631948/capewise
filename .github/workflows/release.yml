@@ -1,32 +1,49 @@
 # ============================================================
 # FILE: .github/workflows/release.yml
 # PURPOSE:
-#   Manual release cutter: tags the validated CHANGELOG entry and
+#   Manual release cutter: validates semver input, tag uniqueness,
+#   and CHANGELOG.md entry, builds and packages dist/ with a JSON
+#   manifest and SHA256SUMS.txt, attests SLSA build provenance, and
 #   publishes a GitHub Release. Runs only on workflow_dispatch so
 #   no push can ever cut a release by accident.
 #
 # RESPONSIBILITIES:
-#   - Validate semver input, create annotated tag, publish release
+#   - Serialize concurrent release dispatches without canceling
+#   - Validate semver input, tag uniqueness, and CHANGELOG.md entry
+#   - Build dist/, package capewise-<tag>.tar.gz + SHA256SUMS.txt
+#   - Generate SLSA build provenance attestation for release assets
+#   - Create annotated tag and publish GitHub Release with assets
 #
 # ARCHITECTURE ROLE:
 #   Consumes CHANGELOG.md Unreleased sections; human promotes them
-#   to versioned sections before dispatching.
+#   to versioned sections before dispatching. Reuses the repo
+#   composite action ./.github/actions/setup-node-npm for builds.
 #
 # KEY ELEMENTS:
-#   - jobs.release (tag + gh release create)
+#   - concurrency group: release (cancel-in-progress: false)
+#   - jobs.release (validate -> build -> package -> attest -> tag & publish)
 #
 # DEPENDENCIES:
+#   - actions/checkout@v4
+#   - ./.github/actions/setup-node-npm (Node 22 + pinned npm)
+#   - actions/attest-build-provenance@v2
 #   - gh CLI (preinstalled); CHANGELOG.md entry for the version
 #
 # DATA FLOW:
 #   Input:
 #     version input (vX.Y.Z) from the Actions tab
 #   Output:
-#     Git tag + GitHub Release with auto-generated notes
+#     Git tag + GitHub Release with capewise-<tag>.tar.gz,
+#     SHA256SUMS.txt, SLSA build provenance attestation, and notes
 #
 # CHANGE NOTES:
-#   - No concurrency cancel: a release must never be interrupted
-#   - Tag existence check keeps reruns idempotent-ish (fails loud)
+#   - Concurrency group serializes runs (cancel-in-progress: false)
+#     so an active release is never interrupted
+#   - Tag existence check (local + origin) and CHANGELOG.md heading
+#     validation fail before tagging or publishing
+#   - inputs.version is passed via step env (never interpolated in run)
+#   - Top-level permissions stay contents: read; write scopes
+#     (contents, id-token, attestations) are scoped to jobs.release
 #
 # AI AGENT NOTES:
 #   - Never trigger releases from push events; dispatch only
@@ -39,34 +56,118 @@ on:
       version:
         description: Release version tag (e.g. v2.4.0).
         required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
-    name: Tag and publish release
+    name: Build, attest, and publish release
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Validate semver input
+      - name: Validate semver input and tag uniqueness
         shell: bash
+        env:
+          TAG: ${{ inputs.version }}
         run: |
-          [[ "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-            || { echo "Version must look like v2.4.0"; exit 1; }
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must look like v2.4.0 (got: $TAG)" >&2
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists locally." >&2
+            exit 1
+          fi
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; then
+            echo "Tag $TAG already exists on origin." >&2
+            exit 1
+          fi
+
+      - name: Validate CHANGELOG.md entry
+        shell: bash
+        env:
+          TAG: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f CHANGELOG.md ]]; then
+            echo "CHANGELOG.md not found." >&2
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          ESCAPED_VERSION="${VERSION//./\\.}"
+          if ! grep -Eq "^## \[${ESCAPED_VERSION}\]([[:space:]]|$)" CHANGELOG.md; then
+            echo "Missing '## [${VERSION}]' heading in CHANGELOG.md." >&2
+            exit 1
+          fi
+
+      - name: Setup Node.js and install dependencies
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Build release artifacts
+        shell: bash
+        run: npm run build
+
+      - name: Package release archive and checksums
+        id: package
+        shell: bash
+        env:
+          TAG: ${{ inputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! -d dist || ! -f dist/server.cjs ]]; then
+            echo "Expected build outputs (dist/ and dist/server.cjs) are missing." >&2
+            exit 1
+          fi
+          BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          ARCHIVE="capewise-${TAG}.tar.gz"
+          BUILT_AT="$BUILT_AT" node -e '
+            const fs = require("node:fs");
+            const manifest = {
+              name: "capewise",
+              tag: process.env.TAG,
+              commit: process.env.COMMIT_SHA,
+              builtAt: process.env.BUILT_AT,
+            };
+            fs.writeFileSync("release-manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+          tar -czf "$ARCHIVE" dist package.json release-manifest.json
+          sha256sum "$ARCHIVE" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ steps.package.outputs.archive }}
+            SHA256SUMS.txt
 
       - name: Create tag and publish release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.version }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
         run: |
-          TAG="${{ inputs.version }}"
-          git tag -a "$TAG" -m "Release $TAG"
+          set -euo pipefail
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "$TAG" -m "Release $TAG"
           git push origin "$TAG"
-          gh release create "$TAG" --generate-notes
+          gh release create "$TAG" "$ARCHIVE" SHA256SUMS.txt --generate-notes

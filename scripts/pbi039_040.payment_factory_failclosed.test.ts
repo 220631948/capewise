@@ -29,10 +29,12 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import {
   PaymentGatewayService,
   MockPaymentProvider,
   PayFastPaymentProvider,
+  StripePaymentProvider,
   resolvePaymentProvider,
   buildPaymentGatewayService,
   type WebhookPayload,
@@ -222,5 +224,92 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
     assert.equal(result.success, true);
     assert.ok(result.entitlementToken);
     assert.ok(state[`concierge_fulfillments/${result.orderId}`]);
+  });
+
+  test('T2.7 PayFast resolved without PAYFAST_PASSPHRASE fails closed on verifyWebhook', async () => {
+    const state: DbState = {};
+    const svc = buildPaymentGatewayService(
+      makeDb(state) as any,
+      {
+        PAYFAST_MERCHANT_ID: '10000100',
+        PAYFAST_MERCHANT_KEY: 'test_key',
+        PAYMENT_HMAC_SECRET: 'test-secret',
+      },
+      {}
+    )!;
+
+    assert.equal(
+      await svc.verifyWebhookSignature({}, { status: 'COMPLETE', pspReference: 'pf_unsigned' }),
+      false,
+      'PayFast without PAYFAST_PASSPHRASE must reject unsigned webhooks'
+    );
+  });
+
+  test('T2.8 PayFast with PAYFAST_PASSPHRASE accepts valid signature and rejects tampered signature', async () => {
+    const state: DbState = {};
+    const passphrase = 'factory_test_passphrase';
+    const svc = buildPaymentGatewayService(
+      makeDb(state) as any,
+      {
+        PAYFAST_MERCHANT_ID: '10000100',
+        PAYFAST_MERCHANT_KEY: 'test_key',
+        PAYFAST_PASSPHRASE: passphrase,
+        PAYMENT_HMAC_SECRET: 'test-secret',
+      },
+      {}
+    )!;
+
+    const fields = {
+      m_payment_id: 'pf_t28',
+      payment_status: 'COMPLETE',
+      amount_gross: '199.00',
+    };
+    const pfParamString =
+      Object.keys(fields)
+        .sort()
+        .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
+        .join('&') + `&passphrase=${encodeURIComponent(passphrase)}`;
+    const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
+
+    assert.equal(await svc.verifyWebhookSignature({}, { ...fields, signature: validSignature }), true);
+    assert.equal(await svc.verifyWebhookSignature({}, { ...fields, signature: '0'.repeat(32) }), false);
+  });
+
+  test('T2.9 Stripe resolved without STRIPE_WEBHOOK_SECRET fails closed; stale timestamps rejected when configured', async () => {
+    const payload = JSON.stringify({ id: 'evt_t29', type: 'checkout.session.completed' });
+    const nowTs = Math.floor(Date.now() / 1000).toString();
+    const apiKey = 'test_fake_stripe_api_key_t29';
+    const webhookSecret = 'test_fake_stripe_webhook_secret_t29';
+
+    const providerWithoutWebhookSecret = resolvePaymentProvider({
+      STRIPE_SECRET_KEY: apiKey,
+    });
+    assert.ok(providerWithoutWebhookSecret instanceof StripePaymentProvider);
+    const apiKeySig = crypto.createHmac('sha256', apiKey).update(`${nowTs}.${payload}`).digest('hex');
+    assert.equal(
+      await providerWithoutWebhookSecret.verifyWebhook({ 'stripe-signature': `t=${nowTs},v1=${apiKeySig}` }, payload),
+      false,
+      'Stripe without STRIPE_WEBHOOK_SECRET must fail closed'
+    );
+
+    const providerWithWebhookSecret = resolvePaymentProvider({
+      STRIPE_SECRET_KEY: apiKey,
+      STRIPE_WEBHOOK_SECRET: webhookSecret,
+    });
+    assert.ok(providerWithWebhookSecret instanceof StripePaymentProvider);
+
+    const validSig = crypto.createHmac('sha256', webhookSecret).update(`${nowTs}.${payload}`).digest('hex');
+    assert.equal(
+      await providerWithWebhookSecret.verifyWebhook({ 'stripe-signature': `t=${nowTs},v1=${validSig}` }, payload),
+      true
+    );
+
+    const staleTs = (Math.floor(Date.now() / 1000) - 360).toString();
+    const staleSig = crypto.createHmac('sha256', webhookSecret).update(`${staleTs}.${payload}`).digest('hex');
+    assert.equal(
+      await providerWithWebhookSecret.verifyWebhook({ 'stripe-signature': `t=${staleTs},v1=${staleSig}` }, payload),
+      false,
+      'Stripe must reject webhooks with timestamps outside the 5-minute tolerance'
+    );
   });
 });
