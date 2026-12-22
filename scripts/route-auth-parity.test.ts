@@ -67,6 +67,7 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'get', path: '/api/schemes/:schemeId/units' },
     { method: 'post', path: '/api/schemes/ingest' },
     { method: 'get', path: '/api/parcels/detail/:identifier' },
+    { method: 'post', path: '/api/quota/maps/increment' },
   ];
 
   for (const ep of privateEndpointsToGuard) {
