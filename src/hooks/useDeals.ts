@@ -19,7 +19,6 @@
  *   Types are re-exported from the canonical domain seam.
  *
  * KEY ELEMENTS:
- *   - Deal (deprecated alias -> DealRecord for backward compat)
  *   - DealStage, DealRecord (canonical, re-exported from domain.ts)
  *   - useDeals()
  *   - fetchDeals / createDeal / updateDeal / updateDealStage / deleteDeal
@@ -83,11 +82,6 @@ function saveSessionDeals(deals: DealRecord[]): void {
   }
 }
 
-/**
- * @deprecated Alias for backward compat — import DealRecord from @/types/domain for new code.
- * Inline 6-stage union kept only so older call sites type-check while migrating.
- */
-export type Deal = DealRecord;
 /** Canonical 10-stage pipeline — strict union, not string. */
 export type { DealStage, DealRecord } from '@/types/domain';
 
@@ -108,7 +102,7 @@ export class DealMutationError extends Error {
 export function useDeals() {
   const { user } = useAuth();
   const { activeProject } = useWorkspace();
-  const [deals, setDeals] = useState<Deal[]>([]);
+  const [deals, setDeals] = useState<DealRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,7 +136,7 @@ export function useDeals() {
           combinedMap.set(d.id, d);
         }
 
-        setDeals(Array.from(combinedMap.values()) as Deal[]);
+        setDeals(Array.from(combinedMap.values()));
         return;
       }
 
@@ -151,7 +145,7 @@ export function useDeals() {
         ...d,
         stage: normalizeDealStage(String(d.stage)),
       }));
-      setDeals(localList as Deal[]);
+      setDeals(localList);
     } catch (err: unknown) {
       const message =
         err instanceof Error && err.message
