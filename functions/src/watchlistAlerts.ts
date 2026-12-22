@@ -139,7 +139,7 @@ async function mapWithConcurrency<T, R>(
 }
 
 
-function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
+export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
   return {
     getWatchlists: async () => {
       const snap = await db.collection('watchlists').get();
