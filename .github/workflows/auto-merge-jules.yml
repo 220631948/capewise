@@ -58,6 +58,11 @@
 #     scope complexity
 #   - Retry limits enforced by the reconciliation workflow,
 #     not here (single-responsibility)
+#   - 2026-12-21: hardened against shell injection and output
+#     delimiter spoofing — replaced static EOF heredocs on
+#     $GITHUB_OUTPUT with randomized per-step delimiters and
+#     moved all steps.pr_meta.outputs.* references in run blocks
+#     to step-level env bindings.
 #   - Eligibility checks consolidated into a single fail-closed
 #     step (`eligibility`) using exact JSON label membership and
 #     step env variables; concurrency keyed by PR number.
@@ -139,20 +144,21 @@ jobs:
           MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
           LABELS_JSON=$(echo "$PR_JSON" | jq -c '[.labels[].name]')
 
-          echo "state=$STATE" >> "$GITHUB_OUTPUT"
-          echo "is_draft=$IS_DRAFT" >> "$GITHUB_OUTPUT"
-          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
-          echo "mergeable=$MERGEABLE" >> "$GITHUB_OUTPUT"
-          echo "labels_json=$LABELS_JSON" >> "$GITHUB_OUTPUT"
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-
           # Changed file paths for security classification
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '[.files[].path] | join("\n")')
-          DELIM="EOF_$(date +%s%N)_$$"
-          echo "changed_files<<${DELIM}" >> "$GITHUB_OUTPUT"
-          echo "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
-          echo "${DELIM}" >> "$GITHUB_OUTPUT"
+          CHANGED_FILES_EOF="EOF_$(openssl rand -hex 16)"
+          {
+            echo "state=$STATE"
+            echo "is_draft=$IS_DRAFT"
+            echo "head_sha=$HEAD_SHA"
+            echo "base_ref=$BASE_REF"
+            echo "mergeable=$MERGEABLE"
+            echo "labels_json=$LABELS_JSON"
+            echo "skip=false"
+            echo "changed_files<<${CHANGED_FILES_EOF}"
+            printf '%s\n' "$CHANGED_FILES"
+            echo "${CHANGED_FILES_EOF}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Check skip condition
         if: steps.pr_meta.outputs.skip == 'true'
@@ -294,6 +300,7 @@ jobs:
             --json id \
             --jq '.id' 2>&1)
 
+          # shellcheck disable=SC2016
           gh api graphql -f query='
             mutation($pullRequestId: ID!) {
               markPullRequestReadyForReview(input: {pullRequestId: $pullRequestId}) {
