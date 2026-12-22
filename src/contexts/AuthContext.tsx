@@ -97,7 +97,6 @@ import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { clearPersistedCompareItems } from '@/contexts/CompareContext';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
-import { sectionalTitleStore } from '@/services/property/SectionalTitleStore';
 import { areAuthClaimsEqual } from '@/contexts/authClaimSync';
 
 function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
@@ -114,6 +113,7 @@ interface AuthContextType {
   user: User | null;
   claims: Record<string, any> | null;
   loading: boolean;
+  isProvisioningWorkspace?: boolean;
   isAuthReady: boolean;
   googleAccessToken: string | null;
   signInWithGoogle: () => Promise<User>;
@@ -169,12 +169,6 @@ export const isAuthReadyPromise = isAuthReady;
  */
 export let refreshCustomClaims: () => Promise<void> = async () => {};
 
-/**
- * Triggers lazy Firebase Auth hydration on demand (e.g. when navigating
- * client-side from a public route into `/app/*` or starting sign-in).
- */
-export let ensureAuthInitialized: () => Promise<void> = async () => {};
-
 export let authInitialized = false;
 export const isAuthInitializedPromise = isAuthReady;
 /**
@@ -182,6 +176,72 @@ export const isAuthInitializedPromise = isAuthReady;
  * True auth readiness means first onIdTokenChanged has fired (authInitialized=true).
  */
 export function isAuthInitialized() { return authInitialized; }
+
+const IMMEDIATE_AUTH_PREFIXES = [
+  '/app',
+  '/admin-dashboard',
+  '/admin-tenants',
+  '/admin-users',
+  '/admin-roles',
+  '/admin-impersonation-logs',
+];
+
+const IMMEDIATE_AUTH_EXACT_PATHS = new Set([
+  '/sign-in',
+  '/signin',
+  '/login',
+  '/sign-up',
+  '/signup',
+  '/register-tenant',
+]);
+
+export function isAuthRequiredPath(pathname: string): boolean {
+  if (IMMEDIATE_AUTH_EXACT_PATHS.has(pathname)) return true;
+  return IMMEDIATE_AUTH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+/**
+ * Lightweight synchronous check for whether the browser already holds a
+ * returning CapeWise/Firebase auth session indicator, without loading the
+ * Firebase SDK on cold anonymous landing visits.
+ */
+export function hasBrowserAuthSessionIndicator(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (
+      window.localStorage.getItem('capewise_cached_claims') ||
+      window.localStorage.getItem('capewise_last_token_refresh')
+    ) {
+      return true;
+    }
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith('firebase:authUser:')) {
+        return true;
+      }
+    }
+  } catch {
+    // Storage restricted (private/sandboxed mode): treat as no session indicator.
+  }
+  return false;
+}
+
+let activeAuthInitializer: (() => Promise<void>) | null = null;
+let pendingAuthInitRequest = false;
+
+/**
+ * Triggers on-demand Firebase Auth hydration if it has not started yet.
+ * Called when navigating to /app/*, auth routes, or awaiting safeFirestore.
+ */
+export function ensureAuthInitialized(): Promise<void> {
+  if (activeAuthInitializer) {
+    return activeAuthInitializer();
+  }
+  pendingAuthInitRequest = true;
+  return Promise.resolve();
+}
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -209,6 +269,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   userRef.current = user;
   const [claims, setClaims] = useState<Record<string, any> | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isProvisioningWorkspace, setIsProvisioningWorkspace] = useState(false);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const claimsRef = React.useRef<Record<string, any> | null>(null);
   claimsRef.current = claims;
@@ -258,14 +319,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (!tenantId) return;
     if (seededSectionalDemoTenants.has(tenantId)) return;
     seededSectionalDemoTenants.add(tenantId);
-    try {
-      sectionalTitleStore.seedDemoForTenant(tenantId);
-    } catch (err) {
-      console.warn('[AuthContext] Sectional-title demo seed failed:', err);
-    }
+    void import('@/services/property/SectionalTitleStore')
+      .then(({ sectionalTitleStore }) => {
+        sectionalTitleStore.seedDemoForTenant(tenantId);
+      })
+      .catch((err) => {
+        console.warn('[AuthContext] Sectional-title demo seed failed:', err);
+      });
   }, [claims?.tenantId]);
-
-  const isProtectedRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
 
   // Function to initialize the auth listener
   const unsubscribeRef = React.useRef<(() => void) | null>(null);
@@ -518,81 +579,169 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return promise;
   }, []);
 
-  useEffect(() => {
-    ensureAuthInitialized = () => initializeAuthListener();
-  }, [initializeAuthListener]);
-
-  // Defer Firebase auth initialization to avoid blocking landing page LCP:
-  // - Protected routes (/app/*): load Firebase immediately.
+  // Register module-level trigger and decide whether to hydrate on initial mount:
+  // - /app/*, /admin-*, and auth routes (/sign-in, /sign-up, /register-tenant): load Firebase immediately.
   // - Public routes with an existing session hint: hydrate during idle time so
   //   PublicLayout shows Workbench / Sign Out for returning signed-in users.
   // - Cold unauthenticated public routes (no session hint): skip loading
   //   vendor-firebase altogether and mark auth ready with user = null.
   useEffect(() => {
-    if (isProtectedRoute) {
-      void initializeAuthListener();
-      return;
-    }
+    activeAuthInitializer = initializeAuthListener;
 
-    if (hasFirebaseSessionHint()) {
-      const win = window as Window & {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-        cancelIdleCallback?: (id: number) => void;
-      };
-      if (win.requestIdleCallback) {
-        const idleId = win.requestIdleCallback(() => {
+    const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
+    let idleId: number | ReturnType<typeof setTimeout> | null = null;
+    let usedIdleCallback = false;
+
+    if (pendingAuthInitRequest || isAuthRequiredPath(currentPath)) {
+      pendingAuthInitRequest = false;
+      void initializeAuthListener();
+    } else if (hasFirebaseSessionHint()) {
+      const reqIdle = (
+        window as Window & {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        }
+      ).requestIdleCallback;
+      if (reqIdle) {
+        usedIdleCallback = true;
+        idleId = reqIdle(() => {
           void initializeAuthListener();
         }, { timeout: 2000 });
-        return () => {
-          win.cancelIdleCallback?.(idleId);
-        };
+      } else {
+        idleId = setTimeout(() => {
+          void initializeAuthListener();
+        }, 3000);
       }
-      const timerId = window.setTimeout(() => {
-        void initializeAuthListener();
-      }, 3000);
-      return () => {
-        window.clearTimeout(timerId);
-      };
+    } else {
+      // No persisted Firebase session hint on a public route: resolve cleanly
+      // without downloading vendor-firebase. Any sign-in action or `/app/*`
+      // navigation invokes `initializeAuthListener()` on demand.
+      authInitialized = true;
+      setLoading(false);
+      isAuthReadyRef.current = true;
+      setIsAuthReady(true);
+      useAppStore.getState().setAuth(null, null);
+      useAppStore.getState().setAuthLoading(false);
+      if (resolveAuthReady) {
+        resolveAuthReady();
+      }
     }
 
-    // No persisted Firebase session hint on a public route: resolve cleanly
-    // without downloading vendor-firebase. Any sign-in action or `/app/*`
-    // navigation invokes `initializeAuthListener()` on demand.
-    authInitialized = true;
-    setLoading(false);
-    isAuthReadyRef.current = true;
-    setIsAuthReady(true);
-    useAppStore.getState().setAuth(null, null);
-    useAppStore.getState().setAuthLoading(false);
-    if (resolveAuthReady) {
-      resolveAuthReady();
+    return () => {
+      if (activeAuthInitializer === initializeAuthListener) {
+        activeAuthInitializer = null;
+      }
+      if (idleId !== null) {
+        if (usedIdleCallback && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+          try {
+            (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(
+              idleId as number
+            );
+          } catch {
+            // ignore
+          }
+        } else {
+          clearTimeout(idleId as ReturnType<typeof setTimeout>);
+        }
+      }
+    };
+  }, [initializeAuthListener]);
+
+  const provisionPersonalWorkspace = useCallback(async (firebaseUser: User) => {
+    try {
+      const tokenResult = await firebaseUser.getIdTokenResult();
+      const existingClaims = tokenResult?.claims || {};
+      if (
+        existingClaims.tenantId ||
+        existingClaims.superadmin === true ||
+        existingClaims.role === 'super_admin'
+      ) {
+        return;
+      }
+
+      const idToken = await firebaseUser.getIdToken();
+      const response = await fetch('/api/workspace/auto-provision', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+
+      if (!response.ok) {
+        console.warn('[AuthContext] Personal workspace auto-provisioning returned status:', response.status);
+        return;
+      }
+
+      const data = await response.json();
+      if (data?.customToken) {
+        const [{ auth }, { signInWithCustomToken }] = await Promise.all([
+          loadFirebaseModule(),
+          loadFirebaseAuth(),
+        ]);
+        await signInWithCustomToken(auth, data.customToken);
+        const refreshedUser = auth.currentUser || firebaseUser;
+        const refreshedResult = await refreshedUser.getIdTokenResult(true);
+        const refreshedClaims = refreshedResult?.claims || null;
+        if (refreshedClaims && (refreshedClaims.role || refreshedClaims.tenantId)) {
+          (refreshedUser as any).tenantId = refreshedClaims.tenantId || null;
+          (refreshedUser as any).role = refreshedClaims.role || null;
+          (refreshedUser as any).superadmin = refreshedClaims.superadmin || false;
+          writeCachedClaimsToStorage(refreshedClaims);
+          if (isMountedRef.current) {
+            claimsRef.current = refreshedClaims;
+            userRef.current = refreshedUser;
+            setClaims(refreshedClaims);
+            setUser(refreshedUser);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[AuthContext] Personal workspace auto-provisioning failed:', err);
     }
-  }, [isProtectedRoute, initializeAuthListener]);
+  }, []);
 
   const signInWithGoogle = useCallback(async () => {
-    await initializeAuthListener();
-    const { signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
-    const resultUser = await firebaseSignInWithGoogle();
-    setGoogleAccessToken(getCachedGoogleAccessToken());
-    return resultUser;
-  }, [initializeAuthListener]);
-
-  const signUpWithEmail = useCallback(async (email: string, pass: string) => {
-    await initializeAuthListener();
-    const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
-      loadFirebaseModule(),
-      loadFirebaseAuth(),
-    ]);
-    const result = await createUserWithEmailAndPassword(auth, email, pass);
-    if (result.user) {
-      justSignedUpUidRef.current = result.user.uid;
-      try {
-        await ensureUserDocuments(result.user);
-      } catch (err) {
-        console.error('[AuthContext] User document sync failed on sign-up:', err);
+    setIsProvisioningWorkspace(true);
+    try {
+      await initializeAuthListener();
+      const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
+      const resultUser = await firebaseSignInWithGoogle();
+      setGoogleAccessToken(getCachedGoogleAccessToken());
+      if (resultUser) {
+        await provisionPersonalWorkspace(resultUser);
+      }
+      return auth.currentUser || resultUser;
+    } finally {
+      if (isMountedRef.current) {
+        setIsProvisioningWorkspace(false);
       }
     }
-  }, [initializeAuthListener]);
+  }, [initializeAuthListener, provisionPersonalWorkspace]);
+
+  const signUpWithEmail = useCallback(async (email: string, pass: string) => {
+    setIsProvisioningWorkspace(true);
+    try {
+      await initializeAuthListener();
+      const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
+        loadFirebaseModule(),
+        loadFirebaseAuth(),
+      ]);
+      const result = await createUserWithEmailAndPassword(auth, email, pass);
+      if (result.user) {
+        justSignedUpUidRef.current = result.user.uid;
+        try {
+          await ensureUserDocuments(result.user);
+        } catch (err) {
+          console.error('[AuthContext] User document sync failed on sign-up:', err);
+        }
+        await provisionPersonalWorkspace(result.user);
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsProvisioningWorkspace(false);
+      }
+    }
+  }, [initializeAuthListener, provisionPersonalWorkspace]);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     await initializeAuthListener();
@@ -654,6 +803,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setUser(null);
     setClaims(null);
     setGoogleAccessToken(null);
+    useAppStore.getState().logout();
   }, []);
 
   const role = useMemo(() => {
@@ -715,6 +865,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     user,
     claims,
     loading,
+    isProvisioningWorkspace,
     isAuthReady,
     googleAccessToken,
     signInWithGoogle,
@@ -726,7 +877,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     role,
     refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
+  }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>
