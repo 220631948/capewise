@@ -327,7 +327,6 @@ import {
    FilterPanel,
    RecentActivityPanel,
    CollaborationPanel,
-   RadiusResultsPanel,
    FeaturePopup,
    DrawControl,
    ProjectPulseLayer,
@@ -604,6 +603,19 @@ export const MapPage = () => {
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
+
+  // Stable layer toggle — declared here (before first use at the
+  // map:add-custom-source listener) to satisfy exhaustive-deps TDZ.
+  const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
+    setActiveLayersRaw((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
+      const canonicalized = next.map(migrateLegacyLayerId);
+      const unique = Array.from(new Set(canonicalized));
+      return unique;
+    });
+  }, [setActiveLayersRaw]);
+
   // Symbology configs selected in the LayerPanel editor, shared through Zustand so
   // the renderer receives them. Absent key = registry default rendering.
   const layerSymbologyConfigs = useLayerSymbologyStore((state) => state.configs);
@@ -2042,6 +2054,7 @@ export const MapPage = () => {
                       geometry: bufferedGeom,
                       privacy: 'private',
                       sourceRefs: [],
+                      projectId: activeProject?.id || null,
                       style: {
                          fillColor: '#818cf8',
                          fillOpacity: 0.2,
@@ -2075,7 +2088,7 @@ export const MapPage = () => {
     };
     window.addEventListener('drawing:buffer', handleBufferEvent);
     return () => window.removeEventListener('drawing:buffer', handleBufferEvent);
-  }, [drawings, createDrawing, toast]);
+  }, [drawings, createDrawing, toast, activeProject?.id]);
 
   const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
@@ -2117,16 +2130,6 @@ export const MapPage = () => {
   }, [showSuburbChoropleth, suburbChoroplethMetric, setSuburbChoroplethError, setSuburbChoroplethFeatures, setSuburbChoroplethLoading]);
 
   
-  const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
-    setActiveLayersRaw((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
-      const canonicalized = next.map(migrateLegacyLayerId);
-      const unique = Array.from(new Set(canonicalized));
-      return unique;
-    });
-  }, [setActiveLayersRaw]);
-
   const sourceManagerSources: MapSourceContract[] = useMemo(() => {
     const map = new globalThis.Map<string, MapSourceContract>();
     for (const s of ALL_SOURCES) map.set(s.id, s);
@@ -4869,7 +4872,7 @@ export const MapPage = () => {
 
         {showProjectPulse && (
           <Suspense fallback={null}>
-            <ProjectPulseLayer visible={showProjectPulse} />
+            <ProjectPulseLayer projectId={activeProject?.id || null} visible={showProjectPulse} />
           </Suspense>
         )}
         {showSuburbScan && (
@@ -6649,46 +6652,6 @@ export const MapPage = () => {
             <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
           </Suspense>
         </div>
-      )}
-
-      {/* DEPRECATED legacy RadiusResultsPanel path (hidden, not deleted):
-          superseded by ParametricBufferPanel + IntersectionResultsPanel.
-          All buffer entry is routed through the parametric panel. */}
-      {showLegacyRadiusPath && analysisCenter && radiusBuffer && (
-        <Suspense fallback={null}>
-          <RadiusResultsPanel 
-            radius={analysisRadius}
-            center={analysisCenter}
-            results={radiusResults}
-            isLoading={isAnalyzing}
-            onRadiusChange={(newRadius) => {
-              setAnalysisRadius(newRadius);
-              const buffer = getBufferPolygon(analysisCenter, newRadius);
-              setRadiusBuffer(buffer);
-              setIsAnalyzing(true);
-              setTimeout(() => {
-                const map = mapRef.current?.getMap();
-                if (map) {
-                  // Type fix (2026-09-05): queryNearbyFeatures takes
-                  // (center, radius, features) — mirror the canonical call
-                  // sites; previously passed (map, center, radius), which
-                  // could never typecheck or run correctly.
-                  const features = queryScopedRenderedFeatures(map, {
-                    bbox: computeRadiusBBox(analysisCenter, newRadius),
-                  });
-                  const nearby = queryNearbyFeatures(analysisCenter, newRadius, features);
-                  setRadiusResults(nearby);
-                }
-                setIsAnalyzing(false);
-              }, 600);
-            }}
-            onClose={() => {
-              setRadiusBuffer(null);
-              setRadiusResults([]);
-              setAnalysisCenter(null);
-            }}
-          />
-        </Suspense>
       )}
 
       {/* Custom Right-Click Context Menu */}

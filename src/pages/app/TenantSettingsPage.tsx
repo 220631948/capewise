@@ -82,7 +82,11 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 
-export const TenantSettingsPage: React.FC = () => {
+interface TenantSettingsPageProps {
+  loadTenant?: typeof getTenant;
+}
+
+export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
   const { profile, updateProfile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -143,7 +147,7 @@ export const TenantSettingsPage: React.FC = () => {
     async function loadData() {
       if (profile?.tenantId) {
         try {
-          const t = await getTenant(profile.tenantId);
+          const t = await loadTenant(profile.tenantId);
           if (!isMounted) return;
           setTenant(t);
           setOrgName(t?.name || '');
@@ -168,7 +172,7 @@ export const TenantSettingsPage: React.FC = () => {
       isMounted = false;
       unsubscribeDiagnostics();
     };
-  }, [profile?.tenantId]);
+  }, [profile?.tenantId, loadTenant]);
 
   const isPersonalWorkspace =
     (tenant?.workspaceType || profile?.workspaceType) === 'personal';
