@@ -15,10 +15,12 @@
  * KEY ELEMENTS:
  *   - NotFoundPage (named export)
  * DEPENDENCIES:
- *   - react, react-router (Link), lucide-react
+ *   - react, react-router (Link), lucide-react, @/hooks/useRouteMeta
  * DATA FLOW:
- *   Input: none. Output: static 404 surface.
+ *   Input: none. Output: static 404 surface + document.title/meta description update.
  * CHANGE NOTES:
+ *   - 2026-12-21: Added useRouteMeta call so unknown paths set a descriptive
+ *     404 page title instead of retaining the previous route's title.
  *   - 2026-12-21: Updated surface and text tokens to dark public-editorial
  *     tokens (bg-surface-950, text-surface-50, text-surface-300, dark button
  *     borders) so 404 routes blend with PublicLayout without a light-mode band.
@@ -37,9 +39,9 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const NotFoundPage: React.FC = () => {
   useRouteMeta({
-    title: 'Page not found (404) — CapeWise GIS',
+    title: 'Page not found — CapeWise GIS',
     description:
-      'The requested CapeWise page could not be found. Return to the home page or open the interactive Cape Town spatial map.',
+      'The requested page could not be found on CapeWise GIS. Return to the home page or open the interactive Cape Town spatial map.',
   });
 
   return (
