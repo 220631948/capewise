@@ -165,16 +165,32 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-algolia';
   }
-  // ── UI primitives & icons (Radix, Lucide, styling, motion) ────────────────
+  // ── UI primitives, animations & icons (split out of legacy vendor-ui) ──────
+  // Keep @radix-ui/react-slot and @radix-ui/react-compose-refs (tiny ~1.5 KiB
+  // primitives used by Button on `/`) in vendor-react so Rolldown does not
+  // absorb them into vendor-radix and force `/` to preload Dialog/Select/Tabs.
   if (
-    id.includes('/@radix-ui/') ||
-    id.includes('/node_modules/motion/') ||
-    id.includes('/lucide-react/') ||
-    id.includes('/class-variance-authority/') ||
-    id.includes('/clsx/') ||
-    id.includes('/tailwind-merge/')
+    id.includes('/@radix-ui/react-slot/') ||
+    id.includes('/@radix-ui/react-compose-refs/') ||
+    id.includes('/node_modules/tslib/')
   ) {
-    return 'vendor-ui';
+    return 'vendor-react';
+  }
+  if (id.includes('/@radix-ui/')) {
+    return 'vendor-radix';
+  }
+  if (
+    id.includes('/framer-motion/') ||
+    id.includes('/node_modules/motion-dom/') ||
+    id.includes('/node_modules/motion-utils/')
+  ) {
+    return 'vendor-framer-motion';
+  }
+  if (id.includes('/node_modules/motion/')) {
+    return 'vendor-motion';
+  }
+  if (id.includes('/lucide-react/')) {
+    return 'vendor-icons';
   }
   // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
   if (
@@ -217,6 +233,11 @@ export default defineConfig(({mode}) => {
             groups: [
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
+              {
+                name: 'vendor-react',
+                test: /\/node_modules\/(?:react|react-dom|react-router|react-router-dom|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                priority: 10,
+              },
               { name: manualChunks },
             ],
           },

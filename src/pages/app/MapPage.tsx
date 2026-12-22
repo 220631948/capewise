@@ -556,6 +556,7 @@ export {
  * one mapping.
  */
 import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const DEFAULT_STYLE: DrawingStyle = {
   strokeColor: "#e11d48", // rose-600
@@ -578,6 +579,7 @@ const CRITICAL_UTILITY_POIS = [
 ];
 
 export const MapPage = () => {
+  useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const mapRef = useRef<any>(null);
   if (!mapRef.current) mapRef.current = createMapRefBridge();
@@ -1591,7 +1593,11 @@ export const MapPage = () => {
   }, []);
 
   const { saveVerification } = useOSINTVerification();
-  const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
+  const importedGeoJsonActive = activeLayers.includes("imported_geojson");
+  const { importedLayers, layersLoading: importedLayersLoading } = useImportedGeoJsonLayers(
+    profile?.tenantId,
+    { enabled: importedGeoJsonActive },
+  );
 
 
   
@@ -2701,7 +2707,6 @@ export const MapPage = () => {
       } catch (err) {
         void err;
       }
-      // Restore workspace context: selected parcel + compare tray
       if (sm.selectedParcelId) {
         (async () => {
           const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
@@ -4353,6 +4358,7 @@ export const MapPage = () => {
                 setShowSuburbChoropleth={setShowSuburbChoropleth}
                 suburbChoroplethLoading={suburbChoroplethLoading}
                 suburbChoroplethError={suburbChoroplethError}
+                importedLayersLoading={importedLayersLoading}
                 historicalYear={historicalYear}
                 setHistoricalYear={setHistoricalYear}
                 layerOpacities={layerOpacities}
@@ -4939,7 +4945,7 @@ export const MapPage = () => {
 
         {showProjectPulse && (
           <Suspense fallback={null}>
-            <ProjectPulseLayer visible={showProjectPulse} projectId={activeProject?.id ?? null} />
+            <ProjectPulseLayer projectId={activeProject?.id ?? null} visible={showProjectPulse} />
           </Suspense>
         )}
         {showSuburbScan && (
