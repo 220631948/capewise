@@ -185,7 +185,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@eslint/js": "~9.39.5",
+    "@eslint/js": "~10.0.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@playwright/test": "^1.65.2",
     "@types/adm-zip": "^0.6.0",
