@@ -79,15 +79,19 @@ import {
   getExportFilename,
   formatZar,
 } from '@/services/cadastreExportService';
-import type { ExportMode, ExportFormat } from '@/services/cadastreExportService';
 import { EXPORT_FORMAT_COPY, formatWorkspaceLabel } from '@/utils/displayCopy';
+import type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
 
-export type { ExportMode, ExportFormat } from '@/services/cadastreExportService';
+export type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
+
+export interface ExportConfirmOptions {
+  dxfCrs?: DxfCoordinateMode;
+}
 
 export interface ExportChoiceDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: (mode: ExportMode, format: ExportFormat) => void | Promise<void>;
+  onConfirm: (mode: ExportMode, format: ExportFormat, options?: ExportConfirmOptions) => void | Promise<void>;
   datasetLabel?: string;
   fullCount: number;
   filteredCount: number;
