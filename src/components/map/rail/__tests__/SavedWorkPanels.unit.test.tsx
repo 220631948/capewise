@@ -180,7 +180,6 @@ test('extractBookmarkTarget: resolves mapState and featureRef, rejects Null Isla
 
   assert.deepEqual(
     extractBookmarkTarget({
-      mapState: undefined,
       featureRef: { center: { lng: 18.4241, lat: -33.9249 } },
     }),
     { center: [18.4241, -33.9249], zoom: 17 },
@@ -189,7 +188,6 @@ test('extractBookmarkTarget: resolves mapState and featureRef, rejects Null Isla
   assert.equal(
     extractBookmarkTarget({
       mapState: { lng: 0, lat: 0, zoom: 14 },
-      featureRef: undefined,
     }),
     null,
   );
