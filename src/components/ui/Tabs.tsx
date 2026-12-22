@@ -32,6 +32,9 @@
  *     automatically flip for active/inactive tabs in dark mode.
  *   - 2026-12-21: Added visual variants (default, drawer, underline, segmented)
  *     to TabsList and TabsTrigger via cva so all tabbed UIs share @radix-ui/react-tabs.
+ *   - 2026-12-22: Migrated drawer variant in TabsList/TabsTrigger to semantic tokens
+ *     (bg-elevated/95, border-border-default, text-fg-secondary, text-fg-primary, bg-muted)
+ *     to prevent dark-mode double-inversion.
  *
  * AI AGENT NOTES:
  *   - Keep all named exports; value/onValueChange controlled by consumers
@@ -53,7 +56,7 @@ const tabsListVariants = cva(
         default:
           "inline-flex items-center justify-center rounded-xl bg-surface-100 p-1 text-surface-600 border border-surface-200/60",
         drawer:
-          "flex px-2 py-1.5 gap-1.5 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md overflow-x-auto rounded-none",
+          "flex px-2 py-1.5 gap-1.5 border-b border-border-default bg-elevated/95 backdrop-blur-md overflow-x-auto rounded-none",
         underline:
           "flex items-center gap-1 border-b border-surface-200 dark:border-surface-800 bg-transparent p-0 rounded-none overflow-x-auto",
         segmented:
@@ -74,7 +77,7 @@ const tabsTriggerVariants = cva(
         default:
           "rounded-lg px-3 py-2 text-sm font-semibold text-surface-600 hover:text-surface-900 data-[state=active]:bg-surface-50 data-[state=active]:text-surface-900 data-[state=active]:shadow-sm",
         drawer:
-          "group flex-1 min-w-0 px-1 py-1.5 shrink-0 text-xs font-semibold rounded-lg flex-col gap-0.5 border border-transparent text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 data-[state=active]:bg-primary-500/10 data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:border-primary-500/20 data-[state=active]:shadow-2xs",
+          "group flex-1 min-w-0 px-1 py-1.5 shrink-0 text-xs font-semibold rounded-lg flex-col gap-0.5 border border-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted data-[state=active]:bg-primary-500/15 data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:border-primary-500/30 data-[state=active]:shadow-2xs",
         underline:
           "shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 hover:border-surface-300 dark:hover:border-surface-600 data-[state=active]:border-primary-600 data-[state=active]:text-primary-600 dark:data-[state=active]:border-primary-400 dark:data-[state=active]:text-primary-400",
         segmented:

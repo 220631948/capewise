@@ -64,6 +64,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
+ *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
+ *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
+ *     misses share one DNS lookup, upstream fetch, and proxyLimiter token,
+ *     abort only when all waiters disconnect, and stream validated raw JSON
+ *     directly via res.send without JSON.stringify re-serialization.
  *   - 2026-12-21 (entitlement hardening): removed hardcoded HMAC fallback secret in
  *     getPaymentGatewayService (delegating to buildPaymentGatewayService so billing
  *     routes return 503 when unconfigured), bound entitlement tokens to requester
@@ -276,6 +282,14 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
+  createProxyHandlers,
+  ProxyLruCache,
+  DEFAULT_PROXY_CACHE_MAX_ENTRIES,
+  DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
+  DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
+  DEFAULT_PROXY_CACHE_TTL_MS,
+} from './src/server/http/proxyCoordinator.ts';
+import {
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
   MCP_SESSION_FORBIDDEN_BODY,
@@ -371,6 +385,15 @@ import {
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
+import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
+import {
+  createTenantOverlayDescriptorHandler,
+  createTenantOverlayRebuildHandler,
+} from './src/server/routes/tenantOverlayRoutes.ts';
+import {
+  createAzureTenantOverlayBlobStore,
+  startTenantOverlayWorker,
+} from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
@@ -501,6 +524,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
@@ -526,6 +550,11 @@ import {
   createBigQueryAnalyticsHandler,
   type BigQueryClientLike,
 } from './src/server/routes/bigqueryAnalyticsRoutes.ts';
+import {
+  createEnrichPropertyContextHandler,
+  evaluateEnrichmentTenantAccess,
+  validatePropertyEnrichmentId,
+} from './src/server/routes/propertyEnrichmentRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -1051,254 +1080,44 @@ async function startServer() {
   }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-  // In-memory LRU cache for proxied GeoJSON & vector tiles (Decision D-03)
-  interface CachedProxyItem {
-    contentType: string;
-    body: string;
-    expiresAt: number;
-  }
-  const proxyLruCache = new Map<string, CachedProxyItem>();
-  const PROXY_CACHE_MAX = 300;
-  const PROXY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-
-  // A cached GET must not cost a limiter token: the limiter is per-IP and this
-  // proxy is public, so token spend belongs to requests that reach upstream.
-  app.all('/api/proxy', (req, res, next) => {
-    if (req.method !== 'GET') return next();
-    const url = (req.query.url || req.body.url) as string;
-    const cached = url ? proxyLruCache.get(url) : undefined;
-    if (cached && Date.now() < cached.expiresAt) {
-      res.setHeader('content-type', cached.contentType);
-      res.setHeader('x-capewise-cache', 'HIT');
-      return res.send(cached.body);
-    }
-    next();
-  }, proxyLimiter, async (req, res) => {
-    const url = (req.query.url || req.body.url) as string;
-    console.log(`[PROXY] Requesting: ${url}`);
-    if (!url) return res.status(400).json({ error: "Missing url parameter" });
-
-    // A closed tab must stop upstream work; otherwise the proxy keeps spending
-    // its per-IP budget on a response nobody will read.
-    const clientAbort = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) clientAbort.abort();
-    });
-
-    try {
-      const parsedUrl = new URL(url);
-      
-      // Enforce HTTPS only
-      if (parsedUrl.protocol !== 'https:') {
-        console.warn(`[PROXY] Blocked non-HTTPS URL: ${url}`);
-        return res.status(403).json({ error: "Only HTTPS URLs are allowed", features: [], fallback: true });
-      }
-
-      // Exact-host allowlist (no wildcard suffix matching)
-      const allowedDomains = new Set([
-        'gis.westerncape.gov.za',
-        'citymaps.capetown.gov.za',
-        'services6.arcgis.com',
-        'esapqa.capetown.gov.za',
-        'opendata.arcgis.com',
-        'nominatim.openstreetmap.org',
-        'overpass-api.de',
-        'overpass.kumi.systems',
-        'api.opencagedata.com',
-        'earth-search.aws.element84.com',
-        'planetarycomputer.microsoft.com',
-        'api.open-meteo.com',
-        'air-quality-api.open-meteo.com',
-        'api.openaq.org',
-        'earthquake.usgs.gov',
-        'firms.modaps.eosdis.nasa.gov',
-        'tiles.openfreemap.org',
-        'demotiles.maplibre.org',
-        'basemaps.cartocdn.com',
-        's3.amazonaws.com',
-      ]);
-      
-      if (!allowedDomains.has(parsedUrl.hostname)) {
-        console.warn(`[PROXY] Blocked non-allowlisted domain: ${parsedUrl.hostname}`);
-        return res.status(403).json({ error: `Domain not allowlisted: ${parsedUrl.hostname}`, features: [], fallback: true });
-      }
-      if (parsedUrl.username || parsedUrl.password) {
-        return res.status(403).json({ error: "Credentials in proxied URL forbidden", features: [], fallback: true });
-      }
-
-      // Block private / loopback / link-local IPs via DNS resolution
-      const { lookup } = await import('dns/promises');
-      const { address, family } = await lookup(parsedUrl.hostname);
-      const ip = address;
-      const isPrivate = 
-        ip.startsWith('10.') ||
-        ip.startsWith('192.168.') ||
-        ip.match(/^172\.(1[6-9]|2[0-9]|3[0-1])\./) ||
-        ip === '127.0.0.1' ||
-        ip === '::1' ||
-        ip.startsWith('169.254.') || // link-local
-        ip.startsWith('100.64.') || // CGNAT
-        (family === 6 && ip.startsWith('fc00:')) || // ULA
-        (family === 6 && ip.startsWith('fe80:')); // link-local IPv6
-      if (isPrivate) {
-        console.warn(`[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${ip}`);
-        return res.status(403).json({ error: "Private IP destinations are not allowed", features: [], fallback: true });
-      }
-
-      const fetchOptions: RequestInit = {
-        method: req.method,
-        headers: {
-          'Accept': 'application/json, text/plain, */*',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-        },
-        // Do not follow redirects
-        redirect: 'manual',
-      };
-
-      if (req.method === 'POST') {
-        const contentType = req.headers['content-type'];
-        if (contentType) {
-          (fetchOptions.headers as any)['Content-Type'] = contentType;
-        }
-        // Forward body if it exists
-        if (req.body) {
-          if (contentType?.includes('application/x-www-form-urlencoded')) {
-            if (typeof req.body === 'object') {
-              const bodyParams = new URLSearchParams();
-              for (const [k, v] of Object.entries(req.body)) {
-                if (k !== 'url' && v !== undefined && v !== null) {
-                  bodyParams.append(k, String(v));
-                }
-              }
-              fetchOptions.body = bodyParams.toString();
-            } else {
-              fetchOptions.body = String(req.body);
-            }
-          } else if (contentType?.includes('application/json')) {
-            const bodyCopy = typeof req.body === 'object' ? { ...req.body } : req.body;
-            if (typeof bodyCopy === 'object' && bodyCopy.url) {
-              delete bodyCopy.url;
-            }
-            fetchOptions.body = JSON.stringify(bodyCopy);
-          } else {
-            fetchOptions.body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-          }
-        }
-      }
-
-      let response: any;
-      // Kept until the body is read: the per-attempt timeout must cover the
-      // whole response, not just the headers.
-      let responseTimeout: ReturnType<typeof setTimeout> | undefined;
-      const attempts = 3;
-      let delayMs = 1000;
-      for (let attempt = 1; attempt <= attempts; attempt++) {
-        // Fresh 10s timeout per attempt: a signal created once before the loop
-        // would already be spent by the time retry 2 starts.
-        const attemptAbort = new AbortController();
-        const abortAttempt = () => attemptAbort.abort();
-        const timeout = setTimeout(abortAttempt, 10000);
-        clientAbort.signal.addEventListener('abort', abortAttempt, { once: true });
-        try {
-          response = await fetch(url, { ...fetchOptions, signal: attemptAbort.signal });
-          // If 503 (Service Unavailable) or 502, retry with exponential backoff
-          if ((response.status === 503 || response.status === 502) && attempt < attempts) {
-            console.warn(`[PROXY] Upstream status ${response.status} for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
-            clearTimeout(timeout);
-            await new Promise(resolve => setTimeout(resolve, delayMs));
-            delayMs *= 2;
-            continue;
-          }
-          responseTimeout = timeout;
-          break;
-        } catch (fetchErr: any) {
-          clearTimeout(timeout);
-          if (clientAbort.signal.aborted) return;
-          if (attempt === attempts) throw fetchErr;
-          console.warn(`[PROXY] Fetch connection error for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
-          await new Promise(resolve => setTimeout(resolve, delayMs));
-          delayMs *= 2;
-        }
-      }
-
-      if (clientAbort.signal.aborted) return;
-      
-      // Handle redirects manually (we set redirect: 'manual')
-      if (response.status >= 300 && response.status < 400) {
-        console.warn(`[PROXY] Upstream redirect (${response.status}) for ${url} - not following`);
-        return res.status(400).json({ error: "Upstream redirect not followed", features: [], fallback: true });
-      }
-
-      const headersToCopy = ['content-type', 'cache-control', 'expires'];
-      headersToCopy.forEach(h => {
-        const val = response.headers.get(h);
-        if (val) res.setHeader(h, val);
-      });
-
-      const responseContentType = response.headers.get('content-type') || '';
-      let responseText: string;
-      try {
-        responseText = await response.text();
-      } finally {
-        clearTimeout(responseTimeout);
-      }
-
-      if (!response.ok) {
-        console.warn(`[PROXY] Upstream status ${response.status} for ${url}`);
-        return res.status(200).json({ error: `Upstream status ${response.status}`, features: [], fallback: true });
-      }
-
-      const clientPrefersJson = 
-        req.headers.accept?.includes('application/json') ||
-        req.headers.accept === '*/*' ||
-        url.includes('f=json') ||
-        url.includes('f=pjson') ||
-        url.includes('f=geojson') ||
-        (typeof req.body === 'object' && (req.body?.f === 'json' || req.body?.f === 'geojson'));
-      const isContentJson = responseContentType.includes('application/json') || responseContentType.includes('application/geo+json');
-
-      if (isContentJson) {
-        try {
-          const parsed = JSON.parse(responseText);
-          if (req.method === 'GET' && responseText.length < 5000000) {
-            if (proxyLruCache.size >= PROXY_CACHE_MAX) {
-              const firstKey = proxyLruCache.keys().next().value;
-              if (firstKey) proxyLruCache.delete(firstKey);
-            }
-            proxyLruCache.set(url, {
-              contentType: responseContentType,
-              body: responseText,
-              expiresAt: Date.now() + PROXY_CACHE_TTL_MS
-            });
-          }
-          res.setHeader('x-capewise-cache', 'MISS');
-          res.json(parsed);
-        } catch (e: any) {
-          console.warn(`[PROXY] Failed to parse JSON from ${url}. Returning fallback.`);
-          res.status(200).json({ 
-            error: "Failed to parse JSON response from upstream service.",
-            features: [],
-            fallback: true
-          });
-        }
-      } else if (clientPrefersJson) {
-        console.warn(`[PROXY] Expected JSON from upstream but got ${responseContentType} for ${url}. Returning fallback.`);
-        res.status(200).json({
-          error: `Expected JSON from upstream but got Content-Type: ${responseContentType}`,
-          features: [],
-          fallback: true
-        });
-      } else {
-        res.send(responseText);
-      }
-    } catch (err: any) {
-      if (clientAbort.signal.aborted) return;
-      console.warn("[PROXY_WARN] Upstream fetch unavailable:", err.message, url);
-      // The upstream host/driver detail stays in the server log above; a
-      // degraded 200 must not relay it to the client.
-      res.status(200).json({ error: 'Upstream data unavailable', features: [], fallback: true });
-    }
+  // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
+  // Exact-host allowlist (no wildcard suffix matching)
+  const allowedDomains = new Set([
+    'gis.westerncape.gov.za',
+    'citymaps.capetown.gov.za',
+    'services6.arcgis.com',
+    'esapqa.capetown.gov.za',
+    'opendata.arcgis.com',
+    'nominatim.openstreetmap.org',
+    'overpass-api.de',
+    'overpass.kumi.systems',
+    'api.opencagedata.com',
+    'earth-search.aws.element84.com',
+    'planetarycomputer.microsoft.com',
+    'api.open-meteo.com',
+    'air-quality-api.open-meteo.com',
+    'api.openaq.org',
+    'earthquake.usgs.gov',
+    'firms.modaps.eosdis.nasa.gov',
+    'tiles.openfreemap.org',
+    'demotiles.maplibre.org',
+    'basemaps.cartocdn.com',
+    's3.amazonaws.com',
+  ]);
+  const proxyLruCache = new ProxyLruCache({
+    maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
+    maxTotalBytes: DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
+    maxEntryBytes: DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
+    ttlMs: DEFAULT_PROXY_CACHE_TTL_MS,
   });
+  const { preLimiterMiddleware: proxyPreLimiter, proxyHandler } = createProxyHandlers({
+    allowedDomains,
+    cache: proxyLruCache,
+  });
+
+  // A cached GET or coalesced waiter on an already-validated GET URL must not
+  // cost an extra limiter token: token spend belongs to shared upstream work.
+  app.all('/api/proxy', proxyPreLimiter, proxyLimiter, proxyHandler);
 
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /
@@ -3223,52 +3042,10 @@ async function startServer() {
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
 
-  app.post('/api/property/context/enrich', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-
-    const { propertyId, lat, lng, categories, radius = 1000 } = req.body;
-
-    try {
-      const enrichmentRef = db.collection('propertyEnrichment').doc(propertyId || `${lat}_${lng}`);
-      try {
-        const snap = await enrichmentRef.get();
-        
-        if (snap.exists) {
-          const data = snap.data();
-          if (data && data.timestamp > Date.now() - 7 * 24 * 60 * 60 * 1000) {
-             return res.json(data);
-          }
-        }
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore read failed for propertyEnrichment:", cacheErr);
-      }
-
-      // Perform multiple lookups
-      // 1. Nearby POIs (using internal API logic or direct fetch)
-      // 2. Elevation
-      // 3. Solar potential (optional check)
-      
-      const enrichmentData = {
-        propertyId,
-        lat,
-        lng,
-        timestamp: Date.now(),
-        // Mocking for now, in real app would trigger parallel fetches
-        nearbyPoiCount: 0, 
-        accessibilityScore: 85
-      };
-
-      try {
-        await enrichmentRef.set(enrichmentData);
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore write failed for propertyEnrichment:", cacheErr);
-      }
-      res.json(enrichmentData);
-    } catch (err: any) {
-      sendSafeError(res, err);
-    }
-  });
+  const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
+  app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
+    enrichPropertyContextHandler(req, res, next)
+  );
 
   // -------------------------------------------------------------------------
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
@@ -4567,20 +4344,28 @@ async function startServer() {
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
 
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId;
-    if (!callerTenant) {
+    const isSuper = identity.isSuperAdmin;
+    if (!callerTenant && !isSuper) {
       return res.status(403).json({ error: 'Forbidden: No tenant context for caller', code: 'NO_TENANT_CONTEXT' });
     }
-    const isSuper = identity.isSuperAdmin;
-    const propertyId = String(req.params.propertyId);
+    const propertyIdValidation = validatePropertyEnrichmentId(String(req.params.propertyId));
+    if (!propertyIdValidation.ok || !propertyIdValidation.value) {
+      return res.status(400).json({ error: propertyIdValidation.error, code: 'INVALID_PROPERTY_ID' });
+    }
+    const propertyId = propertyIdValidation.value;
 
     try {
       const doc = await db.collection('propertyEnrichment').doc(propertyId).get();
       if (doc.exists) {
         const docData = doc.data();
-        if (docData && !isSuper && docData.tenantId && docData.tenantId !== callerTenant) {
-          return res.status(403).json({ error: "Forbidden: Tenant mismatch for property enrichment record" });
+        const access = evaluateEnrichmentTenantAccess(docData, {
+          tenantId: callerTenant ?? null,
+          isSuperAdmin: Boolean(isSuper),
+        });
+        if (!access.allowed) {
+          return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
         }
         return res.json(docData);
       }
@@ -4604,42 +4389,24 @@ async function startServer() {
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
 
-  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-    const { z, x, y } = req.params;
+  const propertiesTileFallbackHandler = createPropertiesTileFallbackHandler({
+    getDb: () => getDb() as any,
+    parcelsStore: CADASTRE_PARCELS_STORE,
+    propertyTileService,
+  });
+
+  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res, next) => {
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
-
-    res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
-    res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Tenant filter: which tenantId values are allowed through for this caller.
     const allowedTenant = (docTenantId: string | undefined | null): boolean => {
       if (isSuper) return true; // super_admin sees all tenant data
       if (!docTenantId) return true; // public / reference data without tenant stamp
       return docTenantId === callerTenant;
     };
-
-    try {
-      const pbfBuffer = await propertyTileService.getTilePbf({
-        db: db as any,
-        z: Number(z),
-        x: Number(x),
-        y: Number(y),
-        callerTenant,
-        isSuper,
-        allowedTenant,
-      });
-      if (!pbfBuffer) {
-        return res.status(204).end();
-      }
-      res.send(pbfBuffer);
-    } catch (err: any) {
-      console.error('Properties Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
-    }
+    void allowedTenant;
+    res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
+    return propertiesTileFallbackHandler(req, res, next);
   });
 
   // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
@@ -5608,6 +5375,40 @@ async function startServer() {
     }
   });
 
+  // Pre-built tenant property overlay descriptor & async rebuild endpoints.
+  // Enforces strict tenant isolation and mints short-lived read-only Azure Blob SAS URLs.
+  app.get(
+    '/api/tiles/tenant-overlay/descriptor',
+    azureStorageLimiter,
+    requireAuth(),
+    createTenantOverlayDescriptorHandler({
+      getDb: () => getDb() as any,
+      getAzureStorageConfig,
+    }),
+  );
+
+  app.post(
+    '/api/tiles/tenant-overlay/rebuild',
+    azureStorageLimiter,
+    requireAuth(),
+    createTenantOverlayRebuildHandler({
+      getDb: () => getDb() as any,
+    }),
+  );
+
+  // Start background worker for `_jobs` `tile_recompute` tasks when Firestore and Azure Blob are configured.
+  const overlayAzureCfg = getAzureStorageConfig();
+  const overlayDb = getDb();
+  if (overlayAzureCfg && overlayDb) {
+    startTenantOverlayWorker({
+      db: overlayDb as any,
+      blobStore: createAzureTenantOverlayBlobStore({
+        connectionString: overlayAzureCfg.connectionString,
+        container: overlayAzureCfg.container,
+      }),
+    });
+  }
+
   // ==========================================
   // CLOUD SQL & FIREBASE DUAL STORAGE ENDPOINTS
   // ==========================================
@@ -5619,6 +5420,14 @@ async function startServer() {
     syncUser,
   };
   app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
+
+  // Server-side Google Maps Platform quota increment (tenants/{tenantId}/system_internal/quotaUsage is client-write denied)
+  const quotaUsageDeps: QuotaUsageRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    increment: (n: number) => FieldValue.increment(n),
+  };
+  app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
