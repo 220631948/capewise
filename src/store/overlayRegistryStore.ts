@@ -261,7 +261,7 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       isLegendExpanded: typeof action === 'function' ? action(state.isLegendExpanded) : action,
     })),
 
-  isMiniMapOpen: true,
+  isMiniMapOpen: false,
   setMiniMapOpen: (action) =>
     set((state) => ({
       isMiniMapOpen: typeof action === 'function' ? action(state.isMiniMapOpen) : action,

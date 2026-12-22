@@ -170,7 +170,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       >
         <div
           data-overlay-id="map-orientation-telemetry"
-          className="flex w-fit items-center gap-2.5 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3 py-2 text-surface-900 dark:text-surface-100 shadow-xl backdrop-blur-md"
+          className="hidden md:flex w-fit items-center gap-2.5 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3 py-2 text-surface-900 dark:text-surface-100 shadow-xl backdrop-blur-md"
           aria-label="Spatial orientation telemetry"
         >
           <Compass
@@ -234,8 +234,14 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           </div>
         )}
 
-          {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12) */}
-          <GeographicScopeBar />
+          {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12);
+              collapse idle citywide badge below 768px so mobile canvas stays unobstructed. */}
+          <div className="hidden md:block">
+            <GeographicScopeBar />
+          </div>
+          <div className="md:hidden">
+            <GeographicScopeBar showCitywideIndicator={false} />
+          </div>
       </div>
 
       {/* Fullscreen Telemetry HUD */}
@@ -249,9 +255,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         />
       )}
 
-      {/* Collapsible Active Layers Map Legend (Bottom-Left) */}
+      {/* Collapsible Active Layers Map Legend (Bottom-Left; collapsed/hidden on mobile <768px) */}
       {!showGeoprocessing && (
-        <div className="absolute bottom-[calc(var(--hud-bottom-inset)+8.75rem)] sm:bottom-[calc(var(--hud-bottom-inset)+6rem)] left-[var(--hud-side-inset)] pointer-events-auto max-w-[calc(100vw-1rem)]">
+        <div className="hidden md:block absolute bottom-[calc(var(--hud-bottom-inset)+6rem)] left-[var(--hud-side-inset)] pointer-events-auto max-w-[calc(100vw-1rem)]">
           <Suspense fallback={null}>
             <MapLegend activeLayers={activeLayers} />
           </Suspense>
@@ -335,7 +341,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           aria-pressed={isTimeSeriesActive}
           aria-label={isTimeSeriesActive ? 'Yr — Close time-series slider' : 'Yr — Open spatial time-series slider'}
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
-          className="pointer-events-auto flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring cursor-pointer"
+          className="hidden md:flex pointer-events-auto min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring cursor-pointer"
         >
           <span className="text-xs font-mono tabular-nums font-bold" aria-hidden="true" title="Historical Aerial Imagery Year">Yr</span>
         </button>

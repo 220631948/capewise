@@ -54,9 +54,9 @@
 
 import React, { useCallback } from 'react';
 import { Info, Scale, Coins, Trees, FileStack, Layers } from 'lucide-react';
+import { TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
 import type { DrawerTab, CanonicalDrawerTab, RightDetailDrawerTab } from './types';
-import { normalizeDrawerTab } from './types';
 
 export const CANONICAL_DRAWER_TABS: DrawerTab[] = [
   { id: 'overview', label: 'Overview', short: 'Overview' },
@@ -89,17 +89,12 @@ export interface DrawerTabBarProps {
 
 export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
   tabs = CANONICAL_DRAWER_TABS,
-  activeTab,
-  onTabChange,
   annotationCount = 0,
   assembledParcelsCount = 0,
   className,
 }) => {
-  const normalizedActive = normalizeDrawerTab(activeTab);
-
   const renderTab = useCallback(
     (tab: DrawerTab) => {
-      const isSelected = normalizedActive === tab.id;
       const totalDealsBadge =
         tab.id === 'deals'
           ? (annotationCount > 0 ? annotationCount : 0) + (assembledParcelsCount > 0 ? assembledParcelsCount : 0)
@@ -109,24 +104,17 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
       const IconComponent = TAB_ICONS[tab.id] || Layers;
 
       return (
-        <button
+        <TabsTrigger
           key={tab.id}
-          type="button"
+          value={tab.id}
+          variant="drawer"
           id={`tab-${tab.id}`}
-          role="tab"
-          aria-selected={isSelected}
-          aria-controls={`panel-${tab.id}`}
           aria-label={tab.label}
-          tabIndex={isSelected ? 0 : -1}
-          onClick={() => onTabChange(tab.id)}
-          className={cn(
-            "flex-1 min-w-0 px-1 py-1.5 min-h-[44px] shrink-0 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap inline-flex flex-col items-center justify-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none",
-            isSelected
-              ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-semibold border border-primary-500/20 shadow-2xs"
-              : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent"
-          )}
         >
-          <IconComponent className={cn("h-4 w-4 shrink-0", isSelected ? "text-primary-600 dark:text-primary-400" : "text-surface-400 dark:text-surface-500")} />
+          <IconComponent
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0 text-surface-400 dark:text-surface-500 group-data-[state=active]:text-primary-600 dark:group-data-[state=active]:text-primary-400"
+          />
           <span className="flex items-center gap-1 min-w-0 max-w-full">
             <span className="truncate text-[11px] leading-none" title={tab.label}>{tab.short ?? tab.label}</span>
             {badgeValue !== undefined && (
@@ -135,23 +123,19 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
               </span>
             )}
           </span>
-        </button>
+        </TabsTrigger>
       );
     },
-    [normalizedActive, annotationCount, assembledParcelsCount, onTabChange]
+    [annotationCount, assembledParcelsCount]
   );
 
   return (
-    <div
-      className={cn(
-        "flex px-2 py-1.5 gap-1.5 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md overflow-x-auto min-w-0 rounded-b-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
-        className
-      )}
-      role="tablist"
+    <TabsList
+      variant="drawer"
       aria-label="Parcel detail categories"
-      tabIndex={0}
+      className={cn("rounded-b-none", className)}
     >
       {tabs.map(renderTab)}
-    </div>
+    </TabsList>
   );
 };

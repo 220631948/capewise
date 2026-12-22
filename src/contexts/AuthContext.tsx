@@ -46,6 +46,12 @@
  *     AuthContext value; Zustand appStore auth sync; localStorage caches
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Removed the 30-second periodic token polling setInterval;
+ *     claim refreshes are now driven by Firestore `user_profiles/{uid}`
+ *     snapshots in ProfileProvider alongside onIdTokenChanged, RequireRole,
+ *     and `auth-required` fallbacks. Guarded setClaims, localStorage writes,
+ *     and useAppStore.setAuth with `areAuthClaimsEqual` and added in-flight
+ *     deduplication to refreshCustomClaims.
  *   - 2026-11-28 (C3): signUpWithEmail records the new uid in justSignedUpUidRef; the
  *     Firestore profile fallback short-circuits on that uid and clears the flag, so a
  *     self-signup no longer burns the full 6s claims budget. All other users still
@@ -83,6 +89,17 @@ import { isAdminEmail } from '@/lib/adminEmails';
 import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
+import { areAuthClaimsEqual } from '@/contexts/authClaimSync';
+
+function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
+    localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
+  } catch {
+    // Storage can be unavailable (private mode / SSR); never fatal.
+  }
+}
 
 interface AuthContextType {
   user: User | null;
@@ -242,9 +259,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const userRef = React.useRef<User | null>(null);
   userRef.current = user;
   const [claims, setClaims] = useState<Record<string, any> | null>(null);
+  const claimsRef = React.useRef<Record<string, any> | null>(null);
+  claimsRef.current = claims;
   const [loading, setLoading] = useState(true);
   const [isAuthReady, setIsAuthReady] = useState(false);
+  const isAuthReadyRef = React.useRef(false);
+  isAuthReadyRef.current = isAuthReady;
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
+  const googleAccessTokenRef = React.useRef<string | null>(null);
+  googleAccessTokenRef.current = googleAccessToken;
+  const inFlightClaimsRefreshRef = React.useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     try {
@@ -357,9 +381,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
                 (currentUser as any).tenantId = tokenClaims.tenantId || null;
                 (currentUser as any).role = tokenClaims.role || null;
                 (currentUser as any).superadmin = tokenClaims.superadmin || false;
-                
-                localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-                localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
+
+                if (!areAuthClaimsEqual(claimsRef.current, tokenClaims)) {
+                  writeCachedClaimsToStorage(tokenClaims);
+                }
                 break;
               }
             } catch (err) {
@@ -385,9 +410,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
                     role: profileData.role || 'viewer',
                     superadmin: profileData.role === 'super_admin' || false
                   };
-                  
-                  localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-                  localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
+
+                  if (!areAuthClaimsEqual(claimsRef.current, tokenClaims)) {
+                    writeCachedClaimsToStorage(tokenClaims);
+                  }
                   break;
                 }
 
@@ -436,22 +462,37 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           }
           
           currentToken = getCachedGoogleAccessToken();
+        }
+        const tokenChanged = googleAccessTokenRef.current !== currentToken;
+        if (tokenChanged) {
+          googleAccessTokenRef.current = currentToken;
           setGoogleAccessToken(currentToken);
-        } else {
-          setGoogleAccessToken(null);
         }
         
         if (!isMountedRef.current) return;
-        setUser(currentUser);
-        setClaims(tokenClaims);
+        const userChanged = userRef.current !== currentUser;
+        const claimsChanged = !areAuthClaimsEqual(claimsRef.current, tokenClaims);
+        const wasAuthReady = isAuthReadyRef.current;
+
+        if (userChanged) {
+          userRef.current = currentUser;
+          setUser(currentUser);
+        }
+        if (claimsChanged) {
+          claimsRef.current = tokenClaims;
+          setClaims(tokenClaims);
+        }
         // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)
         // so downstream waitForAuthToBeReady polling sees hydrated tenantId/role when available.
         setLoading(false);
+        isAuthReadyRef.current = true;
         setIsAuthReady(true);
         
-        // Update global Zustand store
-        useAppStore.getState().setAuth(currentUser, currentToken);
-        useAppStore.getState().setAuthLoading(false);
+        // Update global Zustand store only when auth state or claims actually changed
+        if (userChanged || claimsChanged || tokenChanged || !wasAuthReady) {
+          useAppStore.getState().setAuth(currentUser, currentToken);
+          useAppStore.getState().setAuthLoading(false);
+        }
         
         if (resolveAuthReady) {
           resolveAuthReady();
@@ -461,28 +502,49 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // Not a hook: this assignment runs outside render, so useCallback here
       // would throw "Invalid hook call" and crash AuthProvider.
       refreshCustomClaims = async () => {
-        const currentUser = auth.currentUser;
-        if (!currentUser) return;
-        try {
-          // Force a fresh ID token so custom claims (role / tenantId / superadmin)
-          // are re-issued by Firebase Auth and reflect any mid-session grant.
-          const tokenResult = await currentUser.getIdTokenResult(true);
-          const tokenClaims: Record<string, any> | null = tokenResult.claims || {};
-          
-          if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
+        if (inFlightClaimsRefreshRef.current) {
+          return inFlightClaimsRefreshRef.current;
+        }
+
+        const refreshPromise = (async () => {
+          const currentUser = auth.currentUser;
+          if (!currentUser) return;
+          try {
+            // Force a fresh ID token so custom claims (role / tenantId / superadmin)
+            // are re-issued by Firebase Auth and reflect any mid-session grant.
+            const tokenResult = await currentUser.getIdTokenResult(true);
+            const tokenClaims: Record<string, any> = tokenResult.claims || {};
+
+            if (areAuthClaimsEqual(claimsRef.current, tokenClaims)) {
+              return;
+            }
+
             (currentUser as any).tenantId = tokenClaims.tenantId || null;
             (currentUser as any).role = tokenClaims.role || null;
             (currentUser as any).superadmin = tokenClaims.superadmin || false;
-            localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-            localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
+            writeCachedClaimsToStorage(tokenClaims);
+
+            if (!isMountedRef.current) return;
+            claimsRef.current = tokenClaims;
+            setClaims(tokenClaims);
+            if (userRef.current !== currentUser) {
+              userRef.current = currentUser;
+              setUser(currentUser);
+            }
+            useAppStore.getState().setAuth(currentUser, googleAccessTokenRef.current);
+          } catch (e) {
+            // Leave existing claims untouched on failure; guards stay fail-closed.
+            console.error('[AuthContext] Critical failure refreshing custom claims:', e);
           }
-          
-          if (!isMountedRef.current) return;
-          setClaims(tokenClaims);
-          setUser(currentUser);
-        } catch (e) {
-          // Leave existing claims untouched on failure; guards stay fail-closed.
-          console.error('[AuthContext] Critical failure refreshing custom claims:', e);
+        })();
+
+        inFlightClaimsRefreshRef.current = refreshPromise;
+        try {
+          await refreshPromise;
+        } finally {
+          if (inFlightClaimsRefreshRef.current === refreshPromise) {
+            inFlightClaimsRefreshRef.current = null;
+          }
         }
       };
       
@@ -547,32 +609,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
     };
   }, [initializeAuthListener]);
-
-  // QA-004: Periodic re-polling of user profile/claims every 30 seconds during an active
-  // session so role/tenant access changes are detected without requiring a manual refresh.
-  useEffect(() => {
-    if (!user || !isAuthReady) return;
-
-    const intervalId = setInterval(async () => {
-      try {
-        const tokenResult = await user.getIdTokenResult(true); // force refresh
-        const customClaims = tokenResult.claims;
-        if (customClaims && (customClaims.role || customClaims.tenantId)) {
-          setClaims(customClaims);
-          (user as any).tenantId = customClaims.tenantId || null;
-          (user as any).role = customClaims.role || null;
-          (user as any).superadmin = customClaims.superadmin || false;
-          localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
-          localStorage.setItem('capewise_cached_claims', JSON.stringify(customClaims));
-          useAppStore.getState().setAuth(user, googleAccessToken);
-        }
-      } catch (err) {
-        console.warn('[AuthContext] Periodic claims re-poll failed:', err);
-      }
-    }, 30 * 1000); // 30 seconds
-
-    return () => clearInterval(intervalId);
-  }, [user, isAuthReady, googleAccessToken]);
 
   const signInWithGoogle = useCallback(async () => {
     await initializeAuthListener();
@@ -652,6 +688,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     const { signOutUser } = await import('@/lib/firebase');
     await signOutUser();
+    userRef.current = null;
+    claimsRef.current = null;
+    googleAccessTokenRef.current = null;
     setUser(null);
     setClaims(null);
     setGoogleAccessToken(null);
