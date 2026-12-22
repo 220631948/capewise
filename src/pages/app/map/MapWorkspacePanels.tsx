@@ -157,7 +157,7 @@ export interface MapWorkspacePanelsProps {
   onOpenRatesCalculator?: () => void;
 }
 
-export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
+export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
   isExpanded,
   accordionOpen,
   setAccordionOpen,
@@ -727,4 +727,6 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
       </div>
     </>
   );
-};
+});
+
+MapWorkspacePanels.displayName = 'MapWorkspacePanels';

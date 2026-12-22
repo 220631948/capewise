@@ -107,7 +107,7 @@ const RailPanelSkeleton: React.FC = () => (
   </div>
 );
 
-export const MapRightRail: React.FC<MapRightRailProps> = ({
+export const MapRightRail = React.memo<MapRightRailProps>(({
   activeTab,
   onTabChange,
   showGisAgent,
@@ -261,4 +261,6 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
       </div>
     </div>
   );
-};
+});
+
+MapRightRail.displayName = 'MapRightRail';
