@@ -96,7 +96,7 @@ const STEPS: WorkflowStep[] = [
     icon: Disc3,
     title: "1. Buffer",
     shortTitle: "Buffer",
-    desc: "Geodesic Turf.js buffer (default 500 m, steps 64) around a freeze point in EPSG:4326, with null-island guardrails.",
+    desc: "Geodesic buffer (default 500 m, steps 64) around a selected point using standard WGS84 coordinates, with automatic bounds validation.",
     accent: "primary",
     iconBg: "bg-primary-500/10",
     iconColor: "text-primary-400",
