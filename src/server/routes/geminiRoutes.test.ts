@@ -173,3 +173,263 @@ test('spatial-analyze validates userPrompt before any model call', async () => {
     delete process.env.GEMINI_API_KEY;
   }
 });
+
+test('VQ-001: gemini handler scrubs PII fields from payload before processing', async () => {
+  let capturedBody: any = null;
+  const app = express();
+  app.use(express.json());
+  app.post(
+    '/api/gemini',
+    (req, _res, next) => {
+      capturedBody = req.body;
+      next();
+    },
+    createGeminiHandler({ getAdminApp: () => adminApp }),
+  );
+  const localServer = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = localServer.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/gemini`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer valid-token',
+      },
+      body: JSON.stringify({
+        action: 'chat',
+        payload: {
+          message: 'Summarise zoning for Erf 1042',
+          ownerName: 'Jane Doe',
+          idNumber: '8501015024088',
+          owner_email: 'jane@example.com',
+          nested: {
+            erfNumber: '1042',
+            suburb: 'Retreat',
+            ownerType: 'INDIVIDUAL',
+            titleDeedNumber: 'T12345/2020',
+            bondAmount: 1500000,
+          },
+        },
+      }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(capturedBody.payload.message, 'Summarise zoning for Erf 1042');
+    assert.equal(capturedBody.payload.nested.erfNumber, '1042');
+    assert.equal(capturedBody.payload.nested.suburb, 'Retreat');
+    assert.equal('ownerName' in capturedBody.payload, false);
+    assert.equal('idNumber' in capturedBody.payload, false);
+    assert.equal('owner_email' in capturedBody.payload, false);
+    assert.equal('ownerType' in capturedBody.payload.nested, false);
+    assert.equal('titleDeedNumber' in capturedBody.payload.nested, false);
+    assert.equal('bondAmount' in capturedBody.payload.nested, false);
+  } finally {
+    localServer.close();
+  }
+});
+
+async function withAreaSummaryServer(
+  opts: {
+    getDb?: () => any;
+    geminiFetchHandler?: () => Response;
+  },
+  run: (url: string) => Promise<void>,
+) {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'offline-test-key';
+
+  const stubAdminApp = {
+    auth: () => ({
+      verifyIdToken: async (token: string) => {
+        if (token !== 'valid-token') throw new Error('invalid token');
+        return { uid: 'test-user', tenantId: 'tenant-1' };
+      },
+    }),
+    firestore: () => ({
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false }),
+          set: async () => undefined,
+        }),
+      }),
+    }),
+  };
+
+  globalThis.fetch = (async (input: any) => {
+    const url = typeof input === 'string' ? input : input?.url ?? '';
+    if (url.includes('generativelanguage.googleapis.com') && opts.geminiFetchHandler) {
+      return opts.geminiFetchHandler();
+    }
+    return new Response(JSON.stringify({}), { status: 503, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
+  const app = express();
+  app.use(express.json());
+  app.post('/api/gemini', createGeminiHandler({ getAdminApp: () => stubAdminApp, getDb: opts.getDb }));
+  const localServer = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = localServer.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    await run(`http://127.0.0.1:${addr.port}/api/gemini`);
+  } finally {
+    localServer.close();
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+}
+
+const VALID_AREA_SUMMARY_BODY = {
+  action: 'areaSummary',
+  payload: {
+    references: {
+      center: [18.4241, -33.9249],
+      erfNumber: '1042',
+    },
+  },
+};
+
+test('VQ-004: areaSummary fails closed with 503 when getDb returns null', async () => {
+  await withAreaSummaryServer({ getDb: () => null }, async (url) => {
+    const res = await realFetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer valid-token',
+      },
+      body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+    });
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), {
+      error: 'Tenant quota service unavailable',
+      code: 'TENANT_QUOTA_UNAVAILABLE',
+    });
+  });
+});
+
+test('VQ-004: areaSummary fails closed with 503 when quota lookup throws', async () => {
+  const failingDb = {
+    collection: () => ({
+      doc: () => ({
+        get: async () => {
+          throw new Error('Firestore connection reset');
+        },
+      }),
+    }),
+  };
+
+  await withAreaSummaryServer({ getDb: () => failingDb }, async (url) => {
+    const res = await realFetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer valid-token',
+      },
+      body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+    });
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), {
+      error: 'Tenant quota service unavailable',
+      code: 'TENANT_QUOTA_UNAVAILABLE',
+    });
+  });
+});
+
+test('VQ-004: areaSummary returns 429 when daily tenant quota is exceeded', async () => {
+  const exceededDb = {
+    collection: () => ({
+      doc: () => ({
+        get: async () => ({
+          exists: true,
+          data: () => ({ geminiCalls: 50 }),
+        }),
+      }),
+    }),
+  };
+
+  await withAreaSummaryServer({ getDb: () => exceededDb }, async (url) => {
+    const res = await realFetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer valid-token',
+      },
+      body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+    });
+    assert.equal(res.status, 429);
+    assert.deepEqual(await res.json(), {
+      error: 'Tenant daily AI summary quota exceeded (50/50). Resets at midnight UTC.',
+      quotaExceeded: true,
+      dailyLimit: 50,
+      geminiCalls: 50,
+    });
+  });
+});
+
+test('VQ-004: areaSummary fails closed with 503 when quota increment write fails', async () => {
+  const writeFailingDb = {
+    collection: () => ({
+      doc: () => ({
+        get: async () => ({
+          exists: true,
+          data: () => ({ geminiCalls: 5 }),
+        }),
+        set: async () => {
+          throw new Error('Firestore write timeout');
+        },
+      }),
+    }),
+  };
+
+  const validGeminiResponse = () =>
+    new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  text: JSON.stringify({
+                    facts: 'Parcel 1042 verified.',
+                    interpretation: 'Advisory only.',
+                    unavailable: [],
+                    evidenceTable: [
+                      { claim: 'Parcel verified', tier: 1, sourceId: 'parcel', tag: 'verified' },
+                    ],
+                  }),
+                },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+
+  await withAreaSummaryServer(
+    { getDb: () => writeFailingDb, geminiFetchHandler: validGeminiResponse },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer valid-token',
+        },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 503);
+      const body: any = await res.json();
+      assert.equal(body.code, 'TENANT_QUOTA_RECORD_FAILED');
+      assert.match(body.error, /tenant quota could not be recorded/i);
+    },
+  );
+});
+
