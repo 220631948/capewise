@@ -33,13 +33,13 @@
  *   - @dnd-kit/sortable (useSortable)
  *   - @dnd-kit/utilities (CSS)
  *   - react-router (Link)
- *   - @/types/domain (DealPriority)
+ *   - @/types/domain (DealPriority, DealRecord)
  *   - @/lib/utils (cn)
  *   - lucide-react (GripVertical, MapPin, Calendar, Clock3, User, Building2, Map, FileText, ChevronLeft, ChevronRight, FileCheck, ShieldCheck)
  *
  * DATA FLOW:
  *   Input:
- *     deal (Deal & enriched fields), stageConfig (badge/color)
+ *     deal (DealRecord & enriched fields), stageConfig (badge/color)
  *     callbacks for locate/advance/prev/select
  *   Output:
  *     Card JSX with drag transform/style and action buttons
@@ -64,8 +64,7 @@ import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
-import type { DealPriority } from '@/types/domain';
-import type { Deal } from '@/hooks/useDeals';
+import type { DealPriority, DealRecord } from '@/types/domain';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 
 function nextActionForStage(stage: string): string {
@@ -89,7 +88,7 @@ function formatZar(val: number) {
 }
 
 interface KanbanCardProps {
-  deal: Deal & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
+  deal: DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
   stageConfig: PipelineStageConfig;
   onLocate: () => void;
   onAdvance: () => void;
@@ -111,13 +110,8 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
     <div
       ref={setNodeRef}
       style={style}
-      onClick={(e) => {
-        if ((e.target as HTMLElement).closest('button, a, input, select')) return;
-        onSelect?.();
-      }}
       className={cn(
-        "bg-surface-800 hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-2.5 text-left",
-        onSelect && "cursor-pointer"
+        "relative bg-surface-800 hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-2.5 text-left"
       )}
       role="article"
       aria-label={`${deal.projectName} — ${stageConfig.badge}`}
@@ -130,11 +124,23 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
               {...attributes}
               {...listeners}
               aria-label={`Drag ${deal.projectName}`}
-              className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="relative z-10 shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
             >
-              <GripVertical className="h-3.5 w-3.5" aria-hidden />
+              <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-            <h3 className="font-bold text-xs text-surface-100 group-hover:text-primary-400 transition-colors font-display line-clamp-1 min-w-0">{deal.projectName}</h3>
+            <h3 className="font-bold text-xs text-surface-100 group-hover:text-primary-400 transition-colors font-display line-clamp-1 min-w-0">
+              {onSelect ? (
+                <button
+                  type="button"
+                  onClick={onSelect}
+                  className="text-left hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {deal.projectName}
+                </button>
+              ) : (
+                deal.projectName
+              )}
+            </h3>
           </div>
           <span
             className={cn(

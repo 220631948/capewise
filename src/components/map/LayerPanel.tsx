@@ -19,12 +19,12 @@
  *   - LayerPanel component
  *   - SortableActiveLayerItem (dnd-kit sortable layer item)
  *   - MunicipalitySelector, AddLayerDialog sub-components
- *   - layerCapabilityRegistry, useVerifiedLocations
+ *   - mapLayerRegistry, useVerifiedLocations
  *
  * DEPENDENCIES:
  *   - React (@dnd-kit/core, @dnd-kit/sortable, @dnd-kit/utilities)
  *   - UI primitives (Button, Dialog, Input)
- *   - layerCapabilityRegistry, useVerifiedLocations hook
+ *   - mapLayerRegistry, useVerifiedLocations hook
  *   - lucide-react icons; @/lib/utils (cn)
  *
  * DATA FLOW:
@@ -103,8 +103,7 @@ import { useToast } from "@/components/ui/useToast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { MunicipalitySelector } from "./MunicipalitySelector";
-import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
-import { getLayer, getLayersByCategory, layerDataRights } from "@/registry/mapLayerRegistry";
+import { getLayer, getLayerCapabilities, getLayersByCategory, layerDataRights } from "@/registry/mapLayerRegistry";
 import type { UnifiedBaseStyle } from "@/types/spatial";
 import type { RegistryLayerCategory } from "@/registry/mapLayerRegistry";
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
@@ -176,17 +175,10 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       >
         <Eye className="h-4 w-4" />
       </button>
-      <div 
-        role="button"
-        tabIndex={0}
+      <button
+        type="button"
         onClick={() => onSelect(id)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onSelect(id);
-          }
-        }}
-        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" 
+        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start text-left cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" 
         title={name}
       >
         <div className="flex items-center gap-1.5 w-full min-w-0">
@@ -197,13 +189,13 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
               </span>
           )}
           {layerStatus[id]?.loading && (
-            <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
+            <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" aria-hidden="true" />
           )}
           {layerStatus[id]?.error && (
             <span className="text-[10px] text-state-error shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
           )}
         </div>
-      </div>
+      </button>
       <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
       <span className="flex items-center min-h-[44px] min-w-[48px]" onClick={(e) => e.stopPropagation()}>
       <input
@@ -287,10 +279,11 @@ interface LayerPanelProps {
   setShowSuburbChoropleth?: (v: boolean) => void;
   suburbChoroplethLoading?: boolean;
   suburbChoroplethError?: string | null;
+  importedLayersLoading?: boolean;
   showInlineHeader?: boolean;
 }
 
-export const LayerPanel: React.FC<LayerPanelProps> = ({
+export const LayerPanel = React.memo<LayerPanelProps>(({
   className,
   activeLayers,
   selectedLayerId,
@@ -311,6 +304,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   setShowSuburbChoropleth = (v: boolean) => {},
   suburbChoroplethLoading = false,
   suburbChoroplethError = null,
+  importedLayersLoading = false,
   historicalYear = null,
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
@@ -735,18 +729,18 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               <div
                 key={layer.id}
                 className={cn(
-                  "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5",
+                  "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent hover:translate-x-0.5",
                   isActive
                     ? "bg-surface-50 text-surface-900 border-surface-200/50"
                     : "hover:bg-surface-50 text-surface-700",
                   isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
                 )}
-                onClick={() => onSelectLayer(layer.id)}
               >
                 <button
-                  onClick={(e) => { e.stopPropagation(); onToggleLayer(layer.id); }}
+                  type="button"
+                  onClick={() => onToggleLayer(layer.id)}
                   title={isActive ? "Hide layer" : "Show layer"}
-                  aria-label={isActive ? "Hide layer" : "Show layer"}
+                  aria-label={isActive ? `Hide ${layer.name}` : `Show ${layer.name}`}
                   className={cn(
                     "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isActive
@@ -762,8 +756,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     )}
                   </span>
                 </button>
-                <div
-                  className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start"
+                <button
+                  type="button"
+                  onClick={() => onSelectLayer(layer.id)}
+                  aria-pressed={isSelected}
+                  className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start text-left cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title={layer.name}
                 >
                   <div className="flex items-center gap-1.5 w-full min-w-0">
@@ -805,7 +802,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       </div>
                     );
                   })()}
-                </div>
+                </button>
                 {/* Opacity slider */}
                 {isActive && (
                   <>
@@ -1278,11 +1275,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               {renderLayerGroup(
                 "Custom Overlays",
                 <FolderOpen className="h-3.5 w-3.5" />,
-                "Your imported GeoJSON datasets.",
+                importedLayersLoading
+                  ? "Loading imported GeoJSON datasets..."
+                  : "Your imported GeoJSON datasets.",
                 [
                   {
                     id: "imported_geojson",
-                    name: "Imported GeoJSON",
+                    name: importedLayersLoading ? "Imported GeoJSON (Loading...)" : "Imported GeoJSON",
                     color: "text-primary-500",
                   },
                 ],
@@ -1411,4 +1410,6 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       </Dialog>
     </div>
   );
-};
+});
+
+LayerPanel.displayName = 'LayerPanel';

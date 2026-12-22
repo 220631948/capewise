@@ -25,7 +25,7 @@
  *   as an automated gate before builds and test suites.
  *
  * KEY ELEMENTS:
- *   - default export: tseslint.config array of flat config blocks
+ *   - default export: defineConfig array of flat config blocks with globalIgnores(['dist', 'functions/lib'])
  *   - src client block: globals.browser, react-hooks, custom-rules, unused-imports
  *   - node server/bin/scripts/learning/functions blocks: globals.node, unused-imports
  *
@@ -55,6 +55,7 @@
  * ============================================================
  */
 
+import { defineConfig, globalIgnores } from 'eslint/config';
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -63,14 +64,14 @@ import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
 import unusedImports from 'eslint-plugin-unused-imports';
 import reactHooks from 'eslint-plugin-react-hooks';
 
-export default tseslint.config(
-  { ignores: ['dist', 'functions/lib'] },
+export default defineConfig(
+  globalIgnores(['dist', 'functions/lib']),
   firebaseRulesPlugin.configs['flat/recommended'],
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: {
-      ecmaVersion: 2020,
+      ecmaVersion: 2022,
       globals: globals.browser,
     },
     plugins: {
@@ -105,6 +106,7 @@ export default tseslint.config(
       'custom-rules/no-raw-firestore-writes': 'error',
       'custom-rules/no-undefined-firestore-payload': 'error',
       'custom-rules/require-explicit-null-for-ids': 'error',
+      'custom-rules/no-clickable-non-semantic': 'error',
     },
   },
   {

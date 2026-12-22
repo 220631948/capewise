@@ -90,4 +90,24 @@ export class SubscriptionStore {
       { merge: true }
     );
   }
+
+  async cancelSubscriptionAtPeriodEnd(tenantId: string): Promise<SubscriptionRecord | null> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return null;
+    }
+
+    const existing = snap.data() as SubscriptionRecord;
+    const nowIso = new Date().toISOString();
+    const updated: SubscriptionRecord = {
+      ...existing,
+      cancelAtPeriodEnd: true,
+      canceledAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await docRef.set(updated, { merge: true });
+    return updated;
+  }
 }

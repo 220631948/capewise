@@ -55,7 +55,6 @@ import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { WebGLBackground } from "@/components/ui/WebGLBackground";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { OpenDataPortalExplorerModal } from "@/components/map/OpenDataPortalExplorerModal";
 
 const EmptyState = () => (
@@ -158,11 +157,8 @@ export const SourcesPage = () => {
           transition={{ duration: 0.5 }}
           className="max-w-7xl mx-auto space-y-8 relative z-10"
         >
-          <div className="flex justify-end mb-4">
-            <ThemeToggle variant="button" className="ml-auto" />
-          </div>
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-error/10 border border-state-error/20 text-state-error text-xs font-bold tracking-widest uppercase font-mono shadow-[0_0_15px_-3px_rgba(244,63,94,0.3)]">
-            <Layers className="h-4 w-4 animate-pulse text-state-error" />
+            <Layers className="h-4 w-4 text-state-error" aria-hidden="true" />
             Authoritative Provenance Engine
           </div>
           
@@ -294,12 +290,12 @@ export const SourcesPage = () => {
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95 }}
-                      onClick={() => navigate(`/sources/${source.id}`)}
                       key={source.id}
-                      className="block group cursor-pointer h-full"
+                      className="block group h-full"
                     >
                       <ProvenanceCard
                         source={source}
+                        detailTo={`/sources/${source.id}`}
                         isLive={false}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
@@ -339,12 +335,12 @@ export const SourcesPage = () => {
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95 }}
-                      onClick={() => navigate(`/sources/${source.id}`)}
                       key={source.id}
-                      className="block group cursor-pointer"
+                      className="block group"
                     >
                       <ProvenanceCard
                         source={source}
+                        detailTo={`/sources/${source.id}`}
                         isLive={false}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
@@ -384,12 +380,12 @@ export const SourcesPage = () => {
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95 }}
-                      onClick={() => navigate(`/sources/${source.id}`)}
                       key={source.id}
-                      className="block group cursor-pointer"
+                      className="block group"
                     >
                       <ProvenanceCard
                         source={source}
+                        detailTo={`/sources/${source.id}`}
                         isLive={false}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
@@ -429,12 +425,12 @@ export const SourcesPage = () => {
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95 }}
-                      onClick={() => navigate(`/sources/${source.id}`)}
                       key={source.id}
-                      className="block group cursor-pointer"
+                      className="block group"
                     >
                       <ProvenanceCard
                         source={source}
+                        detailTo={`/sources/${source.id}`}
                         isLive={false}
                         className="h-full opacity-80 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-state-error/30"
                       />

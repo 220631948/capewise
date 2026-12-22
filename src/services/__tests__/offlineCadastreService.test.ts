@@ -1,0 +1,561 @@
+/**
+ * ============================================================
+ * FILE: src/services/__tests__/offlineCadastreService.test.ts
+ * PURPOSE:
+ *   Regression, ranking-parity, legacy IndexedDB backfill, and 10,000-parcel
+ *   latency benchmark tests for src/services/offlineCadastreService.ts.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify identical top-K results and tie-breaking ordering against the
+ *     baseline linear-scan scorer across erf, street synonym, multi-word hint,
+ *     suburb filter, and map-center queries.
+ *   - Verify sub-5ms query latency and index-narrowed candidate evaluation on
+ *     10,000 hydrated Cape Town parcels.
+ *   - Verify O(1) erf lookup in getOfflineRecordById, secondary index updates
+ *     on re-hydration, atomic clearOfflineCadastre reset, and lazy backfill of
+ *     legacy IndexedDB records without bumping DB_VERSION.
+ *
+ * ARCHITECTURE ROLE:
+ *   Unit and performance regression gate for the Tier-0 offline cadastre engine.
+ *
+ * KEY ELEMENTS:
+ *   - referenceBaselineSearch(): exact baseline scoring & sort reference
+ *   - generateSyntheticCapeTownParcels(): deterministic 10,000-parcel fixture builder
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict
+ *   - ../offlineCadastreService.ts
+ *
+ * DATA FLOW:
+ *   Input: Synthetic Cape Town CadastreSeedInput records and search queries
+ *   Output: Node test runner pass/fail assertions
+ *
+ * CHANGE NOTES:
+ *   - Initial test suite covering precomputed fields, in-memory secondary indexes,
+ *     bounded top-K selection, and 10,000-parcel sub-5ms benchmark.
+ *
+ * AI AGENT NOTES:
+ *   - All synthetic coordinates stay strictly inside CAPE_TOWN_BBOX [18.2..19.1, -34.4..-33.5]
+ *     in EPSG:4326 [longitude, latitude] order.
+ * ============================================================
+ */
+
+import { describe, it, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  clearOfflineCadastre,
+  forceInMemoryFallback,
+  getLastSearchMetrics,
+  getOfflineCadastreStats,
+  getOfflineRecordById,
+  hydrateCadastreRecords,
+  normalizeStreetName,
+  searchOfflineCadastre,
+  tokenizeAddress,
+  type CadastreSeedInput,
+  type OfflineParcelMetadata,
+  type SearchOfflineOptions,
+} from '../offlineCadastreService.ts';
+
+const SUBURBS = [
+  'Retreat',
+  'Green Point',
+  'Woodstock',
+  'Rondebosch',
+  'Claremont',
+  'Cape Town CBD',
+  'Camps Bay',
+  'Constantia',
+  'Bellville',
+  'Century City',
+  'Sea Point',
+  'Newlands',
+  'Observatory',
+  'Kenilworth',
+  'Wynberg',
+  'Gardens',
+  'Tamboerskloof',
+  'Oranjezicht',
+  'Mowbray',
+  'Pinelands',
+  'Muizenberg',
+  'Kalk Bay',
+  'Hout Bay',
+  'Tokai',
+  'Plumstead',
+];
+
+const STREET_ROOTS = [
+  'Main',
+  'Victoria',
+  'Somerset',
+  'Albert',
+  'Buitengracht',
+  'Kloof',
+  'Camp Ground',
+  'Spaanschemat River',
+  'Voortrekker',
+  'Century',
+  'Beach',
+  'Kloof Nek',
+  'Long',
+  'Loop',
+  'Bree',
+  'Strand',
+  'Wale',
+  'Adderley',
+  'Roeland',
+  'Mill',
+  'Orange',
+  'Hout',
+  'Castle',
+  'St Georges',
+  'Riebeek',
+  'Heerengracht',
+  'Dock',
+  'Waterkant',
+  'Prestwich',
+  'Napier',
+  'Dixon',
+  'Jarvis',
+  'Hudson',
+  'Loader',
+  'Chiappini',
+  'Rose',
+  'Dorp',
+  'Pepper',
+  'Blinde',
+  'Church',
+];
+
+const STREET_SUFFIXES = ['Road', 'Street', 'Avenue', 'Drive', 'Boulevard', 'Crescent', 'Lane', 'Way'];
+
+function generateSyntheticCapeTownParcels(count: number): CadastreSeedInput[] {
+  const parcels: CadastreSeedInput[] = [];
+  for (let i = 0; i < count; i++) {
+    const suburb = SUBURBS[i % SUBURBS.length];
+    const streetRoot = STREET_ROOTS[Math.floor(i / SUBURBS.length) % STREET_ROOTS.length];
+    const suffix = STREET_SUFFIXES[i % STREET_SUFFIXES.length];
+    const streetNum = (i % 250) + 1;
+    // Deterministic coordinates strictly inside CAPE_TOWN_BBOX [18.2..19.1] lng, [-34.4..-33.5] lat
+    const lng = 18.30 + ((i % 600) / 1000);
+    const lat = -34.25 + ((Math.floor(i / 600) % 600) / 1000);
+
+    parcels.push({
+      id: `syn-parcel-${i}`,
+      objectId: 100000 + i,
+      erfNumber: String(50000 + i),
+      suburb,
+      allotmentArea: suburb,
+      municipality: 'City of Cape Town',
+      address: `${streetNum} ${streetRoot} ${suffix}, ${suburb}`,
+      zoningCode: i % 3 === 0 ? 'SR1' : i % 3 === 1 ? 'GR4' : 'MU2',
+      valuationZar: 1500000 + (i % 50) * 100000,
+      extentM2: 350 + (i % 800),
+      center: { lng, lat },
+    });
+  }
+  return parcels;
+}
+
+/**
+ * Exact reference copy of the baseline linear-scan searchOfflineCadastre logic
+ * used to prove 100% ranking and tie-breaking parity.
+ */
+function referenceBaselineSearch(
+  records: OfflineParcelMetadata[],
+  query: string,
+  options: SearchOfflineOptions = {}
+): OfflineParcelMetadata[] {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+
+  const limit = options.limit || 10;
+  const mapCenter = options.mapCenter;
+  const suburbFilter = options.suburbFilter?.toLowerCase();
+
+  const isExplicitErf = /^(?:erf|prty|parcel)\b/i.test(cleanQuery);
+  const isPureNumeric = /^\d+$/.test(cleanQuery);
+
+  const erfWithHintMatch = cleanQuery.match(/^(?:erf|prty|parcel)?\s*#?\s*([0-9]+(?:[-/][0-9a-zA-Z]+)?)(?:\s+(.*))?$/i);
+  let targetErf: string | null = null;
+  let erfHint: string | null = null;
+
+  if (erfWithHintMatch) {
+    targetErf = erfWithHintMatch[1];
+    erfHint = erfWithHintMatch[2]?.trim().toLowerCase() || null;
+  } else {
+    const embeddedErf = cleanQuery.match(/(?:erf|prty|parcel)\s*#?\s*([0-9]+(?:[-/][0-9a-zA-Z]+)?)/i);
+    if (embeddedErf) {
+      targetErf = embeddedErf[1];
+    } else if (isPureNumeric) {
+      targetErf = cleanQuery;
+    }
+  }
+
+  const queryTokens = tokenizeAddress(cleanQuery);
+  const meaningfulTokens = queryTokens.filter(t => !['erf', 'prty', 'parcel'].includes(t));
+  const normalizedQueryString = normalizeStreetName(cleanQuery);
+
+  const scoredResults: { record: OfflineParcelMetadata; score: number }[] = [];
+
+  for (const record of records) {
+    if (suburbFilter && !record.suburb.toLowerCase().includes(suburbFilter)) {
+      continue;
+    }
+
+    let score = 0;
+
+    if (targetErf) {
+      if (record.erfNumber === targetErf) {
+        score += 10000;
+        if (erfHint && (record.suburb.toLowerCase().includes(erfHint) || record.address.toLowerCase().includes(erfHint))) {
+          score += 3000;
+        }
+      } else if ((isExplicitErf || isPureNumeric) && record.erfNumber.startsWith(targetErf)) {
+        score += 5000;
+      }
+    }
+
+    const recordAddressNorm = normalizeStreetName(record.address);
+    const recordSuburbNorm = normalizeStreetName(record.suburb);
+
+    if (recordAddressNorm.includes(normalizedQueryString) && normalizedQueryString.length >= 2) {
+      score += 3000;
+    }
+
+    const effectiveTokens = meaningfulTokens.length > 0 ? meaningfulTokens : queryTokens;
+    let matchedTokens = 0;
+    for (const qToken of effectiveTokens) {
+      if (record.normalizedTokens.includes(qToken)) {
+        matchedTokens++;
+      } else if (record.normalizedTokens.some(t => t.startsWith(qToken))) {
+        matchedTokens += 0.5;
+      }
+    }
+
+    if (effectiveTokens.length > 0) {
+      const tokenMatchRatio = matchedTokens / effectiveTokens.length;
+      if (tokenMatchRatio === 1) {
+        score += 2000;
+      } else if (tokenMatchRatio >= 0.5) {
+        score += 1000 * tokenMatchRatio;
+      }
+    }
+
+    if (recordSuburbNorm.includes(normalizedQueryString) && normalizedQueryString.length >= 3) {
+      score += 1500;
+    }
+
+    if (score > 0) {
+      if (mapCenter && record.center) {
+        const dLat = record.center.lat - mapCenter.lat;
+        const dLng = record.center.lng - mapCenter.lng;
+        const distSq = dLat * dLat + dLng * dLng;
+        score += Math.max(0, 100 - distSq * 10000);
+      }
+      scoredResults.push({ record, score });
+    }
+  }
+
+  scoredResults.sort((a, b) => b.score - a.score);
+  return scoredResults.slice(0, limit).map(item => item.record);
+}
+
+function seedToReferenceMetadata(seed: CadastreSeedInput): OfflineParcelMetadata {
+  const addressTokens = tokenizeAddress(seed.address);
+  const suburbTokens = tokenizeAddress(seed.suburb);
+  const erfClean = seed.erfNumber.toLowerCase();
+  const allTokens = Array.from(new Set([erfClean, `erf${erfClean}`, 'erf', ...addressTokens, ...suburbTokens]));
+
+  return {
+    id: seed.id,
+    objectId: seed.objectId,
+    erfNumber: seed.erfNumber,
+    suburb: seed.suburb,
+    allotmentArea: seed.allotmentArea || seed.suburb,
+    municipality: seed.municipality || 'City of Cape Town',
+    address: seed.address,
+    zoningCode: seed.zoningCode,
+    valuationZar: seed.valuationZar,
+    extentM2: seed.extentM2,
+    center: seed.center,
+    hasGeometry: false,
+    shardKey: `suburb:${seed.suburb.trim().toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+    normalizedTokens: allTokens,
+    provenance: 'offline_cadastre',
+    isOffline: true,
+  };
+}
+
+describe('offlineCadastreService inverted index & top-K regression suite', () => {
+  afterEach(async () => {
+    forceInMemoryFallback(false);
+    await clearOfflineCadastre();
+  });
+
+  it('produces identical top-K results and tie-breaking order as baseline across query types', async () => {
+    await clearOfflineCadastre();
+
+    const seeds = generateSyntheticCapeTownParcels(400);
+    // Add duplicate erf numbers in different suburbs to test hint disambiguation & ties
+    seeds.push(
+      {
+        id: 'dup-erf-a',
+        erfNumber: '1029',
+        suburb: 'Retreat',
+        address: '5 Retreat Road, Retreat',
+        zoningCode: 'SR1',
+        center: { lng: 18.472, lat: -34.058 },
+      },
+      {
+        id: 'dup-erf-b',
+        erfNumber: '1029',
+        suburb: 'Green Point',
+        address: '5 Somerset Road, Green Point',
+        zoningCode: 'GR4',
+        center: { lng: 18.411, lat: -33.908 },
+      },
+      {
+        id: 'dup-erf-c',
+        erfNumber: '10290',
+        suburb: 'Retreat',
+        address: '15 Retreat Road, Retreat',
+        zoningCode: 'SR1',
+        center: { lng: 18.473, lat: -34.059 },
+      }
+    );
+
+    await hydrateCadastreRecords(seeds);
+    const refRecords = seeds.map(seedToReferenceMetadata);
+
+    const testCases: Array<{ label: string; query: string; options?: SearchOfflineOptions }> = [
+      { label: 'exact erf', query: '1029', options: { limit: 6 } },
+      { label: 'explicit erf prefix', query: 'erf 5012', options: { limit: 6 } },
+      { label: 'pure numeric prefix', query: '501', options: { limit: 10 } },
+      { label: 'multi-word erf with suburb hint (Retreat)', query: 'Erf 1029 Retreat', options: { limit: 6 } },
+      { label: 'multi-word erf with suburb hint (Green Point)', query: 'Erf #1029 Green Point', options: { limit: 6 } },
+      { label: 'street synonym rd -> road', query: '5 Retreat Rd', options: { limit: 6 } },
+      { label: 'street synonym st -> street', query: 'Buitengracht St', options: { limit: 10 } },
+      { label: 'street synonym ave -> avenue', query: 'Somerset Ave', options: { limit: 10 } },
+      { label: 'street synonym blvd -> boulevard', query: 'Century Blvd', options: { limit: 10 } },
+      { label: 'suburb filter with street query', query: 'Main Rd', options: { suburbFilter: 'Claremont', limit: 6 } },
+      { label: 'suburb filter with no matches', query: 'Main Rd', options: { suburbFilter: 'NonExistentSuburb', limit: 6 } },
+      {
+        label: 'mapCenter spatial proximity tie-breaker',
+        query: 'Victoria Rd',
+        options: { mapCenter: { lat: -33.951, lng: 18.378 }, limit: 10 },
+      },
+      {
+        label: 'comparable sales suburb lookup (limit 50)',
+        query: 'Rondebosch',
+        options: { mapCenter: { lat: -33.962, lng: 18.461 }, limit: 50 },
+      },
+      { label: 'unmatched query returns empty', query: 'zzzznonexistentparcel', options: { limit: 6 } },
+      { label: 'whitespace-only query returns empty', query: '   ', options: { limit: 6 } },
+    ];
+
+    for (const tc of testCases) {
+      const actual = await searchOfflineCadastre(tc.query, tc.options);
+      const expected = referenceBaselineSearch(refRecords, tc.query, tc.options);
+
+      assert.deepEqual(
+        actual.map(r => r.id),
+        expected.map(r => r.id),
+        `Mismatch for case "${tc.label}" (query="${tc.query}")`
+      );
+    }
+  });
+
+  it('queries 10,000 hydrated parcels in <5ms while evaluating fewer candidates than total records', async () => {
+    await clearOfflineCadastre();
+
+    const seeds = generateSyntheticCapeTownParcels(10_000);
+    const hydratedCount = await hydrateCadastreRecords(seeds);
+    assert.equal(hydratedCount, 10_000);
+
+    const stats = await getOfflineCadastreStats();
+    assert.equal(stats.recordCount, 10_000);
+
+    // Warm up JIT across query paths before measuring
+    await searchOfflineCadastre('50001', { limit: 6 });
+    await searchOfflineCadastre('Somerset Ave', { suburbFilter: 'Green Point', limit: 10 });
+
+    const benchmarkQueries: Array<{ label: string; query: string; options: SearchOfflineOptions }> = [
+      { label: 'exact erf (OmniSearch/useErfSearch)', query: '54321', options: { limit: 6 } },
+      { label: 'erf prefix (live typing)', query: '5432', options: { limit: 6 } },
+      { label: 'street synonym lookup', query: 'Kloof Rd', options: { limit: 6 } },
+      { label: 'multi-word erf + suburb hint', query: 'Erf 54321 Rondebosch', options: { limit: 6 } },
+      {
+        label: 'suburb lookup with mapCenter (ComparableSalesFinder)',
+        query: 'Rondebosch',
+        options: { mapCenter: { lat: -33.962, lng: 18.461 }, limit: 50 },
+      },
+      {
+        label: 'suburb-filtered street lookup',
+        query: 'Somerset Ave',
+        options: { suburbFilter: 'Green Point', limit: 10 },
+      },
+    ];
+
+    for (const bq of benchmarkQueries) {
+      const timings: number[] = [];
+      let hits: OfflineParcelMetadata[] = [];
+      for (let run = 0; run < 3; run++) {
+        const t0 = performance.now();
+        hits = await searchOfflineCadastre(bq.query, bq.options);
+        timings.push(performance.now() - t0);
+      }
+      timings.sort((a, b) => a - b);
+      const medianMs = timings[1];
+      const metrics = getLastSearchMetrics();
+
+      assert.ok(hits.length > 0, `Expected hits for "${bq.label}"`);
+      assert.ok(
+        medianMs < 5.0,
+        `Query "${bq.label}" median took ${medianMs.toFixed(3)}ms (must be < 5ms on 10,000 parcels)`
+      );
+      assert.equal(metrics.totalRecords, 10_000);
+      assert.ok(
+        metrics.candidatesEvaluated > 0 && metrics.candidatesEvaluated < metrics.totalRecords,
+        `Query "${bq.label}" evaluated ${metrics.candidatesEvaluated}/${metrics.totalRecords} candidates (expected strict subset)`
+      );
+    }
+
+    // Verify O(1) indexed getOfflineRecordById on 10,000 parcels
+    const tId0 = performance.now();
+    const byErf = await getOfflineRecordById('59876');
+    const byErfPrefix = await getOfflineRecordById('erf 59876');
+    const idLookupMs = performance.now() - tId0;
+
+    assert.equal(byErf?.id, 'syn-parcel-9876');
+    assert.equal(byErfPrefix?.id, 'syn-parcel-9876');
+    assert.ok(idLookupMs < 2.0, `Indexed getOfflineRecordById took ${idLookupMs.toFixed(3)}ms`);
+  });
+
+  it('populates precomputed fields at hydration and keeps indexes consistent on record update & clear', async () => {
+    await clearOfflineCadastre();
+
+    await hydrateCadastreRecords([
+      {
+        id: 'update-test-1',
+        erfNumber: '88001',
+        suburb: 'Sea Point',
+        address: '10 Beach Rd, Sea Point',
+        zoningCode: 'GR4',
+        center: { lng: 18.391, lat: -33.918 },
+      },
+    ]);
+
+    const initial = await getOfflineRecordById('88001');
+    assert.ok(initial);
+    assert.equal(initial.normalizedAddress, '10 beach road sea point');
+    assert.equal(initial.normalizedSuburb, 'sea point');
+    assert.equal(initial.addressLower, '10 beach rd, sea point');
+    assert.equal(initial.suburbLower, 'sea point');
+
+    // Re-hydrate same ID with updated erf, address, and suburb
+    await hydrateCadastreRecords([
+      {
+        id: 'update-test-1',
+        erfNumber: '88002',
+        suburb: 'Constantia',
+        address: '99 Vineyard Ave, Constantia',
+        zoningCode: 'SR1',
+        center: { lng: 18.423, lat: -34.026 },
+      },
+    ]);
+
+    assert.equal(await getOfflineRecordById('88001'), null, 'Old erf index entry must be evicted');
+    assert.equal((await getOfflineRecordById('88002'))?.id, 'update-test-1');
+    assert.equal((await searchOfflineCadastre('Beach Rd')).length, 0, 'Old token index entry must be evicted');
+    const updatedHits = await searchOfflineCadastre('Vineyard Ave');
+    assert.equal(updatedHits[0]?.id, 'update-test-1');
+
+    // Atomic clear must remove all secondary index entries
+    await clearOfflineCadastre();
+    assert.equal((await getOfflineCadastreStats()).recordCount, 0);
+    assert.equal(await getOfflineRecordById('88002'), null);
+  });
+
+  it('lazily backfills missing precomputed fields when warm-loading legacy IndexedDB records', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(false);
+
+    // Simulate legacy IndexedDB v1 record stored before precomputed fields existed
+    const legacyRecord: OfflineParcelMetadata = {
+      id: 'legacy-idb-1',
+      erfNumber: '44556',
+      suburb: 'Observatory',
+      allotmentArea: 'Observatory',
+      municipality: 'City of Cape Town',
+      address: '12 Lower Main Rd, Observatory',
+      zoningCode: 'MU1',
+      center: { lng: 18.472, lat: -33.938 },
+      hasGeometry: false,
+      shardKey: 'suburb:observatory',
+      normalizedTokens: ['44556', 'erf44556', 'erf', '12', 'lower', 'main', 'road', 'rd', 'observatory'],
+      provenance: 'offline_cadastre',
+      isOffline: true,
+    };
+
+    const g = globalThis as unknown as { window?: unknown; indexedDB?: unknown };
+    const origWindow = g.window;
+    const origIndexedDB = g.indexedDB;
+
+    try {
+      const mockDB = {
+        transaction: () => ({
+          objectStore: () => ({
+            getAll: () => {
+              const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+              queueMicrotask(() => {
+                req.result = [legacyRecord];
+                req.onsuccess?.();
+              });
+              return req;
+            },
+            clear: () => undefined,
+          }),
+          set oncomplete(fn: () => void) {
+            queueMicrotask(fn);
+          },
+        }),
+      };
+
+      g.window = {};
+      g.indexedDB = {
+        open: (_name: string, version: number) => {
+          // Guardrail: DB_VERSION must remain 1
+          assert.equal(version, 1, 'IndexedDB DB_VERSION must remain 1');
+          const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+          queueMicrotask(() => {
+            req.result = mockDB;
+            req.onsuccess?.();
+          });
+          return req;
+        },
+      };
+
+      const hits = await searchOfflineCadastre('12 Lower Main Road');
+      assert.equal(hits.length, 1);
+      assert.equal(hits[0].id, 'legacy-idb-1');
+      assert.equal(hits[0].normalizedAddress, '12 lower main road observatory');
+      assert.equal(hits[0].normalizedSuburb, 'observatory');
+      assert.equal(hits[0].addressLower, '12 lower main rd, observatory');
+      assert.equal(hits[0].suburbLower, 'observatory');
+      assert.equal((await getOfflineRecordById('44556'))?.id, 'legacy-idb-1');
+    } finally {
+      if (origWindow === undefined) {
+        delete g.window;
+      } else {
+        g.window = origWindow;
+      }
+      if (origIndexedDB === undefined) {
+        delete g.indexedDB;
+      } else {
+        g.indexedDB = origIndexedDB;
+      }
+    }
+  });
+});

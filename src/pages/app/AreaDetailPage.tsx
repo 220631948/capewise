@@ -35,6 +35,8 @@
  *     Tabbed area analysis UI; compare tray updates; bookmark creation
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Added useAppTitleOverride to refine document.title with the
+ *     formatted area name derived from the areaId route parameter.
  *   - Area identifier is used directly as display title (hyphens to spaces)
  *   - TRACK R10: explicit DEMO shell banner with justification; compare/bookmark/map CTAs remain live (copy-only)
  *
@@ -46,17 +48,27 @@ import React, { useState } from 'react';
 import { useParams, Link } from 'react-router';
 import { Map as MapIcon, ChevronRight, Activity, BookOpen, Layers, Info, FolderPlus, Bookmark } from 'lucide-react';
 import { Button, ProvenanceCard } from '@/components/ui';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
-import { cn } from '@/lib/utils';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
+import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export const AreaDetailPage = () => {
   const { areaId } = useParams();
+  const formattedArea = areaId
+    ? areaId.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    : null;
+  useRouteMeta({
+    title: formattedArea ? `${formattedArea} — Area Analysis — CapeWise GIS` : 'Area Analysis — CapeWise GIS',
+  });
   const [activeTab, setActiveTab] = useState('overview');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
+
+  useAppTitleOverride(formattedArea);
 
   const handleCompareClick = () => {
     if (!areaId) return;
@@ -83,7 +95,11 @@ export const AreaDetailPage = () => {
   ];
 
   return (
-    <div className="flex flex-col h-full bg-surface-50">
+    <Tabs
+      value={activeTab}
+      onValueChange={setActiveTab}
+      className="flex flex-col h-full bg-surface-50"
+    >
       <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -120,22 +136,22 @@ export const AreaDetailPage = () => {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex gap-6 border-t border-surface-200 mt-4 overflow-x-auto">
+          <TabsList
+            variant="underline"
+            aria-label="Area detail sections"
+            className="gap-6 border-b-0 border-t border-surface-200 mt-4"
+          >
             {tabs.map(tab => (
-              <button
+              <TabsTrigger
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  "py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
-                  activeTab === tab.id
-                    ? "border-primary-600 text-primary-600"
-                    : "border-transparent text-surface-500 hover:text-surface-700 hover:border-surface-300"
-                )}
+                value={tab.id}
+                variant="underline"
+                className="px-0 py-3"
               >
                 {tab.label}
-              </button>
+              </TabsTrigger>
             ))}
-          </div>
+          </TabsList>
         </div>
       </header>
 
@@ -158,8 +174,7 @@ export const AreaDetailPage = () => {
             status="Placeholder analysis: overview, planning, market, infrastructure, and projects tabs show static shells until verified area datasets land. Compare, bookmark, and map actions on this page are live."
           />
 
-          {activeTab === 'overview' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="overview" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                  <Info className="w-5 h-5 text-surface-400" />
                  Area Overview
@@ -182,37 +197,29 @@ export const AreaDetailPage = () => {
                    <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
                  </div>
                </div>
-             </div>
-          )}
+          </TabsContent>
 
-          {activeTab === 'planning' && (
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+          <TabsContent value="planning" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
               <BookOpen className="w-12 h-12 text-surface-300 mb-4" />
               <h3 className="text-lg font-semibold text-surface-900">Planning & Policy</h3>
               <p className="text-surface-500 max-w-md">
                 Zoning patterns, policy overlays, and development frameworks will appear here once verified sources interact with this area.
               </p>
-            </div>
-          )}
+          </TabsContent>
 
-          {activeTab === 'market' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+          <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
                <Activity className="w-12 h-12 text-surface-300 mb-4" />
                <h3 className="text-lg font-semibold text-surface-900">Market Signals</h3>
                <p className="text-surface-500 max-w-md">
                  <strong>No market source connected yet.</strong> Metrics for listing activity, transfer trends, and val summaries will be configured once verified integrations exist.
                </p>
-             </div>
-          )}
+          </TabsContent>
 
-          {activeTab === 'env' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="env" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <EnvironmentalSummaryCard featureId={areaId} />
-             </div>
-          )}
+          </TabsContent>
 
-          {activeTab === 'infrastructure' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+          <TabsContent value="infrastructure" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                   <Layers className="w-5 h-5 text-surface-400" />
                   Infrastructure & Services
@@ -235,21 +242,17 @@ export const AreaDetailPage = () => {
                      <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
                    </div>
                  </div>
-             </div>
-          )}
+          </TabsContent>
 
-          {activeTab === 'projects' && (
-             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+          <TabsContent value="projects" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
                 <FolderPlus className="w-12 h-12 text-surface-300 mb-4" />
                 <h2 className="text-lg font-semibold text-surface-900">Projects & Activity</h2>
                 <p className="text-surface-500 max-w-md">
                   No linked user projects, saved maps, or drawings found for this area. Features will populate once connected by user workflows.
                 </p>
-             </div>
-          )}
+          </TabsContent>
 
-          {activeTab === 'provenance' && (
-            <div className="space-y-6">
+          <TabsContent value="provenance" className="mt-0 space-y-6">
               <ProvenanceCard 
                 source={{
                   id: "missing",
@@ -264,8 +267,7 @@ export const AreaDetailPage = () => {
                   qualityBadge: "unknown"
                 }}
               />
-            </div>
-          )}
+          </TabsContent>
 
         </div>
       </div>
@@ -275,6 +277,6 @@ export const AreaDetailPage = () => {
         onClose={() => setBookmarkDialogOpen(false)} 
         currentFeatureId={areaId}
       />
-    </div>
+    </Tabs>
   );
 };

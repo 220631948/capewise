@@ -36,7 +36,7 @@
  *
  * DEPENDENCIES:
  *   - react, lucide-react, @/components/ui/Button, @/lib/utils (cn)
- *   - @/hooks/useErfSearch (ErfRecord), ./types (DrawerTabComponentProps)
+ *   - @/types/domain (ParcelRecord), ./types (DrawerTabComponentProps)
  *   - @/contexts/AuthContext (useAuth), @/hooks/useEntitlement (useEntitlement)
  *   - @/services/SpatialComputationService (coctFY2025)
  *
@@ -58,7 +58,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
@@ -111,14 +111,14 @@ function deriveTier(role: string | null | undefined, isProEntitled: boolean): Se
   return { kind: isPro ? 'pro' : 'free', role: normalizedRole, isProEntitled };
 }
 
-function getSectionalScheme(feature: ErfRecord): SectionalScheme | undefined {
+function getSectionalScheme(feature: ParcelRecord): SectionalScheme | undefined {
   const feat = feature as unknown as Record<string, unknown>;
   const raw = feat.sectionalScheme ?? (feat.properties as Record<string, unknown> | undefined)?.sectionalScheme;
   if (!raw || typeof raw !== 'object') return undefined;
   return raw as SectionalScheme;
 }
 
-function parentValuationZar(feature: ErfRecord): number | null {
+function parentValuationZar(feature: ParcelRecord): number | null {
   const raw =
     feature.lastValuation ??
     (feature as unknown as Record<string, unknown>).valuationZar ??
@@ -169,6 +169,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     return () => window.removeEventListener('capewise:unit-selected', handler);
   }, []);
 
+  // No AuthProvider (e.g. standalone render): fail-closed to standard_user.
   const auth = useOptionalAuth();
   const role = auth?.role || 'standard_user';
   const sg26 =
@@ -178,8 +179,8 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     sg26: String(sg26 ?? ''),
     featureKey: ENTITLEMENT_FEATURE_KEY,
   });
-  const isProEntitled = entitlement.isEntitled;
-  const entitlementLoading = entitlement.isLoading;
+  const isProEntitled = auth ? entitlement.isEntitled : false;
+  const entitlementLoading = auth ? entitlement.isLoading : false;
 
   const tier = useMemo(() => deriveTier(role, isProEntitled), [role, isProEntitled]);
 
@@ -350,27 +351,26 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                 return (
                   <tr
                     key={unit.id}
-                    role="row"
                     aria-selected={isSelected}
                     className={cn(
-                      "group cursor-pointer text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring",
+                      "group text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring",
                       isSelected
                         ? "bg-primary-500/10 border-primary-500/20"
                         : "hover:bg-surface-100/60 dark:hover:bg-surface-800/60",
                     )}
-                    onClick={() => setSelectedUnitId(unit.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSelectedUnitId(unit.id);
-                      }
-                    }}
                   >
                     <td
                       className="p-3 align-middle tabular-nums font-mono font-semibold text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60"
-                      aria-label={`Section ${unit.sectionNumber}`}
                     >
-                      {unit.sectionNumber}
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        aria-label={`Select section ${unit.sectionNumber}`}
+                        onClick={() => setSelectedUnitId(unit.id)}
+                        className="text-left font-mono font-semibold text-surface-900 dark:text-surface-100 hover:text-primary-500 cursor-pointer rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        {unit.sectionNumber}
+                      </button>
                     </td>
                     <td
                       className="p-3 align-middle tabular-nums font-mono text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60"

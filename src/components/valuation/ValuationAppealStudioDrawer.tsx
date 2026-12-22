@@ -47,6 +47,8 @@
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
  *   - Strictly utilizes surface-* and primary-* design tokens from index.css.
  *   - Adheres to zero raw alerts policy via useToast.
+ *   - 2026-12-21: Removed placeholder objector defaults, added useAuth pre-fill,
+ *     explicit label bindings, and shared MPRA Section 49 validation guards.
  *
  * AI AGENT NOTES:
  *   - Coordinates must adhere to EPSG:4326 standard [longitude, latitude].
@@ -54,7 +56,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useId, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Scale,
@@ -70,13 +72,17 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { useAuth } from '@/contexts/AuthContext';
+import { validateObjectorDetails, type ObjectorFieldName } from '@/lib/objectorValidation';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
   MpraObjectionPacketResponse,
-  ComparableAppealEvidence
+  ComparableAppealEvidence,
+  ObjectorDetails
 } from '@/types/valuationAppeal';
 
 interface ValuationAppealStudioDrawerProps {
@@ -105,6 +111,13 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   tenantId = 'capewise-demo-tenant'
 }) => {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const objectorNameId = useId();
+  const objectorIdNumberId = useId();
+  const objectorRoleId = useId();
+  const objectorPhoneId = useId();
+  const objectorEmailId = useId();
+  const objectorAddressId = useId();
 
   const [activeTab, setActiveTab] = useState<'radar' | 'grounds' | 'packet'>('radar');
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
@@ -115,13 +128,57 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [generatedPacket, setGeneratedPacket] = useState<MpraObjectionPacketResponse | null>(null);
 
-  // Objector Contact State
-  const [objectorName, setObjectorName] = useState('Registered Property Owner');
-  const [objectorId, setObjectorId] = useState('8501015024088');
-  const [objectorRole, setObjectorRole] = useState<'OWNER' | 'AUTHORIZED_REPRESENTATIVE' | 'TENANT'>('OWNER');
-  const [objectorPhone, setObjectorPhone] = useState('+27 (0)21 400 1111');
-  const [objectorEmail, setObjectorEmail] = useState('rates-appeal@capewise.co.za');
-  const [objectorAddress, setObjectorAddress] = useState('');
+  // Objector Contact State (pre-filled from signed-in profile; never seeded with fake literals)
+  const [objectorName, setObjectorName] = useState(() => user?.displayName?.trim() || '');
+  const [objectorId, setObjectorId] = useState('');
+  const [objectorRole, setObjectorRole] = useState<ObjectorDetails['role']>('OWNER');
+  const [objectorPhone, setObjectorPhone] = useState('');
+  const [objectorEmail, setObjectorEmail] = useState(() => user?.email?.trim() || '');
+  const [objectorAddress, setObjectorAddress] = useState(() => selectedParcel?.address || '');
+  const [touchedFields, setTouchedFields] = useState<Partial<Record<ObjectorFieldName, boolean>>>({});
+  const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
+  const editedFieldsRef = useRef({
+    fullName: false,
+    emailAddress: false,
+    postalAddress: false,
+  });
+
+  // Populate name and email from auth if resolved asynchronously without overwriting user edits
+  useEffect(() => {
+    if (user?.displayName?.trim() && !editedFieldsRef.current.fullName) {
+      setObjectorName((prev) => (prev.trim() ? prev : user.displayName!.trim()));
+    }
+    if (user?.email?.trim() && !editedFieldsRef.current.emailAddress) {
+      setObjectorEmail((prev) => (prev.trim() ? prev : user.email!.trim()));
+    }
+  }, [user?.displayName, user?.email]);
+
+  const objectorValidation = useMemo(
+    () =>
+      validateObjectorDetails({
+        fullName: objectorName,
+        idOrRegistrationNumber: objectorId,
+        role: objectorRole,
+        contactPhone: objectorPhone,
+        emailAddress: objectorEmail,
+        postalAddress: objectorAddress,
+      }),
+    [
+      objectorName,
+      objectorId,
+      objectorRole,
+      objectorPhone,
+      objectorEmail,
+      objectorAddress,
+    ]
+  );
+
+  const markFieldTouched = (field: ObjectorFieldName) => {
+    setTouchedFields((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  };
+
+  const getFieldError = (field: ObjectorFieldName): string | undefined =>
+    hasAttemptedSubmit || touchedFields[field] ? objectorValidation.errors[field] : undefined;
 
   // 1. Compute Anomaly Analysis
   const analysis: ValuationAnomalyAnalysis | null = useMemo(() => {
@@ -164,7 +221,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       setMotivationText(
         `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
       );
-      if (selectedParcel?.address) {
+      if (selectedParcel?.address && !editedFieldsRef.current.postalAddress) {
         setObjectorAddress(selectedParcel.address);
       }
       // Auto-set commercial form if zoning is commercial
@@ -190,6 +247,16 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
   const handleGeneratePacket = async () => {
     if (!analysis || !selectedParcel) return;
+    setHasAttemptedSubmit(true);
+    if (!objectorValidation.isValid) {
+      toast({
+        title: 'Objector Particulars Incomplete',
+        description: 'Complete all required MPRA Section 49 objector fields before generating the packet.',
+        variant: 'destructive'
+      });
+      return;
+    }
+
     setIsGenerating(true);
     try {
       const activeCoords: [number, number] = coordinates && coordinates[0] !== 0 && coordinates[1] !== 0
@@ -204,14 +271,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         suburb: analysis.suburb,
         allotmentArea: selectedParcel.allotmentArea || analysis.suburb,
         streetAddress: selectedParcel.address || `${analysis.erfNumber} Main Road, ${analysis.suburb}`,
-        objector: {
-          fullName: objectorName,
-          idOrRegistrationNumber: objectorId,
-          role: objectorRole,
-          contactPhone: objectorPhone,
-          emailAddress: objectorEmail,
-          postalAddress: objectorAddress || selectedParcel.address || `${analysis.erfNumber} Main Road, ${analysis.suburb}`
-        },
+        objector: objectorValidation.sanitized,
         rollValuationZar: analysis.currentRoll.marketValueZar,
         proposedValuationZar: proposedValueInput || analysis.fairMarketEstimateZar,
         currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
@@ -298,58 +358,48 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
           </button>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="flex border-b border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/40 px-3 pt-2 gap-1 text-xs">
-          <button
-            onClick={() => setActiveTab('radar')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-t-md font-medium transition-colors border-b-2 ${
-              activeTab === 'radar'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-surface-50 dark:bg-surface-900'
-                : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
-            }`}
+        {/* Tab Navigation & Body */}
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as 'radar' | 'grounds' | 'packet')}
+          className="flex flex-col flex-1 min-h-0"
+        >
+          <TabsList
+            variant="underline"
+            aria-label="Valuation appeal studio steps"
+            className="bg-surface-100/40 dark:bg-surface-800/40 px-3 pt-2 gap-1 text-xs"
           >
-            <TrendingUp className="w-3.5 h-3.5" />
-            Anomaly Radar
-          </button>
-          <button
-            onClick={() => setActiveTab('grounds')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-t-md font-medium transition-colors border-b-2 ${
-              activeTab === 'grounds'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-surface-50 dark:bg-surface-900'
-                : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            Grounds & Evidence
-          </button>
-          <button
-            onClick={() => setActiveTab('packet')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-t-md font-medium transition-colors border-b-2 ${
-              activeTab === 'packet'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-surface-50 dark:bg-surface-900'
-                : 'border-transparent text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
-            }`}
-          >
-            <FileCheck2 className="w-3.5 h-3.5" />
-            Generate Packet
-          </button>
-        </div>
+            <TabsTrigger variant="underline" value="radar" className="gap-1.5">
+              <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+              Anomaly Radar
+            </TabsTrigger>
+            <TabsTrigger variant="underline" value="grounds" className="gap-1.5">
+              <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+              Grounds & Evidence
+            </TabsTrigger>
+            <TabsTrigger variant="underline" value="packet" className="gap-1.5">
+              <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Generate Packet
+            </TabsTrigger>
+          </TabsList>
 
-        {/* Drawer Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {!analysis ? (
-            <div className="flex flex-col items-center justify-center h-64 text-center text-surface-500">
-              <Scale className="w-10 h-10 text-surface-400 mb-2 opacity-50" />
-              <p className="text-sm font-medium">No Parcel Selected</p>
-              <p className="text-xs text-surface-400 mt-1 max-w-xs">
-                Click any cadastral parcel on the map or select from property search to evaluate valuation discrepancies.
-              </p>
-            </div>
-          ) : (
-            <>
-              {/* TAB 1: ANOMALY RADAR */}
-              {activeTab === 'radar' && (
-                <div className="space-y-4">
+          {/* Drawer Body */}
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {!analysis ? (
+              <TabsContent value={activeTab} className="mt-0">
+                <div className="flex flex-col items-center justify-center h-64 text-center text-surface-500">
+                  <Scale className="w-10 h-10 text-surface-400 mb-2 opacity-50" />
+                  <p className="text-sm font-medium">No Parcel Selected</p>
+                  <p className="text-xs text-surface-400 mt-1 max-w-xs">
+                    Click any cadastral parcel on the map or select from property search to evaluate valuation discrepancies.
+                  </p>
+                </div>
+              </TabsContent>
+            ) : (
+              <>
+                {/* TAB 1: ANOMALY RADAR */}
+                <TabsContent value="radar" className="mt-0">
+                  <div className="space-y-4">
                   {/* Dual Roll Comparison Cards */}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/40">
@@ -476,10 +526,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     <ChevronRight className="w-4 h-4" />
                   </Button>
                 </div>
-              )}
+              </TabsContent>
 
               {/* TAB 2: GROUNDS & EVIDENCE */}
-              {activeTab === 'grounds' && (
+              <TabsContent value="grounds" className="mt-0">
                 <div className="space-y-4">
                   {/* Proposed Market Value Adjustment Slider */}
                   <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/40">
@@ -519,10 +569,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     {analysis.statutoryGrounds.map((ground) => {
                       const isChecked = selectedGrounds.includes(ground.code);
                       return (
-                        <div
+                        <label
                           key={ground.code}
-                          onClick={() => toggleGround(ground.code)}
-                          className={`p-3 rounded-lg border cursor-pointer transition-all ${
+                          className={`block p-3 rounded-lg border cursor-pointer transition-all focus-within:ring-2 focus-within:ring-focus-ring ${
                             isChecked
                               ? 'border-primary-500 bg-primary-500/5 dark:bg-primary-950/20'
                               : 'border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30'
@@ -532,8 +581,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                             <input
                               type="checkbox"
                               checked={isChecked}
-                              onChange={() => {}}
-                              className="mt-0.5 accent-primary-500 rounded"
+                              onChange={() => toggleGround(ground.code)}
+                              className="mt-0.5 accent-primary-500 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                             />
                             <div className="flex-1 text-xs">
                               <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center justify-between">
@@ -547,7 +596,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                               </p>
                             </div>
                           </div>
-                        </div>
+                        </label>
                       );
                     })}
                   </div>
@@ -559,10 +608,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </span>
                     <div className="space-y-1.5">
                       {comparables.map((c) => (
-                        <div
+                        <label
                           key={c.id}
-                          onClick={() => toggleComparable(c.id)}
-                          className={`p-2.5 rounded-lg border cursor-pointer text-xs flex items-center justify-between ${
+                          className={`p-2.5 rounded-lg border cursor-pointer text-xs flex items-center justify-between focus-within:ring-2 focus-within:ring-focus-ring ${
                             c.selected
                               ? 'border-primary-500 bg-primary-500/5 dark:bg-primary-950/20'
                               : 'border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30'
@@ -572,8 +620,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                             <input
                               type="checkbox"
                               checked={c.selected}
-                              onChange={() => {}}
-                              className="accent-primary-500 rounded"
+                              onChange={() => toggleComparable(c.id)}
+                              className="accent-primary-500 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                             />
                             <div>
                               <div className="font-semibold text-surface-900 dark:text-surface-100">
@@ -592,7 +640,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                               R {c.ratePerM2Zar.toLocaleString()}/m²
                             </div>
                           </div>
-                        </div>
+                        </label>
                       ))}
                     </div>
                   </div>
@@ -619,10 +667,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     <ChevronRight className="w-4 h-4" />
                   </Button>
                 </div>
-              )}
+              </TabsContent>
 
               {/* TAB 3: GENERATE & SIGN PACKET */}
-              {activeTab === 'packet' && (
+              <TabsContent value="packet" className="mt-0">
                 <div className="space-y-4">
                   {/* Form Type Selector */}
                   <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30">
@@ -656,76 +704,182 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   </div>
 
                   {/* Objector Particulars Form */}
-                  <div className="space-y-2.5 p-3 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30 text-xs">
-                    <span className="font-semibold text-surface-900 dark:text-surface-100 block">
+                  <fieldset className="space-y-2.5 p-3 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30 text-xs">
+                    <legend className="px-1 font-semibold text-surface-900 dark:text-surface-100">
                       Objector / Representative Particulars
-                    </span>
+                    </legend>
 
                     <div>
-                      <label className="text-[10px] text-surface-500 block mb-0.5">Full Legal Name</label>
+                      <label htmlFor={objectorNameId} className="text-[10px] text-surface-600 dark:text-surface-400 block mb-0.5">
+                        Full Legal Name <span className="text-state-error" aria-hidden="true">*</span>
+                      </label>
                       <input
+                        id={objectorNameId}
                         type="text"
+                        required
+                        autoComplete="name"
                         value={objectorName}
-                        onChange={(e) => setObjectorName(e.target.value)}
-                        className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
+                        onChange={(e) => {
+                          editedFieldsRef.current.fullName = true;
+                          setObjectorName(e.target.value);
+                        }}
+                        onBlur={() => markFieldTouched('fullName')}
+                        placeholder="e.g. Thabo Mokoena"
+                        aria-invalid={Boolean(getFieldError('fullName'))}
+                        aria-describedby={getFieldError('fullName') ? `${objectorNameId}-error` : undefined}
+                        className={`w-full p-2 rounded border bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                          getFieldError('fullName') ? 'border-state-error' : 'border-surface-200 dark:border-surface-700'
+                        }`}
                       />
+                      {getFieldError('fullName') && (
+                        <p id={`${objectorNameId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
+                          {getFieldError('fullName')}
+                        </p>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">ID / Registration #</label>
+                        <label htmlFor={objectorIdNumberId} className="text-[10px] text-surface-600 dark:text-surface-400 block mb-0.5">
+                          ID / Registration # <span className="text-state-error" aria-hidden="true">*</span>
+                        </label>
                         <input
+                          id={objectorIdNumberId}
                           type="text"
+                          required
                           value={objectorId}
                           onChange={(e) => setObjectorId(e.target.value)}
-                          className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
+                          onBlur={() => markFieldTouched('idOrRegistrationNumber')}
+                          placeholder="13-digit ID or YYYY/NNNNNN/NN"
+                          aria-invalid={Boolean(getFieldError('idOrRegistrationNumber'))}
+                          aria-describedby={
+                            getFieldError('idOrRegistrationNumber') ? `${objectorIdNumberId}-error` : undefined
+                          }
+                          className={`w-full p-2 rounded border bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                            getFieldError('idOrRegistrationNumber')
+                              ? 'border-state-error'
+                              : 'border-surface-200 dark:border-surface-700'
+                          }`}
                         />
+                        {getFieldError('idOrRegistrationNumber') && (
+                          <p
+                            id={`${objectorIdNumberId}-error`}
+                            role="alert"
+                            className="mt-1 text-[11px] text-state-error"
+                          >
+                            {getFieldError('idOrRegistrationNumber')}
+                          </p>
+                        )}
                       </div>
                       <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Legal Capacity</label>
+                        <label htmlFor={objectorRoleId} className="text-[10px] text-surface-600 dark:text-surface-400 block mb-0.5">
+                          Legal Capacity
+                        </label>
                         <select
+                          id={objectorRoleId}
                           value={objectorRole}
-                          onChange={(e) => setObjectorRole(e.target.value as any)}
-                          className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
+                          onChange={(e) => setObjectorRole(e.target.value as ObjectorDetails['role'])}
+                          className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           <option value="OWNER">Registered Owner</option>
                           <option value="AUTHORIZED_REPRESENTATIVE">Authorized Agent</option>
                           <option value="TENANT">Liable Tenant</option>
+                          <option value="ASSET_MANAGER">Asset Manager</option>
                         </select>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Contact Phone</label>
+                        <label htmlFor={objectorPhoneId} className="text-[10px] text-surface-600 dark:text-surface-400 block mb-0.5">
+                          Contact Phone <span className="text-state-error" aria-hidden="true">*</span>
+                        </label>
                         <input
-                          type="text"
+                          id={objectorPhoneId}
+                          type="tel"
+                          required
+                          autoComplete="tel"
                           value={objectorPhone}
                           onChange={(e) => setObjectorPhone(e.target.value)}
-                          className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
+                          onBlur={() => markFieldTouched('contactPhone')}
+                          placeholder="e.g. +27 82 555 0192"
+                          aria-invalid={Boolean(getFieldError('contactPhone'))}
+                          aria-describedby={getFieldError('contactPhone') ? `${objectorPhoneId}-error` : undefined}
+                          className={`w-full p-2 rounded border bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                            getFieldError('contactPhone')
+                              ? 'border-state-error'
+                              : 'border-surface-200 dark:border-surface-700'
+                          }`}
                         />
+                        {getFieldError('contactPhone') && (
+                          <p id={`${objectorPhoneId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
+                            {getFieldError('contactPhone')}
+                          </p>
+                        )}
                       </div>
                       <div>
-                        <label className="text-[10px] text-surface-500 block mb-0.5">Email Address</label>
+                        <label htmlFor={objectorEmailId} className="text-[10px] text-surface-600 dark:text-surface-400 block mb-0.5">
+                          Email Address <span className="text-state-error" aria-hidden="true">*</span>
+                        </label>
                         <input
+                          id={objectorEmailId}
                           type="email"
+                          required
+                          autoComplete="email"
                           value={objectorEmail}
-                          onChange={(e) => setObjectorEmail(e.target.value)}
-                          className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
+                          onChange={(e) => {
+                            editedFieldsRef.current.emailAddress = true;
+                            setObjectorEmail(e.target.value);
+                          }}
+                          onBlur={() => markFieldTouched('emailAddress')}
+                          placeholder="e.g. name@domain.co.za"
+                          aria-invalid={Boolean(getFieldError('emailAddress'))}
+                          aria-describedby={getFieldError('emailAddress') ? `${objectorEmailId}-error` : undefined}
+                          className={`w-full p-2 rounded border bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                            getFieldError('emailAddress')
+                              ? 'border-state-error'
+                              : 'border-surface-200 dark:border-surface-700'
+                          }`}
                         />
+                        {getFieldError('emailAddress') && (
+                          <p id={`${objectorEmailId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
+                            {getFieldError('emailAddress')}
+                          </p>
+                        )}
                       </div>
                     </div>
 
                     <div>
-                      <label className="text-[10px] text-surface-500 block mb-0.5">Postal Address</label>
+                      <label htmlFor={objectorAddressId} className="text-[10px] text-surface-600 dark:text-surface-400 block mb-0.5">
+                        Postal Address <span className="text-state-error" aria-hidden="true">*</span>
+                      </label>
                       <input
+                        id={objectorAddressId}
                         type="text"
+                        required
+                        autoComplete="street-address"
                         value={objectorAddress}
-                        onChange={(e) => setObjectorAddress(e.target.value)}
-                        className="w-full p-2 rounded border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs"
+                        onChange={(e) => {
+                          editedFieldsRef.current.postalAddress = true;
+                          setObjectorAddress(e.target.value);
+                        }}
+                        onBlur={() => markFieldTouched('postalAddress')}
+                        placeholder="Postal or street address for municipal notices"
+                        aria-invalid={Boolean(getFieldError('postalAddress'))}
+                        aria-describedby={getFieldError('postalAddress') ? `${objectorAddressId}-error` : undefined}
+                        className={`w-full p-2 rounded border bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                          getFieldError('postalAddress')
+                            ? 'border-state-error'
+                            : 'border-surface-200 dark:border-surface-700'
+                        }`}
                       />
+                      {getFieldError('postalAddress') && (
+                        <p id={`${objectorAddressId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
+                          {getFieldError('postalAddress')}
+                        </p>
+                      )}
                     </div>
-                  </div>
+                  </fieldset>
 
                   {/* Summary & Action */}
                   <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30 text-xs space-y-1.5">
@@ -747,11 +901,17 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
                   </div>
 
+                  {!objectorValidation.isValid && (
+                    <p className="text-[11px] text-surface-600 dark:text-surface-400">
+                      Complete all required objector particulars above before assembling the Section 49 packet.
+                    </p>
+                  )}
+
                   <Button
                     variant="default"
                     className="w-full py-2.5 flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-white font-medium"
                     onClick={handleGeneratePacket}
-                    disabled={isGenerating}
+                    disabled={isGenerating || !objectorValidation.isValid}
                   >
                     {isGenerating ? (
                       <>
@@ -798,10 +958,11 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </motion.div>
                   )}
                 </div>
-              )}
+              </TabsContent>
             </>
           )}
         </div>
+        </Tabs>
       </motion.div>
     </AnimatePresence>
   );

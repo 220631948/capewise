@@ -14,11 +14,11 @@
  *   - Builds to dist/ with esbuild minification (sourcemaps off).
  *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
  *       vendor-react : react, react-dom, react-router, scheduler
- *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, supercluster, vt-pbf
- *       vendor-charts: recharts, d3, @react-spring
+ *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
+ *       vendor-charts: recharts, d3
  *       vendor-firebase: firebase, @firebase/*
- *       vendor-ui    : @radix-ui, framer-motion, motion, lucide-react, styling utils
- *       vendor-algolia: algoliasearch, react-instantsearch
+ *       vendor-ui    : @radix-ui, motion, lucide-react, styling utils
+ *       vendor-algolia: algoliasearch
  *   - Injects GOOGLE_MAPS_PLATFORM_KEY at build time via define.
  *   - Alias `@` -> ./src and pins react / react-dom to node_modules copies.
  *   - Dev server: optional HMR disable, clientPort override, 120s timeout,
@@ -79,6 +79,9 @@
   *     create_midpoint) stay in vendor-turf. Rolldown otherwise absorbs them
   *     into vendor-draw, forcing an eager modulepreload of the deferred draw
   *     chunk on /app/map. All other ids route through manualChunks unchanged.
+ *   - 2026-12-21: Removed legacy react-router-dom and framer-motion chunk
+ *     predicates after consolidating animation imports on motion/react and
+ *     dropping unused legacy packages from package.json.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -91,8 +94,8 @@
   *     manualChunks(fn) is sugar for codeSplitting.groups[{name: fn}]; the
   *     Task-2 pin above uses codeSplitting.groups directly with priority.
   *     Keep the pin when touching chunk rules (see CHANGE NOTES).
- *   - Animation standard: `motion/react` is canonical; `framer-motion` is
- *     legacy-preserved. Never remove either package (PERF TRACK preserve rule).
+ *   - Animation standard: `motion/react` is the sole canonical animation
+ *     package (`framer-motion` has been removed).
  *   - Do not add raw hex/surface colors here; the design token source of truth
  *     is src/index.css (AGENTS.md section 9).
  * ============================================================
@@ -112,7 +115,6 @@ function manualChunks(id: string): string | undefined {
     id.includes('/node_modules/react-dom/') ||
     id.endsWith('/node_modules/react-dom') ||
     id.includes('/node_modules/react-router/') ||
-    id.includes('/node_modules/react-router-dom/') ||
     id.includes('/node_modules/react-is/') ||
     id.includes('/node_modules/scheduler/') ||
     id.includes('/node_modules/use-sync-external-store/') ||
@@ -139,7 +141,6 @@ function manualChunks(id: string): string | undefined {
     id.includes('/maplibre-gl/') ||
     id.includes('/@mapbox/') ||
     id.includes('/geojson-vt/') ||
-    id.includes('/supercluster/') ||
     id.includes('/vt-pbf/')
   ) {
     return 'vendor-gis';
@@ -160,22 +161,35 @@ function manualChunks(id: string): string | undefined {
   }
   // ── Algolia search ─────────────────────────────────────────────────────────
   if (
-    id.includes('/algoliasearch/') ||
-    id.includes('/react-instantsearch/')
+    id.includes('/algoliasearch/')
   ) {
     return 'vendor-algolia';
   }
-  // ── UI primitives & icons (Radix, Lucide, styling, motion) ────────────────
+  // ── UI primitives, animations & icons (split out of legacy vendor-ui) ──────
+  // Keep @radix-ui/react-slot, @radix-ui/react-compose-refs (tiny ~1.5 KiB
+  // primitives used by Button on `/`), and tslib in vendor-react so Rolldown
+  // does not absorb them into vendor-radix and force `/` to preload Dialog/Select/Tabs.
   if (
-    id.includes('/@radix-ui/') ||
-    id.includes('/framer-motion/') ||
-    id.includes('/node_modules/motion/') ||
-    id.includes('/lucide-react/') ||
-    id.includes('/class-variance-authority/') ||
-    id.includes('/clsx/') ||
-    id.includes('/tailwind-merge/')
+    id.includes('/@radix-ui/react-slot/') ||
+    id.includes('/@radix-ui/react-compose-refs/') ||
+    id.includes('/node_modules/tslib/')
   ) {
-    return 'vendor-ui';
+    return 'vendor-react';
+  }
+  if (id.includes('/@radix-ui/')) {
+    return 'vendor-radix';
+  }
+  // ── Canonical Motion animation runtime (vendor-motion) ─────────────────────
+  if (
+    id.includes('/node_modules/motion/') ||
+    id.includes('/node_modules/motion-dom/') ||
+    id.includes('/node_modules/motion-utils/')
+  ) {
+    return 'vendor-motion';
+  }
+  // ── Lucide icon library (vendor-icons) ─────────────────────────────────────
+  if (id.includes('/lucide-react/')) {
+    return 'vendor-icons';
   }
   // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
   if (
@@ -216,9 +230,14 @@ export default defineConfig(({mode}) => {
           // group; every other module id still routes through manualChunks().
           codeSplitting: {
             groups: [
+              {
+                name: 'vendor-react',
+                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                priority: 20,
+              },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
-              { name: manualChunks },
+              { name: manualChunks, debugName: 'manual-chunks' },
             ],
           },
         },

@@ -19,6 +19,7 @@
  *   - Strict POPIA zero-PII presentation
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Removed ThemeToggle from dark-locked public verification page.
  *   - 2026-12-11: Guard verifiedAt formatting against Invalid Date, prevent failed inflight cache responses from populating verification state, and strip internal ADR-0022 / PBI-042 markers from UI copy.
  *   - 2026-11-07: Added id/name attributes to seal query and file upload inputs to satisfy accessibility standards.
  * ============================================================
@@ -27,7 +28,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -219,9 +219,6 @@ export const VerifyReportPage: React.FC = () => {
         
         {/* Header */}
         <div className="text-center space-y-3">
-          <div className="w-full flex justify-end mb-4">
-            <ThemeToggle variant="button" className="ml-auto" />
-          </div>
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-success/60 border border-state-success/80 text-state-success text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
             Official Trust Verification Portal
@@ -463,8 +460,7 @@ export const VerifyReportPage: React.FC = () => {
               <div
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                 onDrop={handleFileDrop}
-                className="border-2 border-dashed border-surface-700 hover:border-state-success rounded-xl p-6 text-center transition-colors bg-surface-950/40 cursor-pointer"
-                onClick={() => document.getElementById('file-upload-input')?.click()}
+                className="relative border-2 border-dashed border-surface-700 hover:border-state-success focus-within:border-state-success focus-within:ring-2 focus-within:ring-focus-ring rounded-xl transition-colors bg-surface-950/40"
               >
                 <input
                   id="file-upload-input"
@@ -472,15 +468,20 @@ export const VerifyReportPage: React.FC = () => {
                   type="file"
                   accept="application/pdf"
                   onChange={handleFileSelect}
-                  className="hidden"
+                  className="sr-only"
                 />
-                <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" />
-                <span className="text-xs font-medium text-surface-200 block">
-                  {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
-                </span>
-                <span className="text-xs text-surface-300 block pt-1">
-                  Files are hashed privately in your browser and never transmitted unencrypted.
-                </span>
+                <label
+                  htmlFor="file-upload-input"
+                  className="block p-6 text-center cursor-pointer"
+                >
+                  <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" aria-hidden="true" />
+                  <span className="text-xs font-medium text-surface-200 block">
+                    {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
+                  </span>
+                  <span className="text-xs text-surface-300 block pt-1">
+                    Files are hashed privately in your browser and never transmitted unencrypted.
+                  </span>
+                </label>
               </div>
 
               {computedFileSha && (

@@ -1,40 +1,10 @@
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onPropertyUpdated = exports.onPropertyCreated = void 0;
+exports.onPropertyUpdated = exports.onPropertyCreated = exports.hasWatchedPropertyFieldsChanged = exports.MAX_CONCURRENT_CHUNK_QUERIES = exports.FIRESTORE_IN_QUERY_LIMIT = exports.WATCHED_PROPERTY_FIELDS = void 0;
+exports.createFirestoreAdapter = createFirestoreAdapter;
+exports.hasWatchedFieldsChanged = hasWatchedFieldsChanged;
 exports.checkWatchlists = checkWatchlists;
+exports.handlePropertyUpdated = handlePropertyUpdated;
 /**
  * ============================================================
  * FILE: functions/src/watchlistAlerts.ts
@@ -46,13 +16,18 @@ exports.checkWatchlists = checkWatchlists;
  *
  * RESPONSIBILITIES:
  *   - onPropertyCreated / onPropertyUpdated triggers on erfs/{erfId}
- *   - Load watchlists (preserving existing ownerUid-scoped docs) and
- *     verify each watchlist owner's tenant membership via `/users/{ownerUid}`
+ *   - Skip unchanged property updates when watched fields did not change
+ *   - For tenant-scoped erfs, query `/users` for authoritative tenant owners
+ *     and fetch only their watchlists via bounded-parallel chunked `in` queries
+ *     (<= 30 UIDs/chunk, never `.where('tenantId', ...)` on `watchlists`)
+ *   - For legacy/public erfs (or adapters without tenant-scoped queries),
+ *     evaluate property filters in memory first and batch-verify matching
+ *     owners' tenant membership via `/users/{ownerUid}` (`db.getAll`)
  *   - Fail closed whenever `property.tenantId` is non-empty and differs
  *     from the owner's tenantId (or the user doc is missing)
- *   - Deduplicate: skip a match when a match_logs entry already exists
- *     for that watchlistId + erfNumber pair
- *   - Batch-write new match_logs docs (unread by default)
+ *   - Deduplicate in one `match_logs` query per `erfNumber`: skip a match
+ *     when a match_logs entry already exists for that watchlistId + erfNumber pair
+ *   - Batch-write new match_logs docs (unread by default), chunked at 500 writes
  *
  * ARCHITECTURE ROLE:
  *   Consumer of the property (erf) dataset; produces the alert feed
@@ -62,31 +37,41 @@ exports.checkWatchlists = checkWatchlists;
  * KEY ELEMENTS:
  *   - onPropertyCreated — onDocumentCreated('erfs/{erfId}')
  *   - onPropertyUpdated — onDocumentUpdated('erfs/{erfId}')
+ *   - hasWatchedFieldsChanged / hasWatchedPropertyFieldsChanged / handlePropertyUpdated — watched-field update gate
  *   - checkWatchlists — internal/testable matcher over the `watchlists` collection
+ *   - createFirestoreAdapter — Firestore adapter with tenant-scoped chunked `in` queries, batched `getAll`, and `erfNumber` dedup
  *   - `match_logs` collection (alert output)
  *
  * DEPENDENCIES:
  *   - firebase-functions/v2/firestore (onDocumentCreated/Updated)
- *   - firebase-admin (Firestore, batch writes)
+ *   - firebase-admin/firestore (`Firestore` type)
+ *   - ./admin (`getAdminDb`)
  *
  * DATA FLOW:
  *   Input:
  *     Firestore change event on erfs/{erfId} (created or updated snapshot)
  *   Output:
  *     Zero or more match_logs docs (watchlistId, ownerUid, optional tenantId,
- *     erfNumber, allotmentArea, matchedAt, read:false) committed in one batch.
+ *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 (Tenant-scoped queries, filter-first batching & update gate):
+ *     Added watched-field diff guard (`hasWatchedFieldsChanged` /
+ *     `hasWatchedPropertyFieldsChanged` / `handlePropertyUpdated`) to exit
+ *     `onPropertyUpdated` with 0 Firestore reads when watched fields are
+ *     unchanged; scoped tenant property writes by querying `/users` for
+ *     authoritative tenant `ownerUid`s followed by bounded-parallel chunked
+ *     `watchlists` `in` queries (<= 30 UIDs/chunk, never `.where('tenantId')`);
+ *     used filter-first evaluation with batched `db.getAll(...)` owner lookups
+ *     for legacy/public erfs and fallback adapters; batched `match_logs`
+ *     deduplication into a single `erfNumber` query per property write and
+ *     chunked batch commits at 500 writes.
  *   - 2026-12-11 (Tenant isolation): Added cached `/users/{ownerUid}`
  *     tenant lookup in `checkWatchlists` so tenant-scoped erfs fail closed
  *     if the watchlist owner belongs to a different tenant or lacks a user
  *     doc, while preserving legacy `ownerUid`-only watchlists.
  *   - Price comparison falls back through askingPrice -> lastValuation
  *     -> landValue; filters min/max price gate on that value.
- *   - Matcher is deliberately O(N) over watchlists (documented MVP
- *     trade-off; scaling would need a local/inverted index).
- *   - onPropertyUpdated re-evaluates on every write even when watched
- *     fields did not change (a TODO is noted in the code).
  *
  * AI AGENT NOTES:
  *   - Do NOT add `.where('tenantId', ...)` to the `watchlists` query;
@@ -98,12 +83,44 @@ exports.checkWatchlists = checkWatchlists;
  * ============================================================
  */
 const firestore_1 = require("firebase-functions/v2/firestore");
-const admin = __importStar(require("firebase-admin"));
-function getFirestoreDb() {
-    if (!admin.apps.length) {
-        admin.initializeApp();
+const admin_1 = require("./admin");
+exports.WATCHED_PROPERTY_FIELDS = [
+    'allotmentArea',
+    'zoning',
+    'askingPrice',
+    'lastValuation',
+    'landValue',
+    'tenantId',
+    'erfNumber',
+];
+exports.FIRESTORE_IN_QUERY_LIMIT = 30;
+exports.MAX_CONCURRENT_CHUNK_QUERIES = 5;
+const FIRESTORE_GET_ALL_CHUNK_LIMIT = 100;
+const FIRESTORE_BATCH_WRITE_LIMIT = 500;
+const FALLBACK_CONCURRENCY_LIMIT = 10;
+function chunkArray(items, chunkSize) {
+    const chunks = [];
+    for (let i = 0; i < items.length; i += chunkSize) {
+        chunks.push(items.slice(i, i + chunkSize));
     }
-    return admin.firestore();
+    return chunks;
+}
+async function mapWithConcurrency(items, concurrency, worker) {
+    if (items.length === 0) {
+        return [];
+    }
+    const results = new Array(items.length);
+    let nextIndex = 0;
+    async function runWorker() {
+        while (nextIndex < items.length) {
+            const currentIndex = nextIndex;
+            nextIndex += 1;
+            results[currentIndex] = await worker(items[currentIndex]);
+        }
+    }
+    const workerCount = Math.min(Math.max(1, concurrency), items.length);
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    return results;
 }
 function createFirestoreAdapter(db) {
     return {
@@ -111,8 +128,63 @@ function createFirestoreAdapter(db) {
             const snap = await db.collection('watchlists').get();
             return snap.docs;
         },
+        getTenantOwnerUids: async (tenantId) => {
+            const snap = await db
+                .collection('users')
+                .where('tenantId', '==', tenantId)
+                .get();
+            const uids = new Set();
+            for (const doc of snap.docs) {
+                const trimmed = typeof doc.id === 'string' ? doc.id.trim() : '';
+                if (trimmed) {
+                    uids.add(trimmed);
+                }
+            }
+            return Array.from(uids);
+        },
+        getWatchlistsByOwners: async (ownerUids) => {
+            const uniqueUids = Array.from(new Set(ownerUids
+                .map((uid) => (typeof uid === 'string' ? uid.trim() : ''))
+                .filter(Boolean)));
+            if (uniqueUids.length === 0) {
+                return [];
+            }
+            const chunks = chunkArray(uniqueUids, exports.FIRESTORE_IN_QUERY_LIMIT);
+            const chunkDocs = await mapWithConcurrency(chunks, exports.MAX_CONCURRENT_CHUNK_QUERIES, async (uidChunk) => {
+                const snap = await db
+                    .collection('watchlists')
+                    .where('ownerUid', 'in', uidChunk)
+                    .get();
+                return snap.docs;
+            });
+            return chunkDocs.flat();
+        },
         getUserDoc: async (uid) => {
             return db.collection('users').doc(uid).get();
+        },
+        getUserDocs: async (uids) => {
+            const uniqueUids = Array.from(new Set(uids
+                .map((uid) => (typeof uid === 'string' ? uid.trim() : ''))
+                .filter(Boolean)));
+            const result = new Map();
+            if (uniqueUids.length === 0) {
+                return result;
+            }
+            const chunks = chunkArray(uniqueUids, FIRESTORE_GET_ALL_CHUNK_LIMIT);
+            const chunkResults = await mapWithConcurrency(chunks, exports.MAX_CONCURRENT_CHUNK_QUERIES, async (uidChunk) => {
+                const refs = uidChunk.map((uid) => db.collection('users').doc(uid));
+                const snaps = await db.getAll(...refs);
+                return { uidChunk, snaps };
+            });
+            for (const { uidChunk, snaps } of chunkResults) {
+                for (let j = 0; j < uidChunk.length; j += 1) {
+                    const snap = snaps[j];
+                    if (snap) {
+                        result.set(snap.id || uidChunk[j], snap);
+                    }
+                }
+            }
+            return result;
         },
         hasExistingMatchLog: async (watchlistId, erfNumber) => {
             const existingMatch = await db
@@ -123,103 +195,221 @@ function createFirestoreAdapter(db) {
                 .get();
             return !existingMatch.empty;
         },
-        commitMatchLogs: async (entries) => {
-            const batch = db.batch();
-            for (const match of entries) {
-                const ref = db.collection('match_logs').doc();
-                batch.set(ref, match);
+        getExistingMatchLogWatchlistIds: async (erfNumber) => {
+            const snap = await db
+                .collection('match_logs')
+                .where('erfNumber', '==', erfNumber)
+                .get();
+            const matchedIds = new Set();
+            for (const doc of snap.docs) {
+                const watchlistId = doc.data()?.watchlistId;
+                if (typeof watchlistId === 'string' && watchlistId.length > 0) {
+                    matchedIds.add(watchlistId);
+                }
             }
-            await batch.commit();
+            return matchedIds;
+        },
+        commitMatchLogs: async (entries) => {
+            const entryChunks = chunkArray(entries, FIRESTORE_BATCH_WRITE_LIMIT);
+            for (const chunk of entryChunks) {
+                const batch = db.batch();
+                for (const match of chunk) {
+                    const ref = db.collection('match_logs').doc();
+                    batch.set(ref, match);
+                }
+                await batch.commit();
+            }
         },
     };
 }
+function hasWatchedFieldsChanged(before, after) {
+    if (!after) {
+        return false;
+    }
+    if (!before) {
+        return true;
+    }
+    for (const field of exports.WATCHED_PROPERTY_FIELDS) {
+        if (!Object.is(before[field], after[field])) {
+            return true;
+        }
+    }
+    return false;
+}
+exports.hasWatchedPropertyFieldsChanged = hasWatchedFieldsChanged;
+function matchesPropertyFilters(rawFilters, property) {
+    const filters = rawFilters || {};
+    // Check Allotment Area (case insensitive)
+    if (filters.allotmentArea && property.allotmentArea) {
+        if (String(property.allotmentArea).toLowerCase() !== String(filters.allotmentArea).toLowerCase()) {
+            return false;
+        }
+    }
+    else if (filters.allotmentArea) {
+        return false;
+    }
+    // Check Zoning
+    if (filters.zoning && property.zoning) {
+        if (!String(property.zoning).toLowerCase().includes(String(filters.zoning).toLowerCase())) {
+            return false;
+        }
+    }
+    else if (filters.zoning) {
+        return false;
+    }
+    // Check Price against askingPrice, lastValuation, or landValue
+    const priceToCompare = property.askingPrice || property.lastValuation || property.landValue;
+    if (priceToCompare) {
+        if (filters.minPrice && priceToCompare < filters.minPrice)
+            return false;
+        if (filters.maxPrice && priceToCompare > filters.maxPrice)
+            return false;
+    }
+    else if (filters.minPrice || filters.maxPrice) {
+        return false;
+    }
+    return true;
+}
+function extractOwnerTenantId(userSnap) {
+    if (!userSnap || !userSnap.exists) {
+        return null;
+    }
+    const rawTenant = userSnap.data()?.tenantId;
+    return typeof rawTenant === 'string' ? rawTenant.trim() : '';
+}
+async function resolveOwnerTenants(ownerUids, adapter) {
+    const ownerTenantMap = new Map();
+    const uniqueUids = Array.from(new Set(ownerUids));
+    if (uniqueUids.length === 0) {
+        return ownerTenantMap;
+    }
+    if (adapter.getUserDocs) {
+        const userDocs = await adapter.getUserDocs(uniqueUids);
+        for (const uid of uniqueUids) {
+            ownerTenantMap.set(uid, extractOwnerTenantId(userDocs.get(uid)));
+        }
+        return ownerTenantMap;
+    }
+    const snaps = await mapWithConcurrency(uniqueUids, FALLBACK_CONCURRENCY_LIMIT, async (uid) => ({ uid, snap: await adapter.getUserDoc(uid) }));
+    for (const { uid, snap } of snaps) {
+        ownerTenantMap.set(uid, extractOwnerTenantId(snap));
+    }
+    return ownerTenantMap;
+}
 async function checkWatchlists(property, propertyId, dbAdapter) {
-    const adapter = dbAdapter ?? createFirestoreAdapter(getFirestoreDb());
-    // Preserve existing ownerUid-scoped watchlists (do NOT query .where('tenantId', ...))
-    const watchlistDocs = await adapter.getWatchlists();
+    const adapter = dbAdapter ?? createFirestoreAdapter((0, admin_1.getAdminDb)());
     const propertyTenantId = typeof property.tenantId === 'string' ? property.tenantId.trim() : '';
     const erfNumber = String(property.erfNumber || propertyId);
-    const ownerTenantCache = new Map();
-    const matchesToCreate = [];
-    const now = new Date().toISOString();
-    for (const doc of watchlistDocs) {
-        const list = doc.data() || {};
-        const ownerUid = typeof list.ownerUid === 'string' ? list.ownerUid.trim() : '';
-        if (!ownerUid) {
-            continue;
+    const candidates = [];
+    if (propertyTenantId.length > 0 && adapter.getTenantOwnerUids && adapter.getWatchlistsByOwners) {
+        // Tenant-scoped fast path: resolve authoritative owner UIDs in this tenant,
+        // then fetch only their watchlists in chunked `ownerUid in [...]` queries.
+        const rawTenantOwnerUids = await adapter.getTenantOwnerUids(propertyTenantId);
+        const authorizedOwnerUids = new Set(rawTenantOwnerUids
+            .map((uid) => (typeof uid === 'string' ? uid.trim() : ''))
+            .filter(Boolean));
+        if (authorizedOwnerUids.size === 0) {
+            return [];
         }
-        let ownerTenantId = ownerTenantCache.get(ownerUid);
-        if (ownerTenantId === undefined) {
-            const userSnap = await adapter.getUserDoc(ownerUid);
-            if (!userSnap.exists) {
-                ownerTenantId = null;
-            }
-            else {
-                const rawTenant = userSnap.data()?.tenantId;
-                ownerTenantId = typeof rawTenant === 'string' ? rawTenant.trim() : '';
-            }
-            ownerTenantCache.set(ownerUid, ownerTenantId);
-        }
-        // Fail closed when the property is tenant-scoped and either the owner user doc is missing
-        // or the owner belongs to a different (or empty) tenant.
-        if (propertyTenantId.length > 0) {
-            if (ownerTenantId === null || ownerTenantId !== propertyTenantId) {
+        const watchlistDocs = await adapter.getWatchlistsByOwners(Array.from(authorizedOwnerUids));
+        for (const doc of watchlistDocs) {
+            const list = doc.data() || {};
+            const ownerUid = typeof list.ownerUid === 'string' ? list.ownerUid.trim() : '';
+            // Fail closed: only owners from the authoritative /users tenant query may match.
+            if (!ownerUid || !authorizedOwnerUids.has(ownerUid)) {
                 continue;
             }
-        }
-        const filters = list.filters || {};
-        let isMatch = true;
-        // Check Allotment Area (case insensitive)
-        if (filters.allotmentArea && property.allotmentArea) {
-            if (String(property.allotmentArea).toLowerCase() !== String(filters.allotmentArea).toLowerCase()) {
-                isMatch = false;
+            if (!matchesPropertyFilters(list.filters, property)) {
+                continue;
             }
+            candidates.push({
+                watchlistId: doc.id,
+                ownerUid,
+                ownerTenantId: propertyTenantId,
+            });
         }
-        else if (filters.allotmentArea) {
-            isMatch = false;
-        }
-        // Check Zoning
-        if (filters.zoning && property.zoning) {
-            if (!String(property.zoning).toLowerCase().includes(String(filters.zoning).toLowerCase())) {
-                isMatch = false;
+    }
+    else {
+        // Legacy/public property path (empty property.tenantId) or legacy mock adapter fallback:
+        // evaluate property filters first before resolving owner documents.
+        const watchlistDocs = await adapter.getWatchlists();
+        const filterMatched = [];
+        for (const doc of watchlistDocs) {
+            const list = doc.data() || {};
+            const ownerUid = typeof list.ownerUid === 'string' ? list.ownerUid.trim() : '';
+            if (!ownerUid) {
+                continue;
             }
+            if (!matchesPropertyFilters(list.filters, property)) {
+                continue;
+            }
+            filterMatched.push({ watchlistId: doc.id, ownerUid });
         }
-        else if (filters.zoning) {
-            isMatch = false;
+        if (filterMatched.length === 0) {
+            return [];
         }
-        // Check Price against lastValuation or askingPrice
-        const priceToCompare = property.askingPrice || property.lastValuation || property.landValue;
-        if (priceToCompare) {
-            if (filters.minPrice && priceToCompare < filters.minPrice)
-                isMatch = false;
-            if (filters.maxPrice && priceToCompare > filters.maxPrice)
-                isMatch = false;
-        }
-        else if (filters.minPrice || filters.maxPrice) {
-            isMatch = false;
-        }
-        if (isMatch) {
-            const alreadyMatched = await adapter.hasExistingMatchLog(doc.id, erfNumber);
-            if (!alreadyMatched) {
-                const entry = {
-                    watchlistId: doc.id,
-                    ownerUid,
-                    erfNumber,
-                    allotmentArea: property.allotmentArea || 'Unknown',
-                    matchedAt: now,
-                    read: false,
-                };
-                if (ownerTenantId) {
-                    entry.tenantId = ownerTenantId;
+        const ownerTenants = await resolveOwnerTenants(filterMatched.map((m) => m.ownerUid), adapter);
+        for (const matched of filterMatched) {
+            const ownerTenantId = ownerTenants.get(matched.ownerUid) ?? null;
+            // Fail closed when the property is tenant-scoped and either the owner user doc is missing
+            // or the owner belongs to a different (or empty) tenant.
+            if (propertyTenantId.length > 0) {
+                if (ownerTenantId === null || ownerTenantId !== propertyTenantId) {
+                    continue;
                 }
-                matchesToCreate.push(entry);
             }
+            candidates.push({
+                watchlistId: matched.watchlistId,
+                ownerUid: matched.ownerUid,
+                ownerTenantId,
+            });
         }
+    }
+    if (candidates.length === 0) {
+        return [];
+    }
+    // Batched deduplication: single match_logs query by erfNumber when supported by adapter,
+    // falling back to bounded-parallel per-watchlist checks for legacy mock adapters.
+    let existingWatchlistIds;
+    if (adapter.getExistingMatchLogWatchlistIds) {
+        existingWatchlistIds = await adapter.getExistingMatchLogWatchlistIds(erfNumber);
+    }
+    else {
+        const uniqueCandidateIds = Array.from(new Set(candidates.map((c) => c.watchlistId)));
+        const checks = await mapWithConcurrency(uniqueCandidateIds, FALLBACK_CONCURRENCY_LIMIT, async (watchlistId) => [watchlistId, await adapter.hasExistingMatchLog(watchlistId, erfNumber)]);
+        existingWatchlistIds = new Set(checks.filter(([, exists]) => exists).map(([watchlistId]) => watchlistId));
+    }
+    const matchesToCreate = [];
+    const seenWatchlistIds = new Set(existingWatchlistIds);
+    const now = new Date().toISOString();
+    for (const candidate of candidates) {
+        if (seenWatchlistIds.has(candidate.watchlistId)) {
+            continue;
+        }
+        seenWatchlistIds.add(candidate.watchlistId);
+        const entry = {
+            watchlistId: candidate.watchlistId,
+            ownerUid: candidate.ownerUid,
+            erfNumber,
+            allotmentArea: property.allotmentArea || 'Unknown',
+            matchedAt: now,
+            read: false,
+        };
+        if (candidate.ownerTenantId) {
+            entry.tenantId = candidate.ownerTenantId;
+        }
+        matchesToCreate.push(entry);
     }
     if (matchesToCreate.length > 0) {
         await adapter.commitMatchLogs(matchesToCreate);
     }
     return matchesToCreate;
+}
+async function handlePropertyUpdated(before, after, propertyId, dbAdapter) {
+    if (!after || !hasWatchedFieldsChanged(before, after)) {
+        return [];
+    }
+    return checkWatchlists(after, propertyId, dbAdapter);
 }
 exports.onPropertyCreated = (0, firestore_1.onDocumentCreated)('erfs/{erfId}', async (event) => {
     const data = event.data?.data();
@@ -228,10 +418,8 @@ exports.onPropertyCreated = (0, firestore_1.onDocumentCreated)('erfs/{erfId}', a
     await checkWatchlists(data, event.params.erfId);
 });
 exports.onPropertyUpdated = (0, firestore_1.onDocumentUpdated)('erfs/{erfId}', async (event) => {
+    const before = event.data?.before.data();
     const after = event.data?.after.data();
-    if (!after)
-        return;
-    // Technically we should check if fields that matter changed
-    await checkWatchlists(after, event.params.erfId);
+    await handlePropertyUpdated(before, after, event.params.erfId);
 });
 //# sourceMappingURL=watchlistAlerts.js.map

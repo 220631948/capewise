@@ -41,6 +41,8 @@
  *   - Follows Section 10 documentation headers and WCAG 2.2 AA standards
  *   - Fixed invalid bg-surface-850→800 per valid shade contract (src/index.css)
  *   - 2026-09-04 UI/UX: relay footer trust line minimum 11px.
+ *   - 2026-12-21: Removed redundant bg-primary-600/text-white overrides on Create Account
+ *     Button and migrated Initialize System submit button to semantic primary fill tokens.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* tokens exclusively
@@ -56,13 +58,14 @@ import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
   useRouteMeta({
-    title: 'Register an organisation — CapeWise GIS',
+    title: 'Create a workspace — CapeWise GIS',
     description:
-      'Provision a CapeWise tenant workspace with role-based memberships for your property, planning or valuation team.',
+      'Create a shared CapeWise workspace with role-based memberships for your property, planning or valuation team.',
   });
   const [tenantName, setTenantName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -108,23 +111,12 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
-      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-      const isSafeReturnPath =
-        pathname.startsWith('/') &&
-        !pathname.startsWith('//') &&
-        !pathname.includes('\\') &&
-        pathname !== '/register-tenant';
-      navigate(
-        isSafeReturnPath
-          ? {
-              pathname,
-              search: typeof from?.search === 'string' ? from.search : '',
-              hash: typeof from?.hash === 'string' ? from.hash : '',
-            }
-          : '/app/map',
-        { replace: true },
-      );
+      const destination = resolveInternalReturnDestination(location.state?.from);
+      const target =
+        typeof destination !== 'string' && destination.pathname === '/register-tenant'
+          ? '/app/map'
+          : destination;
+      navigate(target, { replace: true });
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');
@@ -146,12 +138,12 @@ export const RegisterTenantPage: React.FC = () => {
           <div className="w-16 h-16 bg-primary-500/10 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-primary-500/30">
             <Building2 className="w-8 h-8 text-primary-400" />
           </div>
-          <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Organization Registration</h1>
+          <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Create a Team Workspace</h1>
           <p className="text-surface-300 mb-8 text-sm leading-relaxed font-light">
-            Please create an account or sign in to establish your organization's spatial workspace.
+            Create an account or sign in to set up a shared workspace for your team.
           </p>
           <div className="flex flex-col gap-3">
-            <Button asChild className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold min-h-[48px] rounded-xl border-0 shadow-lg shadow-primary-600/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+            <Button asChild className="w-full font-bold min-h-[48px] rounded-xl border-0 shadow-lg shadow-primary-600/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
               <Link to="/sign-up" state={{ from: location }}>Create Account</Link>
             </Button>
             <Button variant="ghost" asChild className="w-full min-h-[48px] rounded-xl text-surface-300 hover:text-white hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
@@ -180,16 +172,16 @@ export const RegisterTenantPage: React.FC = () => {
           </div>
           
           <div className="text-center">
-             <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">Provision Tenant</h1>
+             <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">Create Workspace</h1>
              <p className="text-surface-300 text-sm font-light">
-               Establish an isolated workspace for spatial data operations.
+               Set up a shared workspace for your property or valuation team.
              </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
               <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
-                Organization Designation
+                Workspace Name
               </label>
               <input
                 id="tenantName"
@@ -201,7 +193,7 @@ export const RegisterTenantPage: React.FC = () => {
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
-                aria-label="Organization Designation"
+                aria-label="Workspace Name"
                 className="w-full bg-surface-950/80 border border-surface-700 text-white placeholder:text-surface-500 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
               />
             </div>
@@ -209,8 +201,8 @@ export const RegisterTenantPage: React.FC = () => {
             <div className="bg-primary-950/20 border border-primary-500/20 rounded-xl p-4 flex gap-4">
               <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
               <div className="text-[10px] text-surface-200 leading-relaxed font-mono">
-                <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">Enterprise Isolation</p>
-                <p>Strict data segregation enabled. Vector sources and layers are secured via RBAC and Firewalls.</p>
+                <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">Workspace Privacy</p>
+                <p>Your team&apos;s projects, layers, and saved maps are isolated to this workspace with role-based access.</p>
               </div>
             </div>
 
@@ -224,13 +216,13 @@ export const RegisterTenantPage: React.FC = () => {
             <button
               type="submit"
               disabled={isSubmitting || !tenantName.trim()}
-              className="w-full bg-primary-600 flex items-center justify-center hover:bg-primary-500 text-white min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer"
+              className="w-full bg-primary-fill flex items-center justify-center hover:bg-primary-fill-hover text-fg-on-primary min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               {isSubmitting ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
                 <>
-                  Initialize System
+                  Create Workspace
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </>
               )}
@@ -239,8 +231,8 @@ export const RegisterTenantPage: React.FC = () => {
         </div>
         
         <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
-          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.3em] font-mono">
-            Encrypted Relay Network Active • City of Cape Town
+          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.2em] font-mono">
+            Encrypted Connection Active • City of Cape Town
           </p>
         </div>
       </motion.div>

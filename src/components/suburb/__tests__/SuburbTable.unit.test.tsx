@@ -70,4 +70,18 @@ if (!html.includes('50')) throw new Error('Property count 50 not rendered');
 if (!html.includes('30')) throw new Error('Property count 30 not rendered');
 if (!html.includes('40')) throw new Error('Property count 40 not rendered');
 
+// Verify semantic sortable headers (WCAG 2.2 SC 2.1.1 & 4.1.2)
+if (!html.includes('aria-sort="descending"')) {
+  throw new Error('Active sorted header must expose aria-sort="descending"');
+}
+if (!html.includes('aria-sort="none"')) {
+  throw new Error('Inactive sortable headers must expose aria-sort="none"');
+}
+if (!html.includes('<th scope="col"')) {
+  throw new Error('Sortable headers must render <th scope="col">');
+}
+if (!html.includes('<button type="button"')) {
+  throw new Error('Sortable headers must contain native <button type="button"> triggers');
+}
+
 export { defaultProps };
