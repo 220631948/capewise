@@ -28,7 +28,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Initialized with legacy files during eslint-plugin-jsx-a11y
- *     rollout (synced with master: 61 files) so npx eslint "src/" --quiet fails
+ *     rollout (synced with master: 60 files) so npx eslint "src/" --quiet fails
  *     on any new or clean-file accessibility regression while surfacing warnings
  *     on untouched debt.
  *
@@ -67,7 +67,6 @@ export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/components/map/SaveMapDialog.tsx',
   'src/components/map/SiteAssemblyStudio.tsx',
   'src/components/map/SpatialQueryBuilder.tsx',
-  'src/components/map/analysis/BufferAnalysisTool.tsx',
   'src/components/map/buffer/ParametricBufferPanel.tsx',
   'src/components/map/drawer/ParcelStatutoryBadgeBar.tsx',
   'src/components/map/openData/CuratedTab.tsx',

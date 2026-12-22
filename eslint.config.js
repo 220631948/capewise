@@ -26,7 +26,7 @@
  *   as an automated gate before builds and test suites.
  *
  * KEY ELEMENTS:
- *   - default export: tseslint.config array of flat config blocks
+ *   - default export: defineConfig array of flat config blocks with globalIgnores(['dist', 'functions/lib'])
  *   - src client block: globals.browser, react-hooks, jsx-a11y recommended, custom-rules, unused-imports
  *   - legacy jsx-a11y ratcheting block: downgrades jsx-a11y/* to warn only for JSX_A11Y_LEGACY_ALLOWLIST
  *   - node server/bin/scripts/learning/functions blocks: globals.node, unused-imports
@@ -61,6 +61,7 @@
  * ============================================================
  */
 
+import { defineConfig, globalIgnores } from 'eslint/config';
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -81,8 +82,8 @@ const jsxA11yLegacyWarnRules = Object.fromEntries(
   })
 );
 
-export default tseslint.config(
-  { ignores: ['dist', 'functions/lib'] },
+export default defineConfig(
+  globalIgnores(['dist', 'functions/lib']),
   firebaseRulesPlugin.configs['flat/recommended'],
   {
     extends: [
@@ -92,7 +93,7 @@ export default tseslint.config(
     ],
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: {
-      ecmaVersion: 2020,
+      ecmaVersion: 2022,
       globals: globals.browser,
     },
     plugins: {
