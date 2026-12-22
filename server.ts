@@ -395,7 +395,6 @@ import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/pe
 import {
   PaymentGatewayService,
   MockPaymentProvider,
-  PayFastPaymentProvider,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -3775,27 +3774,12 @@ Your answers MUST adhere to the following rules:
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
   // -------------------------------------------------------------------------
 
-  function getPaymentGatewayService(db: any): PaymentGatewayService {
-    const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
-    // Fail closed, matching resolvePaymentProvider(): the mock exists only under
-    // explicit MOCK_PAYFAST=true and PayFast only with BOTH merchant
-    // credentials. The previous `|| !isPayFastConfigured` mapped
-    // "unconfigured" onto the mock, and the hardcoded merchant id/key
-    // defaults below it are the credential defaults the service forbids.
-    const isMock = process.env.MOCK_PAYFAST === 'true';
-
-    const provider = isMock && !isPayFastConfigured
-      ? new MockPaymentProvider()
-      : isPayFastConfigured
-        ? new PayFastPaymentProvider({
-            merchantId: process.env.PAYFAST_MERCHANT_ID!,
-            merchantKey: process.env.PAYFAST_MERCHANT_KEY!,
-            passphrase: process.env.PAYFAST_PASSPHRASE,
-            isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
-          })
-        : null;
-
-    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
+  function getPaymentGatewayService(db: any): PaymentGatewayService | null {
+    const provider = resolvePaymentProvider();
+    const secretKey = resolvePaymentSecretKey();
+    if (!secretKey) {
+      return null;
+    }
     return new PaymentGatewayService({ provider, db, secretKey });
   }
 
@@ -3820,6 +3804,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3860,6 +3850,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       // MockPaymentProvider.verifyWebhook accepts any payload, so a webhook is
       // only verifiable against a real PSP. Without one this route must fail
       // closed instead of writing entitlement records from anonymous requests
@@ -3871,7 +3867,7 @@ Your answers MUST adhere to the following rules:
           code: 'PSP_NOT_CONFIGURED',
         });
       }
-      const isValid = await provider.verifyWebhook(req.headers, payload);
+      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -3935,6 +3931,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
 
       // Check token if passed in header or query
       const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.query.token as string);
@@ -3987,6 +3989,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
@@ -6683,11 +6691,13 @@ Your answers MUST adhere to the following rules:
     if (token) {
       try {
         const paymentService = getPaymentGatewayService(db);
-        const verifyRes = paymentService.verifyEntitlementToken(token);
-        if (verifyRes.valid) {
-          (req as any).entitlementToken = token;
-          (req as any).isTokenEntitled = true;
-          return next();
+        if (paymentService) {
+          const verifyRes = paymentService.verifyEntitlementToken(token);
+          if (verifyRes.valid) {
+            (req as any).entitlementToken = token;
+            (req as any).isTokenEntitled = true;
+            return next();
+          }
         }
       } catch (err) {
         // Fall back to tenant subscription quota on token verification failure
