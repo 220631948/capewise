@@ -24,7 +24,7 @@
  *   - DrawerTabComponentProps (interface)
  *
  * DEPENDENCIES:
- *   - @/hooks/useErfSearch (ErfRecord)
+ *   - @/types/domain (ParcelRecord)
  *   - @/services/spatialAnalysisBus (SpatialQueryResult)
  *   - @/hooks/useAnnotations (Annotation)
  *   - @/types/siteAssembly (AssembledParcel, BulkScenario)
@@ -49,7 +49,7 @@
  * ============================================================
  */
 
-import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { ParcelRecord } from '@/types/domain';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { Annotation } from '@/hooks/useAnnotations';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
@@ -137,7 +137,7 @@ export interface DrawerTab {
  */
 export interface DrawerTabContext {
   /** The currently selected parcel/feature */
-  feature: ErfRecord;
+  feature: ParcelRecord;
 
   /** Active tab and setter */
   activeTab: CanonicalDrawerTab;
