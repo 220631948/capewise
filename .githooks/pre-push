@@ -6,26 +6,39 @@
 #   or secrets to remote repositories.
 #
 # RESPONSIBILITIES:
-#   - Run gitleaks detect against outgoing commits
+#   - Delegate full repository secret scan to scripts/quality/security-gate.sh --full (fail-closed)
 #   - Run ESLint across src/, server.ts, bin/, scripts/learning/, functions/src/, and firestore.rules
 #   - Run TypeScript typecheck (tsc --noEmit)
 #
 # DEPENDENCIES:
+#   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
 #   - npm / npx
-#   - gitleaks
 # ============================================================
 set -euo pipefail
 
 echo "🚀 [Pre-Push Gate] Verifying outgoing commits before remote push..."
 
-# 1. Run Secrets Scan on repository
-if command -v gitleaks >/dev/null 2>&1; then
-  echo "🔍 [Pre-Push Gate] Running Gitleaks detect on repository..."
-  if ! gitleaks detect --redact; then
-    echo "❌ [Pre-Push Gate Error] Gitleaks detected secrets! Push aborted."
-    exit 1
-  fi
+# 1. Run Secrets Scan on repository (fail-closed via security-gate.sh)
+if [ ! -f scripts/quality/security-gate.sh ]; then
+  echo "⚠️  [Pre-Push Gate] BLOCKED — scripts/quality/security-gate.sh is missing. Push aborted."
+  exit 2
 fi
+echo "🔍 [Pre-Push Gate] Running security gate (full)..."
+SEC_RC=0
+bash scripts/quality/security-gate.sh --full || SEC_RC=$?
+case "$SEC_RC" in
+  0) ;;
+  1)
+    echo "❌ [Pre-Push Gate Error] Security gate detected forbidden files or secrets! Push aborted."
+    exit 1 ;;
+  2)
+    echo "⛔ [Pre-Push Gate] BLOCKED — security scanner could not run. Push aborted."
+    echo "Install gitleaks (see docs/engineering/SECURITY_AND_GIT_GATES.md) and retry."
+    exit 2 ;;
+  *)
+    echo "⚠️  [Pre-Push Gate] Unexpected exit $SEC_RC — treat as BLOCKED. Push aborted."
+    exit "$SEC_RC" ;;
+esac
 
 # 2. Run Linting
 echo "🧹 [Pre-Push Gate] Running ESLint..."

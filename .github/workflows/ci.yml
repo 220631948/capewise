@@ -18,13 +18,14 @@
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (quality, authz, domain, and unit test suites)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, governance, security gate)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, governance, security gate, workflow lint)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 22 + npm@11.14.1)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
+#   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
 #
 # DATA FLOW:
 #   Input:
@@ -44,6 +45,9 @@
 #   - 2026-12-21: split serial validate job into parallel jobs, unified Node/gate
 #     setup via shared composite actions, added explicit timeouts; preserves master's
 #     npm run ui:tokens check and exclusion of runner-blocked GDAL/Firestore emulator steps.
+#   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
+#     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
+#     errors, and overly broad permissions are blocked by CI & Security Checks.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -169,6 +173,23 @@ jobs:
       # gitleaks/gitleaks-action@v2 because security-gate.sh requires gitleaks on PATH.
       - name: Security gate (working tree)
         run: bash scripts/quality/security-gate.sh --dir .
+
+      # Workflow security & syntax linting (actionlint + zizmor). Fails closed on
+      # non-zero exit codes so template injection, static heredocs, syntax errors,
+      # and overly broad workflow permissions cannot regress into trunk.
+      - name: Lint GitHub Actions workflows (actionlint + zizmor)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTIONLINT_VERSION="1.7.12"
+          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            | tar -xz -C /tmp actionlint
+          /tmp/actionlint
+          if command -v uvx >/dev/null 2>&1; then
+            uvx --from zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+          else
+            pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
+          fi
 
   gate:
     name: CI & Security Checks
