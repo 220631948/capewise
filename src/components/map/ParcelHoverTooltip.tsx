@@ -259,5 +259,6 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
   );
 };
 
-export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ParcelHoverTooltipInner;
+export const ParcelHoverTooltip = React.memo<ParcelHoverTooltipProps>(ParcelHoverTooltipInner);
 
+ParcelHoverTooltip.displayName = 'ParcelHoverTooltip';
