@@ -93,6 +93,7 @@ import {
 import { geospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { formatExportToastSummary } from '@/utils/displayCopy';
 
 export interface OpenDataExplorerModalProps {
@@ -384,6 +385,12 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         overlayClassName="z-[var(--z-modal,100)]"
         className="w-full max-w-6xl max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl shadow-2xl overflow-hidden p-0 gap-0"
       >
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as ExplorerTab)}
+          activationMode="manual"
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
+        >
         {/* Modal Header */}
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-surface-200 dark:border-surface-300 bg-surface-50/60 dark:bg-surface-100/60">
           <div className="flex items-center gap-3">
@@ -405,61 +412,29 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
             {/* View Tabs */}
-            <div className="flex items-center p-1 bg-surface-50 dark:bg-surface-100 rounded-lg border border-surface-800">
-              <button
-                type="button"
-                onClick={() => setActiveTab('curated')}
-                className={cn(
-                  'min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5',
-                  activeTab === 'curated'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-white'
-                )}
-              >
-                <Database className="w-3.5 h-3.5" />
+            <TabsList
+              variant="segmented"
+              aria-label="Open data portal sources"
+              className="bg-surface-50 dark:bg-surface-100 rounded-lg border border-surface-800"
+            >
+              <TabsTrigger variant="segmented" value="curated" className="gap-1.5 px-2.5 text-xs">
+                <Database className="w-3.5 h-3.5" aria-hidden="true" />
                 Curated ({CURATED_OPEN_DATASETS.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('live-search')}
-                className={cn(
-                  'min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5',
-                  activeTab === 'live-search'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-white'
-                )}
-              >
+              </TabsTrigger>
+              <TabsTrigger variant="segmented" value="live-search" className="gap-1.5 px-2.5 text-xs">
                 Live ArcGIS
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('earth-engine')}
-                className={cn(
-                  'min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5',
-                  activeTab === 'earth-engine'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-white'
-                )}
-              >
-                <Satellite className="w-3.5 h-3.5" />
+              </TabsTrigger>
+              <TabsTrigger variant="segmented" value="earth-engine" className="gap-1.5 px-2.5 text-xs">
+                <Satellite className="w-3.5 h-3.5" aria-hidden="true" />
                 Earth Engine
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('custom-feed')}
-                className={cn(
-                  'min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5',
-                  activeTab === 'custom-feed'
-                    ? 'bg-primary-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-white'
-                )}
-              >
-                <FileCode className="w-3.5 h-3.5" />
+              </TabsTrigger>
+              <TabsTrigger variant="segmented" value="custom-feed" className="gap-1.5 px-2.5 text-xs">
+                <FileCode className="w-3.5 h-3.5" aria-hidden="true" />
                 Custom Feed
-              </button>
-            </div>
+              </TabsTrigger>
+            </TabsList>
 
             <button
               type="button"
@@ -535,27 +510,27 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                 'overflow-y-auto p-5 sm:px-8 space-y-4 max-h-[58vh]',
                 inspectingDataset ? 'lg:col-span-7' : 'lg:col-span-12'
               )}>
-                {activeTab === 'curated' && (
-          <CuratedTab
-            filteredCurated={filteredCurated}
-            handleInspect={handleInspect}
-            handleAddToMap={handleAddToMap}
-            handleOpenSpreadsheet={handleOpenSpreadsheet}
-            activeActionId={activeActionId}
-            inspectingDataset={inspectingDataset}
-          />
-                )}
+                <TabsContent value="curated" className="mt-0">
+                  <CuratedTab
+                    filteredCurated={filteredCurated}
+                    handleInspect={handleInspect}
+                    handleAddToMap={handleAddToMap}
+                    handleOpenSpreadsheet={handleOpenSpreadsheet}
+                    activeActionId={activeActionId}
+                    inspectingDataset={inspectingDataset}
+                  />
+                </TabsContent>
 
-                {activeTab === 'live-search' && (
-          <LiveSearchTab
-            liveSearchResults={liveSearchResults}
-            isSearchingLive={isSearchingLive}
-            handleInspect={handleInspect}
-            handleAddToMap={handleAddToMap}
-            activeActionId={activeActionId}
-            inspectingDataset={inspectingDataset}
-          />
-                )}
+                <TabsContent value="live-search" className="mt-0">
+                  <LiveSearchTab
+                    liveSearchResults={liveSearchResults}
+                    isSearchingLive={isSearchingLive}
+                    handleInspect={handleInspect}
+                    handleAddToMap={handleAddToMap}
+                    activeActionId={activeActionId}
+                    inspectingDataset={inspectingDataset}
+                  />
+                </TabsContent>
               </div>
 
               {/* Dataset Inspector / Preview Pane */}
@@ -702,32 +677,33 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
           )}
 
           {/* TAB 3: Google Earth Engine Satellite Studio */}
-          {activeTab === 'earth-engine' && (
-          <EarthEngineTab
-            eeHealth={eeHealth}
-            eeLayers={eeLayers}
-            isLoadingEe={isLoadingEe}
-            loadEarthEngineData={loadEarthEngineData}
-          />
-          )}
+          <TabsContent value="earth-engine" className="mt-0 lg:col-span-12">
+            <EarthEngineTab
+              eeHealth={eeHealth}
+              eeLayers={eeLayers}
+              isLoadingEe={isLoadingEe}
+              loadEarthEngineData={loadEarthEngineData}
+            />
+          </TabsContent>
 
           {/* TAB 4: Custom GeoJSON & OGC Ingester */}
-          {activeTab === 'custom-feed' && (
-          <CustomFeedTab
-            customFeedUrl={customFeedUrl}
-            setCustomFeedUrl={setCustomFeedUrl}
-            customFeedTitle={customFeedTitle}
-            setCustomFeedTitle={setCustomFeedTitle}
-            isValidatingCustomFeed={isValidatingCustomFeed}
-            handleValidateCustomFeed={handleValidateCustomFeed}
-            validatedCustomLayer={validatedCustomLayer}
-            validatedCustomPayload={validatedCustomPayload}
-            handleAddCustomLayerToMap={handleAddCustomLayerToMap}
-            onOpenInSpreadsheet={onOpenInSpreadsheet}
-            onClose={onClose}
-          />
-          )}
+          <TabsContent value="custom-feed" className="mt-0 lg:col-span-12">
+            <CustomFeedTab
+              customFeedUrl={customFeedUrl}
+              setCustomFeedUrl={setCustomFeedUrl}
+              customFeedTitle={customFeedTitle}
+              setCustomFeedTitle={setCustomFeedTitle}
+              isValidatingCustomFeed={isValidatingCustomFeed}
+              handleValidateCustomFeed={handleValidateCustomFeed}
+              validatedCustomLayer={validatedCustomLayer}
+              validatedCustomPayload={validatedCustomPayload}
+              handleAddCustomLayerToMap={handleAddCustomLayerToMap}
+              onOpenInSpreadsheet={onOpenInSpreadsheet}
+              onClose={onClose}
+            />
+          </TabsContent>
         </div>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );
