@@ -152,6 +152,7 @@ import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
 import { KanbanBoard } from '@/components/deals/kanban/KanbanBoard';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface PipelineStageConfig {
   id: DealStage;
@@ -247,6 +248,7 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
 }
 
 export default function DealsPage() {
+  useRouteMeta({ title: 'Deal Pipeline — CapeWise GIS' });
   const { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();

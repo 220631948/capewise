@@ -556,6 +556,7 @@ export {
  * one mapping.
  */
 import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const DEFAULT_STYLE: DrawingStyle = {
   strokeColor: "#e11d48", // rose-600
@@ -578,6 +579,7 @@ const CRITICAL_UTILITY_POIS = [
 ];
 
 export const MapPage = () => {
+  useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const mapRef = useRef<any>(null);
   if (!mapRef.current) mapRef.current = createMapRefBridge();
@@ -652,7 +654,6 @@ export const MapPage = () => {
     timeSeriesFilterStrategy, setTimeSeriesFilterStrategy,
     layerPanelOpen, setLayerPanelOpen,
     selectedLayerId, setSelectedLayerId,
-    filterPanelOpen, setFilterPanelOpen,
   } = useMapViewportState(initialSession);
 
   const viewStateRef = useRef(viewState);
@@ -879,9 +880,9 @@ export const MapPage = () => {
         setSuitabilityStudioCoords(e.detail.coordinates);
       }
       setIsSuitabilityStudioOpen(true);
+      useOverlayRegistry.getState().setActiveMajorOverlay('suitability-studio');
       // Yield: opening the studio collapses transient HUDs (FAB submenu,
-      // controller, legend, minimap) via the exclusive-expand bus. The
-      // studio itself never auto-closes (analysis work is preserved).
+      // controller, legend, minimap) via the exclusive-expand bus.
       window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } }));
     };
     window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
@@ -901,6 +902,7 @@ export const MapPage = () => {
         setValuationAppealCoords(e.detail.coordinates);
       }
       setIsValuationAppealStudioOpen(true);
+      useOverlayRegistry.getState().setActiveMajorOverlay('valuation-appeal');
     };
     window.addEventListener('capewise:open-valuation-appeal', handler as EventListener);
     return () => window.removeEventListener('capewise:open-valuation-appeal', handler as EventListener);
@@ -1017,7 +1019,10 @@ export const MapPage = () => {
     const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
     const handleOpenDataHub = () => setIsOpenDataModalOpen(true);
     const handleOpenGisAgent = () => {
+      setRightRailTab('agent');
+      setShowMarketChat(false);
       setShowGisAgent(true);
+      useOverlayRegistry.getState().setActiveMajorOverlay('gis-agent');
       if (typeof window !== 'undefined' && window.innerWidth < 1280 && isPanelExpanded) {
         setIsPanelExpanded(false);
       }
@@ -1026,7 +1031,10 @@ export const MapPage = () => {
       const customEvent = e as CustomEvent<{ query?: string }>;
       if (customEvent.detail?.query) {
         setPendingGisAgentQuery(customEvent.detail.query);
+        setRightRailTab('agent');
+        setShowMarketChat(false);
         setShowGisAgent(true);
+        useOverlayRegistry.getState().setActiveMajorOverlay('gis-agent');
         if (typeof window !== 'undefined' && window.innerWidth < 1280 && isPanelExpanded) {
           setIsPanelExpanded(false);
         }
@@ -1044,14 +1052,7 @@ export const MapPage = () => {
       window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
       window.removeEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     };
-  }, [isPanelExpanded, setIsOpenDataModalOpen, setIsPanelExpanded, setPendingGisAgentQuery, setShowGisAgent]);
-
-  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
-  const drawerScrollTopRef = useRef<number>(0);
-  const lastDrawerFocusedElementRef = useRef<HTMLElement | null>(null);
-  const drawerScrollContainerRef = useRef<HTMLDivElement | null>(null);
-
-
+  }, [isPanelExpanded, setIsOpenDataModalOpen, setIsPanelExpanded, setPendingGisAgentQuery, setRightRailTab, setShowGisAgent, setShowMarketChat]);
 
   const [accordionOpen, setAccordionOpen] = useState({
     layers: false,
@@ -1232,13 +1233,14 @@ export const MapPage = () => {
     if (!sectionalSchemeRecord) return selectedErf;
     return { ...selectedErf, sectionalScheme: sectionalSchemeRecord } as typeof selectedErf;
   }, [selectedErf, sectionalSchemeRecord]);
+  const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
   const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
   const setMobileSheetOpen = useOverlayRegistry((s) => s.setMobileSheetOpen);
 
   useEffect(() => {
     if (drawerOpen) {
       setActiveMajorOverlay('right-drawer');
-    } else {
+    } else if (useOverlayRegistry.getState().activeMajorOverlay === 'right-drawer') {
       setActiveMajorOverlay('none');
     }
   }, [drawerOpen, setActiveMajorOverlay]);
@@ -1537,6 +1539,52 @@ export const MapPage = () => {
   useEffect(() => {
     if (drawerOpen || osintDrawerInfo) setDrawerMounted(true);
   }, [drawerOpen, osintDrawerInfo, setDrawerMounted]);
+  // Claim the canonical activeMajorOverlay slot when OSINT drawer opens
+  useEffect(() => {
+    if (osintDrawerInfo && !osintPending) {
+      setActiveMajorOverlay('osint-drawer');
+    } else if (!osintDrawerInfo && useOverlayRegistry.getState().activeMajorOverlay === 'osint-drawer') {
+      setActiveMajorOverlay('none');
+    }
+  }, [osintDrawerInfo, osintPending, setActiveMajorOverlay]);
+
+  // Reconcile local right-drawer booleans whenever activeMajorOverlay changes
+  // (e.g., switching from RightDetailDrawer to SuitabilityStudio or pressing Escape).
+  const prevActiveMajorOverlayRef = useRef(activeMajorOverlay);
+  useEffect(() => {
+    if (prevActiveMajorOverlayRef.current === activeMajorOverlay) return;
+    prevActiveMajorOverlayRef.current = activeMajorOverlay;
+
+    if (activeMajorOverlay !== 'suitability-studio' && isSuitabilityStudioOpen) {
+      setIsSuitabilityStudioOpen(false);
+    }
+    if (activeMajorOverlay !== 'valuation-appeal' && isValuationAppealStudioOpen) {
+      setIsValuationAppealStudioOpen(false);
+    }
+    if (activeMajorOverlay !== 'gis-agent' && showGisAgent) {
+      setShowGisAgent(false);
+    }
+    if (activeMajorOverlay !== 'market-chat' && showMarketChat) {
+      setShowMarketChat(false);
+    }
+    if (activeMajorOverlay !== 'osint-drawer' && osintDrawerInfo) {
+      setOsintDrawerInfo(null);
+    }
+    if (activeMajorOverlay !== 'right-drawer' && drawerOpen) {
+      setDrawerOpen(false);
+    }
+  }, [
+    activeMajorOverlay,
+    isSuitabilityStudioOpen,
+    isValuationAppealStudioOpen,
+    showGisAgent,
+    showMarketChat,
+    osintDrawerInfo,
+    drawerOpen,
+    setShowGisAgent,
+    setShowMarketChat,
+    setDrawerOpen,
+  ]);
 
   // Zero-padding policy (2026-10-04 Remediation): Panel physically resizes DOM container,
   // triggering map.resize() to center parcels naturally without camera double-padding.
@@ -1545,7 +1593,11 @@ export const MapPage = () => {
   }, []);
 
   const { saveVerification } = useOSINTVerification();
-  const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
+  const importedGeoJsonActive = activeLayers.includes("imported_geojson");
+  const { importedLayers, layersLoading: importedLayersLoading } = useImportedGeoJsonLayers(
+    profile?.tenantId,
+    { enabled: importedGeoJsonActive },
+  );
 
 
   
@@ -2618,6 +2670,9 @@ export const MapPage = () => {
       setIsSavingBuffer(false);
     }
   }, [bufferFeature, selectedErf, createDrawing, activeProject?.id, activeLayers, toast, setActiveLayers, setIsSavingBuffer]);
+  const compareItemsRef = useRef(compareItems);
+  compareItemsRef.current = compareItems;
+  const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
 
   const restoreSavedMap = useCallback(
     (sm: SavedMap, options?: { isCancelled?: () => boolean; announce?: boolean }) => {
@@ -2674,7 +2729,7 @@ export const MapPage = () => {
       }
       if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
         sm.compareTrayIds.slice(0, 4).forEach(cid => {
-          if (!compareItems.find(ci => ci.id === cid)) {
+          if (!compareItemsRef.current.find(ci => ci.id === cid)) {
             addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
           }
         });
@@ -2686,7 +2741,7 @@ export const MapPage = () => {
         });
       }
     },
-    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, compareItems, addToCompare, toast],
+    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, addToCompare, toast],
   );
 
   const handleFocusBookmark = useCallback(
@@ -2872,10 +2927,6 @@ export const MapPage = () => {
     },
     [deleteAnnotation, toast],
   );
-
-  const compareItemsRef = useRef(compareItems);
-  compareItemsRef.current = compareItems;
-  const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
 
   // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
@@ -3558,6 +3609,9 @@ export const MapPage = () => {
           setContextMenu(null);
           return;
         }
+        if (useOverlayRegistry.getState().handleGlobalEscape()) {
+          return;
+        }
         if (osintDrawerInfo) {
           setOsintDrawerInfo(null);
           return;
@@ -3580,7 +3634,6 @@ export const MapPage = () => {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
-
   const { execute: executeDeleteDrawing, isPending: isDeletingDrawing } = useAsyncAction(
     async (drawingId: string) => {
       await deleteDrawing(drawingId);
@@ -3938,8 +3991,9 @@ export const MapPage = () => {
       } else if (result.type === 'ai_filter') {
         const filters = result.data;
         handleSpatialFiltersApplied(filters);
-        // Also open filter panel so they can see the applied filters
-        setFilterPanelOpen(true);
+        // Route filter triggers to the filters tab in LeftDiscoveryRail
+        setLeftDiscoveryTool('filters');
+        setIsPanelExpanded(true);
       }
     } catch (e) {
       console.error(e);
@@ -3961,39 +4015,15 @@ export const MapPage = () => {
   useEffect(() => {
     if (drawMode !== 'select') {
       if (layerPanelOpen) setLayerPanelOpen(false);
-      if (filterPanelOpen) setFilterPanelOpen(false);
       if (drawerOpen) setDrawerOpen(false);
       if (isBufferPanelOpen) setIsBufferPanelOpen(false);
       if (showMarketChat) setShowMarketChat(false);
       if (showGisAgent) setShowGisAgent(false);
-    }
-  }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent, setDrawerOpen, setFilterPanelOpen, setIsBufferPanelOpen, setLayerPanelOpen, setShowGisAgent, setShowMarketChat]);
-
-  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
-  useEffect(() => {
-    const isRailActive = Boolean(showGisAgent || showMarketChat);
-    if (isRailActive) {
-      if (document.activeElement instanceof HTMLElement) {
-        lastDrawerFocusedElementRef.current = document.activeElement;
-      }
-      if (drawerScrollContainerRef.current) {
-        const scrollable = drawerScrollContainerRef.current.querySelector('.overflow-y-auto');
-        if (scrollable) {
-          drawerScrollTopRef.current = scrollable.scrollTop;
-        }
-      }
-    } else {
-      if (drawerScrollContainerRef.current) {
-        const scrollable = drawerScrollContainerRef.current.querySelector('.overflow-y-auto');
-        if (scrollable && drawerScrollTopRef.current > 0) {
-          scrollable.scrollTop = drawerScrollTopRef.current;
-        }
-      }
-      if (lastDrawerFocusedElementRef.current && document.contains(lastDrawerFocusedElementRef.current)) {
-        lastDrawerFocusedElementRef.current.focus();
+      if (useOverlayRegistry.getState().activeMajorOverlay !== 'none') {
+        setActiveMajorOverlay('none');
       }
     }
-  }, [showGisAgent, showMarketChat]);
+  }, [drawMode, layerPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent, setActiveMajorOverlay, setDrawerOpen, setIsBufferPanelOpen, setLayerPanelOpen, setShowGisAgent, setShowMarketChat]);
 
   const handleSpatialFiltersApplied = (filters: any) => {
     if (filters.withinProject) {
@@ -4070,7 +4100,6 @@ export const MapPage = () => {
   };
 
   const handleZoomToFitFilters = () => {
-    setFilterPanelOpen(false);
     if (mapRef.current) {
        mapRef.current.fitBounds([
          [18.3, -34.4],
@@ -4330,6 +4359,7 @@ export const MapPage = () => {
                 setShowSuburbChoropleth={setShowSuburbChoropleth}
                 suburbChoroplethLoading={suburbChoroplethLoading}
                 suburbChoroplethError={suburbChoroplethError}
+                importedLayersLoading={importedLayersLoading}
                 historicalYear={historicalYear}
                 setHistoricalYear={setHistoricalYear}
                 layerOpacities={layerOpacities}
@@ -4339,27 +4369,48 @@ export const MapPage = () => {
                 onToggleSpatialBuilder={() => setShowSpatialBuilder(!showSpatialBuilder)}
                 showSpatialBuilder={showSpatialBuilder}
                 onToggleGisAgent={() => {
-                  const next = !showGisAgent;
+                  const next = !(showGisAgent && activeMajorOverlay === 'gis-agent');
                   setShowGisAgent(next);
                   if (next) {
+                    setShowMarketChat(false);
                     setRightRailTab("agent");
+                    setActiveMajorOverlay('gis-agent');
                     window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
+                  } else if (useOverlayRegistry.getState().activeMajorOverlay === 'gis-agent') {
+                    setActiveMajorOverlay('none');
                   }
                 }}
-                showGisAgent={showGisAgent}
+                showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
                 onCaptureView={handleCaptureView}
                 onToggleExportDialog={() => setShowExportDialog(!showExportDialog)}
                 onToggleCollaborationPanel={() => setShowCollaborationPanel(!showCollaborationPanel)}
                 showCollaborationPanel={showCollaborationPanel}
-                showMarketChat={showMarketChat}
-                onToggleMarketChat={() => setShowMarketChat(!showMarketChat)}
+                showMarketChat={showMarketChat && activeMajorOverlay === 'market-chat'}
+                onToggleMarketChat={() => {
+                  const next = !(showMarketChat && activeMajorOverlay === 'market-chat');
+                  setShowMarketChat(next);
+                  if (next) {
+                    setShowGisAgent(false);
+                    setRightRailTab("chat");
+                    setActiveMajorOverlay('market-chat');
+                  } else if (useOverlayRegistry.getState().activeMajorOverlay === 'market-chat') {
+                    setActiveMajorOverlay('none');
+                  }
+                }}
                 showPriceHeatmap={showPriceHeatmap}
                 onTogglePriceHeatmap={() => setShowPriceHeatmap(!showPriceHeatmap)}
                 setIsOpenDataModalOpen={setIsOpenDataModalOpen}
                 setIsSpreadsheetOpen={setIsSpreadsheetOpen}
                 setBookmarkDialogOpen={setBookmarkDialogOpen}
                 setIsPanelExpanded={setIsPanelExpanded}
-                setFilterPanelOpen={setFilterPanelOpen}
+                setFilterPanelOpen={(open) => {
+                  if (open) {
+                    setLeftDiscoveryTool('filters');
+                    setIsPanelExpanded(true);
+                  } else {
+                    setAccordionOpen(prev => ({ ...prev, filters: false }));
+                  }
+                }}
                 setFilterAccordion={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
                 onZoomToFitFilters={handleZoomToFitFilters}
                 drawMode={drawMode}
@@ -6166,11 +6217,16 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {isSuitabilityStudioOpen && (
+            {isSuitabilityStudioOpen && activeMajorOverlay === 'suitability-studio' && (
               <Suspense fallback={null}>
                 <SpatialSuitabilityStudioDrawer
-                  isOpen={isSuitabilityStudioOpen}
-                  onClose={() => setIsSuitabilityStudioOpen(false)}
+                  isOpen={true}
+                  onClose={() => {
+                    setIsSuitabilityStudioOpen(false);
+                    if (useOverlayRegistry.getState().activeMajorOverlay === 'suitability-studio') {
+                      setActiveMajorOverlay('none');
+                    }
+                  }}
                   selectedParcel={suitabilityStudioParcel || (selectedErf ? {
                     erfNumber: selectedErf.erfNumber || selectedErf.id,
                     suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
@@ -6185,11 +6241,16 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {isValuationAppealStudioOpen && (
+            {isValuationAppealStudioOpen && activeMajorOverlay === 'valuation-appeal' && (
               <Suspense fallback={null}>
                 <ValuationAppealStudioDrawer
-                  isOpen={isValuationAppealStudioOpen}
-                  onClose={() => setIsValuationAppealStudioOpen(false)}
+                  isOpen={true}
+                  onClose={() => {
+                    setIsValuationAppealStudioOpen(false);
+                    if (useOverlayRegistry.getState().activeMajorOverlay === 'valuation-appeal') {
+                      setActiveMajorOverlay('none');
+                    }
+                  }}
                   selectedParcel={valuationAppealParcel || (selectedErf ? {
                     erfNumber: selectedErf.erfNumber || selectedErf.id,
                     suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
@@ -6326,7 +6387,7 @@ export const MapPage = () => {
                   returns null when hidden and keeps no internal state of its own (its tab and
                   visibility are props), so gating the mount changes nothing observable — it
                   just stops the rail chunk being requested during the first paint. */}
-              {(showGisAgent || showMarketChat) && (
+              {((showGisAgent && activeMajorOverlay === 'gis-agent') || (showMarketChat && activeMajorOverlay === 'market-chat')) && (
               <Suspense
                 fallback={
                   <div
@@ -6344,16 +6405,22 @@ export const MapPage = () => {
                   if (tab === 'agent') {
                     setShowGisAgent(true);
                     setShowMarketChat(false);
+                    setActiveMajorOverlay('gis-agent');
                   } else {
                     setShowMarketChat(true);
                     setShowGisAgent(false);
+                    setActiveMajorOverlay('market-chat');
                   }
                 }}
-                showGisAgent={showGisAgent}
-                showMarketChat={showMarketChat}
+                showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
+                showMarketChat={showMarketChat && activeMajorOverlay === 'market-chat'}
                 onClose={() => {
                   setShowGisAgent(false);
                   setShowMarketChat(false);
+                  const current = useOverlayRegistry.getState().activeMajorOverlay;
+                  if (current === 'gis-agent' || current === 'market-chat') {
+                    setActiveMajorOverlay('none');
+                  }
                 }}
                 initialQuery={pendingGisAgentQuery || undefined}
                 viewportCenter={
@@ -6389,47 +6456,6 @@ export const MapPage = () => {
             )}
           </AnimatePresence>
         </div>
-
-
-
-        {/* Floating Filter Panel Overlay */}
-        <AnimatePresence>
-          {filterPanelOpen && (
-            <>
-              {/* Mobile Backdrop */}
-              <motion.div 
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                onClick={() => setFilterPanelOpen(false)}
-                className="fixed inset-0 bg-surface-900/20 z-[var(--z-dock,40)] md:hidden backdrop-blur-sm"
-              />
-              {/* Panel */}
-              <motion.div
-                initial={{ x: -10, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: -10, opacity: 0 }}
-                transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="absolute top-20 left-4 bottom-8 z-[var(--z-drawer,50)] w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
-              >
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
-              </motion.div>
-
-              {/* Mobile Bottom Sheet */}
-              <motion.div
-                initial={{ y: "100%" }}
-                animate={{ y: 0 }}
-                exit={{ y: "100%" }}
-                transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="fixed bottom-0 left-0 right-0 z-[var(--z-drawer,50)] h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
-              >
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
 
         <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
@@ -6499,28 +6525,26 @@ export const MapPage = () => {
           </div>
         }
         detailDrawerContent={
-          // Task-2 perf: gate the lazy drawer subtree on first open so its
-          // chunk (drawer + recharts + pdf-lib) transfers only on use.
-          drawerMounted ? (
+          // Task-2 perf: gate the lazy drawer subtree on first open and canonical activeMajorOverlay
+          // so at most one right-side drawer mounts in the DOM at any time.
+          drawerMounted && (activeMajorOverlay === 'osint-drawer' || activeMajorOverlay === 'right-drawer') ? (
           <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
-            <div
-              ref={drawerScrollContainerRef}
-              inert={(showGisAgent || showMarketChat) ? true : undefined}
-              className={cn(
-                "h-full w-full transition-opacity duration-200",
-                (showGisAgent || showMarketChat) ? "pointer-events-none opacity-0 select-none" : "opacity-100"
-              )}
-            >
-            {osintDrawerInfo ? (
+            <div className="h-full w-full">
+            {activeMajorOverlay === 'osint-drawer' && osintDrawerInfo ? (
               <OsintDrawer
-                isOpen={!!osintDrawerInfo && !osintPending}
-                onClose={() => setOsintDrawerInfo(null)}
+                isOpen={Boolean(osintDrawerInfo && !osintPending)}
+                onClose={() => {
+                  setOsintDrawerInfo(null);
+                  if (useOverlayRegistry.getState().activeMajorOverlay === 'osint-drawer') {
+                    setActiveMajorOverlay('none');
+                  }
+                }}
                 featureInfo={osintDrawerInfo}
                 onInitiateLocationCorrection={() => {
                   setOsintPending(osintDrawerInfo);
                 }}
               />
-            ) : (
+            ) : activeMajorOverlay === 'right-drawer' ? (
               <RightDetailDrawer
                 isOpen={drawerOpen || selectedParcelsList.length > 1}
                 setIsOpen={setDrawerOpen}
@@ -6560,11 +6584,11 @@ export const MapPage = () => {
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
-                isActive={!(showGisAgent || showMarketChat)}
-                isInert={showGisAgent || showMarketChat}
+                isActive={activeMajorOverlay === 'right-drawer'}
+                isInert={false}
                 onOpenRatesCalculator={openRatesCalculator}
               />
-            )}
+            ) : null}
             </div>
           </Suspense>
           ) : null
@@ -6572,7 +6596,10 @@ export const MapPage = () => {
         isLeftOpen={isPanelExpanded && !isMapFullscreen}
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
         isLayerOpen={isPanelExpanded && !isMapFullscreen}
-        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) && !(showGisAgent || showMarketChat))}
+        isDetailOpen={Boolean(
+          (activeMajorOverlay === 'right-drawer' && (drawerOpen || selectedParcelsList.length > 1)) ||
+          (activeMajorOverlay === 'osint-drawer' && osintDrawerInfo && !osintPending)
+        )}
         onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
@@ -6583,8 +6610,13 @@ export const MapPage = () => {
             if (selectedParcelsList.length > 1) {
               spatialSelection.clear();
             }
+            const current = useOverlayRegistry.getState().activeMajorOverlay;
+            if (current === 'right-drawer' || current === 'osint-drawer') {
+              setActiveMajorOverlay('none');
+            }
           } else {
             setDrawerOpen(true);
+            setActiveMajorOverlay('right-drawer');
           }
         }}
       />

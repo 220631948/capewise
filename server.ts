@@ -274,6 +274,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
@@ -492,6 +493,7 @@ import {
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
+import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import {
   createGeminiHandler,
@@ -5337,40 +5339,8 @@ async function startServer() {
     }),
   );
 
-  app.get('/api/workspaces', requireAuth(), async (req, res) => {
-    // Bearer verify handled by requireAuth (Phase 2); the previous dev-mode
-    // fallback silently accepted invalid tokens, the guard now rejects them.
-    const db = getDb();
-    const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
-
-    try {
-      let dbWorkspaces: any[] = [];
-      if (db) {
-        try {
-          let query = db.collection('tenants').limit(100);
-          // Non-super users only see their own tenant
-          if (!isSuper && callerTenantId) {
-            query = query.where('tenantId', '==', callerTenantId);
-          }
-          const snapshots = await query.get();
-          dbWorkspaces = snapshots.docs.map(doc => {
-            const data = doc.data();
-            return {
-              id: doc.id,
-              name: data.name || doc.id,
-            };
-          });
-        } catch (dbErr) {
-          console.warn("[API Workspaces DB fetch fallback]", (dbErr as any)?.message);
-        }
-      }
-
-      res.json({ success: true, workspaces: dbWorkspaces });
-    } catch (err: any) {
-      console.error("[API Workspaces Error]", err);
-      res.status(500).json({ success: false, error: 'Failed to fetch workspaces', code: 'WORKSPACES_FETCH_FAILED' });
-    }
-  });
+  // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
+  app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
@@ -5489,6 +5459,83 @@ async function startServer() {
       console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
 
       res.json({ success: true, id: ref.id });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // Guest-reachable, rate-limited support ticket intake (public visitors from
+  // /support, /privacy, /terms, /paia, /pilot as well as authenticated users
+  // from ProfilePage and RightDetailDrawer).
+  const supportLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: {
+      success: false,
+      error: 'Too many support requests. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.post('/api/support/tickets', supportLimiter, async (req, res) => {
+    try {
+      const validation = validateSupportTicketPayload(req.body);
+      if ('error' in validation) {
+        return res.status(400).json({
+          success: false,
+          error: validation.error,
+          code: validation.code,
+          field: validation.field,
+        });
+      }
+
+      const { email, category, message, erfNumber, suburb, source } = validation.data;
+
+      // Optional authenticated attribution: attach verified UID when a valid
+      // Firebase Bearer token is sent, while keeping the route guest-reachable.
+      let uid: string | null = null;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ') && adminApp) {
+        try {
+          const decoded = await adminApp.auth().verifyIdToken(authHeader.slice(7).trim());
+          uid = decoded?.uid || null;
+        } catch {
+          // Guest-reachable endpoint: ignore expired/invalid bearer tokens.
+          uid = null;
+        }
+      }
+
+      const ticket = {
+        email,
+        category,
+        message,
+        erfNumber,
+        suburb,
+        source,
+        uid,
+        status: 'open',
+        createdAt: FieldValue.serverTimestamp(),
+      };
+
+      const db = getDb();
+      if (!db) {
+        const e: any = new Error('Support ticket intake is temporarily unavailable.');
+        e.status = 503;
+        e.code = 'SUPPORT_STORE_UNAVAILABLE';
+        throw e;
+      }
+
+      const ref = await db.collection('support_tickets').add(ticket);
+      // PII discipline: log the ticket ID and category only, never email addresses or message bodies.
+      console.log(`[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${source}`);
+
+      res.status(201).json({
+        success: true,
+        id: ref.id,
+        referenceId: ref.id,
+        category,
+      });
     } catch (err: any) {
       planningError(res, err);
     }
