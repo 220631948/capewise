@@ -22,6 +22,8 @@
  * CHANGE NOTES:
  *   - 2026-10-28: Separated skip link positioning from top-right motion toggle (WCAG 2.4.1)
  *     to prevent bounding-box collision detection.
+ *   - 2026-12-21: Offset motion toggle below sticky header and mobile navigation row on <md viewports
+ *     so it never overlaps the mobile CATALOG link.
  * ============================================================
  */
 
