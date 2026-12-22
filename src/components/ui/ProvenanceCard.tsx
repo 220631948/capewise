@@ -44,6 +44,7 @@
  * ============================================================
  */
 import React from 'react';
+import { Link } from 'react-router';
 import { ExternalLink, ShieldCheck, Database, Calendar } from 'lucide-react';
 import { Card } from './Card';
 import { SourceRecord } from '@/hooks/useSourceCatalog';
@@ -54,9 +55,10 @@ interface ProvenanceCardProps {
   source: SourceRecord;
   className?: string;
   isLive?: boolean;
+  detailTo?: string;
 }
 
-export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, className, isLive = false }) => {
+export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, className, isLive = false, detailTo }) => {
   const getIntegrationLabel = () => {
     if (isLive) return 'Currently Active';
     if (source.verificationStatus === 'verified-integration') return 'Verified System Integration';
@@ -72,19 +74,27 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
   };
 
   return (
-    <Card className={`overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-primary-400/40 transition-all duration-300 backdrop-blur-md shadow-elevation-3 ${className}`}>
+    <Card className={`relative overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-primary-400/40 transition-all duration-300 backdrop-blur-md shadow-elevation-3 focus-within:ring-2 focus-within:ring-focus-ring ${className}`}>
       <div className="p-5 bg-surface-900/80 border-b border-surface-800/60 flex items-start justify-between">
         <div>
           <h3 className="font-semibold text-surface-50 text-base flex items-center gap-2">
-             {source.name}
+             {detailTo ? (
+               <Link
+                 to={detailTo}
+                 className="after:absolute after:inset-0 focus-visible:outline-none hover:underline"
+               >
+                 {source.name}
+               </Link>
+             ) : (
+               source.name
+             )}
              <SourceBadge source={source} showIcon={false} />
           </h3>
           <a 
             href={source.websiteUrl} 
             target="_blank" 
             rel="noopener noreferrer" 
-            onClick={(e) => e.stopPropagation()} 
-            className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium inline-flex min-h-[28px] items-center gap-1.5 mt-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded"
+            className="relative z-10 text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium inline-flex min-h-[28px] items-center gap-1.5 mt-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded"
           >
              <ExternalLink className="h-3.5 w-3.5" />
              Visit Source Website

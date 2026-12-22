@@ -9,11 +9,11 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
- *   - 2026-12-21: Added static contract assertions for tightened cross-tenant
+ *   - 2026-12-21: Added static contract assertions for hardened tenant-scoped
  *     write guards on /erfs, /source_catalog, /property_notes,
  *     /field_observations, /property_leads, /propertyEnrichment, /placeCache,
- *     super_admin-only /ai_configurations writes, and monotonic client
- *     /tenants/{tenantId}/system_internal/quotaUsage guards.
+ *     super_admin-only /ai_configurations writes, and server-only
+ *     /tenants/{tenantId}/system_internal/quotaUsage writes (allow write: if false).
  *   - 2026-12-11: Added assertions for single canonical /gis_reports/{reportId}
  *     match block and super_admin-only /report_seals/{sealId} reads; wired
  *     into `npm run test:quality`.
@@ -180,7 +180,49 @@ test('Firestore Rules: /report_seals/{sealId} restricts client reads to isSuperA
   );
 });
 
-test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCache split create/update with tenant membership checks', () => {
+test('Firestore Rules: /tenants/{tenantId}/system_internal/quotaUsage allows tenant/super_admin read and denies all client writes', () => {
+  const quotaMatch = rulesContent.match(/match\s+\/system_internal\/quotaUsage\s*\{([\s\S]*?)\}/);
+  assert.ok(quotaMatch, 'match /system_internal/quotaUsage rule block must exist in firestore.rules');
+  const body = quotaMatch[1];
+
+  assert.match(
+    body,
+    /allow read:\s*if\s+isTenantMember\(tenantId\)\s*\|\|\s*isSuperAdmin\(\);/,
+    'quotaUsage must allow read to tenant members or super_admin'
+  );
+  assert.match(
+    body,
+    /allow write:\s*if\s+false;/,
+    'quotaUsage must deny all client writes (server Admin SDK only)'
+  );
+  assert.ok(
+    !body.includes('allow read, write:'),
+    'quotaUsage must not combine read and write into a single client-writable rule'
+  );
+});
+
+test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdmin() only', () => {
+  const aiMatch = rulesContent.match(/match\s+\/ai_configurations\/\{docId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(aiMatch, 'match /ai_configurations/{docId} rule block must exist in firestore.rules');
+  const body = aiMatch[1];
+
+  assert.match(
+    body,
+    /allow read:\s*if\s+isAuth\(\);/,
+    '/ai_configurations/{docId} must allow authenticated read'
+  );
+  assert.match(
+    body,
+    /allow write:\s*if\s+isSuperAdmin\(\);/,
+    '/ai_configurations/{docId} must restrict write strictly to isSuperAdmin()'
+  );
+  assert.ok(
+    !body.includes("hasRole('tenant_admin')"),
+    '/ai_configurations/{docId} must not permit tenant_admin writes'
+  );
+});
+
+test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCache split create/update and enforce isDocTenantMember() && isRequestTenantMatch() on update', () => {
   const collections = [
     { name: '/erfs/{erfId}', pattern: /match\s+\/erfs\/\{erfId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/source_catalog/{sourceId}', pattern: /match\s+\/source_catalog\/\{sourceId\}\s*\{([\s\S]*?)\n\s*\}/ },
@@ -188,105 +230,63 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
     { name: '/placeCache/{docId}', pattern: /match\s+\/placeCache\/\{docId\}\s*\{([\s\S]*?)\n\s*\}/ },
   ];
 
-  for (const { name, pattern } of collections) {
-    const match = rulesContent.match(pattern);
-    assert.ok(match, `${name} rule block must exist in firestore.rules`);
+  for (const col of collections) {
+    const match = rulesContent.match(col.pattern);
+    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
     const body = match[1];
+
     assert.ok(
       !body.includes('allow create, update:'),
-      `${name} must split allow create and allow update instead of combining them`
+      `${col.name} must split create and update into separate rules`
     );
     assert.match(
       body,
       /allow create:\s*if\s+isRequestTenantMatch\(\)/,
-      `${name} create must require isRequestTenantMatch()`
+      `${col.name} create must enforce isRequestTenantMatch()`
     );
     assert.match(
       body,
-      /allow update:\s*if\s+\(?isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)\)?/,
-      `${name} update must require isDocTenantMember() && isRequestTenantMatch()`
+      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\);/,
+      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
+    );
+    assert.ok(
+      !body.includes('isRequestOwnerMatch()'),
+      `${col.name} must not use unscoped isRequestOwnerMatch()`
     );
   }
 });
 
-test('Firestore Rules: /property_notes, /field_observations, /property_leads, and /propertyEnrichment forbid unscoped owner create and require tenant match on update', () => {
+test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce tenant checks on create/read/update', () => {
   const collections = [
     { name: '/property_notes/{noteId}', pattern: /match\s+\/property_notes\/\{noteId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/field_observations/{obsId}', pattern: /match\s+\/field_observations\/\{obsId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/property_leads/{leadId}', pattern: /match\s+\/property_leads\/\{leadId\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/propertyEnrichment/{docId}', pattern: /match\s+\/propertyEnrichment\/\{docId\}\s*\{([\s\S]*?)\n\s*\}/ },
   ];
 
-  for (const { name, pattern } of collections) {
-    const match = rulesContent.match(pattern);
-    assert.ok(match, `${name} rule block must exist in firestore.rules`);
+  for (const col of collections) {
+    const match = rulesContent.match(col.pattern);
+    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
     const body = match[1];
+
+    assert.match(
+      body,
+      /allow read:\s*if\s+isDocTenantMember\(\);/,
+      `${col.name} read must enforce isDocTenantMember() without unscoped || isDocOwner()`
+    );
+    assert.match(
+      body,
+      /allow create:\s*if\s+isRequestTenantMatch\(\);/,
+      `${col.name} create must enforce isRequestTenantMatch() without unscoped || isRequestOwnerMatch()`
+    );
+    assert.match(
+      body,
+      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)/,
+      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
+    );
     assert.ok(
       !body.includes('isRequestOwnerMatch()'),
-      `${name} must not bypass tenant scope with unscoped isRequestOwnerMatch()`
-    );
-    assert.match(
-      body,
-      /allow create:\s*if\s+isRequestTenantMatch\(\)/,
-      `${name} create must require isRequestTenantMatch()`
-    );
-    assert.match(
-      body,
-      /allow update:\s*if\s+\(?isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)\)?/,
-      `${name} update must require isDocTenantMember() && isRequestTenantMatch()`
+      `${col.name} must not fall back to unscoped isRequestOwnerMatch()`
     );
   }
-});
-
-test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdmin()', () => {
-  const aiMatch = rulesContent.match(/match\s+\/ai_configurations\/\{docId\}\s*\{([\s\S]*?)\n\s*\}/);
-  assert.ok(aiMatch, 'match /ai_configurations/{docId} rule block must exist in firestore.rules');
-  const body = aiMatch[1];
-
-  assert.match(body, /allow read:\s*if\s+isAuth\(\);/, '/ai_configurations/{docId} must allow authenticated reads');
-  assert.match(body, /allow write:\s*if\s+isSuperAdmin\(\);/, '/ai_configurations/{docId} must restrict writes to isSuperAdmin()');
-  assert.ok(
-    !body.includes("hasRole('tenant_admin')"),
-    '/ai_configurations/{docId} must not allow tenant_admin writes'
-  );
-});
-
-test('Firestore Rules: /tenants/{tenantId}/system_internal/quotaUsage enforces monotonic counters, limit invariance, and super_admin-only delete', () => {
-  const quotaMatch = rulesContent.match(/match\s+\/system_internal\/quotaUsage\s*\{([\s\S]*?)\n\s*\}/);
-  assert.ok(quotaMatch, 'match /system_internal/quotaUsage rule block must exist in firestore.rules');
-  const body = quotaMatch[1];
-
-  assert.ok(
-    !body.includes('allow read, write:'),
-    'quotaUsage must not grant unrestricted allow read, write'
-  );
-  assert.match(
-    body,
-    /allow read:\s*if\s+isTenantMember\(tenantId\)\s*\|\|\s*isSuperAdmin\(\);/,
-    'quotaUsage must allow reads to tenant members or super_admin'
-  );
-  assert.match(
-    body,
-    /allow create:\s*if\s+isSuperAdmin\(\)\s*\|\|\s*\(isTenantMember\(tenantId\)\s*&&\s*isValidQuotaUsageCreate\(\)\);/,
-    'quotaUsage create must be guarded by isValidQuotaUsageCreate() for tenant members'
-  );
-  assert.match(
-    body,
-    /allow update:\s*if\s+isSuperAdmin\(\)\s*\|\|\s*\(isTenantMember\(tenantId\)\s*&&\s*isValidQuotaUsageUpdate\(\)\);/,
-    'quotaUsage update must be guarded by isValidQuotaUsageUpdate() for tenant members'
-  );
-  assert.match(
-    body,
-    /allow delete:\s*if\s+isSuperAdmin\(\);/,
-    'quotaUsage delete must be restricted to isSuperAdmin()'
-  );
-  assert.ok(
-    rulesContent.includes("request.resource.data.get('limit', 5000) == resource.data.get('limit', 5000)"),
-    'isValidQuotaUsageUpdate() must forbid changing limit'
-  );
-  assert.ok(
-    rulesContent.includes('request.resource.data[key] >= resource.data.get(key, 0)'),
-    'isMonotonicQuotaCounter() must forbid decreasing existing daily counters'
-  );
 });
 
