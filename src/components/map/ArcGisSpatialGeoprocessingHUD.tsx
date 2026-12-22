@@ -104,6 +104,7 @@ import { useToast } from '@/components/ui/useToast';
 import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
 export interface AmenityScoreResult {
   category: string;
@@ -598,51 +599,36 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
       {!isMinimized && (
         <>
-          {/* Navigation Tabs */}
-          <div className="flex items-center border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-100/50 dark:bg-surface-800/50 px-3 py-1.5 gap-1 shrink-0 text-xs">
-            <button
-              onClick={() => setActiveTab('geoprocess')}
-              className={cn(
-                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                activeTab === 'geoprocess'
-                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
-              )}
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => setActiveTab(value as 'geoprocess' | 'amenity' | 'parcels')}
+            className="flex flex-col flex-1 min-h-0"
+          >
+            {/* Navigation Tabs */}
+            <TabsList
+              variant="segmented"
+              aria-label="Spatial geoprocessing tools"
+              className="w-full justify-start border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-100/50 dark:bg-surface-800/50 px-3 py-1.5 gap-1 shrink-0 text-xs rounded-none"
             >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Parametric Buffer</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('amenity')}
-              className={cn(
-                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                activeTab === 'amenity'
-                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
-              )}
-            >
-              <Trees className="w-3.5 h-3.5" />
-              <span>Amenity Scoring Matrix</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('parcels')}
-              className={cn(
-                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-colors flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                activeTab === 'parcels'
-                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
-              )}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Selected Parcels ({aggregateMetrics.count})</span>
-            </button>
-          </div>
+              <TabsTrigger variant="segmented" value="geoprocess" className="gap-1.5 rounded-xl">
+                <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Parametric Buffer</span>
+              </TabsTrigger>
+              <TabsTrigger variant="segmented" value="amenity" className="gap-1.5 rounded-xl">
+                <Trees className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Amenity Scoring Matrix</span>
+              </TabsTrigger>
+              <TabsTrigger variant="segmented" value="parcels" className="gap-1.5 rounded-xl">
+                <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Selected Parcels ({aggregateMetrics.count})</span>
+              </TabsTrigger>
+            </TabsList>
 
-          {/* Content Body */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 max-h-[58vh]">
-            {/* TAB 1: PARAMETRIC BUFFER ENGINE */}
-            {activeTab === 'geoprocess' && (
-              <div className="space-y-4">
+            {/* Content Body */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 max-h-[58vh]">
+              {/* TAB 1: PARAMETRIC BUFFER ENGINE */}
+              <TabsContent value="geoprocess" className="mt-0">
+                <div className="space-y-4">
                 {/* Distance Presets */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
@@ -736,10 +722,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                   </div>
                 </div>
               </div>
-            )}
+            </TabsContent>
 
             {/* TAB 2: SPATIAL JOIN & AMENITY SCORING MATRIX */}
-            {activeTab === 'amenity' && (
+            <TabsContent value="amenity" className="mt-0">
               <div className="space-y-4">
                 {/* Composite Walkability & Infrastructure Gauge */}
                 <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-700/60 rounded-2xl p-4 flex items-center justify-between">
@@ -826,10 +812,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                   })}
                 </div>
               </div>
-            )}
+            </TabsContent>
 
             {/* TAB 3: SELECTED PARCELS LIST */}
-            {activeTab === 'parcels' && (
+            <TabsContent value="parcels" className="mt-0">
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
                   <div className="flex items-center gap-2">
@@ -890,8 +876,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                   )}
                 </div>
               </div>
-            )}
+            </TabsContent>
           </div>
+          </Tabs>
 
           {/* Action Footer */}
           <div className="p-4 border-t border-surface-200/70 dark:border-surface-700/60 bg-surface-100/80 dark:bg-surface-800/80 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0">

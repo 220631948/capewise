@@ -79,12 +79,14 @@ import {
   Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Switch } from '@/components/ui/Switch';
 import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
 interface TenantSettingsPageProps {
@@ -92,6 +94,7 @@ interface TenantSettingsPageProps {
 }
 
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTenant = getTenant }) => {
+  useRouteMeta({ title: 'Organization Settings — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, updateProfile } = useProfile();
   const [tenant, setTenant] = useState<any>(null);
@@ -422,59 +425,57 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
       )}
 
       {/* Main Structural Settings Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+      <Tabs
+        orientation="vertical"
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="grid grid-cols-1 lg:grid-cols-4 gap-8"
+      >
         
         {/* Navigation Sidebar/Tabs Trigger */}
         <div className="lg:col-span-1 space-y-4">
           <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
             <h2 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</h2>
-            <div className="flex flex-col gap-1">
-              <button
-                onClick={() => setActiveTab('general')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'general' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+            <TabsList
+              aria-label="Tenant settings sections"
+              className="flex flex-col items-stretch gap-1 bg-transparent border-0 p-0 h-auto w-full"
+            >
+              <TabsTrigger
+                value="general"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Building2 className="w-4 h-4" />
+                <Building2 aria-hidden="true" className="w-4 h-4" />
                 General Identity
-              </button>
-              <button
-                onClick={() => setActiveTab('security')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'security' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="security"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Shield className="w-4 h-4" />
+                <Shield aria-hidden="true" className="w-4 h-4" />
                 Security Policies
-              </button>
-              <button
-                onClick={() => setActiveTab('privacy')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'privacy' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="privacy"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <BarChart3 className="w-4 h-4" />
+                <BarChart3 aria-hidden="true" className="w-4 h-4" />
                 Privacy & Analytics
-              </button>
-              <button
-                onClick={() => setActiveTab('api')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'api' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="api"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Key className="w-4 h-4" />
+                <Key aria-hidden="true" className="w-4 h-4" />
                 API & Developer
-              </button>
-              <button
-                onClick={() => setActiveTab('customization')}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
-                  ${activeTab === 'customization' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
-                `}
+              </TabsTrigger>
+              <TabsTrigger
+                value="customization"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
-                <Palette className="w-4 h-4" />
+                <Palette aria-hidden="true" className="w-4 h-4" />
                 Visual Theme
-              </button>
-            </div>
+              </TabsTrigger>
+            </TabsList>
           </div>
 
           {/* Quick Metrics Widget - persistent underneath tab navigation */}
@@ -530,8 +531,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
           <div className="bg-surface-50 rounded-3xl border border-surface-200 shadow-sm p-6 md:p-8 min-h-[450px]">
             
             {/* General Settings Tab content */}
-            {activeTab === 'general' && (
-              <div className="space-y-6">
+            <TabsContent value="general" className="mt-0 space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
@@ -702,12 +702,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     </dl>
                   </details>
                 </div>
-              </div>
-            )}
+            </TabsContent>
 
             {/* Security Policies Tab content */}
-            {activeTab === 'security' && (
-              <div className="space-y-6">
+            <TabsContent value="security" className="mt-0 space-y-6">
                 <div>
                   <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Shield className="w-5 h-5 text-primary-600" />
@@ -869,12 +867,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     </div>
                   )}
                 </div>
-              </div>
-            )}
+            </TabsContent>
 
             {/* Privacy & Analytics Tab content */}
-            {activeTab === 'privacy' && (
-              <div className="space-y-6">
+            <TabsContent value="privacy" className="mt-0 space-y-6">
                 <div>
                   <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <BarChart3 className="w-5 h-5 text-primary-600" />
@@ -930,12 +926,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     </p>
                   </div>
                 </div>
-              </div>
-            )}
+            </TabsContent>
 
             {/* API Keys Tab content */}
-            {activeTab === 'api' && (
-              <div className="space-y-6">
+            <TabsContent value="api" className="mt-0 space-y-6">
                 <div>
                   <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Key className="w-5 h-5 text-primary-600" />
@@ -1016,12 +1010,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     ))
                   )}
                 </div>
-              </div>
-            )}
+            </TabsContent>
 
             {/* Customization Tab content */}
-            {activeTab === 'customization' && (
-              <div className="space-y-6">
+            <TabsContent value="customization" className="mt-0 space-y-6">
                 <div>
                   <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Palette className="w-5 h-5 text-primary-600" />
@@ -1134,11 +1126,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     />
                   </div>
                 </div>
-              </div>
-            )}
+            </TabsContent>
           </div>
         </div>
-      </div>
+      </Tabs>
 
       {/* Sticky Bottom Action Banner (Jakob's Law compliant) */}
       <div className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full">
