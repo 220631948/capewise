@@ -62,7 +62,7 @@ interface AuthenticatedBillingRequest extends Request {
 
 export interface MockPaymentCompleteRouteDeps {
   getDb: () => unknown;
-  getPaymentGatewayService: (db: unknown) => PaymentGatewayService;
+  getPaymentGatewayService: (db: unknown) => PaymentGatewayService | null;
   getEnv?: () => NodeJS.ProcessEnv;
 }
 
@@ -126,6 +126,12 @@ export function createMockPaymentCompleteHandler(
 
     try {
       const paymentService = deps.getPaymentGatewayService(db);
+      if (!paymentService) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
       const provider = getResolvedProvider(paymentService);
       if (!(provider instanceof MockPaymentProvider)) {
         return res.status(403).json({

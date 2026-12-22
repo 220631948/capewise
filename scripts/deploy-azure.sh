@@ -8,7 +8,9 @@
 # RESPONSIBILITIES:
 #   - Ensure Azure CLI authentication is active
 #   - Build the latest production bundle via npm run build
-#   - Assemble a lean deployment zip (dist/server.cjs, package.json, firebase-applet-config.json)
+#   - Assemble a lean deployment zip via scripts/package-azure-artifact.sh
+#     (dist/server.cjs, package.json, public/data/suburb-choropleth.geojson,
+#     and optional firebase-applet-config.json)
 #   - Deploy artifact via Azure CLI webapp deploy
 #   - Run post-deploy smoke test to verify live health and API proxy
 #
@@ -25,7 +27,6 @@ set -euo pipefail
 RESOURCE_GROUP="capewise-storage-rg"
 APP_NAME="capewise-fd-dev-api"
 ZIP_PATH=".deploy/azure/azure-app.zip"
-STAGE_DIR=".deploy/azure/azure-stage"
 NO_BUILD=false
 SKIP_SMOKE=false
 
@@ -72,30 +73,8 @@ if [ ! -f "dist/server.cjs" ]; then
 fi
 
 # 3. Assemble deployment package
-echo "==> 3. Assembling deployment package in ${STAGE_DIR}..."
-if [ -d "${STAGE_DIR}" ]; then rm -rf "${STAGE_DIR}"; fi
-if [ -f "${ZIP_PATH}" ]; then rm -f "${ZIP_PATH}"; fi
-mkdir -p "${STAGE_DIR}/dist"
-
-cp dist/server.cjs "${STAGE_DIR}/dist/server.cjs"
-# The 47 MB source map is intentionally NOT packaged. Drop the dangling
-# sourceMappingURL comment so Node never probes for a file that isn't there.
-if tail -n 1 "${STAGE_DIR}/dist/server.cjs" | grep -q '^//# sourceMappingURL='; then
-  sed -i '$ d' "${STAGE_DIR}/dist/server.cjs"
-fi
-cp package.json "${STAGE_DIR}/package.json"
-# The choropleth route reads process.cwd()/public/data at runtime, so the
-# generated artifact must ship with the server bundle.
-mkdir -p "${STAGE_DIR}/public/data"
-cp public/data/suburb-choropleth.geojson "${STAGE_DIR}/public/data/suburb-choropleth.geojson"
-if [ -f "firebase-applet-config.json" ]; then
-  cp firebase-applet-config.json "${STAGE_DIR}/firebase-applet-config.json"
-fi
-
-echo "    Zipping deployment artifact to ${ZIP_PATH}..."
-ZIP_ABS="$(pwd)/${ZIP_PATH}"
-(cd "${STAGE_DIR}" && zip -q -r "${ZIP_ABS}" .)
-if [ -d "${STAGE_DIR}" ]; then rm -rf "${STAGE_DIR}"; fi
+echo "==> 3. Assembling deployment package at ${ZIP_PATH}..."
+bash "$(dirname "$0")/package-azure-artifact.sh" "${ZIP_PATH}"
 
 ZIP_SIZE_MB=$(du -m "${ZIP_PATH}" | cut -f1)
 echo "    Package ready: ${ZIP_PATH} (~${ZIP_SIZE_MB} MB)"

@@ -6,9 +6,9 @@
 #   interface (gitleaks git / gitleaks dir) so a developer, a hook and CI can
 #   ask for the same check with the same exit semantics.
 #
-#   This is the ON-DEMAND layer. The automatic layer is .githooks/pre-commit
-#   (forbidden files + staged protect scan, with gitleaks panic retry) and
-#   .githooks/pre-push (history scan + eslint + tsc). `npm run security:scan`
+#   This is the ON-DEMAND and HOOK-DELEGATED layer. Both .githooks/pre-commit
+#   (--staged) and .githooks/pre-push (--full) delegate to this script so secret
+#   scanning fails closed when gitleaks is absent. `npm run security:scan`
 #   still runs `gitleaks detect` over full history and is what CI's gitleaks
 #   action complements. Availability of a scan is NOT authorization to push.
 #
@@ -42,8 +42,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --staged)        MODE="staged"; shift ;;
     --worktree)      MODE="worktree"; shift ;;
-    --dir)           MODE="dir"; [[ $# -ge 2 && "$2" != --* ]] && { TARGET_DIR="$2"; shift 2; } || shift ;;
-    --range)         MODE="range"; [[ $# -ge 2 && "$2" != --* ]] && { TARGET_RANGE="$2"; shift 2; } || shift ;;
+    --dir)           MODE="dir"; if [[ $# -ge 2 && "$2" != --* ]]; then TARGET_DIR="$2"; shift 2; else shift; fi ;;
+    --range)         MODE="range"; if [[ $# -ge 2 && "$2" != --* ]]; then TARGET_RANGE="$2"; shift 2; else shift; fi ;;
     --full)          MODE="full"; shift ;;
     --allow-fallback) ALLOW_FALLBACK=true; shift ;;
     --json)          JSON=true; shift ;;
@@ -72,8 +72,8 @@ say "# Redaction is always on; findings report location and rule, never the valu
 
 # 1. Forbidden sensitive filenames in the staged index
 STAGED_FORBIDDEN=$(git -C "$REPO_ROOT" diff --cached --name-only 2>/dev/null \
-  | grep -E '(\.env(\..+)?$|credentials?_?export\.json$|seeded_credentials\.json$|\.pem$|\.key$|\.pfx$|\.pkcs12$)' \
-  | grep -v '\.env\.example\|\.env\.sample' || true)
+  | grep -E '(\.env(\..+)?$|credentials?_?export\.(json|md)$|seeded_credentials\.json$|\.pem$|\.key$|\.pfx$|\.pkcs12$)' \
+  | grep -vE '(^|/)\.env\.(example|sample)$' || true)
 if [[ -n "$STAGED_FORBIDDEN" ]]; then
   result FAIL "forbidden sensitive file(s) staged: $(printf '%s' "$STAGED_FORBIDDEN" | tr '\n' ' ')"
   STATUS=1
@@ -94,8 +94,8 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   say "# gitleaks absent — degraded regex fallback accepted via --allow-fallback"
   SECRET_PATTERNS='(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82}|sk_live_[0-9a-zA-Z]{24}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)'
   case "$MODE" in
-    staged)   SCAN_INPUT=$(git -C "$REPO_ROOT" diff --cached -U0 2>/dev/null || true) ;;
-    range)    SCAN_INPUT=$(git -C "$REPO_ROOT" log -p "$TARGET_RANGE" 2>/dev/null || true) ;;
+    staged)   SCAN_INPUT=$(git -C "$REPO_ROOT" diff --cached -U0 2>/dev/null | grep -E "$SECRET_PATTERNS" || true) ;;
+    range)    SCAN_INPUT=$(git -C "$REPO_ROOT" log -p "$TARGET_RANGE" 2>/dev/null | grep -E "$SECRET_PATTERNS" || true) ;;
     dir)      SCAN_INPUT=$(grep -rnE "$SECRET_PATTERNS" "$TARGET_DIR" 2>/dev/null | grep -v 'node_modules/' || true) ;;
     *)        SCAN_INPUT=$(git -C "$REPO_ROOT" grep -nE "$SECRET_PATTERNS" 2>/dev/null || true) ;;
   esac
@@ -113,7 +113,11 @@ GL_VERSION=$(gitleaks version 2>/dev/null | head -1 | tr -d '\r')
 say "# gitleaks ${GL_VERSION:-version unknown}"
 
 GITLEAKS_ARGS=(--redact --no-banner)
-[[ -f "$CONFIG_PATH" ]] && GITLEAKS_ARGS+=(-c "$CONFIG_PATH") || say "# WARNING: no .gitleaks.toml found; default rule set in use"
+if [[ -f "$CONFIG_PATH" ]]; then
+  GITLEAKS_ARGS+=(-c "$CONFIG_PATH")
+else
+  say "# WARNING: no .gitleaks.toml found; default rule set in use"
+fi
 
 run() { # run "label" gitleaks-subcommand-and-target...
   # The gitleaks args are assembled HERE, not by the caller: appending flags to
@@ -127,13 +131,28 @@ run() { # run "label" gitleaks-subcommand-and-target...
   else
     cmd+=("${GITLEAKS_ARGS[@]}")
   fi
-  out=$("${cmd[@]}" 2>&1); rc=$?
+  # Retry up to 3 times if gitleaks panics (e.g. diff parser racing under concurrent
+  # index mutation). A panic is a tool failure, not a leak verdict; real findings (rc=1)
+  # fail immediately on the first try.
+  local try
+  for try in 1 2 3; do
+    out=$("${cmd[@]}" 2>&1); rc=$?
+    if [[ $rc -ne 0 ]] && printf '%s\n' "$out" | grep -q 'panic:'; then
+      if [[ $try -lt 3 ]]; then
+        say "# WARNING: gitleaks panicked on $label (try $try/3) — retrying..."
+        sleep 1
+        continue
+      fi
+    fi
+    break
+  done
   if [[ $rc -eq 0 ]]; then
     result PASS "$label"
   elif [[ $rc -eq 1 ]]; then
     # rc 1 == leaks found. Report rule + file + line only; values are never surfaced.
     local summary='(rule/file/line unavailable)'
     if [[ -n "$report" && -s "$report" ]]; then
+      # shellcheck disable=SC2016
       summary=$(node -e '
         const fs=require("fs");
         let out="(empty report)";
