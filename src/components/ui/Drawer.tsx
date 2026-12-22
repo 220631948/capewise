@@ -35,6 +35,9 @@
  *     "Close drawer"). The prior claim that this close had no accessible name was
  *     checked and found false — it carried an sr-only "Close" span; the fix here is
  *     de-duplication, not a missing label.
+ *   - 2026-12-21: Migrated overlay, content, drag handle, title, and description to
+ *     semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
+ *     text-fg-secondary) to eliminate dark-mode double-inversion.
  *
  * AI AGENT NOTES:
  *   - Keep slide-in-from-bottom enter/exit animations intact
@@ -59,7 +62,7 @@ export const DrawerOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-surface-900/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}
@@ -97,18 +100,18 @@ export const DrawerContent = React.forwardRef<
       ref={ref}
       aria-modal={showOverlay ? "true" : undefined}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-50 max-h-[96%] flex flex-col rounded-t-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+        "fixed inset-x-0 bottom-0 z-50 max-h-[96%] flex flex-col rounded-t-2xl border border-border-default bg-elevated text-fg-primary shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         className
       )}
       {...props}
     >
       {!hideHandle && (
-        <div className="mx-auto mt-4 h-2 w-[100px] rounded-full bg-surface-200 dark:bg-surface-800 shrink-0" />
+        <div className="mx-auto mt-4 h-2 w-[100px] rounded-full bg-border-default shrink-0" />
       )}
       {rawChildren ? (
         children
       ) : (
-        <div className="flex-1 overflow-auto p-6 text-surface-900 dark:text-surface-50">
+        <div className="flex-1 overflow-auto p-6 text-fg-primary">
           {children}
         </div>
       )}
@@ -136,7 +139,7 @@ export const DrawerTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-bold leading-none tracking-tight text-surface-900 dark:text-surface-50", className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-bold leading-none tracking-tight text-fg-primary", className)} {...props} />
 ));
 DrawerTitle.displayName = DialogPrimitive.Title.displayName;
 
@@ -144,6 +147,6 @@ export const DrawerDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-600 dark:text-surface-300", className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-fg-secondary", className)} {...props} />
 ));
 DrawerDescription.displayName = DialogPrimitive.Description.displayName;

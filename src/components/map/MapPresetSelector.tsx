@@ -156,6 +156,17 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   const tenantId = profile?.tenantId || null;
   const userId = auth.currentUser?.uid || 'anonymous';
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
   // Load custom user map presets from Firestore
   const loadCustomPresets = useCallback(async () => {
     if (!auth.currentUser || !tenantId) return;

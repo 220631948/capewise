@@ -454,19 +454,25 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
               {/* Carousel Viewport Frame */}
               <div className="relative h-36 w-full rounded-lg border border-surface-200 dark:border-surface-700 overflow-hidden group bg-surface-100 dark:bg-surface-800">
-                <img
-                  src={propertyPhotos[carouselIndex].url}
-                  alt={propertyPhotos[carouselIndex].title}
-                  className="w-full h-full object-cover transition-opacity duration-300 cursor-pointer"
+                <button
+                  type="button"
+                  aria-label={`Open Street View for ${propertyPhotos[carouselIndex].title}`}
+                  className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
                   onClick={() => {
                     setSvHeading(propertyPhotos[carouselIndex].heading);
                     setSvPitch(propertyPhotos[carouselIndex].pitch);
                     setShowStreetViewModal(true);
                   }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
-                  }}
-                />
+                >
+                  <img
+                    src={propertyPhotos[carouselIndex].url}
+                    alt={propertyPhotos[carouselIndex].title}
+                    className="w-full h-full object-cover transition-opacity duration-300"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=600&auto=format&fit=crop';
+                    }}
+                  />
+                </button>
 
                 {/* Left Arrow */}
                 <button

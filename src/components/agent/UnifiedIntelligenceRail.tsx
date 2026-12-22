@@ -573,43 +573,49 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                       key={item.id}
                       onMouseEnter={() => setActiveEvidenceId(item.id)}
                       onMouseLeave={() => setActiveEvidenceId(null)}
-                      onClick={() => setActiveEvidenceId(isHighlighted ? null : item.id)}
                       className={cn(
-                        'p-3 transition-colors cursor-pointer',
+                        'p-3 transition-colors',
                         isHighlighted
                           ? 'bg-primary-500/10 dark:bg-primary-500/20 ring-1 ring-primary-500/40'
                           : 'hover:bg-surface-200/40'
                       )}
                     >
-                      <div className="flex items-center justify-between gap-1.5 mb-1">
-                        <div className="flex items-center gap-1.5">
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
-                              item.tier === 0 && 'border-surface-400 text-surface-600',
-                              item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
-                              item.tier === 2 && 'border-state-success text-state-success'
-                            )}
-                          >
-                            Tier {item.tier}
-                          </Badge>
-                          <span className="font-semibold text-surface-800 text-[11px] truncate">
-                            {item.toolName}
+                      <button
+                        type="button"
+                        aria-pressed={isHighlighted}
+                        onClick={() => setActiveEvidenceId(isHighlighted ? null : item.id)}
+                        className="block w-full text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <div className="flex items-center justify-between gap-1.5 mb-1">
+                          <div className="flex items-center gap-1.5">
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
+                                item.tier === 0 && 'border-surface-400 text-surface-600',
+                                item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
+                                item.tier === 2 && 'border-state-success text-state-success'
+                              )}
+                            >
+                              Tier {item.tier}
+                            </Badge>
+                            <span className="font-semibold text-surface-800 text-[11px] truncate">
+                              {item.toolName}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-surface-400 font-mono">
+                            {item.confidence}
                           </span>
                         </div>
-                        <span className="text-[10px] text-surface-400 font-mono">
-                          {item.confidence}
-                        </span>
-                      </div>
 
-                      <div className="space-y-1">
-                        {item.assertions.map((assertion, idx) => (
-                          <p key={idx} className="text-[11px] text-surface-600">
-                            • {assertion}
-                          </p>
-                        ))}
-                      </div>
+                        <div className="space-y-1">
+                          {item.assertions.map((assertion, idx) => (
+                            <p key={idx} className="text-[11px] text-surface-600">
+                              • {assertion}
+                            </p>
+                          ))}
+                        </div>
+                      </button>
 
                       <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 text-[10px] text-surface-400">
                         <span className="truncate max-w-[200px]">Source: {item.source}</span>
@@ -618,11 +624,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             href={item.sourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center gap-0.5 text-primary-600 hover:underline"
-                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center gap-0.5 text-primary-600 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                           >
                             <span>Link</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
+                            <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                           </a>
                         )}
                       </div>
