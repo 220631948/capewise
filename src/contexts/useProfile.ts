@@ -64,7 +64,7 @@ import { doc, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
   createProfileClaimSyncController,
   type ProfileClaimSnapshot,
@@ -115,7 +115,7 @@ export interface ProfileContextValue {
 export const ProfileContext = createContext<ProfileContextValue | null>(null);
 
 function useProfileInternal(enabled = true): ProfileContextValue {
-  const { user, claims, isAuthReady, refreshCustomClaims } = useAuth();
+  const { user = null, claims = null, isAuthReady = false, refreshCustomClaims } = useOptionalAuth() ?? {};
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [snapshotClaims, setSnapshotClaims] = useState<ProfileClaimSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
