@@ -342,7 +342,10 @@ export const ProfilePage = () => {
         </CardHeader>
         <CardContent>
           <div className="p-6 bg-surface-50 border border-surface-200 rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
-            <div className="relative group cursor-pointer shrink-0" onClick={() => !isSaving && fileInputRef.current?.click()}>
+            <label
+              htmlFor="profile-avatar-file-input"
+              className="relative group cursor-pointer shrink-0 rounded-full focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2"
+            >
               {user?.photoURL ? (
                 <img src={user.photoURL} alt={user.displayName || 'Avatar'} className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-sm transition-opacity group-hover:opacity-80" />
               ) : (
@@ -350,10 +353,10 @@ export const ProfilePage = () => {
                   {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                 </div>
               )}
-              <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
-                <Edit2 className="h-5 w-5 text-white" />
+              <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                <Edit2 className="h-5 w-5 text-white" aria-hidden="true" />
               </div>
-              <label htmlFor="profile-avatar-file-input" className="sr-only">Upload Avatar Photo</label>
+              <span className="sr-only">Upload Avatar Photo</span>
               <input 
                  id="profile-avatar-file-input"
                  name="profileAvatarFile"
@@ -361,10 +364,10 @@ export const ProfilePage = () => {
                  ref={fileInputRef} 
                  onChange={handleAvatarSelect} 
                  accept="image/*" 
-                 aria-label="Upload Avatar Photo"
-                 className="hidden" 
+                 disabled={isSaving}
+                 className="sr-only" 
               />
-            </div>
+            </label>
             
             <div className="flex-1 space-y-3 w-full">
               {!isEditing ? (

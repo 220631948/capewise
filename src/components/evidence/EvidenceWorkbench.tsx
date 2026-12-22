@@ -41,7 +41,7 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, 
   FileText, 
@@ -86,6 +86,17 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
   const [formLng, setFormLng] = useState('18.4721');
   const [formLat, setFormLat] = useState('-34.0531');
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isModalOpen]);
 
   const filteredEvidence = selectedType === 'all'
     ? evidence
@@ -232,16 +243,20 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
 
       {/* Add Evidence Modal */}
       {isModalOpen && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/60 backdrop-blur-xs p-4"
-          onClick={() => setIsModalOpen(false)}
-        >
-          <div 
-            className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 bg-surface-900/60 backdrop-blur-xs"
+            onClick={() => setIsModalOpen(false)}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="register-evidence-title"
+            className="relative z-10 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+              <h3 id="register-evidence-title" className="text-base font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-primary-500" /> Register Evidence Item
               </h3>
               <IconButton

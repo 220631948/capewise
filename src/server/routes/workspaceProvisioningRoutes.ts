@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/server/routes/workspaceProvisioningRoutes.ts
  * PURPOSE:
- *   Idempotent personal workspace provisioning handler for newly signed-up
+ *   Idempotent personal workspace provisioning handlers for newly signed-up
  *   accounts. Ensures every authenticated user resolves a valid tenantId
  *   without creating duplicate tenant documents on retries, double-clicks,
  *   or repeat logins.
@@ -13,17 +13,21 @@
  *     users/{uid} and user_profiles/{uid} with tenantId and
  *     workspaceType: 'personal', assign custom claims (role: 'tenant_admin',
  *     tenantId), and return a customToken for immediate client claim refresh.
+ *   - POST /api/workspace/auto-provision — idempotently provision a personal
+ *     workspace for tenantless callers, preserving existing tenancy and
+ *     super_admin claims without duplication.
  *   - Preserve existing tenantId, workspaceType, and elevated roles (e.g.
  *     super_admin) when the caller already belongs to a workspace.
  *   - Fail closed with 500 when Firebase Admin or Firestore is unavailable.
  *
  * ARCHITECTURE ROLE:
- *   Handler factory consumed by server.ts, which owns registration with
- *   requireAuth() and registerTenantLimiter.
+ *   Handler factories consumed by server.ts, which owns registration with
+ *   requireAuth() and rate limiters.
  *
  * KEY ELEMENTS:
- *   - WorkspaceProvisioningDependencies
+ *   - WorkspaceProvisioningDependencies / WorkspaceProvisioningDeps
  *   - createProvisionPersonalWorkspaceHandler
+ *   - createAutoProvisionWorkspaceHandler
  *
  * DEPENDENCIES:
  *   - express RequestHandler (type only)
@@ -33,16 +37,16 @@
  * DATA FLOW:
  *   Input:
  *     Bearer-authenticated request; identity derived strictly from verified
- *     decodedToken (uid, email, name).
+ *     decodedToken (uid, email, name) and req.auth.identity.
  *   Output:
- *     { message, tenantId, tenantName, workspaceType, customToken, alreadyExisted }
+ *     JSON provisioning result with tenantId and customToken when minted.
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Created to auto-provision personal workspaces on sign-up
- *     with deterministic personal_{uid} tenant IDs for strict per-uid idempotency.
+ *   - 2026-12-21: Unified personal workspace provisioning handlers across
+ *     POST /api/provision-personal-workspace and POST /api/workspace/auto-provision.
  *
  * AI AGENT NOTES:
- *   - Do not drop requireAuth() or registerTenantLimiter at the registration site.
+ *   - Do not drop requireAuth() or rate limiters at the registration site.
  *   - Never accept uid or role from req.body; derive identity strictly from decodedToken.
  *   - Never downgrade an existing super_admin or overwrite an existing organization tenantId.
  * ============================================================
@@ -57,7 +61,15 @@ export interface WorkspaceProvisioningDependencies {
   getAdminApp: () => any;
 }
 
-function derivePersonalWorkspaceName(displayName: string | undefined, email: string): string {
+export type WorkspaceProvisioningDeps = WorkspaceProvisioningDependencies;
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function derivePersonalWorkspaceName(displayName: string | null | undefined, email: string): string {
   const cleanedName = typeof displayName === 'string' ? displayName.trim() : '';
   if (cleanedName) {
     return `${cleanedName}'s Workspace`;
@@ -230,6 +242,151 @@ export function createProvisionPersonalWorkspaceHandler(
     } catch (err: any) {
       console.error('PROVISION_PERSONAL_WORKSPACE_ERROR', err?.stack || err);
       sendSafeError(res, err, { message: 'Failed to provision personal workspace.' });
+    }
+  };
+}
+
+/**
+ * POST /api/workspace/auto-provision
+ * Idempotently provisions a personal workspace for an authenticated caller who
+ * does not yet belong to a tenant.
+ */
+export function createAutoProvisionWorkspaceHandler(
+  deps: WorkspaceProvisioningDeps,
+): RequestHandler {
+  return async (req, res) => {
+    const db = deps.getDb();
+    const adminApp = deps.getAdminApp();
+    if (!adminApp || !db) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    try {
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+      const displayName = nonEmptyString((decodedToken as Record<string, unknown>).name);
+
+      const authService = adminApp.auth();
+      let authUser: { customClaims?: Record<string, unknown> } | null = null;
+      if (typeof authService.getUser === 'function') {
+        try {
+          authUser = await authService.getUser(uid);
+        } catch {
+          authUser = null;
+        }
+      }
+
+      const existingAuthClaims =
+        authUser?.customClaims && typeof authUser.customClaims === 'object'
+          ? authUser.customClaims
+          : {};
+
+      const isSuperAdmin =
+        decodedToken.superadmin === true ||
+        decodedToken.role === 'super_admin' ||
+        existingAuthClaims.superadmin === true ||
+        existingAuthClaims.role === 'super_admin' ||
+        identity.isSuperAdmin === true;
+
+      // Check existing tenantId across verified token claims, Admin Auth claims, and Firestore.
+      const claimTenantId =
+        nonEmptyString(decodedToken.tenantId) ||
+        nonEmptyString(identity.tenantId) ||
+        nonEmptyString(existingAuthClaims.tenantId);
+
+      const [userSnap, profileSnap] = await Promise.all([
+        db.collection('users').doc(uid).get().catch(() => null),
+        db.collection('user_profiles').doc(uid).get().catch(() => null),
+      ]);
+
+      const userData = userSnap?.exists ? userSnap.data() : null;
+      const profileData = profileSnap?.exists ? profileSnap.data() : null;
+
+      const firestoreTenantId =
+        nonEmptyString(userData?.tenantId) ||
+        nonEmptyString(profileData?.tenantId);
+
+      const existingTenantId = claimTenantId || firestoreTenantId;
+
+      if (isSuperAdmin || existingTenantId) {
+        return res.json({
+          message: 'Workspace already provisioned',
+          tenantId: existingTenantId,
+          provisioned: false,
+        });
+      }
+
+      // Deterministic per-uid personal tenant ID guarantees idempotency even under concurrent requests.
+      const tenantId = `tenant_personal_${uid}`;
+      const workspaceName = derivePersonalWorkspaceName(displayName, email);
+
+      await db.collection('tenants').doc(tenantId).set(
+        {
+          id: tenantId,
+          tenantId,
+          name: workspaceName,
+          type: 'personal',
+          workspaceType: 'personal',
+          ownerUid: uid,
+          ownerId: uid,
+          status: 'active',
+          createdAt: new Date().toISOString(),
+        },
+        { merge: true },
+      );
+
+      const claims: Record<string, unknown> = {
+        ...existingAuthClaims,
+        role: 'tenant_admin',
+        tenantId,
+      };
+      await authService.setCustomUserClaims(uid, claims);
+
+      await Promise.all([
+        db.collection('users').doc(uid).set(
+          {
+            uid,
+            email,
+            role: 'tenant_admin',
+            tenantId,
+            workspaceType: 'personal',
+            isSuperAdmin: false,
+          },
+          { merge: true },
+        ),
+        db.collection('user_profiles').doc(uid).set(
+          {
+            uid,
+            fullName: displayName || (email ? email.split('@')[0] : 'Personal Workspace'),
+            role: 'tenant_admin',
+            tenantId,
+            tenantName: workspaceName,
+            workspaceType: 'personal',
+            defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+            defaultZoom: 14,
+            defaultBasemap: 'maplibre-streets',
+            preferredLayers: ['parcels', 'zoning'],
+            units: 'metric',
+            theme: 'system',
+          },
+          { merge: true },
+        ),
+      ]);
+
+      const customToken = await authService.createCustomToken(uid, claims);
+
+      return res.json({
+        message: 'Personal workspace provisioned successfully',
+        tenantId,
+        tenantName: workspaceName,
+        workspaceType: 'personal',
+        customToken,
+        provisioned: true,
+      });
+    } catch (err: any) {
+      console.error('AUTO_PROVISION_WORKSPACE_ERROR', err?.stack || err);
+      sendSafeError(res, err, { message: 'Failed to provision workspace.' });
     }
   };
 }

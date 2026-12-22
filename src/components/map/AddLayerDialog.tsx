@@ -223,14 +223,15 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
           <TabsContent value="upload" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-right-2">
             {!uploadFile ? (
-              <div 
-                className="border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors"
+              <button
+                type="button"
+                className="w-full border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 onClick={() => fileInputRef.current?.click()}
               >
-                <FolderUp className="w-8 h-8 text-surface-400 mb-3" />
+                <FolderUp className="w-8 h-8 text-surface-400 mb-3" aria-hidden="true" />
                 <p className="text-xs font-medium text-surface-700 dark:text-surface-300">Click to browse or drag file here</p>
                 <p className="text-[10px] text-surface-400 mt-1">Supports .geojson up to 10MB</p>
-              </div>
+              </button>
             ) : (
               <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
                 <button 

@@ -70,6 +70,7 @@ const WebGLBackground = lazy(() =>
 );
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -79,7 +80,7 @@ export const SignInPage = () => {
     description:
       'Sign in to your CapeWise workspace to open the spatial property intelligence terminal for the City of Cape Town.',
   });
-  const { signInWithGoogle, user } = useAuth();
+  const { signInWithGoogle, user, isProvisioningWorkspace } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
@@ -131,17 +132,10 @@ export const SignInPage = () => {
       : '';
 
   useEffect(() => {
-    if (user) {
-      const from = location.state?.from;
-      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-      const isInternalPath = pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
-      navigate(isInternalPath ? {
-        pathname,
-        search: typeof from.search === 'string' ? from.search : '',
-        hash: typeof from.hash === 'string' ? from.hash : '',
-      } : '/app/map', { replace: true });
+    if (user && !isProvisioningWorkspace) {
+      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
     }
-  }, [user, navigate, location]);
+  }, [user, isProvisioningWorkspace, navigate, location]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);

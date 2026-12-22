@@ -176,17 +176,10 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       >
         <Eye className="h-4 w-4" />
       </button>
-      <div 
-        role="button"
-        tabIndex={0}
+      <button
+        type="button"
         onClick={() => onSelect(id)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onSelect(id);
-          }
-        }}
-        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" 
+        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start text-left cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" 
         title={name}
       >
         <div className="flex items-center gap-1.5 w-full min-w-0">
@@ -197,13 +190,13 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
               </span>
           )}
           {layerStatus[id]?.loading && (
-            <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
+            <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" aria-hidden="true" />
           )}
           {layerStatus[id]?.error && (
             <span className="text-[10px] text-state-error shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
           )}
         </div>
-      </div>
+      </button>
       <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
       <span className="flex items-center min-h-[44px] min-w-[48px]" onClick={(e) => e.stopPropagation()}>
       <input
@@ -737,18 +730,18 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
               <div
                 key={layer.id}
                 className={cn(
-                  "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5",
+                  "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent hover:translate-x-0.5",
                   isActive
                     ? "bg-surface-50 text-surface-900 border-surface-200/50"
                     : "hover:bg-surface-50 text-surface-700",
                   isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
                 )}
-                onClick={() => onSelectLayer(layer.id)}
               >
                 <button
-                  onClick={(e) => { e.stopPropagation(); onToggleLayer(layer.id); }}
+                  type="button"
+                  onClick={() => onToggleLayer(layer.id)}
                   title={isActive ? "Hide layer" : "Show layer"}
-                  aria-label={isActive ? "Hide layer" : "Show layer"}
+                  aria-label={isActive ? `Hide ${layer.name}` : `Show ${layer.name}`}
                   className={cn(
                     "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isActive
@@ -764,8 +757,11 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                     )}
                   </span>
                 </button>
-                <div
-                  className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start"
+                <button
+                  type="button"
+                  onClick={() => onSelectLayer(layer.id)}
+                  aria-pressed={isSelected}
+                  className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start text-left cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title={layer.name}
                 >
                   <div className="flex items-center gap-1.5 w-full min-w-0">
@@ -807,7 +803,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       </div>
                     );
                   })()}
-                </div>
+                </button>
                 {/* Opacity slider */}
                 {isActive && (
                   <>
