@@ -340,7 +340,7 @@ test('T9 builds pmtiles:// only for a valid descriptor', () => {
   }
 });
 
-test('T9b PMTiles source renders descriptor attribution and uses its maxzoom boundary', () => {
+test('T9b PMTiles source renders descriptor attribution and uses its maxzoom boundary for native overzooming', () => {
   const src = readFileSync(new URL('../src/components/map/ActiveVectorLayer.tsx', import.meta.url), 'utf8');
   const blockStart = src.indexOf("if (usePmtilesSource && pmtilesSpec && pmtilesSpec.kind === 'pmtiles')");
   const blockEnd = src.indexOf('if (useLegacyTileSource)', blockStart);
@@ -349,7 +349,8 @@ test('T9b PMTiles source renders descriptor attribution and uses its maxzoom bou
   const block = src.slice(blockStart, blockEnd);
   assert.match(block, /attribution=\{pmtilesSpec\.attribution\}/, 'the CoCT archive attribution must reach MapLibre');
   assert.match(src, /const pmtilesMaxZoom = pmtilesSpec\?\.kind === 'pmtiles' \? pmtilesSpec\.maxzoom : 15;/);
-  assert.match(src, /currentZoom <= pmtilesMaxZoom/, 'the zoom boundary must follow the descriptor maxzoom');
+  assert.match(block, /maxzoom=\{pmtilesMaxZoom\}/, 'PMTiles Source must pass descriptor maxzoom so MapLibre overzooms natively above maxzoom');
+  assert.equal(src.includes('currentZoom <= pmtilesMaxZoom'), false, 'authenticated sessions must not swap off PMTiles above pmtilesMaxZoom');
 });
 
 test('T10 source-selection helper falls back to the existing tile template', () => {
