@@ -51,7 +51,7 @@
 *     because the light/dark AA-safe text steps differ: primary-600 (#004e73) is
 *     7.06:1 on surface-50 in light, while primary-600 in dark is only 2.68:1 and
 *     primary-500 (#56b7e4) is 7.90:1. The drawer wordmark was a live WCAG failure
-*     before this change: text-emerald-400 on surface-50 measured 1.82:1 in light.
+*     before this change: emerald-400 text on surface-50 measured 1.82:1 in light.
 *     Classification artifact: .antigravity/waves/PALETTE-CLASSIFICATION-2026-11-29.md
  *   - 2026-11-29 (Wave 3 defect): offline connection strip moved from text-white to
  *     text-surface-50. .dark flips --state-error to the light rose #fca5a5, where
@@ -76,7 +76,7 @@
 *     preserves the collapsed/expanded choice.
 *   - 2026-11-12: Connectivity badge copy "Direct Geo-Sync Live"→"Live sync" (aria-label and visible text).
  *   - 2026-11-08: Split connectivity health pill: amber cached sync for degraded/offline remote probes, reserving red offline state strictly for browser !navigator.onLine (UX-001).
- *   - 2026-10-28 (B6 contrast): elevated user avatar initial to text-emerald-800 dark:text-emerald-300
+ *   - 2026-10-28 (B6 contrast): elevated user avatar initial to emerald-800/300 text (later migrated to primary-* tokens)
  *     and pipe separator to text-surface-600 with aria-hidden="true" to pass WCAG 2.2 AA (4.5:1).
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
@@ -131,6 +131,7 @@ import {
   MapPin,
   HelpCircle
 } from 'lucide-react';
+import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -138,7 +139,6 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
-import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
@@ -260,7 +260,7 @@ export const AppLayout = () => {
   });
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 font-sans selection:bg-state-success/20 selection:text-state-success transition-colors duration-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -490,7 +490,7 @@ export const AppLayout = () => {
                         className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-700 object-cover shadow-sm hover:border-surface-300 dark:hover:border-surface-600 transition-colors"
                       />
                     ) : (
-                      <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-state-success font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 dark:hover:border-surface-600 transition-colors uppercase">
+                      <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-primary-700 dark:text-primary-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 dark:hover:border-surface-600 transition-colors uppercase">
                         {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                       </span>
                     )}

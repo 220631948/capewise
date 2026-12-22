@@ -300,8 +300,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 <span className={cn(
                   "px-1.5 py-0.5 rounded text-[8px] tracking-wide font-semibold",
                   browseMode === 'admin' 
-                    ? "bg-state-success/10 text-state-success border border-state-success/20" 
-                    : "bg-primary-500/10 text-primary-800 dark:text-primary-400 border border-primary-500/20"
+                    ? "bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/25" 
+                    : "bg-state-info/10 text-state-info border border-state-info/25"
                 )}>
                   {browseMode === 'admin' ? 'ADMIN PANEL' : 'MAP & GIS'}
                 </span>
@@ -389,10 +389,10 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                               className={cn(
                                 "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                                 isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
-                                "cursor-pointer hover:bg-surface-100/60 dark:hover:bg-surface-200/60 text-surface-600 hover:text-surface-900"
+                                "cursor-pointer hover:bg-surface-100/60 dark:hover:bg-surface-800/60 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50"
                               )}
                             >
-                              <item.icon className="h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors text-surface-500 group-hover:text-surface-900" />
+                              <item.icon className="h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors text-surface-500 group-hover:text-surface-900 dark:group-hover:text-surface-50" />
                               <AnimatePresence initial={false}>
                                 {!isCollapsed && (
                                   <motion.span
@@ -417,19 +417,19 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                 "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
                                 isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
                                 isActive 
-                                  ? "bg-surface-100/90 dark:bg-surface-800/90 text-surface-900 dark:text-surface-50 border-l-2 border-state-success rounded-l-none" 
+                                  ? "bg-surface-100/90 dark:bg-surface-800/90 text-surface-900 dark:text-surface-50 border-l-2 border-primary-500 rounded-l-none" 
                                   : "hover:bg-surface-100/50 dark:hover:bg-surface-800/50 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50"
                               )}
                               title={item.label}
                             >
                               {/* Inner soft glow */}
                               {isActive && (
-                                <div className="absolute inset-0 bg-gradient-to-r from-state-success/5 to-primary-500/5 pointer-events-none" />
+                                <div className="absolute inset-0 bg-gradient-to-r from-primary-500/10 to-primary-400/5 pointer-events-none" />
                               )}
 
                               <item.icon className={cn(
                                 "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
-                                isActive ? "text-state-success" : "text-surface-500 group-hover:text-surface-900 dark:group-hover:text-surface-50"
+                                isActive ? "text-primary-600 dark:text-primary-400" : "text-surface-500 group-hover:text-surface-900 dark:group-hover:text-surface-50"
                               )} />
 
                               <AnimatePresence initial={false}>
@@ -483,10 +483,10 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   className={cn(
                     "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
-                    "cursor-pointer hover:bg-surface-100/60 dark:hover:bg-surface-200/60 text-surface-600 hover:text-surface-900"
+                    "cursor-pointer hover:bg-surface-100/60 dark:hover:bg-surface-800/60 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50"
                   )}
                 >
-                  <item.icon className="h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors text-surface-500 group-hover:text-surface-900" />
+                  <item.icon className="h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors text-surface-500 group-hover:text-surface-900 dark:group-hover:text-surface-50" />
                   <AnimatePresence initial={false}>
                     {!isCollapsed && (
                       <motion.span
@@ -582,7 +582,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 className="w-8 h-8 rounded-full border border-surface-200 dark:border-surface-700 object-cover shrink-0" 
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-state-success flex items-center justify-center text-xs font-semibold shrink-0">
+              <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-primary-700 dark:text-primary-300 flex items-center justify-center text-xs font-semibold shrink-0">
                 {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
               </div>
             )

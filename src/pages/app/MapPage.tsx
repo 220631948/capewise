@@ -2707,7 +2707,6 @@ export const MapPage = () => {
       } catch (err) {
         void err;
       }
-      // Restore workspace context: selected parcel + compare tray
       if (sm.selectedParcelId) {
         (async () => {
           const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
@@ -4946,7 +4945,7 @@ export const MapPage = () => {
 
         {showProjectPulse && (
           <Suspense fallback={null}>
-            <ProjectPulseLayer visible={showProjectPulse} projectId={activeProject?.id ?? null} />
+            <ProjectPulseLayer projectId={activeProject?.id ?? null} visible={showProjectPulse} />
           </Suspense>
         )}
         {showSuburbScan && (
