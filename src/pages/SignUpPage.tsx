@@ -251,7 +251,7 @@ export const SignUpPage = () => {
   };
 
   return (
-    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-primary-500/30">
+    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-state-error/30">
       <WebGLBackground className="opacity-40" />
       <motion.div 
          initial={{ opacity: 0, y: 20, scale: 0.98 }}

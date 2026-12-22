@@ -194,6 +194,8 @@ export const AppLayout = () => {
     }
   }, [sidebarCollapsed]);
 
+  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
+  // to the /pilot intake flow while online payment checkout is unavailable.
   useCommercialCheckoutRouting(navigate);
 
   if (!isAuthReady) {
@@ -220,14 +222,14 @@ export const AppLayout = () => {
     statusColorDot = 'bg-state-warning animate-pulse';
   } else if (isAnyChecking) {
     connectionStatusLabel = 'Syncing gateways';
-    statusColorDot = 'bg-state-info animate-pulse';
+    statusColorDot = 'bg-primary-400 animate-pulse';
   }
 
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-800 dark:selection:text-primary-300 transition-colors duration-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-state-success/20 selection:text-state-success transition-colors duration-200">
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -281,6 +283,7 @@ export const AppLayout = () => {
                 <CollapsibleSidebar 
                   isCollapsed={false}
                   onToggle={() => {}}
+                  onNavigate={() => setMobileMenuOpen(false)}
                   className="border-none w-full"
                 />
               </div>
@@ -308,14 +311,14 @@ export const AppLayout = () => {
 
         {/* Workspace Access Recovery Banner */}
         {profileError && (
-          <div className="bg-state-warning/15 backdrop-blur border-b border-state-warning/30 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-state-warning">
+          <div className="bg-state-warning/40 backdrop-blur border-b border-state-warning/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-state-warning">
             <span className="flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-state-warning animate-pulse" />
               We couldn't refresh your workspace permissions right now. Retrying automatically...
             </span>
             <button 
               onClick={() => window.location.reload()} 
-              className="text-[10px] bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning/30 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-state-warning transition-all cursor-pointer"
+              className="text-[10px] bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-state-warning transition-all cursor-pointer"
             >
               Refresh Session
             </button>
@@ -396,10 +399,10 @@ export const AppLayout = () => {
               className={cn(
               "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               !isOnline 
-                ? "bg-state-error-bg text-state-error border-state-error/30 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-state-error/15"
+                ? "bg-state-error-bg text-state-error border-state-error-border shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-state-error/15"
                 : isAnyOffline
-                  ? "bg-state-warning-bg text-state-warning border-state-warning/30 hover:bg-state-warning/15"
-                  : "bg-state-success-bg text-state-success border-state-success/30 hover:bg-state-success/15"
+                  ? "bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning/15"
+                  : "bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success/15"
             )}
               onClick={() => {
                     checkAllServices();

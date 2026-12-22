@@ -384,14 +384,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
 
       {/* Visual Feedback Alerts */}
       {successMsg && (
-        <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success/30 text-state-success p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+        <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
           <Check aria-hidden="true" className="w-5 h-5 text-state-success shrink-0" />
           <span className="font-medium">{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div role="alert" aria-live="assertive" className="bg-state-error-bg border border-state-error/30 text-state-error p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+        <div role="alert" aria-live="assertive" className="bg-state-error-bg border border-state-error-border text-state-error p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
           <AlertTriangle aria-hidden="true" className="w-5 h-5 text-state-error shrink-0" />
           <span className="font-medium">{errorMsg}</span>
         </div>
@@ -474,19 +474,28 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                   </div>
                 </div>
                 {tenant.tier && (
-                  <div className="flex justify-between text-[10px] font-mono opacity-80">
-                    <span>Workspace Tier</span>
-                    <span className="uppercase">{tenant.tier}</span>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-[10px] font-mono opacity-80">
+                      <span>Workspace Tier</span>
+                      <span className="uppercase">{tenant.tier}</span>
+                    </div>
                   </div>
                 )}
               </div>
               <Button
                 type="button"
                 size="sm"
-                onClick={() => navigate('/pilot?intent=team_workspace&source=tenant_settings')}
+                onClick={() => {
+                  if (isPersonalWorkspace) {
+                    setActiveTab('general');
+                    setTimeout(() => document.getElementById('tenant-org-name')?.focus(), 0);
+                  } else {
+                    navigate('/pilot?intent=team_workspace&source=tenant_settings');
+                  }
+                }}
                 className="w-full min-h-[44px] text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                Upgrade Workspace
+                {isPersonalWorkspace ? 'Upgrade to Organization' : 'Upgrade Workspace'}
               </Button>
             </div>
           )}
@@ -688,7 +697,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                 <div className="space-y-4 pt-3">
                   
                   {/* Dynamic security cards */}
-                  <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success/20 rounded-xl shadow-xs">
+                  <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
                     <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
                       <Lock className="w-4 h-4 text-state-success" />
                     </div>
@@ -974,7 +983,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                           type="button"
                           onClick={() => handleRevokeApiKey(key)}
                           aria-label={`Revoke API token ${key.name}`}
-                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error-bg border border-transparent hover:border-state-error/20 rounded-xl transition cursor-pointer"
+                          className="flex items-center gap-1.5 text-[10px] font-bold text-state-error px-3 py-1.5 hover:bg-state-error/15 border border-transparent hover:border-state-error-border rounded-xl transition cursor-pointer"
                         >
                           <Trash2 className="w-3" />
                           Revoke
@@ -1009,8 +1018,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({ loadTena
                     <div className="grid grid-cols-4 gap-2">
                       {[
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
-                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-state-info border-state-info/30' },
-                        { id: 'emerald', name: 'Bio Emerald', class: 'bg-state-success border-state-success/30' },
+                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-state-success-solid border-state-success-border' },
+                        { id: 'emerald', name: 'Bio Emerald', class: 'bg-state-success-solid border-state-success-border' },
                         { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-surface-200' }
                       ].map((preset) => (
                         <button

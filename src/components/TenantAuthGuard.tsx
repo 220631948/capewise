@@ -3,8 +3,9 @@
  * FILE: src/components/TenantAuthGuard.tsx
  * PURPOSE:
  *   Post-login tenancy interceptor. Ensures every authenticated,
- *   non-super-admin user resolves to a tenant workspace, redirecting to
- *   `/register-tenant` when no tenantId can be determined.
+ *   non-super-admin user resolves to a tenant workspace, displaying an
+ *   inline workspace onboarding modal inside AppLayout when no tenantId
+ *   can be determined.
  *
  * RESPONSIBILITIES:
  *   - Waits for auth and profile state to finish loading.
@@ -12,7 +13,8 @@
  *   - Lets `super_admin` and the localStorage dev bypass flag
  *     (`capewise_force_bypass_errors`) skip the tenant check.
  *   - Resolves tenancy from `profile?.tenantId` or `claims?.tenantId`
- *     and redirects to `/register-tenant` when both are absent.
+ *     and renders `WorkspaceOnboardingModal` without mounting protected
+ *     children when both are absent.
  *
  * ARCHITECTURE ROLE:
  *   The second security gate in the auth chain, wrapping protected

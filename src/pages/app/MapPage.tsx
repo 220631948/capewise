@@ -6432,7 +6432,7 @@ export const MapPage = () => {
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-primary-900/10 flex items-center gap-3 pointer-events-auto"
+                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
@@ -6448,7 +6448,7 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-state-error-bg/95 backdrop-blur border border-state-error/30 shadow-xl rounded-lg p-3 text-xs text-state-error pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
+                className="bg-state-error/95 backdrop-blur border border-state-error-border shadow-xl rounded-lg p-3 text-xs text-state-error pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
               >
                 <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0 pr-4">
@@ -6724,7 +6724,7 @@ export const MapPage = () => {
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
             >
-              <FileText className="h-4 w-4 text-state-info" />
+              <FileText className="h-4 w-4 text-primary-400" />
               <span>Create New Annotation</span>
             </button>
 
