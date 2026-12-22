@@ -105,9 +105,12 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useDeals } from '@/hooks/useDeals';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
+import { CollectionStateView } from '@/components/ui/CollectionStateView';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
@@ -244,11 +247,13 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
 }
 
 export default function DealsPage() {
-  const { deals, isLoading, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
+  const { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user, claims } = useAuth();
   const tenantId = (claims?.tenantId as string | undefined) ?? ((user as unknown as { tenantId?: string })?.tenantId ?? null);
+  const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
+  const busyStageDealIdsRef = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('ALL');
@@ -308,9 +313,12 @@ export default function DealsPage() {
       if (detail && detail.projectName) {
         try {
           await createDeal(detail);
-          fetchDeals();
+          await fetchDeals();
           toast({ title: 'Deal Created From Map', description: `Added "${detail.projectName}" to pipeline.` });
-        } catch (err) { console.warn('Auto-create deal failed:', err); }
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : 'Unable to persist deal.';
+          toast({ title: 'Failed to Create Deal', description: msg, variant: 'destructive' });
+        }
       }
     };
     window.addEventListener('capewise:create-deal', handleGlobalCreateDeal as EventListener);
@@ -318,12 +326,13 @@ export default function DealsPage() {
   }, [createDeal, fetchDeals, toast]);
 
   const baseDeals = useMemo(() => {
+    if (error) return [];
     if (deals && deals.length > 0) return deals;
     return FALLBACK_FIXTURE_DEALS;
-  }, [deals]);
+  }, [deals, error]);
 
-  // P0 TRUST: true when showing synthetic DEMO fixtures (no production deals).
-  const isUsingFixtures = !deals || deals.length === 0;
+  // P0 TRUST: true when showing synthetic DEMO fixtures (no production deals and no fetch error).
+  const isUsingFixtures = !error && (!deals || deals.length === 0);
 
   const enrichedDeals = useMemo(() => {
     return baseDeals.map(deal => {
@@ -406,15 +415,45 @@ export default function DealsPage() {
   }, [enrichedDeals, isUsingFixtures]);
 
   const handleUpdateStage = async (dealId: string, currentStage: DealStage, direction: 'next' | 'prev') => {
+    if (busyStageDealIdsRef.current.has(dealId)) return;
     const nextStage = direction === 'next' ? nextDealStage(currentStage) : prevDealStage(currentStage);
     if (!nextStage) return;
-    try { await updateDealStage(dealId, nextStage); toast({ title: 'Pipeline Stage Advanced', description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.` }); }
-    catch (err: unknown) { const msg = err instanceof Error ? err.message : 'Unable to persist stage change.'; toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' }); }
+    busyStageDealIdsRef.current.add(dealId);
+    setBusyStageDealIds(prev => new Set(prev).add(dealId));
+    try {
+      await updateDealStage(dealId, nextStage);
+      toast({ title: 'Pipeline Stage Advanced', description: `Moved deal to ${DEAL_STAGE_LABELS[nextStage]}.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to persist stage change.';
+      toast({ title: 'Failed to Update Stage', description: msg, variant: 'destructive' });
+    } finally {
+      busyStageDealIdsRef.current.delete(dealId);
+      setBusyStageDealIds(prev => {
+        const next = new Set(prev);
+        next.delete(dealId);
+        return next;
+      });
+    }
   };
 
   const handleSetDirectStage = async (dealId: string, newStage: DealStage) => {
-    try { await updateDealStage(dealId, newStage); toast({ title: 'Stage Updated', description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.` }); }
-    catch (err: unknown) { const msg = err instanceof Error ? err.message : String(err); toast({ title: 'Update Failed', description: msg, variant: 'destructive' }); }
+    if (busyStageDealIdsRef.current.has(dealId)) return;
+    busyStageDealIdsRef.current.add(dealId);
+    setBusyStageDealIds(prev => new Set(prev).add(dealId));
+    try {
+      await updateDealStage(dealId, newStage);
+      toast({ title: 'Stage Updated', description: `Status set to ${DEAL_STAGE_LABELS[newStage]}.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: 'Update Failed', description: msg, variant: 'destructive' });
+    } finally {
+      busyStageDealIdsRef.current.delete(dealId);
+      setBusyStageDealIds(prev => {
+        const next = new Set(prev);
+        next.delete(dealId);
+        return next;
+      });
+    }
   };
 
   const handleLocateOnMap = (deal: DealRecord) => {
@@ -534,29 +573,58 @@ export default function DealsPage() {
     });
   };
 
-  const handleBatchAdvance = async () => {
-    if (selectedDealIds.size === 0) return;
-    let count = 0;
-    for (const id of selectedDealIds) {
-      const deal = enrichedDeals.find(d => d.id === id);
-      if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
-        const next = nextDealStage(deal.stage as DealStage);
-        if (next) {
-          try {
-            await updateDealStage(id, next);
-            count++;
-          } catch (err) {
-            console.warn('Batch advance error for deal', id, err);
+  const { execute: handleBatchAdvance, isPending: isBatchAdvancing } = useAsyncAction(
+    async () => {
+      if (selectedDealIds.size === 0) return;
+      let succeeded = 0;
+      let failed = 0;
+      for (const id of selectedDealIds) {
+        const deal = enrichedDeals.find(d => d.id === id);
+        if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
+          const next = nextDealStage(deal.stage as DealStage);
+          if (next) {
+            try {
+              await updateDealStage(id, next);
+              succeeded++;
+            } catch {
+              failed++;
+            }
           }
         }
       }
-    }
-    toast({
-      title: 'Batch Advance Complete',
-      description: `Advanced ${count} deals to their subsequent stages.`
-    });
-    fetchDeals();
-  };
+
+      if (succeeded === 0 && failed > 0) {
+        toast({
+          title: 'Batch Advance Failed',
+          description: `0 deals advanced; ${failed} deal${failed === 1 ? '' : 's'} failed to update.`,
+          variant: 'destructive',
+        });
+      } else if (succeeded > 0 && failed > 0) {
+        toast({
+          title: 'Batch Advance Partially Complete',
+          description: `Advanced ${succeeded} deal${succeeded === 1 ? '' : 's'}; ${failed} failed.`,
+          variant: 'destructive',
+        });
+      } else if (succeeded > 0) {
+        toast({
+          title: 'Batch Advance Complete',
+          description: `Advanced ${succeeded} deal${succeeded === 1 ? '' : 's'} to their subsequent stages.`,
+        });
+      } else {
+        toast({
+          title: 'No Eligible Deals',
+          description: 'Selected deals are already in a terminal stage.',
+        });
+      }
+
+      if (succeeded > 0) {
+        await fetchDeals();
+      }
+    },
+    {
+      errorTitle: 'Batch Advance Failed',
+    },
+  );
 
   const handleBatchLocate = () => {
     const firstSelected = enrichedDeals.find(d => selectedDealIds.has(d.id));
@@ -715,6 +783,20 @@ export default function DealsPage() {
           </div>
         </div>
 
+        <CollectionStateView
+          isLoading={isLoading}
+          error={error}
+          onRetry={fetchDeals}
+          errorTitle="Failed to load deals"
+          loadingFallback={
+            <div className="space-y-4" role="status" aria-label="Loading deals">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-28 w-full rounded-2xl" />)}
+              </div>
+              <Skeleton className="h-64 w-full rounded-2xl" />
+            </div>
+          }
+        >
         {viewMode === 'kanban' && (
           <KanbanBoard
             stages={PIPELINE_STAGES}
@@ -846,10 +928,12 @@ export default function DealsPage() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
-                    onClick={handleBatchAdvance}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    onClick={() => handleBatchAdvance()}
+                    disabled={isBatchAdvancing}
+                    aria-busy={isBatchAdvancing}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Advance ({selectedDealIds.size}) →
+                    {isBatchAdvancing ? 'Advancing…' : `Advance (${selectedDealIds.size}) →`}
                   </button>
                   <button
                     type="button"
@@ -1066,8 +1150,9 @@ export default function DealsPage() {
                               <span className={cn('px-2 py-0.5 rounded text-[10px] font-mono font-bold border', stg.bg, stg.text, stg.border)}>{stg.badge}</span>
                               <select
                                 value={deal.stage}
+                                disabled={busyStageDealIds.has(deal.id)}
                                 onChange={e => handleSetDirectStage(deal.id, e.target.value as DealStage)}
-                                className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700"
+                                className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700 disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label={`Move ${deal.projectName} stage`}
                               >
                                 <option value={deal.stage} disabled>{stg.badge}</option>
@@ -1125,10 +1210,12 @@ export default function DealsPage() {
                               {deal.stage !== 'closed' && (
                                 <button
                                   type="button"
+                                  disabled={busyStageDealIds.has(deal.id)}
+                                  aria-busy={busyStageDealIds.has(deal.id)}
                                   onClick={() => handleUpdateStage(deal.id, deal.stage as DealStage, 'next')}
-                                  className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                  className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                  Advance →
+                                  {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
                                 </button>
                               )}
                             </div>
@@ -1142,6 +1229,7 @@ export default function DealsPage() {
             </div>
           </div>
         )}
+        </CollectionStateView>
       </div>
       <AddDealDialog isOpen={showAddModal} onClose={()=>setShowAddModal(false)} onSuccess={()=>fetchDeals()} />
       <DealDossierDrawer
