@@ -88,6 +88,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Source, Layer, useMap, type LayerProps } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
 import { useCadastralPmtilesSource } from '../../hooks/useCadastralPmtilesSource';
+import { useTenantOverlaySource } from '../../hooks/useTenantOverlaySource';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
@@ -119,6 +120,55 @@ const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mi
  */
 export function symbologyAllowedForLayer(layerId: string): boolean {
   return layerDataRights(layerId) === 'approved';
+}
+
+export interface CadastreTileStrategyInput {
+  isCadastreLayer: boolean;
+  isGuestSession: boolean;
+  effectiveUseVectorTiles: boolean;
+  pmtilesAvailable: boolean;
+}
+
+export interface CadastreTileStrategy {
+  usePmtilesSource: boolean;
+  useLegacyTileSource: boolean;
+  useTenantOverlay: boolean;
+}
+
+/**
+ * Pure source-selection strategy for cadastral layers:
+ * - When the public PMTiles descriptor is enabled, BOTH guest and authenticated
+ *   sessions render public cadastral boundaries from PMTiles across all zoom
+ *   levels (13–22) via native MapLibre overzooming above pmtilesSpec.maxzoom.
+ * - Authenticated sessions layer their pre-built tenant overlay artifact
+ *   separately so public boundaries never trigger live Firestore queries.
+ * - Legacy /api/tiles/properties fallback is used ONLY when PMTiles is disabled
+ *   or unavailable (and never for guest sessions, avoiding 401 loops).
+ */
+export function resolveCadastreTileStrategy(
+  input: CadastreTileStrategyInput,
+): CadastreTileStrategy {
+  if (!input.isCadastreLayer) {
+    return {
+      usePmtilesSource: false,
+      useLegacyTileSource: input.effectiveUseVectorTiles,
+      useTenantOverlay: false,
+    };
+  }
+
+  if (input.pmtilesAvailable) {
+    return {
+      usePmtilesSource: true,
+      useLegacyTileSource: false,
+      useTenantOverlay: !input.isGuestSession,
+    };
+  }
+
+  return {
+    usePmtilesSource: false,
+    useLegacyTileSource: input.effectiveUseVectorTiles && !input.isGuestSession,
+    useTenantOverlay: false,
+  };
 }
 
 export const TILE_CAPABLE_LAYERS = new Set([
@@ -384,10 +434,11 @@ export const ActiveVectorLayer: React.FC<{
     return isTileCapable;
   }, [vectorTileFailed, isCadastreLayer, isGuestSession, useVectorTiles, isTileCapable]);
 
-  // PBI-051: cadastral base layer renders from a public PMTiles archive via the
-  // globally-registered pmtiles:// protocol when the descriptor is enabled.
-  // Guest sessions clamp to PMTiles across all zoom levels (native MapLibre overzooming)
-  // and keep useLegacyTileSource false even if pmtilesAvailable is false, avoiding /api/tiles 401 loops.
+  // PBI-051 + overzooming: cadastral base layer renders from the public PMTiles
+  // archive via the globally-registered pmtiles:// protocol across all zoom
+  // levels (13–22) for BOTH guest and authenticated sessions using native
+  // MapLibre overzooming above pmtilesMaxZoom. Dynamic tenant property overlays
+  // load separately from pre-built Azure Blob artifacts.
   const { spec: pmtilesSpec, descriptor } = useCadastralPmtilesSource();
   const pmtilesAvailable = Boolean(
     pmtilesSpec?.kind === 'pmtiles' && isCadastreLayer,
@@ -395,20 +446,22 @@ export const ActiveVectorLayer: React.FC<{
   const pmtilesMaxZoom = pmtilesSpec?.kind === 'pmtiles' ? pmtilesSpec.maxzoom : 15;
 
   const mapRef = useMap();
-  const currentZoom = mapRef.current ? mapRef.current.getZoom() : 15;
 
-  const usePmtilesSource = useMemo(() => {
-    if (!pmtilesAvailable) return false;
-    return isGuestSession ? pmtilesAvailable : currentZoom <= pmtilesMaxZoom;
-  }, [pmtilesAvailable, isGuestSession, currentZoom, pmtilesMaxZoom]);
+  const { usePmtilesSource, useLegacyTileSource, useTenantOverlay } = useMemo(
+    () =>
+      resolveCadastreTileStrategy({
+        isCadastreLayer,
+        isGuestSession,
+        effectiveUseVectorTiles,
+        pmtilesAvailable,
+      }),
+    [isCadastreLayer, isGuestSession, effectiveUseVectorTiles, pmtilesAvailable],
+  );
 
-  const useLegacyTileSource = useMemo(() => {
-    if (!effectiveUseVectorTiles) return false;
-    if (isCadastreLayer) {
-      return isGuestSession ? false : !usePmtilesSource;
-    }
-    return true;
-  }, [effectiveUseVectorTiles, isCadastreLayer, isGuestSession, usePmtilesSource]);
+  const { spec: tenantOverlaySpec } = useTenantOverlaySource({
+    enabled: useTenantOverlay,
+    user: user ?? null,
+  });
 
   useEffect(() => {
     const mapInstance = mapRef.current?.getMap?.();
@@ -659,7 +712,7 @@ export const ActiveVectorLayer: React.FC<{
           url={pmtilesSpec.url}
           attribution={pmtilesSpec.attribution}
           minzoom={pmtilesSpec.minzoom}
-          maxzoom={pmtilesSpec.maxzoom}
+          maxzoom={pmtilesMaxZoom}
         >
           <Layer
             id={`layer-${layerId}-fill`}
@@ -686,6 +739,46 @@ export const ActiveVectorLayer: React.FC<{
             />
           )}
         </Source>
+        {useTenantOverlay && tenantOverlaySpec && (
+          <Source
+            id={`src-${layerId}-tenant-overlay`}
+            type="geojson"
+            data={tenantOverlaySpec.artifactUrl}
+          >
+            <Layer
+              id={`layer-${layerId}-tenant-overlay-fill`}
+              type="fill"
+              filter={['==', ['geometry-type'], 'Polygon']}
+              paint={{
+                'fill-color': '#0e98d9',
+                'fill-opacity': Math.min(0.22, opacity * 0.25),
+                'fill-outline-color': '#0e98d9',
+              }}
+            />
+            <Layer
+              id={`layer-${layerId}-tenant-overlay-line`}
+              type="line"
+              filter={['==', ['geometry-type'], 'Polygon']}
+              paint={{
+                'line-color': '#0e98d9',
+                'line-width': 2,
+                'line-opacity': opacity,
+              }}
+            />
+            <Layer
+              id={`layer-${layerId}-tenant-overlay-point`}
+              type="circle"
+              filter={['==', ['geometry-type'], 'Point']}
+              paint={{
+                'circle-color': '#0e98d9',
+                'circle-radius': 5,
+                'circle-stroke-width': 1.5,
+                'circle-stroke-color': '#f8fafc',
+                'circle-opacity': opacity,
+              }}
+            />
+          </Source>
+        )}
         {archiveAgeText && (
           <div
             className="absolute bottom-2 left-2 z-[var(--z-tool-strip,30)] text-xs font-medium bg-surface-50 dark:bg-surface-900 px-2 py-1.5 rounded border border-surface-200 dark:border-surface-800 shadow-sm"
