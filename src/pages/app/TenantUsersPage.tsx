@@ -61,6 +61,7 @@ import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { getTenantUsers, getTenant, removeMemberFromTenant, type Tenant } from '@/lib/tenancy';
+import { formatRoleLabel } from '@/utils/displayCopy';
 import { 
   Shield, 
   CheckCircle2, 
@@ -371,12 +372,12 @@ export const TenantUsersPage: React.FC = () => {
                           <div className="flex items-center gap-1.5">
                             <Shield className="w-3 h-3 text-surface-400 shrink-0" />
                             <span className={cn(
-                              "text-[9px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded border-sm",
+                              "text-[10px] font-bold tracking-wide px-2 py-0.5 rounded border-sm",
                               roleBadgeTone(u.role) === 'danger' ? "bg-state-error-bg text-state-error border-state-error-border" :
                               roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
                               "bg-state-success-bg text-state-success border-state-success-border"
                             )}>
-                              {u.role || 'standard_user'}
+                              {formatRoleLabel(u.role)}
                             </span>
                           </div>
                         </td>

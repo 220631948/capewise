@@ -46,9 +46,11 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/Badge';
 import { updateProfile } from 'firebase/auth';
@@ -57,10 +59,24 @@ import { useLayerPreferences } from '@/contexts/useLayerPreferences';
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { updateDoc } from '@/lib/safeFirestore';
 import { storage, db } from '@/lib/firebase';
-import { Edit2, Map, Layers, Bell, LogOut, Moon, Sun, Monitor } from 'lucide-react';
+import {
+  Edit2,
+  Map,
+  Layers,
+  Bell,
+  LogOut,
+  Moon,
+  Sun,
+  Monitor,
+  HelpCircle,
+  Trash2,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useTheme } from '@/contexts/ThemeContext';
+import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 
 export const ProfilePage = () => {
   const { user, logout } = useAuth();
@@ -84,6 +100,67 @@ export const ProfilePage = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
+  const [deletionTicketId, setDeletionTicketId] = useState<string | null>(null);
+  const [deletionError, setDeletionError] = useState('');
+
+  const handleConfirmAccountDeletion = async () => {
+    const accountEmail = user?.email?.trim();
+    if (!accountEmail) {
+      setDeletionError('Your account does not have an email address on file. Use the support page instead.');
+      setIsDeleteDialogOpen(false);
+      return;
+    }
+
+    setIsSubmittingDeletion(true);
+    setDeletionError('');
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (user && typeof user.getIdToken === 'function') {
+        try {
+          const token = await user.getIdToken();
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+        } catch {
+          // Continue with email-identified ticket if token refresh fails.
+        }
+      }
+
+      const response = await fetch('/api/support/tickets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          email: accountEmail,
+          category: 'account_deletion',
+          message: 'Account deletion request submitted from profile settings.',
+          source: 'profile_settings',
+        }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || 'Could not submit account deletion request.');
+      }
+
+      setDeletionTicketId(String(payload.referenceId || payload.id || ''));
+      setIsDeleteDialogOpen(false);
+    } catch (err: any) {
+      setDeletionError(
+        err?.message === 'Failed to fetch'
+          ? 'Could not reach the server. Check your connection and try again.'
+          : err?.message || 'Could not submit account deletion request.',
+      );
+      setIsDeleteDialogOpen(false);
+    } finally {
+      setIsSubmittingDeletion(false);
+    }
+  };
 
   useEffect(() => {
     if (user && !isEditing) {
@@ -258,7 +335,7 @@ export const ProfilePage = () => {
       <Card>
         <CardHeader>
           <CardTitle>Account Details</CardTitle>
-          <CardDescription className="text-surface-600 dark:text-surface-300">Your identity is securely managed by Firebase.</CardDescription>
+          <CardDescription className="text-surface-600 dark:text-surface-300">Manage your CapeWise account details and workspace membership.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="p-6 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
@@ -332,19 +409,37 @@ export const ProfilePage = () => {
                    {user?.emailVerified ? 'Email Verified' : 'Unverified'}
                 </Badge>
                 {profile?.role && (
-                  <Badge variant="outline" className="bg-primary-50 text-primary-700 border-primary-200 uppercase text-[10px] font-bold">
-                    Role: {profile.role}
+                  <Badge variant="outline" className="bg-primary-50 text-primary-700 border-primary-200 text-xs font-semibold">
+                    {formatRoleLabel(profile.role)}
                   </Badge>
                 )}
-                {profile?.tenantId && (
-                  <Badge variant="outline" className="bg-state-warning-bg text-state-warning border-state-warning-border uppercase text-[10px] font-bold">
-                    Tenant ID: {profile.tenantId}
+                {(profile?.tenantName || profile?.tenantId) && (
+                  <Badge variant="outline" className="bg-state-warning-bg text-state-warning border-state-warning-border text-xs font-semibold">
+                    {formatWorkspaceLabel({ tenantName: profile.tenantName, tenantId: profile.tenantId })}
                   </Badge>
                 )}
-                <div className="text-xs text-surface-700 dark:text-surface-200 font-mono bg-surface-50 dark:bg-surface-900 px-2 py-1 rounded border border-surface-200 dark:border-surface-700 font-semibold">
-                   UID: {user?.uid.substring(0, 8)}...
-                </div>
               </div>
+              {(profile?.tenantId || user?.uid) && (
+                <details className="mt-2 rounded-lg border border-surface-200 bg-surface-100/70 px-3 py-2 text-xs text-surface-600">
+                  <summary className="cursor-pointer font-medium text-surface-700 select-none">
+                    Account &amp; support IDs
+                  </summary>
+                  <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                    {profile?.tenantId && (
+                      <div>
+                        <dt className="text-surface-500">Workspace ID</dt>
+                        <dd className="text-surface-800 break-all">{profile.tenantId}</dd>
+                      </div>
+                    )}
+                    {user?.uid && (
+                      <div>
+                        <dt className="text-surface-500">Account ID</dt>
+                        <dd className="text-surface-800 break-all">{user.uid}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </details>
+              )}
             </div>
           </div>
         </CardContent>
@@ -614,8 +709,93 @@ export const ProfilePage = () => {
         </CardContent>
       </Card>
 
+      <Card className="border-surface-200 bg-surface-50 shadow-sm">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-surface-900">
+            <HelpCircle className="h-5 w-5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+            Support &amp; Data Requests
+          </CardTitle>
+          <CardDescription className="text-surface-600">
+            Contact CapeWise support, report parcel data issues, or submit a POPIA, PAIA, or account deletion request.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-surface-700 leading-relaxed">
+            Account deletion removes your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. See{' '}
+            <Link
+              to="/privacy"
+              className="text-primary-600 dark:text-primary-400 hover:underline underline-offset-4 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xs"
+            >
+              Privacy &amp; Your Data
+            </Link>{' '}
+            for full details.
+          </p>
+
+          {deletionTicketId && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-surface-100 p-4 text-sm text-surface-900"
+            >
+              <CheckCircle2 className="h-5 w-5 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-semibold">Account deletion request recorded</p>
+                <p className="text-surface-700">
+                  Reference ID:{' '}
+                  <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
+                    {deletionTicketId}
+                  </span>
+                </p>
+              </div>
+            </div>
+          )}
+
+          {deletionError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-state-error/50 bg-surface-100 p-4 text-sm text-state-error"
+            >
+              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{deletionError}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link
+              to="/support"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-surface-300 bg-surface-100 px-4 py-2 text-sm font-medium text-surface-900 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <HelpCircle className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              Help &amp; Support
+            </Link>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsDeleteDialogOpen(true)}
+              disabled={isSubmittingDeletion}
+              className="min-h-[44px] flex items-center gap-2 border-state-error/50 text-state-error hover:bg-state-error/10 cursor-pointer"
+            >
+              <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Request Account Deletion
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={isDeleteDialogOpen}
+        onOpenChange={setIsDeleteDialogOpen}
+        title="Request account deletion?"
+        description="This submits an account deletion request for your signed-in email address to remove your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets."
+        confirmText="Submit deletion request"
+        cancelText="Cancel"
+        variant="destructive"
+        isLoading={isSubmittingDeletion}
+        onConfirm={handleConfirmAccountDeletion}
+      />
+
       <div className="flex justify-end pt-4 pb-12">
-         <Button variant="destructive" onClick={logout} className="flex items-center gap-2">
+         <Button variant="destructive" onClick={logout} className="min-h-[44px] flex items-center gap-2">
             <LogOut className="h-4 w-4" />
             Sign Out
          </Button>

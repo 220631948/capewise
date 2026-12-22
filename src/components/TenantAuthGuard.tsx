@@ -3,8 +3,9 @@
  * FILE: src/components/TenantAuthGuard.tsx
  * PURPOSE:
  *   Post-login tenancy interceptor. Ensures every authenticated,
- *   non-super-admin user resolves to a tenant workspace, redirecting to
- *   `/register-tenant` when no tenantId can be determined.
+ *   non-super-admin user resolves to a tenant workspace, displaying an
+ *   inline workspace onboarding modal inside AppLayout when no tenantId
+ *   can be determined.
  *
  * RESPONSIBILITIES:
  *   - Waits for auth and profile state to finish loading.
@@ -12,7 +13,8 @@
  *   - Lets `super_admin` and the localStorage dev bypass flag
  *     (`capewise_force_bypass_errors`) skip the tenant check.
  *   - Resolves tenancy from `profile?.tenantId` or `claims?.tenantId`
- *     and redirects to `/register-tenant` when both are absent.
+ *     and renders `WorkspaceOnboardingModal` without mounting protected
+ *     children when both are absent.
  *
  * ARCHITECTURE ROLE:
  *   The second security gate in the auth chain, wrapping protected
@@ -52,6 +54,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { WorkspaceOnboardingModal } from '@/components/WorkspaceOnboardingModal';
 
 interface TenantAuthGuardProps {
   children: React.ReactNode;
@@ -114,13 +117,21 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
   // Resolve active tenant ID from profile or custom claims (belt and suspenders)
   const activeTenantId = profile?.tenantId || claims?.tenantId;
 
-  // If the user has no tenantId resolved, redirect them to register-tenant
+  // If the user has no tenantId resolved, render the inline workspace onboarding modal
+  // inside AppLayout without mounting protected children.
   if (!activeTenantId) {
-    // Avoid redirect loops if we are already headed to register-tenant
+    // Avoid blocking the standalone /register-tenant route if ever wrapped
     if (location.pathname === '/register-tenant') {
       return <>{children}</>;
     }
-    return <Navigate to="/register-tenant" state={{ from: location }} replace />;
+    return (
+      <div
+        className="flex min-h-[60vh] flex-1 items-center justify-center bg-surface-50 dark:bg-surface-900 p-6 text-surface-900 dark:text-surface-50"
+        data-testid="tenant-onboarding-gate"
+      >
+        <WorkspaceOnboardingModal />
+      </div>
+    );
   }
 
   return <>{children}</>;

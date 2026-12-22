@@ -259,6 +259,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
 
   // Handler for deleting notes
   const handleDeleteNote = async (noteId: string | number) => {
+    let inFlight = false;
     setConfirmDialog({
       open: true,
       title: 'Delete Intelligence Note',
@@ -266,15 +267,48 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       confirmText: 'Delete',
       variant: 'destructive',
       onConfirm: async () => {
+        if (inFlight) return;
+        inFlight = true;
         try {
           const res = await fetch(`/api/db/property-notes/${noteId}`, {
             method: 'DELETE'
           });
-          if (res.ok) {
-            fetchDbData();
+          if (!res.ok) {
+            let serverMessage = `Failed to delete note (${res.status}).`;
+            try {
+              const payload = await res.json();
+              if (payload && typeof payload === 'object') {
+                const candidate = (payload as { error?: unknown; message?: unknown }).error ?? (payload as { message?: unknown }).message;
+                if (typeof candidate === 'string' && candidate.trim()) {
+                  serverMessage = candidate;
+                }
+              }
+            } catch {
+              if (res.statusText) {
+                serverMessage = `${res.status} ${res.statusText}`;
+              }
+            }
+            toast({
+              title: 'Failed to Delete Note',
+              description: serverMessage,
+              variant: 'destructive',
+            });
+            return;
           }
-        } catch (err) {
+          await fetchDbData();
+        } catch (err: unknown) {
           console.error('Failed to delete note:', err);
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Network error while deleting note. Please try again.';
+          toast({
+            title: 'Failed to Delete Note',
+            description: message,
+            variant: 'destructive',
+          });
+        } finally {
+          inFlight = false;
         }
       },
     });
@@ -1495,7 +1529,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           <Sparkles className="w-4 h-4" /> Link Google Workspace Accounts
         </Button>
         <span className="text-[10px] text-surface-400">
-          Authorization matches client-side Firebase tokens in-memory.
+          Authorization uses your active session credentials in memory.
         </span>
       </div>
     );
@@ -2176,7 +2210,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 Intelligence & CRM Hub
               </h4>
               <p className="text-xs text-surface-500">
-                Connected to secure Cloud SQL PostgreSQL repository with real-time Firebase syncing.
+                Connected to your secure workspace property repository with real-time cloud sync.
               </p>
             </div>
             

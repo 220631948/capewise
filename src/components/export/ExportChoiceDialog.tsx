@@ -81,6 +81,7 @@ import {
   formatZar,
 } from '@/services/cadastreExportService';
 import type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
+import { EXPORT_FORMAT_COPY, formatWorkspaceLabel } from '@/utils/displayCopy';
 
 export type { ExportMode, ExportFormat, DxfCoordinateMode } from '@/services/cadastreExportService';
 
@@ -274,9 +275,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 Export — {datasetLabel}
               </DialogTitle>
               <DialogDescription id="export-choice-desc" className="mt-1 text-left text-xs leading-snug text-surface-600 dark:text-surface-300">
-                Choose the <span className="font-semibold text-surface-800 dark:text-surface-100">scope</span> first, then an explicit export format. Names are predictable
-                (<span className="font-mono text-surface-700 dark:text-surface-200 break-all">capewise_export_{'{YYYY-MM-DD}'}</span>) and coordinates are{' '}
-                <span className="font-mono font-bold text-surface-800 dark:text-surface-100">EPSG:4326 [lng, lat]</span>.
+                {EXPORT_FORMAT_COPY.dialogSubtitle}
               </DialogDescription>
             </div>
           </div>
@@ -300,9 +299,9 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 Roll {formatZar(totalValuationZar)}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 rounded-full bg-surface-50 dark:bg-surface-900 px-2.5 py-1 font-mono text-surface-600 dark:text-surface-300 border border-surface-200 dark:border-surface-700">
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface-50 dark:bg-surface-900 px-2.5 py-1 text-surface-600 dark:text-surface-300 border border-surface-200 dark:border-surface-700">
               <ShieldCheck className="h-3 w-3 text-state-success" aria-hidden />
-              {tenantId ? `Scope: ${String(tenantId).slice(0, 24)}` : 'Tenant-scoped'}
+              {formatWorkspaceLabel({ tenantId, fallback: EXPORT_FORMAT_COPY.workspaceScopeFallback })}
             </span>
           </div>
         </DialogHeader>
@@ -340,8 +339,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               Column preview — predictable, CoCT-intelligent
             </h4>
             <p className="mt-1 text-[11px] leading-snug text-surface-600 dark:text-surface-300">
-              CSV headers (ZAR, m²/ha, EPSG:4326) are the column names your spreadsheet will receive — no surprises. GeoJSON properties mirror these
-              plus <span className="font-mono font-semibold text-surface-700 dark:text-surface-200">isSelected</span>.
+              {EXPORT_FORMAT_COPY.columnPreviewSubtitle}
             </p>
             <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="CSV column preview">
               {previewChips.map((col) => (
@@ -358,10 +356,24 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 </span>
               )}
             </div>
+            <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 dark:text-surface-300 list-disc pl-4">
+              <li>
+                <span className="font-semibold text-surface-700 dark:text-surface-200">CSV</span>: {EXPORT_FORMAT_COPY.csvPlainSummary}
+              </li>
+              <li>
+                <span className="font-semibold text-surface-700 dark:text-surface-200">GeoJSON</span>: {EXPORT_FORMAT_COPY.geoJsonPlainSummary}
+              </li>
+              <li>
+                <span className="font-semibold text-surface-700 dark:text-surface-200">DXF</span>: CAD drawing file with parcel boundaries and labels ready for AutoCAD and CAD tools.
+              </li>
+              <li>
+                <span className="font-semibold text-surface-700 dark:text-surface-200">PDF</span>: {EXPORT_FORMAT_COPY.pdfPlainSummary}
+              </li>
+            </ul>
             <details className="mt-2.5 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-2.5">
               <summary className="cursor-pointer list-none text-xs font-semibold text-surface-800 dark:text-surface-100 flex items-center justify-between">
-                <span>GeoJSON properties preview</span>
-                <span className="text-[11px] font-mono text-surface-600 dark:text-surface-300">{geoPreview.length} fields</span>
+                <span>{EXPORT_FORMAT_COPY.technicalDetailsSummary}</span>
+                <span className="text-[11px] font-mono text-surface-600 dark:text-surface-300">{geoPreview.length} GIS fields</span>
               </summary>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {geoPreview.map((k) => (
@@ -370,35 +382,32 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                   </span>
                 ))}
               </div>
-              <p className="mt-2 text-[11px] text-surface-600 dark:text-surface-300">
-                EPSG:4326 [lng, lat] per feature. <span className="font-semibold">Datum: WGS84</span> · CRS: EPSG:4326 (QGIS/ArcGIS default). CoCT GV2025 rate math included in the
-                PDF.
-              </p>
+              <div className="mt-2 space-y-1 text-[11px] text-surface-600 dark:text-surface-300">
+                <p>
+                  <span className="font-semibold text-surface-700 dark:text-surface-200">CRS &amp; Datum:</span> EPSG:4326 [lng, lat] (WGS84 — QGIS/ArcGIS default).
+                </p>
+                <p>
+                  <span className="font-semibold text-surface-700 dark:text-surface-200">CSV Encoding:</span> BOM UTF-8, RFC4180 quoted strings, ZAR as integers; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
+                </p>
+                <p>
+                  <span className="font-semibold text-surface-700 dark:text-surface-200">DXF CAD:</span> AutoCAD R2000 ASCII CAD file — closed LWPOLYLINE parcel rings and TEXT labels on named CAD layers in Lo19 metres, Local [0, 0] metres, or WGS84 degrees.
+                </p>
+                <p>
+                  <span className="font-semibold text-surface-700 dark:text-surface-200">PDF Dossier:</span> A4 landscape planner dossier — live MapLibre map snapshot (or coordinate summary), parcel table (cap 180), valuation rollup, legend, DEMO disclaimer.
+                </p>
+                {tenantId && (
+                  <p className="font-mono">
+                    Workspace ID: {tenantId}
+                  </p>
+                )}
+              </div>
             </details>
-            <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 dark:text-surface-300 list-disc pl-4">
-              <li>
-                <span className="font-semibold text-surface-700 dark:text-surface-200">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
-              </li>
-              <li>
-                <span className="font-semibold text-surface-700 dark:text-surface-200">GeoJSON</span>: FeatureCollection, WGS84, properties include erf/address/zoning/extent/valuation + isSelected.
-              </li>
-              <li>
-                <span className="font-semibold text-surface-700 dark:text-surface-200">DXF</span>: AutoCAD R2000 ASCII CAD file — closed LWPOLYLINE parcel rings and TEXT labels on named CAD layers in Lo19 metres, Local [0, 0] metres, or WGS84 degrees.
-              </li>
-              <li>
-                <span className="font-semibold text-surface-700 dark:text-surface-200">PDF</span>: A4 landscape planner dossier — live MapLibre map snapshot (or coordinate summary), parcel table (cap 180), valuation rollup, legend, DEMO disclaimer.
-              </li>
-            </ul>
           </section>
 
           {/* Provenance note */}
           <div className="flex gap-2 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2.5 text-[11px] leading-snug text-surface-600 dark:text-surface-300">
             <ShieldCheck className="h-4 w-4 shrink-0 text-state-success" aria-hidden />
-            <span>
-              Exports are <span className="font-semibold text-surface-800 dark:text-surface-100">tenant-scoped</span> — only rows already visible in this workspace are emitted; no cross-tenant leakage.
-              Source: City of Cape Town General Valuation (GV2025) & WCG Surveyor-General. This dialog reuses <span className="font-mono text-surface-700 dark:text-surface-200">cadastreExportService</span> so filenames,
-              escaping and CoCT math stay consistent across map, table and deals pipeline.
-            </span>
+            <span>{EXPORT_FORMAT_COPY.provenanceNote}</span>
           </div>
         </div>
 
