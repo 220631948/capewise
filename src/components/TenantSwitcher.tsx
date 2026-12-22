@@ -525,7 +525,11 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         {isOpen && (
           <>
             {/* Click backdrop */}
-            <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 z-40"
+              onClick={() => setIsOpen(false)}
+            />
 
             {/* Dropdown Card */}
             <motion.div

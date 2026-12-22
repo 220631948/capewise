@@ -230,6 +230,17 @@ export const AppLayout = () => {
     }
   }, [sidebarCollapsed]);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
+
   // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
   // to the /pilot intake flow while online payment checkout is unavailable.
   useCommercialCheckoutRouting(navigate);
@@ -284,6 +295,7 @@ export const AppLayout = () => {
           <>
             {/* Dark opaque backdrop overlay */}
             <motion.div
+              aria-hidden="true"
               initial={{ opacity: 0 }}
               animate={{ opacity: 0.5 }}
               exit={{ opacity: 0 }}
@@ -304,8 +316,9 @@ export const AppLayout = () => {
                   CAPEWISE PORTAL
                 </span>
                 <button
+                  type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200"
+                  className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close mobile sidebar"
                 >
                   <X className="w-4 h-4" />

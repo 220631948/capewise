@@ -383,27 +383,24 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({ feature, c
                 return (
                   <tr
                     key={unit.id}
-                    role="row"
                     aria-selected={isSelected}
                     className={cn(
-                      'group cursor-pointer text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring',
+                      'group text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring',
                       isSelected
                         ? 'bg-primary-500/10 border-primary-500/20'
                         : 'hover:bg-surface-100/60 dark:hover:bg-surface-800/60'
                     )}
-                    onClick={() => setSelectedUnitId(unit.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSelectedUnitId(unit.id);
-                      }
-                    }}
                   >
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono font-semibold text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60"
-                      aria-label={`Section ${unit.sectionNumber}`}
-                    >
-                      {unit.sectionNumber}
+                    <td className="p-3 align-middle tabular-nums font-mono font-semibold text-surface-900 dark:text-surface-100 border-b border-surface-100/60 dark:border-surface-800/60">
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        aria-label={`Select section ${unit.sectionNumber}`}
+                        onClick={() => setSelectedUnitId(unit.id)}
+                        className="text-left font-mono font-semibold text-surface-900 dark:text-surface-100 hover:text-primary-500 cursor-pointer rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        {unit.sectionNumber}
+                      </button>
                     </td>
                     <td className="p-3 align-middle tabular-nums font-mono text-surface-700 dark:text-surface-300 border-b border-surface-100/60 dark:border-surface-800/60">
                       {unit.doorNumber ?? '—'}

@@ -123,17 +123,20 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
           {summary.places.map((place) => (
             <div
               key={place.id}
-              onClick={() => onSelectPlace?.(place)}
-              className="group p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-800/80 bg-surface-50 dark:bg-surface-900 hover:border-primary-500/40 cursor-pointer transition-all"
+              className="group p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-800/80 bg-surface-50 dark:bg-surface-900 hover:border-primary-500/40 transition-all"
             >
-              <div className="flex items-start justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => onSelectPlace?.(place)}
+                className="flex w-full items-start justify-between gap-2 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium text-surface-900 dark:text-surface-100 group-hover:text-primary-500 transition-colors truncate">
                     {place.name}
                   </p>
                   {place.formattedAddress && (
                     <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate mt-0.5 flex items-center gap-1">
-                      <MapPin className="w-2.5 h-2.5 shrink-0" />
+                      <MapPin className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                       {place.formattedAddress}
                     </p>
                   )}
@@ -145,12 +148,12 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                   </span>
                   {place.rating !== undefined && (
                     <div className="flex items-center justify-end gap-1 text-[10px] text-state-warning mt-1">
-                      <Star className="w-2.5 h-2.5 fill-state-warning" />
+                      <Star className="w-2.5 h-2.5 fill-state-warning" aria-hidden="true" />
                       <span>{place.rating.toFixed(1)}</span>
                     </div>
                   )}
                 </div>
-              </div>
+              </button>
 
               {place.websiteUri && (
                 <div className="mt-2 pt-1.5 border-t border-surface-200/40 dark:border-surface-800/40 flex items-center justify-between text-[10px]">
@@ -158,11 +161,10 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                     href={place.websiteUri}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="text-primary-500 hover:underline flex items-center gap-1"
+                    className="text-primary-500 hover:underline flex items-center gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <span>Official Website</span>
-                    <ExternalLink className="w-2.5 h-2.5" />
+                    <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                   </a>
                   <span className="text-surface-400 capitalize">{place.source}</span>
                 </div>

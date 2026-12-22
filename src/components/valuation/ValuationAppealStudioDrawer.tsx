@@ -586,10 +586,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       {analysis.statutoryGrounds.map((ground) => {
                         const isChecked = selectedGrounds.includes(ground.code);
                         return (
-                          <div
+                          <label
                             key={ground.code}
-                            onClick={() => toggleGround(ground.code)}
-                            className={`p-3 rounded-lg border cursor-pointer transition-all ${
+                            className={`block p-3 rounded-lg border cursor-pointer transition-all focus-within:ring-2 focus-within:ring-focus-ring ${
                               isChecked
                                 ? 'border-primary-500 bg-primary-500/5 dark:bg-primary-950/20'
                                 : 'border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30'
@@ -599,8 +598,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                               <input
                                 type="checkbox"
                                 checked={isChecked}
-                                onChange={() => {}}
-                                className="mt-0.5 accent-primary-500 rounded"
+                                onChange={() => toggleGround(ground.code)}
+                                className="mt-0.5 accent-primary-500 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               />
                               <div className="flex-1 text-xs">
                                 <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center justify-between">
@@ -614,7 +613,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                                 </p>
                               </div>
                             </div>
-                          </div>
+                          </label>
                         );
                       })}
                     </div>
@@ -626,10 +625,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       </span>
                       <div className="space-y-1.5">
                         {comparables.map((c) => (
-                          <div
+                          <label
                             key={c.id}
-                            onClick={() => toggleComparable(c.id)}
-                            className={`p-2.5 rounded-lg border cursor-pointer text-xs flex items-center justify-between ${
+                            className={`p-2.5 rounded-lg border cursor-pointer text-xs flex items-center justify-between focus-within:ring-2 focus-within:ring-focus-ring ${
                               c.selected
                                 ? 'border-primary-500 bg-primary-500/5 dark:bg-primary-950/20'
                                 : 'border-surface-200 dark:border-surface-700 bg-surface-100/40 dark:bg-surface-800/30'
@@ -639,8 +637,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                               <input
                                 type="checkbox"
                                 checked={c.selected}
-                                onChange={() => {}}
-                                className="accent-primary-500 rounded"
+                                onChange={() => toggleComparable(c.id)}
+                                className="accent-primary-500 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               />
                               <div>
                                 <div className="font-semibold text-surface-900 dark:text-surface-100">
@@ -659,7 +657,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                                 R {c.ratePerM2Zar.toLocaleString()}/m²
                               </div>
                             </div>
-                          </div>
+                          </label>
                         ))}
                       </div>
                     </div>

@@ -609,10 +609,9 @@ export const ValuationAppealsPage: React.FC = () => {
                 {analysis.statutoryGrounds.map((ground) => {
                   const isChecked = selectedGrounds.includes(ground.code);
                   return (
-                    <div
+                    <label
                       key={ground.code}
-                      onClick={() => handleToggleGround(ground.code)}
-                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors ${
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-focus-ring ${
                         isChecked
                           ? 'border-primary-500/40 bg-primary-500/5 dark:border-primary-500/30 dark:bg-primary-500/10'
                           : 'border-surface-200 bg-surface-50 hover:bg-surface-200/50'
@@ -621,9 +620,8 @@ export const ValuationAppealsPage: React.FC = () => {
                       <input
                         type="checkbox"
                         checked={isChecked}
-                        onChange={() => {}} // handled by div
+                        onChange={() => handleToggleGround(ground.code)}
                         className="mt-1 h-4 w-4 rounded border-surface-300 text-primary-600 focus:ring-focus-ring"
-                        aria-label={ground.label}
                       />
                       <div className="flex-1">
                         <div className="flex items-center justify-between">
@@ -638,7 +636,7 @@ export const ValuationAppealsPage: React.FC = () => {
                           {ground.description}
                         </p>
                       </div>
-                    </div>
+                    </label>
                   );
                 })}
               </div>

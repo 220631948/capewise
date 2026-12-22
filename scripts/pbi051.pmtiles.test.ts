@@ -486,7 +486,7 @@ test('T9 builds pmtiles:// only for a valid descriptor', () => {
   }
 });
 
-test('T9b PMTiles source renders descriptor attribution and uses its maxzoom boundary', () => {
+test('T9b PMTiles source renders descriptor attribution and uses its maxzoom boundary for native overzooming', () => {
   const src = readFileSync(
     new URL('../src/components/map/ActiveVectorLayer.tsx', import.meta.url),
     'utf8'
@@ -508,9 +508,14 @@ test('T9b PMTiles source renders descriptor attribution and uses its maxzoom bou
     /const pmtilesMaxZoom = pmtilesSpec\?\.kind === 'pmtiles' \? pmtilesSpec\.maxzoom : 15;/
   );
   assert.match(
-    src,
-    /currentZoom <= pmtilesMaxZoom/,
-    'the zoom boundary must follow the descriptor maxzoom'
+    block,
+    /maxzoom=\{pmtilesMaxZoom\}/,
+    'PMTiles Source must pass descriptor maxzoom so MapLibre overzooms natively above maxzoom'
+  );
+  assert.equal(
+    src.includes('currentZoom <= pmtilesMaxZoom'),
+    false,
+    'authenticated sessions must not swap off PMTiles above pmtilesMaxZoom'
   );
 });
 

@@ -337,28 +337,31 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             {selectedParcels.map((parcel) => (
               <div
                 key={parcel.id || parcel.erfNumber}
-                className="flex items-center justify-between p-2.5 rounded-xl border border-surface-200/80 bg-surface-100/40 hover:bg-surface-100 dark:border-surface-800 dark:bg-surface-900/40 dark:hover:bg-surface-800/60 transition-colors group cursor-pointer"
-                onClick={() => onSelectParcel?.(parcel)}
+                className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-surface-200/80 bg-surface-100/40 hover:bg-surface-100 dark:border-surface-800 dark:bg-surface-900/40 dark:hover:bg-surface-800/60 transition-colors group"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-2 h-2 rounded-full bg-primary-500 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold font-mono text-surface-900 dark:text-surface-100 truncate">
-                        Erf {parcel.erfNumber}
-                      </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-800 text-surface-600 dark:text-surface-300">
-                        {String(parcel.zoningCode || parcel.zoning || 'Unzoned')}
-                      </span>
+                <button
+                  type="button"
+                  onClick={() => onSelectParcel?.(parcel)}
+                  className="flex flex-1 items-center justify-between gap-2 min-w-0 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-2 h-2 rounded-full bg-primary-500 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold font-mono text-surface-900 dark:text-surface-100 truncate">
+                          Erf {parcel.erfNumber}
+                        </span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-800 text-surface-600 dark:text-surface-300">
+                          {String(parcel.zoningCode || parcel.zoning || 'Unzoned')}
+                        </span>
+                      </div>
+                      <p className="text-meta text-surface-500 truncate">
+                        {parcel.address || parcel.suburb || 'Cape Town'}
+                      </p>
                     </div>
-                    <p className="text-meta text-surface-500 truncate">
-                      {parcel.address || parcel.suburb || 'Cape Town'}
-                    </p>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <span className="text-xs font-mono font-bold text-surface-900 dark:text-surface-100 block">
                       {parcel.valuationZar ? formatZar(parcel.valuationZar) : '—'}
                     </span>
@@ -366,22 +369,21 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                       {parcel.extentSqm ? `${Math.round(parcel.extentSqm)} m²` : '—'}
                     </span>
                   </div>
+                </button>
 
-                  {onRemoveParcel && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemoveParcel(parcel.erfNumber);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-[color,background-color,border-color,opacity,transform] focus:opacity-100"
-                      title="Remove from selection"
-                      aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+                {onRemoveParcel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRemoveParcel(parcel.erfNumber);
+                    }}
+                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-[color,background-color,border-color,opacity,transform] focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                    title="Remove from selection"
+                    aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
               </div>
             ))}
           </div>

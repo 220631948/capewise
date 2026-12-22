@@ -425,18 +425,11 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             {analysis.comparables.map((sale) => {
               const unitPrice = Math.round(sale.price / sale.areaSqm);
               return (
-                <div
+                <button
                   key={sale.id}
+                  type="button"
                   onClick={() => handleSelectSale(sale)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      handleSelectSale(sale);
-                    }
-                  }}
-                  className="p-2.5 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-xs hover:border-primary-500/50 hover:bg-surface-200/50 dark:hover:bg-surface-900/60 transition-colors cursor-pointer min-h-[44px]"
+                  className="w-full p-2.5 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-left text-xs hover:border-primary-500/50 hover:bg-surface-200/50 dark:hover:bg-surface-900/60 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <div className="space-y-0.5">
                     <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
@@ -449,15 +442,15 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                     </div>
                     <div className="flex items-center gap-3 text-[11px] text-surface-500 dark:text-surface-400">
                       <span className="flex items-center gap-0.5">
-                        <MapPin className="w-3 h-3 text-primary-500" />
+                        <MapPin className="w-3 h-3 text-primary-500" aria-hidden="true" />
                         {sale.distanceMeter}m away
                       </span>
                       <span className="flex items-center gap-0.5">
-                        <Building2 className="w-3 h-3" />
+                        <Building2 className="w-3 h-3" aria-hidden="true" />
                         {sale.areaSqm} m²
                       </span>
                       <span className="flex items-center gap-0.5">
-                        <Calendar className="w-3 h-3" />
+                        <Calendar className="w-3 h-3" aria-hidden="true" />
                         {sale.date}
                       </span>
                     </div>
@@ -471,7 +464,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                       R {unitPrice.toLocaleString()}/m²
                     </div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

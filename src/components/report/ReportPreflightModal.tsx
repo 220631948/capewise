@@ -135,6 +135,17 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
     user,
   ]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !preflightResult) return null;
 
   const handleSealAndPublish = () => {
@@ -189,13 +200,17 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
       <div
-        className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8"
-        onClick={(e) => e.stopPropagation()}
+        aria-hidden="true"
+        className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="preflight-modal-title"
+        className="relative z-10 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-800 pb-4">
@@ -204,7 +219,10 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
               <FileCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-surface-900 dark:text-surface-100">
+              <h3
+                id="preflight-modal-title"
+                className="text-base font-bold text-surface-900 dark:text-surface-100"
+              >
                 Publication Preflight & Integrity Gate
               </h3>
               <p className="text-xs text-surface-500 dark:text-surface-400">
@@ -214,8 +232,9 @@ export const ReportPreflightModal: React.FC<ReportPreflightModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 p-1.5 rounded-lg transition-colors"
+            className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />

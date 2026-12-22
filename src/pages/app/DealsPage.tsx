@@ -109,6 +109,7 @@ import { useAsyncAction } from '@/hooks/useAsyncAction';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
+import { SortableTableHead } from '@/components/ui/Table';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
@@ -1535,236 +1536,230 @@ export default function DealsPage() {
                             className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-4 w-4 cursor-pointer"
                           />
                         </th>
-                        <th
-                          scope="col"
-                          aria-sort={
+                        <SortableTableHead
+                          sortDirection={
                             sortField === 'projectName'
                               ? sortOrder === 'asc'
                                 ? 'ascending'
                                 : 'descending'
                               : 'none'
                           }
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setSortField('projectName');
-                              setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                            }
-                          }}
-                          className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                          onClick={() => {
+                          onSort={() => {
                             setSortField('projectName');
                             setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
                           }}
+                          className="h-auto py-3 px-4 text-surface-500"
+                          buttonClassName="hover:text-surface-900"
                         >
-                          <div className="inline-flex items-center gap-1">
-                            <span>Project / Opportunity</span>
-                            {sortField === 'projectName' ? (
-                              sortOrder === 'asc' ? (
-                                <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                              )
+                          <span>Project / Opportunity</span>
+                          {sortField === 'projectName' ? (
+                            sortOrder === 'asc' ? (
+                              <ChevronUp
+                                className="h-3.5 w-3.5 text-primary-400"
+                                aria-hidden="true"
+                              />
                             ) : (
-                              <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                            )}
-                          </div>
-                        </th>
+                              <ChevronDown
+                                className="h-3.5 w-3.5 text-primary-400"
+                                aria-hidden="true"
+                              />
+                            )
+                          ) : (
+                            <ChevronsUpDown
+                              className="h-3 w-3 text-surface-700 opacity-60"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </SortableTableHead>
                         {visibleColumns.address && (
                           <th scope="col" className="py-3 px-4">
                             Address & Erf
                           </th>
                         )}
                         {visibleColumns.stage && (
-                          <th
-                            scope="col"
-                            aria-sort={
+                          <SortableTableHead
+                            sortDirection={
                               sortField === 'stage'
                                 ? sortOrder === 'asc'
                                   ? 'ascending'
                                   : 'descending'
                                 : 'none'
                             }
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSortField('stage');
-                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                              }
-                            }}
-                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                            onClick={() => {
+                            onSort={() => {
                               setSortField('stage');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
                             }}
+                            className="h-auto py-3 px-4 text-surface-500"
+                            buttonClassName="hover:text-surface-900"
                           >
-                            <div className="inline-flex items-center gap-1">
-                              <span>Stage</span>
-                              {sortField === 'stage' ? (
-                                sortOrder === 'asc' ? (
-                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
-                                ) : (
-                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                                )
+                            <span>Stage</span>
+                            {sortField === 'stage' ? (
+                              sortOrder === 'asc' ? (
+                                <ChevronUp
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
                               ) : (
-                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                              )}
-                            </div>
-                          </th>
+                                <ChevronDown
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
+                              )
+                            ) : (
+                              <ChevronsUpDown
+                                className="h-3 w-3 text-surface-700 opacity-60"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </SortableTableHead>
                         )}
                         {visibleColumns.priority && (
-                          <th
-                            scope="col"
-                            aria-sort={
+                          <SortableTableHead
+                            sortDirection={
                               sortField === 'priority'
                                 ? sortOrder === 'asc'
                                   ? 'ascending'
                                   : 'descending'
                                 : 'none'
                             }
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSortField('priority');
-                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                              }
-                            }}
-                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                            onClick={() => {
+                            onSort={() => {
                               setSortField('priority');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
                             }}
+                            className="h-auto py-3 px-4 text-surface-500"
+                            buttonClassName="hover:text-surface-900"
                           >
-                            <div className="inline-flex items-center gap-1">
-                              <span>Priority</span>
-                              {sortField === 'priority' ? (
-                                sortOrder === 'asc' ? (
-                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
-                                ) : (
-                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                                )
+                            <span>Priority</span>
+                            {sortField === 'priority' ? (
+                              sortOrder === 'asc' ? (
+                                <ChevronUp
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
                               ) : (
-                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                              )}
-                            </div>
-                          </th>
+                                <ChevronDown
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
+                              )
+                            ) : (
+                              <ChevronsUpDown
+                                className="h-3 w-3 text-surface-700 opacity-60"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </SortableTableHead>
                         )}
                         {visibleColumns.valuation && (
-                          <th
-                            scope="col"
-                            aria-sort={
+                          <SortableTableHead
+                            sortDirection={
                               sortField === 'value'
                                 ? sortOrder === 'asc'
                                   ? 'ascending'
                                   : 'descending'
                                 : 'none'
                             }
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSortField('value');
-                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                              }
-                            }}
-                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                            onClick={() => {
+                            onSort={() => {
                               setSortField('value');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
                             }}
+                            className="h-auto py-3 px-4 text-surface-500"
+                            buttonClassName="hover:text-surface-900"
                           >
-                            <div className="inline-flex items-center gap-1">
-                              <span>Valuation (ZAR)</span>
-                              {sortField === 'value' ? (
-                                sortOrder === 'asc' ? (
-                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
-                                ) : (
-                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                                )
+                            <span>Valuation (ZAR)</span>
+                            {sortField === 'value' ? (
+                              sortOrder === 'asc' ? (
+                                <ChevronUp
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
                               ) : (
-                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                              )}
-                            </div>
-                          </th>
+                                <ChevronDown
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
+                              )
+                            ) : (
+                              <ChevronsUpDown
+                                className="h-3 w-3 text-surface-700 opacity-60"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </SortableTableHead>
                         )}
                         {visibleColumns.rates && (
-                          <th
-                            scope="col"
-                            aria-sort={
+                          <SortableTableHead
+                            sortDirection={
                               sortField === 'rates'
                                 ? sortOrder === 'asc'
                                   ? 'ascending'
                                   : 'descending'
                                 : 'none'
                             }
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSortField('rates');
-                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                              }
-                            }}
-                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                            onClick={() => {
+                            onSort={() => {
                               setSortField('rates');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
                             }}
+                            className="h-auto py-3 px-4 text-surface-500"
+                            buttonClassName="hover:text-surface-900"
                           >
-                            <div className="inline-flex items-center gap-1">
-                              <span>Rates / mo</span>
-                              {sortField === 'rates' ? (
-                                sortOrder === 'asc' ? (
-                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
-                                ) : (
-                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                                )
+                            <span>Rates / mo</span>
+                            {sortField === 'rates' ? (
+                              sortOrder === 'asc' ? (
+                                <ChevronUp
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
                               ) : (
-                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                              )}
-                            </div>
-                          </th>
+                                <ChevronDown
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
+                              )
+                            ) : (
+                              <ChevronsUpDown
+                                className="h-3 w-3 text-surface-700 opacity-60"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </SortableTableHead>
                         )}
                         {visibleColumns.yield && (
-                          <th
-                            scope="col"
-                            aria-sort={
+                          <SortableTableHead
+                            sortDirection={
                               sortField === 'yield'
                                 ? sortOrder === 'asc'
                                   ? 'ascending'
                                   : 'descending'
                                 : 'none'
                             }
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSortField('yield');
-                                setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
-                              }
-                            }}
-                            className="py-3 px-4 cursor-pointer hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring select-none"
-                            onClick={() => {
+                            onSort={() => {
                               setSortField('yield');
                               setSortOrder((v) => (v === 'asc' ? 'desc' : 'asc'));
                             }}
+                            className="h-auto py-3 px-4 text-surface-500"
+                            buttonClassName="hover:text-surface-900"
                           >
-                            <div className="inline-flex items-center gap-1">
-                              <span>Net Yield</span>
-                              {sortField === 'yield' ? (
-                                sortOrder === 'asc' ? (
-                                  <ChevronUp className="h-3.5 w-3.5 text-primary-400" />
-                                ) : (
-                                  <ChevronDown className="h-3.5 w-3.5 text-primary-400" />
-                                )
+                            <span>Net Yield</span>
+                            {sortField === 'yield' ? (
+                              sortOrder === 'asc' ? (
+                                <ChevronUp
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
                               ) : (
-                                <ChevronsUpDown className="h-3 w-3 text-surface-700 opacity-60" />
-                              )}
-                            </div>
-                          </th>
+                                <ChevronDown
+                                  className="h-3.5 w-3.5 text-primary-400"
+                                  aria-hidden="true"
+                                />
+                              )
+                            ) : (
+                              <ChevronsUpDown
+                                className="h-3 w-3 text-surface-700 opacity-60"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </SortableTableHead>
                         )}
                         {visibleColumns.assignee && (
                           <th scope="col" className="py-3 px-4">
@@ -1800,13 +1795,8 @@ export default function DealsPage() {
                           return (
                             <tr
                               key={deal.id}
-                              onClick={(e) => {
-                                if ((e.target as HTMLElement).closest('button, a, input, select'))
-                                  return;
-                                setActiveDossierDeal(deal as any);
-                              }}
                               className={cn(
-                                'transition-colors cursor-pointer',
+                                'transition-colors',
                                 isSelected
                                   ? 'bg-primary-950/30 hover:bg-primary-950/50'
                                   : 'hover:bg-surface-200/50'
@@ -1838,13 +1828,17 @@ export default function DealsPage() {
                                   fontSize
                                 )}
                               >
-                                <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveDossierDeal(deal as any)}
+                                  className="flex items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                >
                                   <GripVertical
-                                    className="h-3.5 w-3.5 text-surface-600"
-                                    aria-hidden
+                                    className="h-3.5 w-3.5 text-surface-600 shrink-0"
+                                    aria-hidden="true"
                                   />
-                                  {deal.projectName}
-                                </div>
+                                  <span>{deal.projectName}</span>
+                                </button>
                                 {deal.notes && (
                                   <div className="text-[10px] text-surface-500 font-normal font-sans truncate max-w-xs">
                                     {deal.notes}

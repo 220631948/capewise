@@ -155,16 +155,17 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="attribution-title"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/75 p-4 backdrop-blur-xs"
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900"
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 bg-surface-900/75 backdrop-blur-xs"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="attribution-title"
+        className="relative z-10 flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 dark:border-surface-800">
@@ -185,8 +186,9 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-200/60 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200"
+            className="rounded-lg p-1.5 text-surface-400 hover:bg-surface-200/60 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Close attribution dialog"
           >
             <X className="h-5 w-5" />

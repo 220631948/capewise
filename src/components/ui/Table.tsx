@@ -114,6 +114,83 @@ const TableHead = React.forwardRef<HTMLTableCellElement, React.ComponentPropsWit
 );
 TableHead.displayName = 'TableHead';
 
+export interface SortableTableHeadProps extends React.ComponentPropsWithoutRef<'th'> {
+  sortDirection?: 'ascending' | 'descending' | 'none';
+  onSort?: () => void;
+  sortable?: boolean;
+  buttonClassName?: string;
+  sortLabel?: string;
+  leadingSlot?: React.ReactNode;
+}
+
+const SortableTableHead = React.forwardRef<HTMLTableCellElement, SortableTableHeadProps>(
+  (
+    {
+      className,
+      buttonClassName,
+      children,
+      sortDirection = 'none',
+      onSort,
+      sortable = true,
+      sortLabel,
+      leadingSlot,
+      scope = 'col',
+      ...props
+    },
+    ref
+  ) => (
+    <th
+      ref={ref}
+      scope={scope}
+      aria-sort={sortable ? sortDirection : undefined}
+      className={cn(
+        'h-12 px-4 text-left align-middle font-medium text-surface-600 select-none [&:has([role=checkbox])]:pr-0',
+        className
+      )}
+      {...props}
+    >
+      {sortable && onSort ? (
+        leadingSlot ? (
+          <div className="flex items-center gap-1">
+            {leadingSlot}
+            <button
+              type="button"
+              onClick={onSort}
+              aria-label={sortLabel}
+              className={cn(
+                'inline-flex flex-1 items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset',
+                buttonClassName
+              )}
+            >
+              {children}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onSort}
+            aria-label={sortLabel}
+            className={cn(
+              'inline-flex w-full items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset',
+              buttonClassName
+            )}
+          >
+            {children}
+          </button>
+        )
+      ) : leadingSlot ? (
+        <div className="flex items-center gap-1">
+          {leadingSlot}
+          <span className="flex items-center gap-1 flex-1">{children}</span>
+        </div>
+      ) : (
+        children
+      )}
+    </th>
+  )
+);
+SortableTableHead.displayName = 'SortableTableHead';
+
 const TableCell = React.forwardRef<HTMLTableCellElement, React.ComponentPropsWithoutRef<'td'>>(
   ({ className, ...props }, ref) => (
     <td
@@ -136,4 +213,14 @@ const TableCaption = React.forwardRef<
 ));
 TableCaption.displayName = 'TableCaption';
 
-export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption };
+export {
+  Table,
+  TableHeader,
+  TableBody,
+  TableFooter,
+  TableRow,
+  TableHead,
+  SortableTableHead,
+  TableCell,
+  TableCaption,
+};

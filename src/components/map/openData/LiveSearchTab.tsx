@@ -76,9 +76,8 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
           {liveSearchResults.map((item) => (
             <article
               key={item.id}
-              onClick={() => handleInspect(item)}
               className={cn(
-                'p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between',
+                'relative p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] flex flex-col justify-between focus-within:ring-2 focus-within:ring-focus-ring',
                 inspectingDataset?.id === item.id
                   ? 'bg-surface-800/90 border-primary-500 shadow-md'
                   : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700'
@@ -86,7 +85,15 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
             >
               <div>
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <h3 className="font-bold text-sm text-white font-display">{item.title}</h3>
+                  <h3 className="font-bold text-sm text-white font-display">
+                    <button
+                      type="button"
+                      onClick={() => handleInspect(item)}
+                      className="text-left cursor-pointer after:absolute after:inset-0 focus-visible:outline-none"
+                    >
+                      {item.title}
+                    </button>
+                  </h3>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
                     {item.geometryType.toUpperCase()}
                   </span>
@@ -94,10 +101,7 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
                 <p className="text-xs text-surface-400 line-clamp-2 mb-3">{item.description}</p>
               </div>
 
-              <div
-                className="pt-3 border-t border-surface-800/60 flex items-center justify-end gap-2"
-                onClick={(e) => e.stopPropagation()}
-              >
+              <div className="relative z-10 pt-3 border-t border-surface-800/60 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => handleAddToMap(item)}

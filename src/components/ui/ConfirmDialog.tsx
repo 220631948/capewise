@@ -39,6 +39,7 @@
  *     hover:bg-red-500 (raw red, not in the token system) to bg-state-error /
  *     text-surface-50 / hover:bg-state-error/90 so it uses only sanctioned
  *     design tokens and flips correctly in dark mode.
+ *   - 2026-12-21: Destructive action text migrated to semantic text-fg-on-primary.
  *
  * AI AGENT NOTES:
  *   - Prefer this component over window.confirm() in new code
@@ -126,7 +127,7 @@ export function ConfirmDialog({
             disabled={isLoading}
             className={
               variant === 'destructive'
-                ? 'bg-state-error text-surface-50 hover:bg-state-error/90'
+                ? 'bg-state-error text-fg-on-primary hover:bg-state-error/90'
                 : undefined
             }
             onClick={(e) => {

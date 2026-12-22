@@ -49,7 +49,7 @@
  * ============================================================
  */
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import {
   ArrowLeft,
   Trash2,
@@ -413,13 +413,13 @@ export const ComparePage = () => {
 
                 {/* Add more column */}
                 {compareItems.length < MAX_COMPARE_ITEMS && (
-                  <div
-                    className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer"
-                    onClick={() => navigate('/app/map')}
+                  <Link
+                    to="/app/map"
+                    className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
-                    <Plus className="w-8 h-8 mb-2 text-surface-400" />
+                    <Plus className="w-8 h-8 mb-2 text-surface-400" aria-hidden="true" />
                     <span className="font-medium text-sm">Add Item</span>
-                  </div>
+                  </Link>
                 )}
               </div>
             </div>

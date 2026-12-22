@@ -111,10 +111,14 @@ export class OmniSearchErrorBoundary extends Component<
         return (
           <div
             data-overlay-modal-lock="true"
-            className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-surface-900/75 backdrop-blur-sm"
-            onClick={this.props.onClose}
+            className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4"
           >
-            {card}
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 bg-surface-900/75 backdrop-blur-sm"
+              onClick={this.props.onClose}
+            />
+            <div className="relative z-10 w-full max-w-md">{card}</div>
           </div>
         );
       }

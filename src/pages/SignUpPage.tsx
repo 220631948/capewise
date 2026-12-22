@@ -46,6 +46,8 @@
  *     already announced errors correctly.
  *   - No leading directive; header inserted at top of file
  *   - 2026-09-04 UI/UX: Verified Endpoints trust line minimum 11px.
+ *   - 2026-12-21: Removed redundant bg-primary-600/text-white overrides on the primary
+ *     submit Button so semantic primary fill and --fg-on-primary tokens maintain AA contrast.
  *
  * AI AGENT NOTES:
  *   - Tenant context is required before provisioning user documents
@@ -399,7 +401,7 @@ export const SignUpPage = () => {
                 <Button
                   type="button"
                   onClick={handleRetryWorkspaceProvisioning}
-                  className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
+                  className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
                   disabled={isProvisioning}
                 >
                   {isProvisioning ? 'Setting up workspace...' : 'Retry Workspace Setup'}
@@ -407,7 +409,7 @@ export const SignUpPage = () => {
               ) : (
                 <Button
                   type="submit"
-                  className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
+                  className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
                   disabled={isLoading || isGoogleLoading || isProvisioning}
                 >
                   {isProvisioning

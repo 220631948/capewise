@@ -49,6 +49,10 @@
  *     ("Deals 3"); the 6 canonical tab ids, labels and shorts are untouched, so the
  *     RightDetailDrawer unit test contract still holds. L17 — the tab button's
  *     `transition-all` is narrowed to `transition-colors` (only colours change).
+ *   - 2026-12-21: Migrated tablist container and tab items from double-inverting
+ *     dark:bg-surface-900/95 and dark:text-surface-400 pairs to semantic tokens
+ *     (bg-elevated, border-border-default, bg-muted, text-fg-primary, text-fg-secondary)
+ *     so active and inactive tabs meet WCAG 2.2 AA contrast in light and dark modes.
  * ============================================================
  */
 
@@ -119,7 +123,7 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
         >
           <IconComponent
             aria-hidden="true"
-            className="h-4 w-4 shrink-0 text-surface-400 dark:text-surface-500 group-data-[state=active]:text-primary-600 dark:group-data-[state=active]:text-primary-400"
+            className="h-4 w-4 shrink-0 text-fg-secondary group-data-[state=active]:text-primary-600 dark:group-data-[state=active]:text-primary-400"
           />
           <span className="flex items-center gap-1 min-w-0 max-w-full">
             <span className="truncate text-[11px] leading-none" title={tab.label}>

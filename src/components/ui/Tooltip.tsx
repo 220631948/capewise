@@ -27,6 +27,8 @@
  *
  * CHANGE NOTES:
  *   - Content uses inverted surface colors for contrast
+ *   - 2026-12-21: Migrated TooltipContent to semantic bg-inverse, text-fg-inverse,
+ *     and border-border-default tokens so tooltips inherit light/dark themes cleanly.
  *
  * AI AGENT NOTES:
  *   - Mount TooltipProvider once at app root
@@ -48,7 +50,7 @@ export const TooltipContent = React.forwardRef<
     ref={ref}
     sideOffset={sideOffset}
     className={cn(
-      'z-50 overflow-hidden rounded-md bg-surface-900 dark:bg-surface-100 px-3 py-1.5 text-xs text-surface-50 dark:text-surface-900 shadow-md animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
+      'z-50 overflow-hidden rounded-md bg-inverse border border-border-default px-3 py-1.5 text-xs text-fg-inverse shadow-md animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
       className
     )}
     {...props}
