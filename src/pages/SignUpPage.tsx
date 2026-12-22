@@ -46,6 +46,8 @@
  *     already announced errors correctly.
  *   - No leading directive; header inserted at top of file
  *   - 2026-09-04 UI/UX: Verified Endpoints trust line minimum 11px.
+ *   - 2026-12-21: Removed redundant bg-primary-600/text-white overrides on the primary
+ *     submit Button so semantic primary fill and --fg-on-primary tokens maintain AA contrast.
  *
  * AI AGENT NOTES:
  *   - Tenant context is required before provisioning user documents
@@ -63,6 +65,7 @@ import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -72,7 +75,7 @@ export const SignUpPage = () => {
     description:
       'Create a CapeWise analyst account for evidence-led property valuation, zoning and spatial buffer work in the City of Cape Town.',
   });
-  const { signUpWithEmail, signInWithGoogle, refreshCustomClaims, user } = useAuth();
+  const { signUpWithEmail, signInWithGoogle, refreshCustomClaims, user, isProvisioningWorkspace } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
@@ -100,20 +103,10 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
-  const resolveTargetDestination = useCallback(() => {
-    const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
-    const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-    const isInternalPath =
-      pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
-    if (!isInternalPath) {
-      return '/app/map';
-    }
-    return {
-      pathname,
-      search: typeof from?.search === 'string' ? from.search : '',
-      hash: typeof from?.hash === 'string' ? from.hash : '',
-    };
-  }, [location.state]);
+  const resolveTargetDestination = useCallback(
+    () => resolveInternalReturnDestination(location.state?.from),
+    [location.state],
+  );
 
   const provisionPersonalWorkspace = useCallback(async (firebaseUser: User) => {
     const idToken = await firebaseUser.getIdToken();
@@ -135,10 +128,10 @@ export const SignUpPage = () => {
   }, [refreshCustomClaims]);
 
   useEffect(() => {
-    if (user && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
+    if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
       navigate(resolveTargetDestination(), { replace: true });
     }
-  }, [user, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
+  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -353,13 +346,13 @@ export const SignUpPage = () => {
                 <Button
                   type="button"
                   onClick={handleRetryWorkspaceProvisioning}
-                  className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
+                  className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
                   disabled={isProvisioning}
                 >
                   {isProvisioning ? 'Setting up workspace...' : 'Retry Workspace Setup'}
                 </Button>
               ) : (
-                <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading || isProvisioning}>
+                <Button type="submit" className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading || isProvisioning}>
                   {isProvisioning ? 'Setting up workspace...' : isLoading ? AUTH_COPY.signUpBusy : AUTH_COPY.signUpAction}
                 </Button>
               )}

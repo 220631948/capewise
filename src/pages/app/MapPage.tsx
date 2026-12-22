@@ -278,6 +278,10 @@
  *     expansion for mapViewportContent when right drawer is closed, bound
  *     UnifiedMapContainer onResize observer to mapRef.current?.resize(), and added
  *     capewise:map:resize window event listener for seamless layout synchronization.
+ *   - 2026-12-21: Replaced per-frame hoveredFeature/hoveredParcel React state in
+ *     handleMapMouseMove with imperative MapLibre GeoJSONSource.setData() and
+ *     DOM-ref tooltip positioning via parcelHoverController, added style-reload
+ *     re-sync, and fixed stale viewState closures in onMove/onMoveEnd.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
