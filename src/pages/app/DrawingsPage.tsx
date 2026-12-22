@@ -47,7 +47,7 @@ import { useDrawings, Drawing, DrawingStyle } from '@/hooks/useDrawings';
 import { useProjects } from '@/hooks/useProjects';
 import { EditDrawingDialog } from '@/components/drawings/EditDrawingDialog';
 import { SortableDrawingCard } from '@/components/drawings/SortableDrawingCard';
-import { EmptyState, Skeleton, Button, ConfirmDialog } from '@/components/ui';
+import { EmptyState, Skeleton, Button, CollectionStateView, ConfirmDialog } from '@/components/ui';
 import { ToastAction } from '@/components/ui/Toast';
 import { useToast } from '@/components/ui/useToast';
 import { Pencil, Search, Map as MapIcon } from 'lucide-react';
@@ -88,7 +88,7 @@ export const DrawingsPage = ({
   deleteDelayMs = UNDO_DELETE_DELAY_MS,
 }: DrawingsPageProps = {}) => {
   const navigate = useNavigate();
-  const { drawings, isLoading, updateDrawing, deleteDrawing, reorderDrawings } = drawingsHook();
+  const { drawings, isLoading, error, fetchDrawings, updateDrawing, deleteDrawing, reorderDrawings } = drawingsHook();
   const { projects } = projectsHook();
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
@@ -249,19 +249,11 @@ export const DrawingsPage = ({
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-8">
-        <div className="flex justify-between items-end">
-           <Skeleton className="h-10 w-48" />
-           <Skeleton className="h-8 w-24" />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-64 w-full" />)}
-        </div>
-      </div>
-    );
-  }
+  const loadingFallback = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" role="status" aria-label="Loading drawings">
+      {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-64 w-full" />)}
+    </div>
+  );
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full">
@@ -293,42 +285,52 @@ export const DrawingsPage = ({
         />
       </div>
 
-      {visibleDrawings.length === 0 ? (
-        <EmptyState
-          icon={Pencil}
-          title="No drawings yet"
-          description="Create a point, line, or polygon in the map workspace to save your first drawing."
-          action={{
-            label: "Go to Map",
-            onClick: () => navigate('/app/map')
-          }}
-        />
-      ) : filteredDrawings.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-           <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
-              <Search className="h-8 w-8 text-surface-300" />
-           </div>
-           <h2 className="text-lg font-semibold text-surface-900">No matching drawings</h2>
-           <p className="text-surface-600 max-w-xs mt-1">Try refining your search terms or filters.</p>
-        </div>
-      ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <SortableContext items={filteredDrawings.map((d) => d.id)} strategy={rectSortingStrategy}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              {filteredDrawings.map((drawing) => (
-                <SortableDrawingCard 
-                  key={drawing.id} 
-                  drawing={drawing} 
-                  onView={handleViewOnMap}
-                  onEdit={setEditingDrawing}
-                  onDelete={handleRequestDelete}
-                  projectName={getProjectName(drawing.projectId)}
-                />
-              ))}
-            </div>
-          </SortableContext>
-        </DndContext>
-      )}
+      <CollectionStateView
+        isLoading={isLoading}
+        error={error}
+        isEmpty={visibleDrawings.length === 0}
+        onRetry={fetchDrawings}
+        errorTitle="Failed to load drawings"
+        loadingFallback={loadingFallback}
+        emptyFallback={
+          <EmptyState
+            icon={Pencil}
+            title="No drawings yet"
+            description="Create a point, line, or polygon in the map workspace to save your first drawing."
+            action={{
+              label: "Go to Map",
+              onClick: () => navigate('/app/map')
+            }}
+          />
+        }
+      >
+        {filteredDrawings.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+             <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
+                <Search className="h-8 w-8 text-surface-300" />
+             </div>
+             <h2 className="text-lg font-semibold text-surface-900">No matching drawings</h2>
+             <p className="text-surface-600 max-w-xs mt-1">Try refining your search terms or filters.</p>
+          </div>
+        ) : (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={filteredDrawings.map((d) => d.id)} strategy={rectSortingStrategy}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {filteredDrawings.map((drawing) => (
+                  <SortableDrawingCard 
+                    key={drawing.id} 
+                    drawing={drawing} 
+                    onView={handleViewOnMap}
+                    onEdit={setEditingDrawing}
+                    onDelete={handleRequestDelete}
+                    projectName={getProjectName(drawing.projectId)}
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
+        )}
+      </CollectionStateView>
 
       <EditDrawingDialog 
          drawing={editingDrawing}
