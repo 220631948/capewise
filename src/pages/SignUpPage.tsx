@@ -248,7 +248,7 @@ export const SignUpPage = () => {
   };
 
   return (
-    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-rose-500/30">
+    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-state-error/30">
       <WebGLBackground className="opacity-40" />
       <motion.div 
          initial={{ opacity: 0, y: 20, scale: 0.98 }}
@@ -322,7 +322,7 @@ export const SignUpPage = () => {
                     required 
                   />
                 </div>
-                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
+                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
               </div>
               {provisioningFailed && (auth.currentUser || user) ? (
                 <Button
@@ -385,7 +385,7 @@ export const SignUpPage = () => {
                 <Link to="/sign-in" state={location.state}>Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
-                <ShieldCheck className="h-3 w-3 text-emerald-500/50" />
+                <ShieldCheck className="h-3 w-3 text-state-success/50" />
                 <span>Verified Endpoints</span>
               </div>
             </div>
