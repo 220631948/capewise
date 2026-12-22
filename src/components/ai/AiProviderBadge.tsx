@@ -133,12 +133,15 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
           <div
             className="fixed inset-0 z-40"
             onClick={() => setOpen(false)}
-            aria-hidden
+            aria-hidden="true"
           />
           {/* Dropdown */}
           <ul
             role="listbox"
             aria-label="Select AI provider"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setOpen(false);
+            }}
             className={cn(
               'absolute left-0 top-full z-50 mt-1 min-w-[200px] rounded-xl border',
               'border-surface-200 dark:border-surface-700',
@@ -148,24 +151,26 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
             )}
           >
             {PROVIDERS.map((p) => (
-              <li
-                key={p.value}
-                role="option"
-                aria-selected={p.value === provider}
-                onClick={() => {
-                  onChange?.(p.value);
-                  setOpen(false);
-                }}
-                className={cn(
-                  'flex cursor-pointer flex-col px-3 py-2 text-sm transition-colors',
-                  'hover:bg-surface-100 dark:hover:bg-surface-700',
-                  p.value === provider && 'text-primary-600 dark:text-primary-400',
-                )}
-              >
-                <span className="font-medium">{p.label}</span>
-                <span className="text-xs text-surface-500 dark:text-surface-400">
-                  {p.sublabel}
-                </span>
+              <li key={p.value} role="none">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={p.value === provider}
+                  onClick={() => {
+                    onChange?.(p.value);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    'flex w-full cursor-pointer flex-col px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring',
+                    'hover:bg-surface-100 dark:hover:bg-surface-700',
+                    p.value === provider && 'text-primary-600 dark:text-primary-400',
+                  )}
+                >
+                  <span className="font-medium">{p.label}</span>
+                  <span className="text-xs text-surface-500 dark:text-surface-400">
+                    {p.sublabel}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>

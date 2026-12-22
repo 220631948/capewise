@@ -128,6 +128,7 @@ export default defineConfig(
       'custom-rules/no-raw-firestore-writes': 'error',
       'custom-rules/no-undefined-firestore-payload': 'error',
       'custom-rules/require-explicit-null-for-ids': 'error',
+      'custom-rules/no-clickable-non-semantic': 'error',
     },
   },
   {
