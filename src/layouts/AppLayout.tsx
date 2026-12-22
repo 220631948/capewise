@@ -15,7 +15,6 @@
  *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
- *   - Route 'capewise:open-commercial-checkout' window events to /pilot with context
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -38,11 +37,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
- *     user is null (Sign in -> /sign-in, Create account -> /sign-up with
- *     state={{ from: location }}), hide the watchlist bell for guests, and pass
- *     onNavigate to close the mobile drawer on sidebar navigation.
- *   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
+*   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
 *     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
 *     onto primary-*. These were brand uses that read green only because the brand
 *     token used to be green; they are NOT status signals and must never map to
@@ -125,7 +120,6 @@ import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
-  Bell, 
   Wifi,
   WifiOff,
   MapPin
@@ -138,6 +132,7 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
+import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
@@ -149,6 +144,7 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
+import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export const AppLayout = () => {
@@ -326,18 +322,18 @@ export const AppLayout = () => {
 
         <ImpersonationBanner />
 
-        {/* Workspace Restructure/Restriction Recovery Banner */}
+        {/* Workspace Access Recovery Banner */}
         {profileError && (
           <div className="bg-state-warning/40 backdrop-blur border-b border-state-warning/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-state-warning">
             <span className="flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-state-warning animate-pulse" />
-              Oops! Restricted workspace partition access detected: {profileError.replace(/"/g, '')}. We are safely retrying to synchronize.
+              We couldn't refresh your workspace permissions right now. Retrying automatically...
             </span>
             <button 
               onClick={() => window.location.reload()} 
               className="text-[10px] bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-state-warning transition-all cursor-pointer"
             >
-              Re-sync Session
+              Refresh Session
             </button>
           </div>
         )}
@@ -388,25 +384,27 @@ export const AppLayout = () => {
 
           {/* Top-Right action items list */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {/* Current CRS projections details */}
-            <button
-              type="button"
-              onClick={() => {
-                    checkAllServices();
-                    toast({
-                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
-                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
-                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
-                    });
-                  }}
-              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              title="Click to re-ping gateways"
-            >
-              <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
-              <span>{connectionStatusLabel}</span>
-              <span className="text-surface-600" aria-hidden="true">|</span>
-              <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
-            </button>
+            {/* Current CRS projections details (shown only on map routes) */}
+            {isMapRoute && (
+              <button
+                type="button"
+                onClick={() => {
+                      checkAllServices();
+                      toast({
+                        title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
+                        description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
+                        variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
+                      });
+                    }}
+                className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                title="Click to re-check map services"
+              >
+                <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
+                <span>{connectionStatusLabel}</span>
+                <span className="text-surface-600" aria-hidden="true">|</span>
+                <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
+              </button>
+            )}
 
             {/* Connectivity Health Indicator Badge */}
             <button
@@ -454,21 +452,8 @@ export const AppLayout = () => {
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
 
-            {/* Notification alert bells (authenticated users only) */}
-            {user && (
-              <button
-                type="button"
-                onClick={() => navigate('/app/watchlists')}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 hover:text-surface-900 p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
-                title="Watchlist alerts"
-                aria-label={`Watchlist alerts${unreadCount>0?` — ${unreadCount} unread`:''}`}
-              >
-                <Bell className="h-4 w-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-state-success rounded-full border border-surface-50 animate-pulse" />
-                )}
-              </button>
-            )}
+            {/* Inline Watchlist Alerts Popover (authenticated users only) */}
+            {user && <WatchlistAlertsPopover unreadCount={unreadCount} />}
 
             {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
             {!user ? (
@@ -518,8 +503,8 @@ export const AppLayout = () => {
                       {user?.email || '—'}
                     </p>
                   </div>
-                  <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
-                    {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
+                  <div className="px-4 py-2 text-[11px] text-surface-500 dark:text-surface-400 border-b border-surface-200/50 dark:border-surface-800/50">
+                    {formatRoleLabel(profile?.role)} · {profile ? formatWorkspaceLabel({ tenantName: profile.tenantName, tenantId: profile.tenantId, fallback: 'Personal workspace' }) : 'Loading…'}
                   </div>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
@@ -529,7 +514,7 @@ export const AppLayout = () => {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
-                    <span>Sign Out Session</span>
+                    <span>Sign out</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

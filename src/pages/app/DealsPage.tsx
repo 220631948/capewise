@@ -46,8 +46,8 @@
  *   - Enriched deal memo (yield, rates, FAR, CoCT monthly rates)
  *
  * DEPENDENCIES:
- *   - @/hooks/useDeals (Deal, useDeals) — tenantId persisted via createDeal/updateDealStage
- *   - @/types/domain (DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
+ *   - @/hooks/useDeals (useDeals) — tenantId persisted via createDeal/updateDealStage
+ *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
  *   - @/components/deals/kanban/KanbanBoard, KanbanColumn, KanbanCard (@dnd-kit drag + dropdown fallback)
  *   - @/components/deals/AddDealDialog
  *   - @/components/export/ExportChoiceDialog (ExportMode/ExportFormat)
@@ -104,8 +104,8 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useDeals, Deal } from '@/hooks/useDeals';
-import type { DealStage, DealPriority } from '@/types/domain';
+import { useDeals } from '@/hooks/useDeals';
+import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
 import { SortableTableHead } from '@/components/ui/Table';
@@ -174,7 +174,7 @@ export const PIPELINE_STAGES: PipelineStageConfig[] = [
   { id: 'lost', label: 'Closed Lost / Archived', badge: 'Closed Lost', color: 'text-state-error', border: 'border-state-error/30', bg: 'bg-state-error/10', text: 'text-state-error' },
 ];
 
-const FALLBACK_FIXTURE_DEALS: Deal[] = [
+const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   // P0 TRUST: deterministic DEMO fixtures — never present as production.
   // IDs preserved (deal-1029 etc.); UI must badge DEMO and suffix totals DEMO.
   { id: 'deal-1029', parcelId: 'wcgp-1029', projectName: '5 Retreat Road Acquisition', address: '5 Retreat Road, Cafda Village, Retreat', stage: 'valuation' as DealStage, priority: 'Medium' as DealPriority, value: 1450000, notes: 'Zoning: SR1 • Extent: 492m² • Est. Rates: R 499/mo (GV2025 Roll) • Floor Factor: 1.0', expectedCloseDate: '2026-10-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
@@ -205,7 +205,7 @@ function nextActionForStage(stage: DealStage): string {
   return map[stage] ?? 'Update stage';
 }
 
-function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<Deal & { monthlyRatesZar: number; value: number }> }) {
+function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }> }) {
   const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;
   const stageStats = stages.map(stg => {
     const items = enrichedDeals.filter(d => d.stage === stg.id);
@@ -259,7 +259,7 @@ export default function DealsPage() {
   const [isExportBusy, setIsExportBusy] = useState(false);
   const [sortField, setSortField] = useState<'projectName' | 'stage' | 'value' | 'yield' | 'rates' | 'priority'>('value');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [activeDossierDeal, setActiveDossierDeal] = useState<(Deal & {
+  const [activeDossierDeal, setActiveDossierDeal] = useState<(DealRecord & {
     zoning: string;
     floorFactor: number;
     capRate: number;
@@ -418,7 +418,7 @@ export default function DealsPage() {
     catch (err: unknown) { const msg = err instanceof Error ? err.message : String(err); toast({ title: 'Update Failed', description: msg, variant: 'destructive' }); }
   };
 
-  const handleLocateOnMap = (deal: Deal) => {
+  const handleLocateOnMap = (deal: DealRecord) => {
     const rawId = String(deal.parcelId || '').toLowerCase().trim();
     const cleanId = rawId.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
     const matched = CADASTRE_PARCELS_STORE.find(
@@ -674,7 +674,7 @@ export default function DealsPage() {
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{avgYield}% <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span></div><div className="text-[11px] text-state-warning mt-1 font-mono">Net of CoCT Rates & Services</div></div>
         </section>
 
-        <PipelineFunnel stages={PIPELINE_STAGES} enrichedDeals={enrichedDeals as unknown as Array<Deal & { monthlyRatesZar: number; value: number }>} />
+        <PipelineFunnel stages={PIPELINE_STAGES} enrichedDeals={enrichedDeals as unknown as Array<DealRecord & { monthlyRatesZar: number; value: number }>} />
 
         <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-surface-100 p-3 rounded-2xl border border-surface-200">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
@@ -719,8 +719,8 @@ export default function DealsPage() {
         {viewMode === 'kanban' && (
           <KanbanBoard
             stages={PIPELINE_STAGES}
-            deals={enrichedDeals as unknown as Array<Deal & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
-            filteredDeals={filteredDeals as unknown as Array<Deal & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            deals={enrichedDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
             onStageChange={handleSetDirectStage}
             onLocate={handleLocateOnMap}
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
@@ -1132,7 +1132,7 @@ export default function DealsPage() {
         onStageChange={async (id, newStage) => {
           await handleSetDirectStage(id, newStage);
         }}
-        onLocate={(dealRecord) => handleLocateOnMap(dealRecord as Deal)}
+        onLocate={(dealRecord) => handleLocateOnMap(dealRecord as DealRecord)}
       />
       <ExportChoiceDialog
         isOpen={isExportOpen}

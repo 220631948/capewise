@@ -48,6 +48,7 @@
  *     (d) Footer copy "Verified geospatial provenance" and "CapeWise Spatial Node • City of Cape Town"
  *     asserted verification and a municipal affiliation the code does not substantiate; replaced with the
  *     data jurisdiction and a pointer to the catalog.
+ *   - 2026-12-21: Added relative z-40 to mobile nav bar so fixed landing canvas and vignette overlays cannot dim mobile navigation links.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* design tokens only
@@ -163,7 +164,7 @@ export const PublicLayout: React.FC = () => {
                 <Button variant="ghost" asChild className="hidden sm:inline-flex text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
-                <Button asChild className="bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
+                <Button asChild className="bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-6 min-h-[44px] shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
                   <Link to="/sign-up">Get Started</Link>
                 </Button>
               </>

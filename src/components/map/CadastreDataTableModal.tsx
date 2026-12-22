@@ -92,6 +92,7 @@
  */
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SortableTableHead } from '@/components/ui/Table';
 import {
@@ -595,7 +596,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const handleExportSelectedCsv = (): void => {
     try {
       const filename = exportCadastreCsv(exportTargets as unknown as never, selectedFiltered.length > 0 ? 'selected' : 'filtered');
-      toast({ title: 'CSV exported', description: `${filename} — ${exportTargets.length} records (EPSG:4326, BOM).` });
+      toast({ title: 'CSV exported', description: formatExportToastSummary('csv', exportTargets.length, filename) });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast({ title: 'Export failed', description: msg, variant: 'destructive' });
@@ -605,7 +606,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const handleExportCsv = (): void => {
     try {
       const filename = exportCadastreCsv(sortedData as unknown as never, 'filtered');
-      toast({ title: 'CSV exported', description: `${filename} — ${sortedData.length} records (EPSG:4326, BOM).` });
+      toast({ title: 'CSV exported', description: formatExportToastSummary('csv', sortedData.length, filename) });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast({ title: 'Export failed', description: msg, variant: 'destructive' });
@@ -615,7 +616,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const handleExportGeoJson = (): void => {
     try {
       const filename = exportCadastreGeoJson(sortedData as unknown as never, { mode: 'filtered', selectedIds: effectiveSelectedIds, tenantId });
-      toast({ title: 'GeoJSON exported', description: `${filename} — EPSG:4326 FeatureCollection.` });
+      toast({ title: 'GeoJSON exported', description: formatExportToastSummary('geojson', sortedData.length, filename) });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast({ title: 'Export failed', description: msg, variant: 'destructive' });
