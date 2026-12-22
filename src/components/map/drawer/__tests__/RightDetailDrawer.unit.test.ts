@@ -139,7 +139,14 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   // 2. Component Exports & React Instantiation
   // -------------------------------------------------------------
   test('6. All modular tab components export valid React functional components', () => {
-    assert.strictEqual(typeof RightDetailDrawer, 'function');
+    assert.strictEqual(
+      (RightDetailDrawer as unknown as { $$typeof?: symbol }).$$typeof,
+      Symbol.for('react.memo')
+    );
+    assert.strictEqual(
+      typeof (RightDetailDrawer as unknown as { type?: unknown }).type,
+      'function'
+    );
     assert.strictEqual(typeof DrawerTabBar, 'function');
     assert.strictEqual(typeof PropertyTab, 'function');
     assert.strictEqual(typeof PlanningTab, 'function');

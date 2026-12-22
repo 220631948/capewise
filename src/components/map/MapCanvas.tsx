@@ -123,7 +123,7 @@ export interface MapCanvasControlsProps {
   className?: string;
 }
 
-export const MapCanvasControls: React.FC<MapCanvasControlsProps> = ({
+export const MapCanvasControls = React.memo<MapCanvasControlsProps>(({
   showNavigation = true,
   showGeolocate = true,
   showFullscreen = true,
@@ -146,7 +146,9 @@ export const MapCanvasControls: React.FC<MapCanvasControlsProps> = ({
       {showScale && <ScaleControl position="bottom-left" maxWidth={180} unit="metric" />}
     </>
   );
-};
+});
+
+MapCanvasControls.displayName = 'MapCanvasControls';
 
 // Compact inline zoom/compass/locate cluster for pages that prefer custom chrome
 export const MapCanvasInlineControls: React.FC<{
@@ -240,12 +242,14 @@ export interface LayerFetchStatus {
   startTime?: number;
 }
 
-export const MapCanvasStatusOverlay: React.FC<{
+export interface MapCanvasStatusOverlayProps {
   activeLayers: string[];
   emptyTitle?: string;
   hasSelection?: boolean;
   onRetry?: (layerId: string) => void;
-}> = ({ activeLayers, emptyTitle, hasSelection = false, onRetry }) => {
+}
+
+export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({ activeLayers, emptyTitle, hasSelection = false, onRetry }) => {
   const [statusByLayer, setStatusByLayer] = useState<Record<string, LayerFetchStatus>>({});
   const [isInitialMapLoading, setIsInitialMapLoading] = useState(true);
   const loadStartTimes = useRef<Record<string, number>>({});
@@ -411,7 +415,9 @@ export const MapCanvasStatusOverlay: React.FC<{
       )}
     </>
   );
-};
+});
+
+MapCanvasStatusOverlay.displayName = 'MapCanvasStatusOverlay';
 
 // ============================================================
 // Draw-order enforcement — gated replacement for the previous
