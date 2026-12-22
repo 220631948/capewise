@@ -650,5 +650,5 @@ export const useAuth = () => {
 };
 
 export const useOptionalAuth = () => {
-  return useContext(AuthContext);
+  return useContext(AuthContext) ?? null;
 };
