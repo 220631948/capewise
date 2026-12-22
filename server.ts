@@ -254,6 +254,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { scrubObject } from './src/server/middleware/llmPayloadScrubber.ts';
 import {
   checkTenantQuota,
   recordTenantQuotaCall,
@@ -454,6 +455,10 @@ import {
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
+import {
+  createBigQueryAnalyticsHandler,
+  type BigQueryClientLike,
+} from './src/server/routes/bigqueryAnalyticsRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -1841,6 +1846,20 @@ async function startServer() {
 
   app.post('/api/gemini', geminiLimiter, async (req, res) => {
     const { action, payload } = req.body;
+
+    // VQ-001: authoritative server-side PII scrub. Runs BEFORE any value from
+    // the request can reach the Gemini SDK, for every action including the
+    // public parseQuery. Mirrors createGeminiHandler() in
+    // src/server/routes/geminiRoutes.ts — the two must not drift.
+    // Fail closed: if scrubbing throws we do NOT forward the payload.
+    if (payload && typeof payload === 'object') {
+      try {
+        scrubObject(payload);
+      } catch {
+        return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+      }
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
 
     // Quota-burn & Prompt injection guardrails (TD-1)
@@ -1851,6 +1870,15 @@ async function startServer() {
     } else if (action === 'chat') {
       if (!payload?.message || typeof payload.message !== 'string' || payload.message.length > 4000) {
         return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
+      }
+    }
+    // The prompt itself was previously uncapped for chat/insights, unlike
+    // message above. Real chat clients send `prompt`, not `message`, so this
+    // branch must not be consumed by the chat check above.
+    if (action === 'chat' || action === 'insights') {
+      if (payload?.prompt !== undefined &&
+          (typeof payload.prompt !== 'string' || payload.prompt.length > 8000)) {
+        return res.status(400).json({ error: 'Prompt must be a string <= 8000 chars.' });
       }
     }
 
@@ -2399,6 +2427,10 @@ Return JSON only.`;
 
     if (!userPrompt || typeof userPrompt !== 'string' || userPrompt.trim() === '') {
       return res.status(400).json({ error: "Invalid payload: userPrompt is required as a non-empty string" });
+    }
+
+    if (userPrompt.length > 4000) {
+      return res.status(400).json({ error: "Invalid payload: userPrompt must be <= 4000 chars." });
     }
 
     if (boundingBox && (!Array.isArray(boundingBox) || boundingBox.some(n => typeof n !== 'number'))) {
@@ -5716,93 +5748,15 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // Geospatial Analytics via BigQuery
+  // Geospatial Analytics via BigQuery (allowlisted parameterized templates only)
   let bqClient: BigQuery | null = null;
-  app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-
-    const { query, params } = req.body;
-    if (!query) return res.status(400).json({ error: 'Missing query' });
-
-    // Check if BigQuery credentials exist, otherwise operate in prototyping simulator mode
-    const hasKeys = process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.BIGQUERY_PROJECT_ID;
-    
-    if (!hasKeys) {
-      // Simulate real-world BigQuery OpenStreetMap API processing
-      console.log("[BigQuery Simulator] Running simulated spatial SQL analysis for local Cape Town OSM datasets.");
-      
-      // Create varying simulated results depending on the SQL typed (e.g. looking for schools, transit, roads, etc.)
-      let mockRows = [
-        { osm_id: "42398402", name: "Cape Town Station Hub", amenity: "transit_station", geom: "POINT(18.4241 -33.9249)", lat: -33.9249, lng: 18.4241, feature_type: "Rail/Bus Interchange" },
-        { osm_id: "90842031", name: "Groote Schuur Academic Hospital", amenity: "hospital", geom: "POINT(18.4628 -33.9416)", lat: -33.9416, lng: 18.4628, feature_type: "Medical/Emergency" },
-        { osm_id: "12984920", name: "Bree Street Commercial Strip", amenity: "commercial", geom: "POINT(18.4192 -33.9221)", lat: -33.9221, lng: 18.4192, feature_type: "Retail/Offices" },
-        { osm_id: "49320492", name: "Herzlia High School Campus", amenity: "school", geom: "POINT(18.4132 -33.9351)", lat: -33.9351, lng: 18.4132, feature_type: "Educational" },
-        { osm_id: "28304920", name: "V&A Waterfront Marina", amenity: "tourism_harbor", geom: "POINT(18.4208 -33.9036)", lat: -33.9036, lng: 18.4208, feature_type: "Mixed Use/Commercial" },
-        { osm_id: "89324021", name: "Sea Point Promenade Park", amenity: "park", geom: "POINT(18.3912 -33.9142)", lat: -33.9142, lng: 18.3912, feature_type: "Recreational Open Space" },
-        { osm_id: "38492041", name: "Camps Bay Beach Reserve", amenity: "beach_leisure", geom: "POINT(18.3781 -33.9515)", lat: -33.9515, lng: 18.3781, feature_type: "Coastal Protection" },
-        { osm_id: "54203941", name: "Gardens Shopping Centre", amenity: "shopping_mall", geom: "POINT(18.4279 -33.9318)", lat: -33.9318, lng: 18.4279, feature_type: "Retail Core" }
-      ];
-
-      // Filter mock rows to appear responsive to queries
-      const queryLower = query.toLowerCase();
-      if (queryLower.includes('school') || queryLower.includes('education')) {
-        mockRows = mockRows.filter(r => r.amenity === 'school');
-      } else if (queryLower.includes('hospital') || queryLower.includes('medical')) {
-        mockRows = mockRows.filter(r => r.amenity === 'hospital');
-      } else if (queryLower.includes('station') || queryLower.includes('transit')) {
-        mockRows = mockRows.filter(r => r.amenity === 'transit_station');
-      } else if (queryLower.includes('camps bay') || queryLower.includes('beach')) {
-        mockRows = mockRows.filter(r => r.name.toLowerCase().includes('camps bay') || r.amenity.includes('beach'));
-      }
-
-      return res.json({ 
-        rows: mockRows,
-        simulated: true,
-        credentialsMissing: true,
-        message: "No Cloud BigQuery credentials configured in your environment variables. Using high-fidelity Cape Town OpenStreetMap simulated database for interactive preview."
-      });
-    }
-
-    if (!bqClient) {
-       try {
-         bqClient = new BigQuery();
-       } catch (e) {
-         console.warn("BigQuery Client initialization failed, using mock fallback on server.", e);
-         return res.json({
-           rows: [
-             { osm_id: "42398402", name: "Cape Town Station Hub", amenity: "transit_station", geom: "POINT(18.4241 -33.9249)", lat: -33.9249, lng: 18.4241, feature_type: "Rail/Bus Interchange" }
-           ],
-           simulated: true,
-           connectionFailed: true,
-           message: "BigQuery failed to initialize due to configuration error. Displaying local simulated data as placeholder."
-         });
-       }
-    }
-
-    try {
-      const options = {
-        query,
-        params,
-      };
-      const [job] = await bqClient.createQueryJob(options);
-      const [rows] = await job.getQueryResults();
-      res.json({ rows, simulated: false });
-    } catch (err: any) {
-      console.error('BigQuery error, falling back to mock results:', err);
-      // Give meaningful fallback instead of crashing
-      res.json({ 
-        rows: [
-          { osm_id: "42398402", name: "Cape Town Station Hub", amenity: "transit_station", geom: "POINT(18.4241 -33.9249)", lat: -33.9249, lng: 18.4241, feature_type: "Rail/Bus Interchange" },
-          { osm_id: "90842031", name: "Groote Schuur Academic Hospital", amenity: "hospital", geom: "POINT(18.4628 -33.9416)", lat: -33.9416, lng: 18.4628, feature_type: "Medical/Emergency" }
-        ], 
-        error: 'BigQuery query failed; showing Cape Town OSM preview fallback.',
-        upstreamDetailLogged: true,
-        simulated: true,
-        queryFailed: true,
-        message: `Your BigQuery client is instantiated, but the query failed. Showing Cape Town OSM preview fallback.`
-      });
-    }
-  });
+  app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryAnalyticsHandler({
+    isAdminInitialized: () => Boolean(adminApp),
+    getBigQueryClient: () => bqClient as unknown as BigQueryClientLike | null,
+    setBigQueryClient: (client) => {
+      bqClient = client as unknown as BigQuery;
+    },
+  }));
 
   // ==========================================
   // AZURE BLOB STORAGE ENDPOINTS (additive, 2026-09-05)
@@ -8441,6 +8395,15 @@ Your answers MUST adhere to the following rules:
     objectionPackEntitlementMiddleware,
     async (req, res) => {
       try {
+        const rawTenantId = (req as any).auth?.identity?.tenantId;
+        const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
+        if (!tenantId) {
+          return res.status(403).json({
+            error: 'Missing tenant isolation context',
+            code: 'TENANT_REQUIRED',
+          });
+        }
+
         const raw = req.body || {};
         const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
         const isCommercial = formType === 'FORM_B_COMMERCIAL';
@@ -8762,8 +8725,7 @@ Your answers MUST adhere to the following rules:
         const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
         const filename = `coct_mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`;
 
-        // Cryptographic Report Sealing & Usage Tracking
-        const tenantId = (req.headers['x-tenant-id'] as string) || 'default-tenant';
+        // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
         const sealDigest = computeCanonicalPayloadDigest({
           erfNumber,
           allotmentArea: suburb,
