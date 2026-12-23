@@ -2,95 +2,130 @@
  * ============================================================
  * FILE: scripts/qa/verify-landing-preload-manifest.test.mjs
  * PURPOSE:
- *   Build-manifest and static import regression guard ensuring the public
- *   landing entry (`dist/index.html`) never regresses to eagerly preloading
- *   `vendor-firebase`, `mapLayerRegistry`, `coctHeritageBoundaries`,
- *   `vendor-radix`, monolithic `vendor-ui-`, or `/app`-only `mapsDiagnostics`.
+ *   Build-manifest and static import regression guard for the public
+ *   landing page eager preload graph in dist/index.html. Fails if
+ *   Firebase SDKs, GIS layer registries, heritage boundary data,
+ *   unused Radix UI overlay chunks, monolithic vendor-ui chunks, or
+ *   `/app`-only mapsDiagnostics re-enter eager `<script>` /
+ *   `<link rel="modulepreload">` tags, or if global providers
+ *   reintroduce static Firebase runtime imports.
  *
  * RESPONSIBILITIES:
- *   - Parse `<link rel="modulepreload">` and `<script type="module">` tags
- *     from `dist/index.html` (building into a temp outDir if `dist/index.html`
- *     is absent, e.g. in parallel CI `jobs.tests`)
- *   - Fail if forbidden chunks (`vendor-firebase`, `mapLayerRegistry`,
- *     `coctHeritageBoundaries`, `vendor-radix`, `vendor-ui-`, `mapsDiagnostics`)
- *     appear in eager preloads
- *   - Verify global context providers do not statically import Firebase SDKs
- *   - Verify `src/lib/mapLocalStateCleanup.ts` does not import `mapLayerRegistry`
+ *   - Parse eager JS asset URLs from dist/index.html (building on demand
+ *     into an isolated temp dir when dist/index.html is absent in CI)
  *   - Self-check the detector against a known-bad HTML fixture
+ *   - Assert vendor-firebase, mapLayerRegistry, coctHeritageBoundaries,
+ *     and vendor-radix are absent from eager preloads
+ *   - Verify total eager gzip-6 JS payload stays at least 250 KiB below
+ *     the 492.1 KiB baseline
+ *   - Verify global context providers do not statically import Firebase
+ *     runtime modules and mapLocalStateCleanup does not import GIS registries
  *
  * ARCHITECTURE ROLE:
- *   Wired into `npm run test:quality` in `.github/workflows/ci.yml`.
+ *   Runs under npm run test:quality (including in CI's parallel `tests` job
+ *   where `dist/` is not prebuilt) and can be executed standalone via
+ *   `node --test scripts/qa/verify-landing-preload-manifest.test.mjs`.
+ *
+ * KEY ELEMENTS:
+ *   - FORBIDDEN_EAGER_CHUNKS: regex patterns for chunks banned from `/`
+ *   - extractEagerJsAssets(): extracts <script src> and <link rel="modulepreload" href>
+ *   - findForbiddenEagerPreloads(): matches forbidden chunks against eager assets
+ *   - before()/after() hooks: reuses `dist/` when already built, or runs an isolated
+ *     `vite build --outDir <tmp>` when `dist/index.html` is absent and cleans up `<tmp>`
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:child_process, node:fs, node:os,
- *     node:path, node:url
+ *     node:path, node:url, node:zlib
+ *   - dist/index.html (or on-demand Vite production build into a temp dir)
+ *
+ * DATA FLOW:
+ *   Input: index.html, referenced assets/*.js files, and global provider source files
+ *   Output: TAP pass/fail assertions
+ *
+ * CHANGE NOTES:
+ *   - Created as part of the route-scoped providers and vendor-ui chunk-split
+ *     optimization (baseline 1,587.2 KiB raw / 492.1 KiB gzip -> < 242.1 KiB gzip).
+ *   - 2026-12-22: Combined on-demand isolated Vite build fallback and gzip-6
+ *     budget check with static provider import assertions and detector fixture test.
+ *
+ * AI AGENT NOTES:
+ *   - Never relax FORBIDDEN_EAGER_CHUNKS without an explicit architecture decision.
+ *   - Tiny `@radix-ui/react-slot` / `@radix-ui/react-compose-refs` live in
+ *     `vendor-react`, so any `vendor-radix-*` chunk is forbidden on `/`.
  * ============================================================
  */
-import { after, test } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const DIST_INDEX = path.join(ROOT, 'dist', 'index.html');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const DIST_DIR = path.join(ROOT, 'dist');
+const DIST_INDEX = path.join(DIST_DIR, 'index.html');
 const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 
 const FORBIDDEN_EAGER_CHUNKS = [
-  'vendor-firebase',
-  'mapLayerRegistry',
-  'coctHeritageBoundaries',
-  'vendor-radix',
-  'vendor-ui-',
-  'mapsDiagnostics',
+  { label: 'vendor-firebase', pattern: /\/vendor-firebase-[^/]+\.js$/ },
+  { label: 'mapLayerRegistry', pattern: /\/mapLayerRegistry-[^/]+\.js$/ },
+  { label: 'coctHeritageBoundaries', pattern: /\/coctHeritageBoundaries-[^/]+\.js$/ },
+  { label: 'vendor-radix', pattern: /\/vendor-radix-[^/]+\.js$/ },
+  { label: 'vendor-ui-', pattern: /\/vendor-ui-[^/]+\.js$/ },
+  { label: 'mapsDiagnostics', pattern: /\/mapsDiagnostics-[^/]+\.js$/ },
 ];
 
-let tempOutDir = null;
+let buildDir = DIST_DIR;
+let buildIndex = DIST_INDEX;
+let tempBuildDir = null;
+
+before(() => {
+  if (fs.existsSync(DIST_INDEX)) {
+    buildDir = DIST_DIR;
+    buildIndex = DIST_INDEX;
+    return;
+  }
+
+  tempBuildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-preload-manifest-'));
+  execFileSync(
+    process.execPath,
+    [VITE_BIN, 'build', '--outDir', tempBuildDir, '--emptyOutDir', '--logLevel', 'error'],
+    { cwd: ROOT, stdio: 'pipe' }
+  );
+  buildDir = tempBuildDir;
+  buildIndex = path.join(tempBuildDir, 'index.html');
+});
 
 after(() => {
-  if (tempOutDir && fs.existsSync(tempOutDir)) {
-    fs.rmSync(tempOutDir, { recursive: true, force: true });
-    tempOutDir = null;
+  if (tempBuildDir) {
+    fs.rmSync(tempBuildDir, { recursive: true, force: true });
+    tempBuildDir = null;
   }
 });
 
-function resolveIndexHtmlPath() {
-  if (fs.existsSync(DIST_INDEX)) {
-    return DIST_INDEX;
-  }
-  tempOutDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-preload-manifest-'));
-  execFileSync(
-    process.execPath,
-    [VITE_BIN, 'build', '--outDir', tempOutDir, '--emptyOutDir', '--logLevel', 'error'],
-    { cwd: ROOT, stdio: 'pipe' },
-  );
-  const builtIndexPath = path.join(tempOutDir, 'index.html');
-  assert.ok(
-    fs.existsSync(builtIndexPath),
-    `Expected Vite build to emit ${builtIndexPath}`,
-  );
-  return builtIndexPath;
-}
-
 function extractEagerJsAssets(html) {
-  const assets = [];
-  const re = /<link[^>]+rel=["']modulepreload["'][^>]+href=["']([^"']+)["']|<script[^>]+type=["']module["'][^>]+src=["']([^"']+)["']/gi;
-  let match;
-  while ((match = re.exec(html)) !== null) {
-    assets.push(match[1] || match[2]);
+  const assets = new Set();
+  for (const match of html.matchAll(/<script[^>]+src=["'](\/assets\/[^"']+\.js)["']/gi)) {
+    assets.add(match[1]);
   }
-  return assets;
+  for (const match of html.matchAll(/<link[^>]+rel=["']modulepreload["'][^>]+href=["'](\/assets\/[^"']+\.js)["']/gi)) {
+    assets.add(match[1]);
+  }
+  for (const match of html.matchAll(/<link[^>]+href=["'](\/assets\/[^"']+\.js)["'][^>]+rel=["']modulepreload["']/gi)) {
+    assets.add(match[1]);
+  }
+  return [...assets];
 }
 
 function findForbiddenEagerPreloads(html) {
-  const assets = extractEagerJsAssets(html);
+  const eagerAssets = extractEagerJsAssets(html);
   const violations = [];
-  for (const href of assets) {
+  for (const href of eagerAssets) {
     for (const forbidden of FORBIDDEN_EAGER_CHUNKS) {
-      if (href.includes(forbidden)) {
-        violations.push({ href, forbidden });
+      if (forbidden.pattern.test(href)) {
+        violations.push({ href, forbidden: forbidden.label });
       }
     }
   }
@@ -114,17 +149,42 @@ test('detector catches forbidden eager preloads in a known-bad manifest fixture'
   );
 });
 
-test('dist/index.html contains no forbidden eager JS preloads', () => {
-  const indexPath = resolveIndexHtmlPath();
-  const html = fs.readFileSync(indexPath, 'utf8');
-  const assets = extractEagerJsAssets(html);
-  assert.ok(assets.length > 0, 'expected at least one eager JS asset in dist/index.html');
+test('dist/index.html exists from production build', () => {
+  assert.ok(
+    fs.existsSync(buildIndex),
+    `index.html not found at ${buildIndex} — production Vite build did not produce index.html`
+  );
+});
+
+test('dist/index.html eager preloads exclude vendor-firebase, mapLayerRegistry, coctHeritageBoundaries, unused vendor-radix, vendor-ui-, and mapsDiagnostics', () => {
+  const html = fs.readFileSync(buildIndex, 'utf8');
+  const eagerAssets = extractEagerJsAssets(html);
+  assert.ok(eagerAssets.length > 0, 'Expected at least one eager JS asset in index.html');
 
   const violations = findForbiddenEagerPreloads(html);
   assert.deepEqual(
     violations,
     [],
-    `Forbidden eager JS preloads found in dist/index.html: ${JSON.stringify(violations)}`,
+    `Forbidden eager JS preloads found in index.html: ${JSON.stringify(violations)}`
+  );
+});
+
+test('dist/index.html eager JS gzip-6 payload stays at least 250 KiB below the 492.1 KiB baseline', () => {
+  const html = fs.readFileSync(buildIndex, 'utf8');
+  const eagerAssets = extractEagerJsAssets(html);
+  let totalGzipBytes = 0;
+
+  for (const asset of eagerAssets) {
+    const filePath = path.join(buildDir, asset.replace(/^\//, ''));
+    const raw = fs.readFileSync(filePath);
+    totalGzipBytes += zlib.gzipSync(raw, { level: 6 }).length;
+  }
+
+  const totalGzipKiB = totalGzipBytes / 1024;
+  const maxAllowedKiB = 492.1 - 250.0; // 242.1 KiB ceiling
+  assert.ok(
+    totalGzipKiB <= maxAllowedKiB,
+    `Eager JS gzip-6 payload (${totalGzipKiB.toFixed(1)} KiB) exceeds ${maxAllowedKiB.toFixed(1)} KiB budget`
   );
 });
 
