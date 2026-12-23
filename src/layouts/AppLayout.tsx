@@ -28,7 +28,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Outlet, useNavigate, useLocation)
  *   - @/contexts (Auth, Impersonation, Theme, ConnectionHealth, useProfile)
- *   - @/hooks (useNetworkStatus, useNotifications, useRouteFocusReset)
+ *   - @/hooks (useNetworkStatus, useNotifications, useRouteFocusReset, useAppRouteTitle)
  *   - @/components (compare, layout, admin, search)
  *
  * DATA FLOW:
@@ -112,6 +112,9 @@
  *   - 2026-10-07 (A11Y-002/OPT-011): useRouteFocusReset() moves focus to #main-content on
  *     navigation. The hook no-ops while a dialog is mounted, so the Cmd/Ctrl+K palette keeps
  *     focus when it opens (it does not change pathname) and active dialogs are unbroken.
+ *   - 2026-12-21: Added useAppRouteTitle() above the !isAuthReady early return, wrapped the
+ *     shell in AppTitleContext.Provider, and rendered a visually hidden aria-live="polite"
+ *     route announcer so all /app/* routes satisfy WCAG 2.2 SC 2.4.2.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -150,6 +153,7 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
@@ -178,6 +182,9 @@ export const AppLayout = () => {
   // WCAG 2.2 SC 2.4.2: clear stale public titles during auth-gate / Suspense transitions
   // without overwriting a mounted child route's useRouteMeta title.
   useRouteTitleFallback('Workspace — CapeWise GIS', `${location.pathname}:${isAuthReady}`);
+  // WCAG 2.2 SC 2.4.2: sync document.title and polite route announcements unconditionally
+  // above the !isAuthReady early return to prevent React #310 on guest loads.
+  const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
@@ -285,7 +292,18 @@ export const AppLayout = () => {
   });
 
   return (
+    <AppTitleContext.Provider value={titleContextValue}>
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
+
+      {/* Route-change polite live region (WCAG 2.2 SC 2.4.2 / SPA announcement) */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {routeAnnouncement}
+      </div>
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -595,5 +613,6 @@ export const AppLayout = () => {
       </div>
 
     </div>
+    </AppTitleContext.Provider>
   );
 };

@@ -65,6 +65,7 @@ import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -74,7 +75,7 @@ export const SignUpPage = () => {
     description:
       'Create a CapeWise analyst account for evidence-led property valuation, zoning and spatial buffer work in the City of Cape Town.',
   });
-  const { signUpWithEmail, signInWithGoogle, refreshCustomClaims, user } = useAuth();
+  const { signUpWithEmail, signInWithGoogle, refreshCustomClaims, user, isProvisioningWorkspace } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
@@ -102,20 +103,10 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
-  const resolveTargetDestination = useCallback(() => {
-    const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
-    const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-    const isInternalPath =
-      pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
-    if (!isInternalPath) {
-      return '/app/map';
-    }
-    return {
-      pathname,
-      search: typeof from?.search === 'string' ? from.search : '',
-      hash: typeof from?.hash === 'string' ? from.hash : '',
-    };
-  }, [location.state]);
+  const resolveTargetDestination = useCallback(
+    () => resolveInternalReturnDestination(location.state?.from),
+    [location.state],
+  );
 
   const provisionPersonalWorkspace = useCallback(async (firebaseUser: User) => {
     const idToken = await firebaseUser.getIdToken();
@@ -137,10 +128,10 @@ export const SignUpPage = () => {
   }, [refreshCustomClaims]);
 
   useEffect(() => {
-    if (user && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
+    if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
       navigate(resolveTargetDestination(), { replace: true });
     }
-  }, [user, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
+  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);

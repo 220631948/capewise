@@ -95,23 +95,33 @@ import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
 import { LandingPage } from '@/pages/Landing';
-import { AuthProvider, ensureAuthInitialized } from '@/contexts/AuthContext';
-import { ProfileProvider } from '@/contexts/useProfile';
+import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/contexts/AuthContext';
 import { RequireAuth } from '@/components/RequireAuth';
 import { RequireRole } from '@/components/RequireRole';
-import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
-import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
-import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
-import { CompareProvider } from '@/contexts/CompareContext';
-import { TenantAuthGuard } from '@/components/TenantAuthGuard';
+import { ThemeProvider } from '@/contexts/ThemeContext';
+import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
+import { Toaster } from '@/components/ui/Toaster';
 import { APP_ROUTE_MANIFEST, type AppRouteManifestEntry } from '@/config/routeManifest';
 
-// Route-split (2026-09-05 perf workstream): the authenticated shell and every
-// non-landing public page load on demand behind the root Suspense fallback so
-// the landing (/) initial chunk stays lean (LCP/TBT). PublicLayout +
-// LandingPage remain eager; AppLayout (which pulls OmniSearchPalette ->
-// algolia + firebase/ai + turf) only loads on /app/* routes.
-const AppLayout = lazy(() => import('./layouts/AppLayout').then(m => ({ default: m.AppLayout })));
+// Route-split (2026-09-05 perf workstream + route-scoped provider shells):
+// the authenticated provider shell (/app/*), the /sources* health shell, and
+// every non-landing public page load on demand behind the root Suspense
+// fallback so the landing (/) initial chunk stays lean (LCP/TBT). PublicLayout
+// + LandingPage remain eager; AppRouteShell (which mounts Profile, Workspace,
+// ConnectionHealth, Compare, Environmental, Impersonation, and AppLayout) only
+// loads on /app/* routes.
+const AppRouteShell = lazy(() =>
+  import('./layouts/AppRouteShell').then(m => ({ default: m.AppRouteShell }))
+);
+const SourcesHealthLayout = lazy(() =>
+  import('./layouts/SourcesHealthLayout').then(m => ({ default: m.SourcesHealthLayout }))
+);
+const AppIndexRedirect = lazy(() =>
+  import('@/components/AppIndexRedirect').then(m => ({ default: m.AppIndexRedirect }))
+);
+const TenantAuthGuard = lazy(() =>
+  import('@/components/TenantAuthGuard').then(m => ({ default: m.TenantAuthGuard }))
+);
 const SignInPage = lazy(() => import('@/pages/SignInPage').then(m => ({ default: m.SignInPage })));
 const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default: m.SignUpPage })));
 const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
@@ -300,25 +310,19 @@ const LoadingFallback = () => (
   </div>
 );
 
-import { ThemeProvider } from '@/contexts/ThemeContext';
-import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
-import { Toaster } from '@/components/ui/Toaster';
-import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
-// P7b (2026-09-05): do NOT statically import '@/utils/firestoreDiagnostics' or
-// '@/utils/mapsDiagnostics' here — both are loaded dynamically below only when
-// entering /app/* routes so the public landing chunk stays lean.
-
-import { useProfile } from '@/contexts/useProfile';
-
-const IndexRedirect = () => {
-  const { isSuperAdmin, isTenantAdmin, browseMode } = useProfile();
-  if (isSuperAdmin && browseMode === 'admin') {
-    return <Navigate to="admin-dashboard" replace />;
-  }
-  if (isTenantAdmin && browseMode === 'admin') {
-    return <Navigate to="tenant-dashboard" replace />;
-  }
-  return <Navigate to="map" replace />;
+/**
+ * Triggers on-demand Firebase Auth hydration during client-side navigation
+ * from cold public routes into /app/*, /admin-*, or auth pages (/sign-in,
+ * /sign-up, /register-tenant).
+ */
+const AuthRouteTrigger = () => {
+  const location = useLocation();
+  useEffect(() => {
+    if (isAuthRequiredPath(location.pathname)) {
+      void ensureAuthInitialized();
+    }
+  }, [location.pathname]);
+  return null;
 };
 
 /**
@@ -339,39 +343,6 @@ const SeoHeroRouteGate = () => {
   return null;
 };
 
-/**
- * Triggers `/app/*`-only lazy hydration (Firebase Auth listener + maps and
- * Firestore diagnostics) on both cold loads and client-side SPA transitions
- * into `/app/*`, without pulling any of those modules onto public routes.
- */
-const AppRouteEffects = () => {
-  const location = useLocation();
-  const diagnosticsStartedRef = React.useRef(false);
-
-  useEffect(() => {
-    if (!location.pathname.startsWith('/app')) return;
-
-    void ensureAuthInitialized();
-
-    if (diagnosticsStartedRef.current) return;
-    diagnosticsStartedRef.current = true;
-
-    void import('@/utils/mapsDiagnostics')
-      .then(({ initializeMapsDiagnosticMonitor }) => {
-        initializeMapsDiagnosticMonitor();
-      })
-      .catch((e) => {
-        console.error("Failed to initialize maps diagnostic monitor:", e);
-      });
-
-    // Firestore diagnostics: /app-only dynamic import (keeps vendor-firebase
-    // out of the public landing chunk graph).
-    void import('@/utils/firestoreDiagnostics').catch(() => { /* dev-only tool */ });
-  }, [location.pathname]);
-
-  return null;
-};
-
 export default function App() {
   useEffect(() => {
     const el = document.getElementById('debug-initial-load');
@@ -381,53 +352,50 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AuthProvider>
-      <ProfileProvider>
-      <WorkspaceProvider>
-        <ConnectionHealthProvider>
-        <CompareProvider>
-          <EnvironmentalProvider>
-          <ImpersonationProvider>
-            <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-              <OverlayRegistryProvider>
-                <Toaster />
-                <BrowserRouter>
-                {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
-                    non-home route, including client-side navigation. */}
-                <SeoHeroRouteGate />
-                <AppRouteEffects />
-                <Suspense fallback={<LoadingFallback />}>
-                  <Routes>
-                    {/* Public Routes */}
-                    <Route element={<PublicLayout />}>
-                      <Route path="/" element={<LandingPage />} />
-                      <Route path="/sign-in" element={<SignInPage />} />
-                      <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
-                      <Route path="/login" element={<Navigate to="/sign-in" replace />} />
-                      <Route path="/sign-up" element={<SignUpPage />} />
-                      <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
-                      <Route path="/register-tenant" element={<RegisterTenantPage />} />
+        <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
+          <OverlayRegistryProvider>
+            <Toaster />
+            <BrowserRouter>
+              {/* Trigger Firebase auth hydration on SPA transitions to /app/* or auth routes */}
+              <AuthRouteTrigger />
+              {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
+                  non-home route, including client-side navigation. */}
+              <SeoHeroRouteGate />
+              <Suspense fallback={<LoadingFallback />}>
+                <Routes>
+                  {/* Public Routes */}
+                  <Route element={<PublicLayout />}>
+                    <Route path="/" element={<LandingPage />} />
+                    <Route path="/sign-in" element={<SignInPage />} />
+                    <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/sign-up" element={<SignUpPage />} />
+                    <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+                    <Route path="/register-tenant" element={<RegisterTenantPage />} />
+                    <Route element={<SourcesHealthLayout />}>
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
-                      {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
-                      <Route path="/verify" element={<VerifyReportPage />} />
-                      <Route path="/verify/:sealId" element={<VerifyReportPage />} />
-                      <Route path="/rates" element={<RatesCalculatorPage />} />
-                      <Route path="/privacy" element={<PrivacyPage />} />
-                      <Route path="/paia" element={<PaiaPage />} />
-                      <Route path="/terms" element={<TermsPage />} />
-                      <Route path="/support" element={<SupportPage />} />
-                      <Route path="/support/report-recovery" element={<ReportRecoveryPage />} />
-                      <Route path="/commercial/success" element={<CommercialSuccessPage />} />
-                      <Route path="/commercial/cancel" element={<CommercialCancelPage />} />
-                      <Route path="/pilot" element={<PilotInterestPage />} />
-                      {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
-                          404 instead of silently redirecting to the landing page. */}
-                      <Route path="*" element={<NotFoundPage />} />
                     </Route>
+                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                    <Route path="/verify" element={<VerifyReportPage />} />
+                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                    <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/privacy" element={<PrivacyPage />} />
+                    <Route path="/paia" element={<PaiaPage />} />
+                    <Route path="/terms" element={<TermsPage />} />
+                    <Route path="/support" element={<SupportPage />} />
+                    <Route path="/support/report-recovery" element={<ReportRecoveryPage />} />
+                    <Route path="/commercial/success" element={<CommercialSuccessPage />} />
+                    <Route path="/commercial/cancel" element={<CommercialCancelPage />} />
+                    <Route path="/pilot" element={<PilotInterestPage />} />
+                    {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
+                        404 instead of silently redirecting to the landing page. */}
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Route>
 
-                    {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
-                    <Route path="/app" element={<AppLayout />}>
-                      <Route index element={<IndexRedirect />} />
+                  {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
+                  <Route path="/app" element={<AppRouteShell />}>
+                    <Route index element={<AppIndexRedirect />} />
                       {PUBLIC_APP_ROUTES.map((route) => (
                         <Route
                           key={route.path}
@@ -455,18 +423,12 @@ export default function App() {
                     <Route path="/admin-roles" element={<Navigate to="/app/admin-roles" replace />} />
                     <Route path="/admin-impersonation-logs" element={<Navigate to="/app/admin-impersonation-logs" replace />} />
 
-                    {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
-                  </Routes>
-                </Suspense>
-              </BrowserRouter>
-              </OverlayRegistryProvider>
-            </ThemeProvider>
-          </ImpersonationProvider>
-          </EnvironmentalProvider>
-        </CompareProvider>
-        </ConnectionHealthProvider>
-        </WorkspaceProvider>
-      </ProfileProvider>
+                  {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
+                </Routes>
+              </Suspense>
+            </BrowserRouter>
+          </OverlayRegistryProvider>
+        </ThemeProvider>
       </AuthProvider>
     </MotionConfig>
   );
