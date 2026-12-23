@@ -427,6 +427,7 @@ import {
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
+import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
 import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
@@ -623,6 +624,13 @@ const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
   message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const autoProvisionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -5560,6 +5568,16 @@ async function startServer() {
     requireAuth(),
     registerTenantLimiter,
     createProvisionPersonalWorkspaceHandler({
+      getDb,
+      getAdminApp: () => adminApp,
+    }),
+  );
+
+  app.post(
+    '/api/workspace/auto-provision',
+    requireAuth(),
+    autoProvisionLimiter,
+    createAutoProvisionWorkspaceHandler({
       getDb,
       getAdminApp: () => adminApp,
     }),
