@@ -71,11 +71,11 @@ interface TenantAuthGuardProps {
  * they are redirected to /register-tenant to configure their tenant workspace.
  */
 export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) => {
-  const { user, claims, loading: authLoading } = useAuth();
+  const { user, claims, loading: authLoading, isProvisioningWorkspace } = useAuth();
   const { profile, loading: profileLoading, isSuperAdmin } = useProfile();
   const location = useLocation();
 
-  if (authLoading || profileLoading) {
+  if (authLoading || profileLoading || isProvisioningWorkspace) {
     return (
       <div
         role="status"

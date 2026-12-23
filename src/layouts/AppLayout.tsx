@@ -27,7 +27,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Outlet, useNavigate, useLocation)
  *   - @/contexts (Auth, Impersonation, Theme, ConnectionHealth, useProfile)
- *   - @/hooks (useNetworkStatus, useNotifications, useRouteFocusReset)
+ *   - @/hooks (useNetworkStatus, useNotifications, useRouteFocusReset, useAppRouteTitle)
  *   - @/components (compare, layout, admin, search)
  *
  * DATA FLOW:
@@ -111,6 +111,9 @@
  *   - 2026-10-07 (A11Y-002/OPT-011): useRouteFocusReset() moves focus to #main-content on
  *     navigation. The hook no-ops while a dialog is mounted, so the Cmd/Ctrl+K palette keeps
  *     focus when it opens (it does not change pathname) and active dialogs are unbroken.
+ *   - 2026-12-21: Added useAppRouteTitle() above the !isAuthReady early return, wrapped the
+ *     shell in AppTitleContext.Provider, and rendered a visually hidden aria-live="polite"
+ *     route announcer so all /app/* routes satisfy WCAG 2.2 SC 2.4.2.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -148,6 +151,7 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
@@ -176,6 +180,9 @@ export const AppLayout = () => {
   // WCAG 2.2 SC 2.4.2: clear stale public titles during auth-gate / Suspense transitions
   // without overwriting a mounted child route's useRouteMeta title.
   useRouteTitleFallback('Workspace — CapeWise GIS', `${location.pathname}:${isAuthReady}`);
+  // WCAG 2.2 SC 2.4.2: sync document.title and polite route announcements unconditionally
+  // above the !isAuthReady early return to prevent React #310 on guest loads.
+  const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
@@ -271,359 +278,367 @@ export const AppLayout = () => {
   });
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
-      {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-700 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
-      >
-        Skip to main content
-      </a>
+    <AppTitleContext.Provider value={titleContextValue}>
+      <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
+        {/* Route-change polite live region (WCAG 2.2 SC 2.4.2 / SPA announcement) */}
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {routeAnnouncement}
+        </div>
 
-      {/* 1. Large Screen Collapsible Sidebar Navigator */}
-      {showDesktopSidebar && (
-        <CollapsibleSidebar
-          isCollapsed={sidebarCollapsed}
-          onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
-          className="hidden md:flex"
-        />
-      )}
-
-      {/* Mobile Drawer (Progressive Disclosure) */}
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <>
-            {/* Dark opaque backdrop overlay */}
-            <motion.div
-              aria-hidden="true"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.5 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMobileMenuOpen(false)}
-              className="md:hidden fixed inset-0 bg-black/80 z-40 backdrop-blur-sm"
-            />
-
-            {/* Slide-out navigation drawer panel */}
-            <motion.div
-              initial={{ x: '-100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '-100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 210 }}
-              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
-            >
-              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
-                <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">
-                  CAPEWISE PORTAL
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  aria-label="Close mobile sidebar"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto">
-                <CollapsibleSidebar
-                  isCollapsed={false}
-                  onToggle={() => {}}
-                  onNavigate={() => setMobileMenuOpen(false)}
-                  className="border-none w-full"
-                />
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-
-      {/* 2. Primary Portal Frame Body */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-        {/* Non-dismissible impersonation banner always stays visible when active */}
-        <ImpersonationBanner />
-
-        {/* At most one operational banner beneath ImpersonationBanner: offline -> profileError -> apiError */}
-        {activeOperationalBanner === 'offline' && (
-          <div
-            role="alert"
-            aria-live="assertive"
-            className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 border-b border-state-error"
-          >
-            <WifiOff className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
-            Working Offline. Map layers and data tables are retrieved from local session cache.
-          </div>
-        )}
-
-        {activeOperationalBanner === 'profileError' && profileError && (
-          <div
-            role="alert"
-            aria-live="polite"
-            className="bg-state-warning-bg border-b border-state-warning-border px-4 sm:px-6 py-2 flex items-center justify-between gap-3 z-40 text-xs font-medium text-state-warning shrink-0"
-          >
-            <span className="flex items-center gap-2 min-w-0">
-              <span
-                className="h-1.5 w-1.5 rounded-full bg-state-warning shrink-0"
-                aria-hidden="true"
-              />
-              <span className="truncate">
-                We couldn't refresh your workspace permissions right now. Retrying automatically...
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="min-h-[44px] shrink-0 text-xs bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning-border rounded px-3 uppercase tracking-wider font-bold text-state-warning transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              Refresh Session
-            </button>
-          </div>
-        )}
-
-        {activeOperationalBanner === 'apiError' && <ApiErrorBanner />}
-
-        {/* Top Global Command Navigation Header (Jakob's Law) */}
-        <header
-          className={cn(
-            'flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-2 px-3 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden',
-            showFullscreenElements ? 'hidden' : 'flex h-14 sm:h-16'
-          )}
+        {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-700 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
         >
-          {/* Single brand mark: visible on mobile when drawer is closed, and on desktop only when CollapsibleSidebar is not mounted */}
-          {!mobileMenuOpen && (
-            <Link
-              to="/app/map"
-              className={cn(
-                'min-h-[44px] items-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0',
-                showDesktopSidebar ? 'flex md:hidden' : 'flex'
-              )}
-              aria-label="CapeWise GIS — go to map"
-            >
-              <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-sm">
-                <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
-              </div>
-              <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">
-                CapeWise GIS
-              </span>
-            </Link>
-          )}
+          Skip to main content
+        </a>
 
-          {/* Smart Analytical Search Box Container with Omni-Search Palette */}
-          <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
-            <button
-              onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              aria-label="Open portal navigation"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
+        {/* 1. Large Screen Collapsible Sidebar Navigator */}
+        {showDesktopSidebar && (
+          <CollapsibleSidebar
+            isCollapsed={sidebarCollapsed}
+            onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
+            className="hidden md:flex"
+          />
+        )}
 
-            {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative flex-1 min-w-0 max-w-full sm:max-w-md z-50">
-              <OmniSearchPalette
-                onSelectResult={(hit) => {
-                  const lng =
-                    hit.lng ||
-                    hit.center?.lng ||
-                    (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
-                  const lat =
-                    hit.lat ||
-                    hit.center?.lat ||
-                    (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
-                  if (lng && lat) {
-                    navigate('/app/map', {
-                      state: {
-                        focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } },
-                      },
-                    });
-                  }
-                }}
+        {/* Mobile Drawer (Progressive Disclosure) */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <>
+              {/* Dark opaque backdrop overlay */}
+              <motion.div
+                aria-hidden="true"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.5 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setMobileMenuOpen(false)}
+                className="md:hidden fixed inset-0 bg-black/80 z-40 backdrop-blur-sm"
               />
-            </div>
-          </div>
 
-          {/* Top-Right action items list */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {/* Unified Connectivity Health & Projection Pill */}
-            <button
-              type="button"
-              className={cn(
-                'hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1 text-meta font-semibold border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0',
-                !isOnline
-                  ? 'bg-state-error-bg text-state-error border-state-error-border hover:bg-state-error/15'
-                  : isCachedSync
-                    ? 'bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning/15'
-                    : 'bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success/15'
-              )}
-              onClick={handleConnectivityCheck}
-              title="Click to re-check geospatial gateways"
-              aria-label={
-                !isOnline
-                  ? 'Working offline — click to re-check gateways'
-                  : isCachedSync
-                    ? 'Cached sync — click to re-check gateways'
-                    : 'Live sync — click to re-check gateways'
-              }
-            >
-              {!isOnline ? (
-                <>
-                  <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Offline</span>
-                </>
-              ) : isCachedSync ? (
-                <>
-                  <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Cached sync</span>
-                </>
-              ) : (
-                <>
-                  <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Live sync</span>
-                </>
-              )}
-              <span className="hidden lg:inline opacity-60" aria-hidden="true">
-                |
-              </span>
-              <span
-                className="hidden lg:inline font-mono"
-                title="WGS84 Geographic Coordinate System"
+              {/* Slide-out navigation drawer panel */}
+              <motion.div
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ type: 'spring', damping: 25, stiffness: 210 }}
+                className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
               >
-                EPSG:4326
-              </span>
-            </button>
-
-            {/* Global Light/Dark Theme Switcher */}
-            <ThemeToggle />
-
-            {/* Inline Watchlist Alerts Popover (authenticated users only) */}
-            {user && <WatchlistAlertsPopover unreadCount={unreadCount} />}
-
-            {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
-            {!user ? (
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <Link
-                  to="/sign-in"
-                  state={{ from: location }}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 text-xs sm:text-sm font-semibold text-surface-700 hover:text-surface-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
-                >
-                  Sign in
-                </Link>
-                <Link
-                  to="/sign-up"
-                  state={{ from: location }}
-                  className="hidden sm:inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
-                >
-                  Create account
-                </Link>
-              </div>
-            ) : (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+                <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
+                  <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">
+                    CAPEWISE PORTAL
+                  </span>
                   <button
                     type="button"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    aria-label="Open account menu"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    aria-label="Close mobile sidebar"
                   >
-                    {user?.photoURL ? (
-                      <img
-                        src={user.photoURL}
-                        alt={user.displayName || 'User profile'}
-                        className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
-                      />
-                    ) : (
-                      <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-primary-700 dark:text-primary-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
-                        {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
-                      </span>
-                    )}
+                    <X className="w-4 h-4" />
                   </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0"
-                >
-                  <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
-                    <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
-                      {user?.displayName || user?.email || 'User'}
-                    </p>
-                    <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
-                      {user?.email || '—'}
-                    </p>
-                  </div>
-                  <div className="px-4 py-2 text-[11px] text-surface-500 dark:text-surface-400 border-b border-surface-200/50 dark:border-surface-800/50">
-                    {formatRoleLabel(profile?.role)} ·{' '}
-                    {profile
-                      ? formatWorkspaceLabel({
-                          tenantName: profile.tenantName,
-                          tenantId: profile.tenantId,
-                          fallback: 'Personal workspace',
-                        })
-                      : 'Loading…'}
-                  </div>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => navigate('/app/profile')}
-                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
-                    <span>Profile &amp; Settings</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => navigate('/support')}
-                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <HelpCircle
-                      className="h-4 w-4 shrink-0 text-surface-500 dark:text-surface-400"
-                      aria-hidden="true"
-                    />
-                    <span>Help &amp; Support</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={handleSignOut}
-                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
-                    <span>Sign out</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </div>
-        </header>
+                </div>
+                <div className="flex-1 overflow-y-auto">
+                  <CollapsibleSidebar
+                    isCollapsed={false}
+                    onToggle={() => {}}
+                    onNavigate={() => setMobileMenuOpen(false)}
+                    className="border-none w-full"
+                  />
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
 
-        {/* Dynamic Outlet Route Layout rendering */}
-        <main
-          id="main-content"
-          role="main"
-          tabIndex={-1}
-          className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200"
-        >
-          <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
-            <RouteErrorBoundary
-              shellName="app-layout"
-              fallbackRoute="/app/map"
-              fallbackRouteLabel="Return to Map"
+        {/* 2. Primary Portal Frame Body */}
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+          {/* Non-dismissible impersonation banner always stays visible when active */}
+          <ImpersonationBanner />
+
+          {/* At most one operational banner beneath ImpersonationBanner: offline -> profileError -> apiError */}
+          {activeOperationalBanner === 'offline' && (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 border-b border-state-error"
             >
-              <Suspense
-                fallback={
-                  <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
-                    <div className="flex flex-col items-center gap-3">
-                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                      <span className="text-xs font-mono text-surface-500">
-                        Retrieving spatial workspace...
-                      </span>
-                    </div>
-                  </div>
+              <WifiOff className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
+              Working Offline. Map layers and data tables are retrieved from local session cache.
+            </div>
+          )}
+
+          {activeOperationalBanner === 'profileError' && profileError && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="bg-state-warning-bg border-b border-state-warning-border px-4 sm:px-6 py-2 flex items-center justify-between gap-3 z-40 text-xs font-medium text-state-warning shrink-0"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-state-warning shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate">
+                  We couldn't refresh your workspace permissions right now. Retrying
+                  automatically...
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="min-h-[44px] shrink-0 text-xs bg-state-warning/10 hover:bg-state-warning/20 border border-state-warning-border rounded px-3 uppercase tracking-wider font-bold text-state-warning transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Refresh Session
+              </button>
+            </div>
+          )}
+
+          {activeOperationalBanner === 'apiError' && <ApiErrorBanner />}
+
+          {/* Top Global Command Navigation Header (Jakob's Law) */}
+          <header
+            className={cn(
+              'flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-2 px-3 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden',
+              showFullscreenElements ? 'hidden' : 'flex h-14 sm:h-16'
+            )}
+          >
+            {/* Single brand mark: visible on mobile when drawer is closed, and on desktop only when CollapsibleSidebar is not mounted */}
+            {!mobileMenuOpen && (
+              <Link
+                to="/app/map"
+                className={cn(
+                  'min-h-[44px] items-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0',
+                  showDesktopSidebar ? 'flex md:hidden' : 'flex'
+                )}
+                aria-label="CapeWise GIS — go to map"
+              >
+                <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-sm">
+                  <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
+                </div>
+                <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">
+                  CapeWise GIS
+                </span>
+              </Link>
+            )}
+
+            {/* Smart Analytical Search Box Container with Omni-Search Palette */}
+            <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
+              <button
+                onClick={() => setMobileMenuOpen(true)}
+                className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Open portal navigation"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+
+              {/* Unified Omni-Search & Command Palette Bar */}
+              <div className="relative flex-1 min-w-0 max-w-full sm:max-w-md z-50">
+                <OmniSearchPalette
+                  onSelectResult={(hit) => {
+                    const lng =
+                      hit.lng ||
+                      hit.center?.lng ||
+                      (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
+                    const lat =
+                      hit.lat ||
+                      hit.center?.lat ||
+                      (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+                    if (lng && lat) {
+                      navigate('/app/map', {
+                        state: {
+                          focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } },
+                        },
+                      });
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Top-Right action items list */}
+            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+              {/* Unified Connectivity Health & Projection Pill */}
+              <button
+                type="button"
+                className={cn(
+                  'hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1 text-meta font-semibold border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0',
+                  !isOnline
+                    ? 'bg-state-error-bg text-state-error border-state-error-border hover:bg-state-error/15'
+                    : isCachedSync
+                      ? 'bg-state-warning-bg text-state-warning border-state-warning-border hover:bg-state-warning/15'
+                      : 'bg-state-success-bg text-state-success border-state-success-border hover:bg-state-success/15'
+                )}
+                onClick={handleConnectivityCheck}
+                title="Click to re-check geospatial gateways"
+                aria-label={
+                  !isOnline
+                    ? 'Working offline — click to re-check gateways'
+                    : isCachedSync
+                      ? 'Cached sync — click to re-check gateways'
+                      : 'Live sync — click to re-check gateways'
                 }
               >
-                <Outlet />
-              </Suspense>
-            </RouteErrorBoundary>
-          </div>
+                {!isOnline ? (
+                  <>
+                    <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Offline</span>
+                  </>
+                ) : isCachedSync ? (
+                  <>
+                    <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Cached sync</span>
+                  </>
+                ) : (
+                  <>
+                    <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Live sync</span>
+                  </>
+                )}
+                <span className="hidden lg:inline opacity-60" aria-hidden="true">
+                  |
+                </span>
+                <span
+                  className="hidden lg:inline font-mono"
+                  title="WGS84 Geographic Coordinate System"
+                >
+                  EPSG:4326
+                </span>
+              </button>
 
-          {/* Spatial compare drawer list slider */}
-          <CompareTray />
-        </main>
+              {/* Global Light/Dark Theme Switcher */}
+              <ThemeToggle />
+
+              {/* Inline Watchlist Alerts Popover (authenticated users only) */}
+              {user && <WatchlistAlertsPopover unreadCount={unreadCount} />}
+
+              {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
+              {!user ? (
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  <Link
+                    to="/sign-in"
+                    state={{ from: location }}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 text-xs sm:text-sm font-semibold text-surface-700 hover:text-surface-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+                  >
+                    Sign in
+                  </Link>
+                  <Link
+                    to="/sign-up"
+                    state={{ from: location }}
+                    className="hidden sm:inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+                  >
+                    Create account
+                  </Link>
+                </div>
+              ) : (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      aria-label="Open account menu"
+                    >
+                      {user?.photoURL ? (
+                        <img
+                          src={user.photoURL}
+                          alt={user.displayName || 'User profile'}
+                          className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
+                        />
+                      ) : (
+                        <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-primary-700 dark:text-primary-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                          {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+                        </span>
+                      )}
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0"
+                  >
+                    <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
+                      <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
+                        {user?.displayName || user?.email || 'User'}
+                      </p>
+                      <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
+                        {user?.email || '—'}
+                      </p>
+                    </div>
+                    <div className="px-4 py-2 text-[11px] text-surface-500 dark:text-surface-400 border-b border-surface-200/50 dark:border-surface-800/50">
+                      {formatRoleLabel(profile?.role)} ·{' '}
+                      {profile
+                        ? formatWorkspaceLabel({
+                            tenantName: profile.tenantName,
+                            tenantId: profile.tenantId,
+                            fallback: 'Personal workspace',
+                          })
+                        : 'Loading…'}
+                    </div>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => navigate('/app/profile')}
+                      className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
+                      <span>Profile &amp; Settings</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => navigate('/support')}
+                      className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <HelpCircle
+                        className="h-4 w-4 shrink-0 text-surface-500 dark:text-surface-400"
+                        aria-hidden="true"
+                      />
+                      <span>Help &amp; Support</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={handleSignOut}
+                      className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
+                      <span>Sign out</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+          </header>
+
+          {/* Dynamic Outlet Route Layout rendering */}
+          <main
+            id="main-content"
+            role="main"
+            tabIndex={-1}
+            className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200"
+          >
+            <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
+              <RouteErrorBoundary
+                shellName="app-layout"
+                fallbackRoute="/app/map"
+                fallbackRouteLabel="Return to Map"
+              >
+                <Suspense
+                  fallback={
+                    <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+                      <div className="flex flex-col items-center gap-3">
+                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                        <span className="text-xs font-mono text-surface-500">
+                          Retrieving spatial workspace...
+                        </span>
+                      </div>
+                    </div>
+                  }
+                >
+                  <Outlet />
+                </Suspense>
+              </RouteErrorBoundary>
+            </div>
+
+            {/* Spatial compare drawer list slider */}
+            <CompareTray />
+          </main>
+        </div>
       </div>
-    </div>
+    </AppTitleContext.Provider>
   );
 };

@@ -58,13 +58,14 @@ import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
   useRouteMeta({
-    title: 'Register an organisation — CapeWise GIS',
+    title: 'Create a workspace — CapeWise GIS',
     description:
-      'Provision a CapeWise tenant workspace with role-based memberships for your property, planning or valuation team.',
+      'Create a shared CapeWise workspace with role-based memberships for your property, planning or valuation team.',
   });
   const [tenantName, setTenantName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -110,25 +111,12 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const from = (
-        location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null
-      )?.from;
-      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-      const isSafeReturnPath =
-        pathname.startsWith('/') &&
-        !pathname.startsWith('//') &&
-        !pathname.includes('\\') &&
-        pathname !== '/register-tenant';
-      navigate(
-        isSafeReturnPath
-          ? {
-              pathname,
-              search: typeof from?.search === 'string' ? from.search : '',
-              hash: typeof from?.hash === 'string' ? from.hash : '',
-            }
-          : '/app/map',
-        { replace: true }
-      );
+      const destination = resolveInternalReturnDestination(location.state?.from);
+      const target =
+        typeof destination !== 'string' && destination.pathname === '/register-tenant'
+          ? '/app/map'
+          : destination;
+      navigate(target, { replace: true });
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');
@@ -151,10 +139,10 @@ export const RegisterTenantPage: React.FC = () => {
             <Building2 className="w-8 h-8 text-primary-400" />
           </div>
           <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">
-            Organization Registration
+            Create a Team Workspace
           </h1>
           <p className="text-surface-300 mb-8 text-sm leading-relaxed font-light">
-            Please create an account or sign in to establish your organization's spatial workspace.
+            Create an account or sign in to set up a shared workspace for your team.
           </p>
           <div className="flex flex-col gap-3">
             <Button
@@ -200,10 +188,10 @@ export const RegisterTenantPage: React.FC = () => {
 
           <div className="text-center">
             <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">
-              Provision Tenant
+              Create Workspace
             </h1>
             <p className="text-surface-300 text-sm font-light">
-              Establish an isolated workspace for spatial data operations.
+              Set up a shared workspace for your property or valuation team.
             </p>
           </div>
 
@@ -213,7 +201,7 @@ export const RegisterTenantPage: React.FC = () => {
                 htmlFor="tenantName"
                 className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono"
               >
-                Organization Designation
+                Workspace Name
               </label>
               <input
                 id="tenantName"
@@ -225,7 +213,7 @@ export const RegisterTenantPage: React.FC = () => {
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
-                aria-label="Organization Designation"
+                aria-label="Workspace Name"
                 className="w-full bg-surface-950/80 border border-surface-700 text-white placeholder:text-surface-500 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
               />
             </div>
@@ -234,11 +222,11 @@ export const RegisterTenantPage: React.FC = () => {
               <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
               <div className="text-[10px] text-surface-200 leading-relaxed font-mono">
                 <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">
-                  Enterprise Isolation
+                  Workspace Privacy
                 </p>
                 <p>
-                  Strict data segregation enabled. Vector sources and layers are secured via RBAC
-                  and Firewalls.
+                  Your team&apos;s projects, layers, and saved maps are isolated to this workspace
+                  with role-based access.
                 </p>
               </div>
             </div>
@@ -264,7 +252,7 @@ export const RegisterTenantPage: React.FC = () => {
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
                 <>
-                  Initialize System
+                  Create Workspace
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </>
               )}

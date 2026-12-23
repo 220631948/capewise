@@ -9,13 +9,18 @@
  *
  * RESPONSIBILITIES:
  *   - onPropertyCreated / onPropertyUpdated triggers on erfs/{erfId}
- *   - Load watchlists (preserving existing ownerUid-scoped docs) and
- *     verify each watchlist owner's tenant membership via `/users/{ownerUid}`
+ *   - Skip unchanged property updates when watched fields did not change
+ *   - For tenant-scoped erfs, query `/users` for authoritative tenant owners
+ *     and fetch only their watchlists via bounded-parallel chunked `in` queries
+ *     (<= 30 UIDs/chunk, never `.where('tenantId', ...)` on `watchlists`)
+ *   - For legacy/public erfs (or adapters without tenant-scoped queries),
+ *     evaluate property filters in memory first and batch-verify matching
+ *     owners' tenant membership via `/users/{ownerUid}` (`db.getAll`)
  *   - Fail closed whenever `property.tenantId` is non-empty and differs
  *     from the owner's tenantId (or the user doc is missing)
- *   - Deduplicate: skip a match when a match_logs entry already exists
- *     for that watchlistId + erfNumber pair
- *   - Batch-write new match_logs docs (unread by default)
+ *   - Deduplicate in one `match_logs` query per `erfNumber`: skip a match
+ *     when a match_logs entry already exists for that watchlistId + erfNumber pair
+ *   - Batch-write new match_logs docs (unread by default), chunked at 500 writes
  *
  * ARCHITECTURE ROLE:
  *   Consumer of the property (erf) dataset; produces the alert feed
@@ -25,7 +30,9 @@
  * KEY ELEMENTS:
  *   - onPropertyCreated — onDocumentCreated('erfs/{erfId}')
  *   - onPropertyUpdated — onDocumentUpdated('erfs/{erfId}')
+ *   - hasWatchedFieldsChanged / hasWatchedPropertyFieldsChanged / handlePropertyUpdated — watched-field update gate
  *   - checkWatchlists — internal/testable matcher over the `watchlists` collection
+ *   - createFirestoreAdapter — Firestore adapter with tenant-scoped chunked `in` queries, batched `getAll`, and `erfNumber` dedup
  *   - `match_logs` collection (alert output)
  *
  * DEPENDENCIES:
@@ -38,18 +45,20 @@
  *     Firestore change event on erfs/{erfId} (created or updated snapshot)
  *   Output:
  *     Zero or more match_logs docs (watchlistId, ownerUid, optional tenantId,
- *     erfNumber, allotmentArea, matchedAt, read:false) committed in one batch.
+ *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
- *   - 2026-12-21 (Tenant-scoped queries & batched dedup): Added watched-field
- *     diff guard (`hasWatchedFieldsChanged` / `handlePropertyUpdated`) to exit
+ *   - 2026-12-21 (Tenant-scoped queries, filter-first batching & update gate):
+ *     Added watched-field diff guard (`hasWatchedFieldsChanged` /
+ *     `hasWatchedPropertyFieldsChanged` / `handlePropertyUpdated`) to exit
  *     `onPropertyUpdated` with 0 Firestore reads when watched fields are
  *     unchanged; scoped tenant property writes by querying `/users` for
  *     authoritative tenant `ownerUid`s followed by bounded-parallel chunked
  *     `watchlists` `in` queries (<= 30 UIDs/chunk, never `.where('tenantId')`);
- *     switched legacy/public erfs without `tenantId` to a filter-first path
- *     with batched owner lookups; batched `match_logs` deduplication into a
- *     single `erfNumber` query per property write.
+ *     used filter-first evaluation with batched `db.getAll(...)` owner lookups
+ *     for legacy/public erfs and fallback adapters; batched `match_logs`
+ *     deduplication into a single `erfNumber` query per property write and
+ *     chunked batch commits at 500 writes.
  *   - 2026-12-11 (Tenant isolation): Added cached `/users/{ownerUid}`
  *     tenant lookup in `checkWatchlists` so tenant-scoped erfs fail closed
  *     if the watchlist owner belongs to a different tenant or lacks a user
@@ -84,6 +93,7 @@ export const FIRESTORE_IN_QUERY_LIMIT = 30;
 export const MAX_CONCURRENT_CHUNK_QUERIES = 5;
 const FIRESTORE_GET_ALL_CHUNK_LIMIT = 100;
 const FIRESTORE_BATCH_WRITE_LIMIT = 500;
+const FALLBACK_CONCURRENCY_LIMIT = 10;
 
 export interface WatchlistFirestoreDoc {
   id: string;
@@ -97,13 +107,13 @@ export interface WatchlistUserDoc {
 
 export interface WatchlistDbAdapter {
   getWatchlists: () => Promise<WatchlistFirestoreDoc[]>;
-  getUserDoc: (uid: string) => Promise<WatchlistUserDoc>;
-  hasExistingMatchLog: (watchlistId: string, erfNumber: string) => Promise<boolean>;
-  commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
   getTenantOwnerUids?: (tenantId: string) => Promise<string[]>;
   getWatchlistsByOwners?: (ownerUids: string[]) => Promise<WatchlistFirestoreDoc[]>;
+  getUserDoc: (uid: string) => Promise<WatchlistUserDoc>;
   getUserDocs?: (uids: string[]) => Promise<Map<string, WatchlistUserDoc>>;
+  hasExistingMatchLog: (watchlistId: string, erfNumber: string) => Promise<boolean>;
   getExistingMatchLogWatchlistIds?: (erfNumber: string) => Promise<Set<string>>;
+  commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
 }
 
 function chunkArray<T>(items: T[], chunkSize: number): T[][] {
@@ -185,17 +195,21 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
         return result;
       }
       const chunks = chunkArray(uniqueUids, FIRESTORE_GET_ALL_CHUNK_LIMIT);
-      const chunkSnapshots = await mapWithConcurrency(
+      const chunkResults = await mapWithConcurrency(
         chunks,
         MAX_CONCURRENT_CHUNK_QUERIES,
         async (uidChunk) => {
           const refs = uidChunk.map((uid) => db.collection('users').doc(uid));
-          return db.getAll(...refs);
+          const snaps = await db.getAll(...refs);
+          return { uidChunk, snaps };
         }
       );
-      for (const snaps of chunkSnapshots) {
-        for (const snap of snaps) {
-          result.set(snap.id, snap);
+      for (const { uidChunk, snaps } of chunkResults) {
+        for (let j = 0; j < uidChunk.length; j += 1) {
+          const snap = snaps[j];
+          if (snap) {
+            result.set(snap.id || uidChunk[j], snap);
+          }
         }
       }
       return result;
@@ -251,6 +265,8 @@ export function hasWatchedFieldsChanged(
   }
   return false;
 }
+
+export const hasWatchedPropertyFieldsChanged = hasWatchedFieldsChanged;
 
 function matchesPropertyFilters(
   rawFilters: Record<string, any> | undefined,
@@ -322,7 +338,7 @@ async function resolveOwnerTenants(
     return ownerTenantMap;
   }
 
-  const snaps = await mapWithConcurrency(uniqueUids, MAX_CONCURRENT_CHUNK_QUERIES, async (uid) => ({
+  const snaps = await mapWithConcurrency(uniqueUids, FALLBACK_CONCURRENCY_LIMIT, async (uid) => ({
     uid,
     snap: await adapter.getUserDoc(uid),
   }));
@@ -422,26 +438,31 @@ export async function checkWatchlists(
     return [];
   }
 
-  // Batched deduplication: single match_logs query by erfNumber when supported by adapter
-  const existingWatchlistIds = adapter.getExistingMatchLogWatchlistIds
-    ? await adapter.getExistingMatchLogWatchlistIds(erfNumber)
-    : null;
+  // Batched deduplication: single match_logs query by erfNumber when supported by adapter,
+  // falling back to bounded-parallel per-watchlist checks for legacy mock adapters.
+  let existingWatchlistIds: Set<string>;
+  if (adapter.getExistingMatchLogWatchlistIds) {
+    existingWatchlistIds = await adapter.getExistingMatchLogWatchlistIds(erfNumber);
+  } else {
+    const uniqueCandidateIds = Array.from(new Set(candidates.map((c) => c.watchlistId)));
+    const checks = await mapWithConcurrency(
+      uniqueCandidateIds,
+      FALLBACK_CONCURRENCY_LIMIT,
+      async (watchlistId) =>
+        [watchlistId, await adapter.hasExistingMatchLog(watchlistId, erfNumber)] as const
+    );
+    existingWatchlistIds = new Set(
+      checks.filter(([, exists]) => exists).map(([watchlistId]) => watchlistId)
+    );
+  }
 
   const matchesToCreate: Array<Record<string, unknown>> = [];
-  const seenWatchlistIds = new Set<string>(existingWatchlistIds ?? []);
+  const seenWatchlistIds = new Set<string>(existingWatchlistIds);
   const now = new Date().toISOString();
 
   for (const candidate of candidates) {
     if (seenWatchlistIds.has(candidate.watchlistId)) {
       continue;
-    }
-
-    if (existingWatchlistIds === null) {
-      const alreadyMatched = await adapter.hasExistingMatchLog(candidate.watchlistId, erfNumber);
-      if (alreadyMatched) {
-        seenWatchlistIds.add(candidate.watchlistId);
-        continue;
-      }
     }
 
     seenWatchlistIds.add(candidate.watchlistId);
