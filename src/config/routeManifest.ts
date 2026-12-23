@@ -91,10 +91,14 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { hasAllowedRouteRole } from '@/components/RequireRole';
+import type {
+  AppRouteTableEntry,
+  RouteDisposition,
+  RouteGuard,
+  RouteRole,
+} from '@/config/appRouteTable';
 
-export type RouteRole = 'tenant_admin' | 'super_admin';
-export type RouteGuard = 'public' | 'auth' | 'role';
-export type RouteDisposition = 'nav' | 'subroute' | 'redirect';
+export type { RouteDisposition, RouteGuard, RouteRole };
 export type NavGroupKey =
   | 'spatial'
   | 'pipelines'
@@ -103,7 +107,7 @@ export type NavGroupKey =
   | 'tenantadmin'
   | 'superadmin';
 
-export interface AppRouteManifestEntry {
+export interface AppRouteManifestEntry extends AppRouteTableEntry {
   /** Path relative to /app (e.g. 'map', 'planning/wizard', 'projects/:projectId'). */
   path: string;
   /** Full absolute path (e.g. '/app/planning/wizard'). */

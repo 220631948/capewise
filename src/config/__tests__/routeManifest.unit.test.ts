@@ -42,6 +42,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { APP_ROUTE_TABLE } from '../appRouteTable';
 import {
   APP_ROUTE_MANIFEST,
   APP_ROUTE_MANIFEST_BY_PATH,
@@ -67,12 +68,39 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
 
     assert.ok(
-      appSource.includes("from '@/config/routeManifest'"),
-      'src/App.tsx must import APP_ROUTE_MANIFEST from @/config/routeManifest',
+      appSource.includes("from '@/config/appRouteTable'"),
+      'src/App.tsx must import APP_ROUTE_TABLE from @/config/appRouteTable to keep workspace icons out of the landing bundle',
+    );
+    assert.ok(
+      !appSource.includes("from '@/config/routeManifest'"),
+      'src/App.tsx must not statically import @/config/routeManifest (keeps 40+ Lucide icons out of eager landing chunk)',
     );
     assert.ok(
       appSource.includes('PUBLIC_APP_ROUTES.map') && appSource.includes('PROTECTED_APP_ROUTES.map'),
-      'src/App.tsx must render /app/* routes from APP_ROUTE_MANIFEST',
+      'src/App.tsx must render /app/* routes from APP_ROUTE_TABLE',
+    );
+
+    // Enforce strict 1:1 parity between lightweight APP_ROUTE_TABLE and full APP_ROUTE_MANIFEST
+    assert.deepStrictEqual(
+      APP_ROUTE_TABLE.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        guard: r.guard,
+        allowedRoles: r.allowedRoles ? [...r.allowedRoles] : undefined,
+        redirectTo: r.redirectTo,
+      })),
+      APP_ROUTE_MANIFEST.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        guard: r.guard,
+        allowedRoles: r.allowedRoles ? [...r.allowedRoles] : undefined,
+        redirectTo: r.redirectTo,
+      })),
+      'APP_ROUTE_TABLE and APP_ROUTE_MANIFEST must stay strictly synchronized',
     );
 
     // Extract keys in APP_ROUTE_COMPONENTS from src/App.tsx

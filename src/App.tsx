@@ -96,12 +96,10 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'rea
 import { PublicLayout } from './layouts/PublicLayout';
 import { LandingPage } from '@/pages/Landing';
 import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/contexts/AuthContext';
-import { RequireAuth } from '@/components/RequireAuth';
-import { RequireRole } from '@/components/RequireRole';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { Toaster } from '@/components/ui/Toaster';
-import { APP_ROUTE_MANIFEST, type AppRouteManifestEntry } from '@/config/routeManifest';
+import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
 
 // Route-split (2026-09-05 perf workstream + route-scoped provider shells):
 // the authenticated provider shell (/app/*), the /sources* health shell, and
@@ -121,6 +119,12 @@ const AppIndexRedirect = lazy(() =>
 );
 const TenantAuthGuard = lazy(() =>
   import('@/components/TenantAuthGuard').then(m => ({ default: m.TenantAuthGuard }))
+);
+const RequireAuth = lazy(() =>
+  import('@/components/RequireAuth').then(m => ({ default: m.RequireAuth }))
+);
+const RequireRole = lazy(() =>
+  import('@/components/RequireRole').then(m => ({ default: m.RequireRole }))
 );
 const SignInPage = lazy(() => import('@/pages/SignInPage').then(m => ({ default: m.SignInPage })));
 const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default: m.SignUpPage })));
@@ -251,10 +255,10 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   workspaces: WorkspacesPage,
 };
 
-const PUBLIC_APP_ROUTES = APP_ROUTE_MANIFEST.filter((route) => route.guard === 'public');
-const PROTECTED_APP_ROUTES = APP_ROUTE_MANIFEST.filter((route) => route.guard !== 'public');
+const PUBLIC_APP_ROUTES = APP_ROUTE_TABLE.filter((route) => route.guard === 'public');
+const PROTECTED_APP_ROUTES = APP_ROUTE_TABLE.filter((route) => route.guard !== 'public');
 
-function renderManifestRouteElement(route: AppRouteManifestEntry): React.ReactElement {
+function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactElement {
   if (route.disposition === 'redirect' && route.redirectTo) {
     return <Navigate to={route.redirectTo} replace />;
   }

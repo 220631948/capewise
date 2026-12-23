@@ -82,6 +82,9 @@
  *   - 2026-12-21: Removed legacy react-router-dom and framer-motion chunk
  *     predicates after consolidating animation imports on motion/react and
  *     dropping unused legacy packages from package.json.
+ *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
+ *     code-split per route (keeping 40+ authenticated workspace/routeManifest
+ *     icons out of the eager `/` landing preload graph).
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -187,10 +190,10 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-motion';
   }
-  // ── Lucide icon library (vendor-icons) ─────────────────────────────────────
-  if (id.includes('/lucide-react/')) {
-    return 'vendor-icons';
-  }
+  // ── Lucide icons: code-split per route (no monolithic vendor-icons chunk) ──
+  // Keeping lucide-react on default Rolldown code-splitting ensures `/` only
+  // loads landing icons instead of eagerly preloading 40+ authenticated
+  // workspace icons from routeManifest.ts and /app/* routes.
   // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
   if (
     id.includes('/pdf-lib/') ||
