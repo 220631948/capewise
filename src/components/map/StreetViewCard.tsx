@@ -181,7 +181,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             onLoad={handleImageLoad}
             onError={handleImageError}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
+          <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-end p-4">
              <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
                    <div className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">

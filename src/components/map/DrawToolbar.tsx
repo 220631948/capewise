@@ -43,7 +43,7 @@
  *   - Disable mode switching mid-draw when the engine rejects it.
  * ============================================================
  */
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   Square,
   PencilRuler, 
@@ -132,6 +132,22 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   };
 
   const [isMinimized, setIsMinimized] = useState(false);
+  const [opacityTooltipHovered, setOpacityTooltipHovered] = useState(false);
+  const [opacityTooltipFocused, setOpacityTooltipFocused] = useState(false);
+  const [opacityTooltipDismissed, setOpacityTooltipDismissed] = useState(false);
+  const isOpacityTooltipOpen = (opacityTooltipHovered || opacityTooltipFocused) && !opacityTooltipDismissed;
+
+  useEffect(() => {
+    if (!isOpacityTooltipOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpacityTooltipDismissed(true);
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpacityTooltipOpen]);
   const isMinimizedRef = useRef(isMinimized);
   isMinimizedRef.current = isMinimized;
   const wasMinimizedBeforeRef = useRef(false);
@@ -296,7 +312,29 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
         {onLayerOpacityChange && (
           <>
             <div className="h-px bg-surface-100 mx-2 my-2 hidden sm:block" />
-            <div className="hidden sm:flex flex-col items-center py-2 relative group" title="Layer Opacity">
+            <div
+              className="hidden sm:flex flex-col items-center py-2 relative group"
+              onMouseEnter={() => {
+                setOpacityTooltipHovered(true);
+              }}
+              onMouseLeave={() => {
+                setOpacityTooltipHovered(false);
+                if (!opacityTooltipFocused) {
+                  setOpacityTooltipDismissed(false);
+                }
+              }}
+              onFocus={() => {
+                setOpacityTooltipFocused(true);
+              }}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setOpacityTooltipFocused(false);
+                  if (!opacityTooltipHovered) {
+                    setOpacityTooltipDismissed(false);
+                  }
+                }
+              }}
+            >
               <Layers className="w-4 h-4 text-surface-400 mb-2" />
               <div className="h-24 w-4 flex flex-col items-center justify-center">
                 <label htmlFor="draw-toolbar-layer-opacity" className="sr-only">Layer Opacity</label>
@@ -304,6 +342,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                   id="draw-toolbar-layer-opacity"
                   type="range"
                   aria-label="Layer Opacity"
+                  aria-describedby="tooltip-draw-layer-opacity"
                   min="0"
                   max="1"
                   step="0.05"
@@ -323,13 +362,25 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                       opacityCallbackRef.current(next);
                     });
                   }}
-                  className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto"
+                  className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   style={{ width: '6rem' }}
                 />
               </div>
               <span className="text-[9px] font-bold text-surface-400 mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
               
-              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 transition-[opacity] duration-200 pointer-events-none whitespace-nowrap" aria-hidden="true">                Map Layer Opacity
+              <span
+                id="tooltip-draw-layer-opacity"
+                role="tooltip"
+                className={cn(
+                  "absolute right-full pr-3 top-1/2 -translate-y-1/2 z-[var(--z-dock,40)] transition-[opacity] duration-200",
+                  opacityTooltipDismissed
+                    ? "opacity-0 invisible pointer-events-none"
+                    : "opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible pointer-events-auto"
+                )}
+              >
+                <span className="block px-2 py-1 bg-surface-900 text-white text-[11px] font-mono rounded-md whitespace-nowrap">
+                  Map Layer Opacity
+                </span>
               </span>
             </div>
           </>
@@ -401,16 +452,56 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
   className
 }) => {
   const tooltipId = `tooltip-draw-${label.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [isDismissed, setIsDismissed] = useState(false);
+
+  const isTooltipOpen = (isHovered || isFocused) && !isDismissed;
+
+  useEffect(() => {
+    if (!isTooltipOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsDismissed(true);
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isTooltipOpen]);
+
   return (
-    <div className="relative group flex items-center justify-center">
+    <div
+      className="relative group flex items-center justify-center"
+      onMouseEnter={() => {
+        setIsHovered(true);
+      }}
+      onMouseLeave={() => {
+        setIsHovered(false);
+        if (!isFocused) {
+          setIsDismissed(false);
+        }
+      }}
+      onFocus={() => {
+        setIsFocused(true);
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsFocused(false);
+          if (!isHovered) {
+            setIsDismissed(false);
+          }
+        }
+      }}
+    >
       <button
+        type="button"
         onClick={onClick}
         disabled={disabled}
-        title={label}
         aria-label={label}
         aria-describedby={tooltipId}
         className={cn(
-          "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer",
+          "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           active 
             ? "bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
             : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
@@ -422,8 +513,19 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
           <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 dark:border-surface-900 rounded-full shadow-sm" />
         )}
       </button>
-      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-surface-100 text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-[opacity] duration-200 whitespace-nowrap z-[var(--z-dock,40)] border border-surface-700/50">
-        {label}
+      <span
+        id={tooltipId}
+        role="tooltip"
+        className={cn(
+          "absolute right-full pr-3 top-1/2 -translate-y-1/2 z-[var(--z-dock,40)] transition-[opacity] duration-200",
+          isDismissed
+            ? "opacity-0 invisible pointer-events-none"
+            : "opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible pointer-events-auto"
+        )}
+      >
+        <span className="block px-2 py-1 bg-surface-900 text-surface-100 text-[11px] font-mono rounded-md whitespace-nowrap border border-surface-700/50">
+          {label}
+        </span>
       </span>
     </div>
   );

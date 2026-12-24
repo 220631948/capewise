@@ -3649,6 +3649,9 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
       if (e.key === '4') handleSelectionModeChangeRef.current('box');
       if (e.key === 'Escape') {
+        if (hoverControllerRef.current?.dismissTooltip()) {
+          return;
+        }
         if (contextMenu) {
           setContextMenu(null);
           return;

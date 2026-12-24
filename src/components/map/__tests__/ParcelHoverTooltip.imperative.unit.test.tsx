@@ -520,4 +520,56 @@ describe('Imperative MapLibre highlight and DOM tooltip positioning', () => {
     assert.strictEqual(imperativeHostRenders, 1, 'Imperative path has 0 extra host renders across 60 frames');
     assert.strictEqual(imperativeSiblingRenders, 1, 'Imperative path has 0 extra sibling renders across 60 frames');
   });
+
+  it('dismissTooltip() hides an open ParcelHoverTooltip on Escape, suppresses same-parcel jitter, and re-opens on parcel change', async () => {
+    await withDom(async ({ container, mount }) => {
+      const controller = createParcelHoverController();
+      await mount(React.createElement(ParcelHoverTooltip, { controller }));
+
+      // Dismissing when no tooltip is open returns false
+      assert.strictEqual(controller.dismissTooltip(), false);
+
+      const parcelA = makeParcelFeature(701, '7010', 'Newlands', 6400000, 'SR1');
+      const parcelB = makeParcelFeature(702, '7020', 'Claremont', 5800000, 'GR2');
+
+      // Show tooltip for Parcel A
+      await act(async () => {
+        controller.updateTooltip(parcelA, { x: 300, y: 240 });
+      });
+      assert.ok(controller.getContentSnapshot() !== null);
+      assert.ok(container.textContent?.includes('Erf 7010'));
+
+      // Dismiss tooltip (e.g., on Escape in MapPage.tsx)
+      let dismissed = false;
+      await act(async () => {
+        dismissed = controller.dismissTooltip();
+      });
+      assert.strictEqual(dismissed, true, 'dismissTooltip() returns true when hiding an open tooltip');
+      assert.strictEqual(controller.getContentSnapshot(), null, 'contentSnapshot clears on dismiss');
+
+      // Second dismiss while hidden returns false
+      assert.strictEqual(controller.dismissTooltip(), false);
+
+      // Intra-parcel pointer jitter on the dismissed parcel must not re-open the tooltip
+      await act(async () => {
+        controller.updateTooltip(parcelA, { x: 302, y: 241 });
+      });
+      assert.strictEqual(controller.getContentSnapshot(), null, 'same-parcel pointer jitter stays dismissed');
+
+      // Moving onto a different parcel re-opens the tooltip
+      await act(async () => {
+        controller.updateTooltip(parcelB, { x: 420, y: 280 });
+      });
+      assert.strictEqual(controller.getContentSnapshot()?.properties.ERF_NMBR, '7020');
+      assert.ok(container.textContent?.includes('Erf 7020'));
+
+      // Dismissing and then leaving all parcels (clearTooltip) allows re-entering Parcel B later
+      await act(async () => {
+        assert.strictEqual(controller.dismissTooltip(), true);
+        controller.clearTooltip();
+        controller.updateTooltip(parcelB, { x: 425, y: 285 });
+      });
+      assert.strictEqual(controller.getContentSnapshot()?.properties.ERF_NMBR, '7020');
+    });
+  });
 });

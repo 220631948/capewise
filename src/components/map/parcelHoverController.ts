@@ -232,6 +232,7 @@ export function setHoverHighlightSourceData(
 export interface ParcelHoverController {
   updateTooltip: (feature: HoverFeatureLike | null | undefined, point: HoverPoint | null | undefined) => void;
   clearTooltip: () => void;
+  dismissTooltip: () => boolean;
   updateHighlight: (map: MapLikeForHover | null | undefined, feature: HoverFeatureLike | null | undefined) => boolean;
   clearHighlight: (map: MapLikeForHover | null | undefined) => boolean;
   clearAll: (map: MapLikeForHover | null | undefined) => void;
@@ -245,6 +246,7 @@ export interface ParcelHoverController {
 export function createParcelHoverController(): ParcelHoverController {
   let contentSnapshot: HoveredParcelSnapshot | null = null;
   let positionSnapshot: HoverPoint | null = null;
+  let dismissedFeatureId: string | null = null;
 
   let activeHighlightId: string | null = null;
   let activeHighlightFeature: HoverFeatureLike | null = null;
@@ -270,15 +272,21 @@ export function createParcelHoverController(): ParcelHoverController {
       return;
     }
 
-    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
-      positionSnapshot = { x: point.x, y: point.y };
-      emitPosition(positionSnapshot);
-    }
-
     const nextId = getHoverFeatureId(feature);
     if (!nextId) {
       clearTooltip();
       return;
+    }
+
+    if (dismissedFeatureId === nextId) {
+      return;
+    }
+
+    dismissedFeatureId = null;
+
+    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+      positionSnapshot = { x: point.x, y: point.y };
+      emitPosition(positionSnapshot);
     }
 
     if (contentSnapshot?.id !== nextId) {
@@ -291,10 +299,21 @@ export function createParcelHoverController(): ParcelHoverController {
   };
 
   const clearTooltip = () => {
+    dismissedFeatureId = null;
     if (contentSnapshot !== null) {
       contentSnapshot = null;
       emitContent();
     }
+  };
+
+  const dismissTooltip = (): boolean => {
+    if (contentSnapshot === null) {
+      return false;
+    }
+    dismissedFeatureId = contentSnapshot.id;
+    contentSnapshot = null;
+    emitContent();
+    return true;
   };
 
   const updateHighlight = (
@@ -358,6 +377,7 @@ export function createParcelHoverController(): ParcelHoverController {
   return {
     updateTooltip,
     clearTooltip,
+    dismissTooltip,
     updateHighlight,
     clearHighlight,
     clearAll,
