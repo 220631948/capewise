@@ -75,7 +75,7 @@ export const ProjectsPage = ({
    useProjectsHook = useProjects,
 }: ProjectsPageProps = {}) => {
    useRouteMeta({ title: 'Projects — CapeWise GIS' });
-   const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = useProjectsHook();
+   const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = useProjects();
    const createProject = createProjectOverride ?? hookCreateProject;
    const [searchQuery, setSearchQuery] = useState('');
    const [newTitle, setNewTitle] = useState('');
@@ -115,18 +115,14 @@ export const ProjectsPage = ({
       await executeCreateProject(targetTitle, Boolean(titleOverride));
    };
 
-   const loadingFallback = (
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" role="status" aria-label="Loading projects">
-         {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-44 w-full rounded-xl" />
-         ))}
-      </div>
-   );
-
-   const emptyFallback = (
-      <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
-         <div className="h-16 w-16 bg-surface-100 rounded-full flex items-center justify-center mb-4">
-            <FolderKanban className="h-8 w-8 text-surface-400" />
+   if (error) {
+      return (
+         <div className="p-8 max-w-4xl mx-auto flex justify-center">
+            <ErrorState
+               title="Failed to load projects"
+               description={error}
+               onRetry={() => void fetchProjects()}
+            />
          </div>
          <h2 className="text-lg font-semibold text-surface-900 mb-2">
             {searchQuery ? 'No projects match your filter' : 'No projects yet'}

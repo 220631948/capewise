@@ -61,6 +61,7 @@ import { useState } from 'react';
 import type { ParcelRecord } from '@/types/domain';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import type { RightDetailDrawerTab } from '@/components/map/RightDetailDrawer';
+import type { ParcelLookupError } from './ParcelLookupErrorAlert';
 
 export function useParcelSelection() {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -75,6 +76,7 @@ export function useParcelSelection() {
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
   const [drawerMounted, setDrawerMounted] = useState(false);
   const [isFetchingFeature, setIsFetchingFeature] = useState(false);
+  const [parcelLookupError, setParcelLookupError] = useState<ParcelLookupError | null>(null);
   const [hoveredParcel, setHoveredParcel] = useState<{ lngLat: { x: number; y: number }; properties: any } | null>(null);
 
   return {
@@ -89,6 +91,7 @@ export function useParcelSelection() {
     rightDrawerTab, setRightDrawerTab,
     drawerMounted, setDrawerMounted,
     isFetchingFeature, setIsFetchingFeature,
+    parcelLookupError, setParcelLookupError,
     hoveredParcel, setHoveredParcel,
   };
 }

@@ -547,6 +547,7 @@ import { usePlanningOverlays } from './map/usePlanningOverlays';
 import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
+import { ParcelLookupErrorAlert } from './map/ParcelLookupErrorAlert';
 import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
@@ -1304,7 +1305,13 @@ export const MapPage = () => {
     rightDrawerTab, setRightDrawerTab,
     drawerMounted, setDrawerMounted,
     isFetchingFeature, setIsFetchingFeature,
+    parcelLookupError, setParcelLookupError,
   } = useParcelSelection();
+  const isFetchingFeatureRef = useRef(false);
+
+  useEffect(() => {
+    setParcelLookupError(null);
+  }, [drawMode, setParcelLookupError]);
 
   // === PBI-015: Sectional Title Unit Disambiguation ===
   // The signing-in tenant's demo scheme was seeded on first sign-in
@@ -3746,6 +3753,31 @@ export const MapPage = () => {
       console.warn('[MapLibre] Handled map event:', msg || err);
     }
   }, [setActiveLayers, setOamHealth]);
+  const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
+    if (isFetchingFeatureRef.current) return;
+    isFetchingFeatureRef.current = true;
+    setIsFetchingFeature(true);
+    setParcelLookupError(null);
+    try {
+      const liveFeature = await getLiveErfRecord(lng, lat, null);
+      if (liveFeature) {
+        setSelectedErf(liveFeature);
+        setDrawerOpen(true);
+        // Parcel selection supersedes the Cmd+K command palette (INV-05).
+        window.dispatchEvent(new CustomEvent('omni:close'));
+      }
+    } catch (e) {
+      console.error('Error handling map click:', e);
+      const message =
+        e instanceof Error && e.message
+          ? e.message
+          : 'Unable to load parcel details at this location. Please try again.';
+      setParcelLookupError({ message, lng, lat });
+    } finally {
+      isFetchingFeatureRef.current = false;
+      setIsFetchingFeature(false);
+    }
+  }, [setDrawerOpen, setIsFetchingFeature, setParcelLookupError, setSelectedErf]);
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {
       setContextMenu(null);
@@ -3764,23 +3796,8 @@ export const MapPage = () => {
     }
     if (drawMode !== "select") return;
     const { lng, lat } = evt.lngLat;
-    try {
-      setIsFetchingFeature(true);
-      const liveFeature = await getLiveErfRecord(lng, lat, null);
-      if (liveFeature) {
-        setSelectedErf(liveFeature);
-        setDrawerOpen(true);
-        // Parcel selection supersedes the Cmd+K command palette (INV-05).
-        window.dispatchEvent(new CustomEvent('omni:close'));
-      }
-    } catch (e) {
-      console.error('Error handling map click:', e);
-      setSelectedErf(null);
-      setDrawerOpen(false);
-    } finally {
-      setIsFetchingFeature(false);
-    }
-  }, [drawMode, isBufferPicking, parametricBuffer, setContextMenu, setDrawerOpen, setIsBufferPicking, setIsFetchingFeature, setSelectedErf]);
+    await fetchParcelAtCoordinates(lng, lat);
+  }, [drawMode, fetchParcelAtCoordinates, isBufferPicking, parametricBuffer, setContextMenu, setIsBufferPicking]);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -6988,6 +7005,22 @@ export const MapPage = () => {
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
                 </div>
                 <span>Querying Cadastre Source...</span>
+              </motion.div>
+            )}
+
+            {!isFetchingFeature && parcelLookupError && (
+              <motion.div
+                key="parcel-lookup-error"
+                initial={{ y: -12, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: -12, opacity: 0 }}
+              >
+                <ParcelLookupErrorAlert
+                  error={parcelLookupError}
+                  isRetrying={isFetchingFeature}
+                  onRetry={() => void fetchParcelAtCoordinates(parcelLookupError.lng, parcelLookupError.lat)}
+                  onDismiss={() => setParcelLookupError(null)}
+                />
               </motion.div>
             )}
 

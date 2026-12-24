@@ -163,8 +163,7 @@ export interface BookmarksPageProps {
 
 export const BookmarksPage = ({ useBookmarksHook = useBookmarks }: BookmarksPageProps = {}) => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
-   const { bookmarks, isLoading, error, deleteBookmark } = useBookmarks();
-   const { deferDelete, isPendingDelete } = useDestructiveAction();
+   const { bookmarks, isLoading, error, fetchBookmarks } = useBookmarks();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
@@ -198,18 +197,14 @@ export const BookmarksPage = ({ useBookmarksHook = useBookmarks }: BookmarksPage
       }
    };
 
-   const loadingFallback = (
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" role="status" aria-label="Loading bookmarks">
-         {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-40 w-full rounded-xl" />
-         ))}
-      </div>
-   );
-
-   const emptyFallback = (
-      <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
-         <div className="h-16 w-16 bg-surface-100 rounded-full flex items-center justify-center mb-4">
-            <Bookmark className="h-8 w-8 text-surface-400" />
+   if (error) {
+      return (
+         <div className="p-8 max-w-4xl mx-auto flex justify-center">
+            <ErrorState
+               title="Failed to load bookmarks"
+               description={error}
+               onRetry={() => void fetchBookmarks()}
+            />
          </div>
          <h2 className="text-lg font-semibold text-surface-900 mb-2">
             {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}

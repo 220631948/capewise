@@ -120,6 +120,7 @@ export const ParcelDetailPage = () => {
   const [parcelData, setParcelData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   const parcelTitleOverride = parcelData?.erfNumber
     ? `ERF ${parcelData.erfNumber}`
@@ -141,6 +142,7 @@ export const ParcelDetailPage = () => {
   useEffect(() => {
     // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
     let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     // QA-T-009: bound the upstream cadastre lookup to ~10s so an unknown parcel ID
     // does not sit on a loading skeleton for ~60s (the robustFetch retry ladder
     // has no overall deadline). Promise.race guarantees the deadline regardless
@@ -151,9 +153,12 @@ export const ParcelDetailPage = () => {
       setParcelData(null);
 
       const DEADLINE_MS = 10000;
-      const deadline = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)), DEADLINE_MS)
-      );
+      const deadline = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)),
+          DEADLINE_MS
+        );
+      });
 
       const runLookup = async (lookup: Promise<any | null>) => {
         try {
@@ -173,6 +178,7 @@ export const ParcelDetailPage = () => {
               : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
           );
         } finally {
+          if (timeoutId) clearTimeout(timeoutId);
           if (!cancelled) setIsLoading(false);
         }
       };
@@ -185,14 +191,18 @@ export const ParcelDetailPage = () => {
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
+        setError(null);
         runLookup(getLiveErfRecordById(parcelId, { allowFallback: false }));
       }
     } else {
       setIsLoading(false);
       setError("No parcel identifier provided.");
     }
-    return () => { cancelled = true; };
-  }, [parcelId]);
+    return () => {
+      cancelled = true;
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [parcelId, retryTick]);
 
   // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby
   const parcelCenterLat = parcelData?.center?.lat;
@@ -543,7 +553,7 @@ export const ParcelDetailPage = () => {
               <ErrorState 
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
-                onRetry={() => window.location.reload()}
+                onRetry={() => setRetryTick((n) => n + 1)}
               />
             </TabsContent>
           ) : (
