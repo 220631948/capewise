@@ -64,6 +64,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-24 (SSR + choropleth caching): preloaded dist/index.html, MapShell
+ *     SSR HTML, and public/data/suburb-choropleth.geojson into memory once at
+ *     production startup via src/entry-server.tsx, productionSpaRoutes.ts, and
+ *     suburbRoutes.ts; removed per-request fs.existsSync calls from /app/map
+ *     and SPA fallback handlers.
  *   - 2026-12-21 (proxy coalescing + LRU): extracted byte-bounded UTF-8 Buffer
  *     ProxyLruCache (64 MiB cap, true LRU recency refresh) and single-flight
  *     GET coordinator into src/server/http/proxyCoordinator.ts; concurrent GET
@@ -483,7 +488,12 @@ import { propertySpatialContextService } from './src/services/PropertySpatialCon
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
-import { renderMapShell } from './src/entry-server.tsx';
+import { renderMapShell, warmMapShellCache } from './src/entry-server.tsx';
+import {
+  preloadProductionIndexHtml,
+  registerProductionMapSsrRoute,
+  registerProductionSpaFallbackRoute,
+} from './src/server/routes/productionSpaRoutes.ts';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
@@ -529,6 +539,7 @@ import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } fro
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
+import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
 import {
   createGeminiHandler,
   createSpatialAnalyzeHandler,
@@ -8884,12 +8895,19 @@ async function startServer() {
   } else {
     // Production: Serve static assets from 'dist'
     const distPath = path.resolve(process.cwd(), 'dist');
-    
+    const cachedIndexHtml = await preloadProductionIndexHtml(distPath);
+    const [preloadedMapShell, preloadedChoropleth] = await Promise.all([
+      cachedIndexHtml !== null ? warmMapShellCache(distPath) : Promise.resolve(null),
+      warmChoroplethCache(),
+    ]);
+
     console.log(`[INIT] Running in PRODUCTION mode.`);
     console.log(`[INIT] Path resolution:`);
     console.log(`  - cwd: ${process.cwd()}`);
     console.log(`  - distPath: ${distPath}`);
-    console.log(`  - index.html exists: ${fs.existsSync(path.join(distPath, 'index.html'))}`);
+    console.log(`  - index.html preloaded: ${cachedIndexHtml !== null}`);
+    console.log(`  - map shell preloaded: ${preloadedMapShell !== null}`);
+    console.log(`  - suburb choropleth preloaded: ${preloadedChoropleth !== null}`);
 
     // Middleware 1: Static assets with long-term caching
     app.use('/assets', express.static(path.join(distPath, 'assets'), {
@@ -8898,24 +8916,10 @@ async function startServer() {
       fallthrough: false // If it's in assets and not found, it's a 404, not an SPA route
     }));
 
-    // Middleware 2: SSR route for /app/map — server-renders shell HTML for
-    // immediate paint before client JS bundle parses, improving FCP and LCP
-    // on mobile where main-thread JS execution blocks rendering. Placed before
-    // express.static so /app/map requests are handled by SSR first.
-    app.get('/app/map', (req, res) => {
-      try {
-        const html = renderMapShell();
-        res.status(200).set('Content-Type', 'text/html; charset=utf-8').send(html);
-      } catch (err) {
-        console.error('[SSR_ERROR] Failed to render map shell:', err);
-        const indexPath = path.join(distPath, 'index.html');
-        if (fs.existsSync(indexPath)) {
-          res.sendFile('index.html', { root: distPath });
-        } else {
-          res.status(404).send('Not Found');
-        }
-      }
-    });
+    // Middleware 2: SSR route for /app/map — serves cached shell HTML from memory
+    // for immediate paint before client JS bundle parses, falling back to cached
+    // dist/index.html or 404 without synchronous disk I/O.
+    registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
 
     // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
     // allowed while keeping arbitrary root dotfiles ignored below.
@@ -8942,20 +8946,8 @@ async function startServer() {
       res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
     });
 
-    // Middleware 4: SPA Fallback - Serve the built index.html for ALL other non-api routes
-    app.get(['/', '/*splat'], (req, res) => {
-      // If the request looks like a missing file (has an extension), don't serve index.html
-      if (req.path.includes('.') && !req.path.endsWith('.html')) {
-        return res.status(404).send('Asset not found');
-      }
-
-      const indexPath = path.join(distPath, 'index.html');
-      if (fs.existsSync(indexPath)) {
-        res.sendFile('index.html', { root: distPath });
-      } else {
-        res.status(404).send('Not Found');
-      }
-    });
+    // Middleware 5: SPA Fallback - Serve the preloaded index.html Buffer for all other non-api routes
+    registerProductionSpaFallbackRoute(app, { cachedIndexHtml });
   }
 
   // Register Sentry error-handling middleware after all routes
