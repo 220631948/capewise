@@ -481,6 +481,20 @@ service cloud.firestore {
       }
     }
 
+    // ─── Import Jobs (tenant-scoped) ────────────────────────────────
+    match /import_jobs/{jobId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update: if isDocTenantMember() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocTenantMember() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
+
+      match /rows/{chunkId} {
+        allow read: if isDocTenantMember();
+        allow create: if isRequestTenantMatch();
+        allow update, delete: if isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', ''));
+      }
+    }
+
     // ─── Project Evidence ────────────────────────────────────────────
     match /project_evidence/{evidenceId} {
       allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
