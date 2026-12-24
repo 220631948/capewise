@@ -17,12 +17,14 @@
 #
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
-#   - jobs.tests (quality, authz, domain, and unit test suites)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, governance, security gate, workflow lint)
+#   - jobs.tests (automated test discovery runner via npm run test:discover)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, env-names, governance, security gate, workflow lint)
+#   - jobs.functions-build (Cloud Functions npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/setup-node@v4 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
@@ -31,7 +33,7 @@
 #   Input:
 #    every push/PR commit
 #   Output:
-#     Per-job check runs; gate succeeds only if all three parallel jobs succeed
+#     Per-job check runs; gate succeeds only if all four parallel jobs succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
@@ -39,7 +41,6 @@
 #   - Gate has no if:always on purpose: skipped is not success,
 #     so any failed upstream job keeps the merge blocked
 #   - Concurrency cancels superseded runs per workflow+ref
-#   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
 #   - 2026-12-21: split serial validate job into parallel jobs, unified Node/gate
@@ -48,6 +49,9 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
+#   - 2026-12-24: replaced manual test lanes in jobs.tests with automated discovery
+#     (npm run test:discover), wired docs:specs, docs:mermaid, and security:env-names
+#     into security-compliance, and added parallel functions-build job to gate.needs.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -96,7 +100,7 @@ jobs:
         run: npm run build
 
   tests:
-    name: Quality, Authz, Domain & Unit Tests
+    name: Automated Test Discovery Suite
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -107,17 +111,8 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Run Quality Regression Tests
-        run: npm run test:quality
-
-      - name: Run Authorization Tests
-        run: npm run test:authz
-
-      - name: Run Domain Tests
-        run: npm run test:domain
-
-      - name: Run Unit Tests
-        run: npm run test:unit
+      - name: Run Discovered Test Suite
+        run: npm run test:discover
 
       # Firestore Rules Tests (test:rules) requires the Firebase CLI +
       # emulator (JDK + firebase-tools), which are not available on the
@@ -159,6 +154,16 @@ jobs:
       - name: Verify documentation links
         run: node scripts/qa/verify-doc-links.mjs
 
+      # Specification suite integrity, Mermaid diagram validation, and VITE_ secret-name guard.
+      - name: Verify specification suite
+        run: npm run docs:specs
+
+      - name: Verify Mermaid diagram blocks
+        run: npm run docs:mermaid
+
+      - name: Verify no secret-shaped VITE_ env names
+        run: npm run security:env-names
+
       # Governance-leak containment: internal markers such as `AGENTS.md §5` must not
       # reach rendered JSX, product copy, generated PDF text or client-facing error
       # strings. This is NOT a secret scan and NOT a link check — no existing step
@@ -191,9 +196,31 @@ jobs:
             pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/
           fi
 
+  functions-build:
+    name: Build Cloud Functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (functions)
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install Cloud Functions dependencies
+        run: npm --prefix functions ci
+
+      - name: Build Cloud Functions
+        run: npm --prefix functions run build
+
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance]
+    needs: [lint-typecheck-build, tests, security-compliance, functions-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -203,3 +230,4 @@ jobs:
           echo "lint-typecheck-build: ${{ needs.lint-typecheck-build.result }}"
           echo "tests: ${{ needs.tests.result }}"
           echo "security-compliance: ${{ needs.security-compliance.result }}"
+          echo "functions-build: ${{ needs.functions-build.result }}"
