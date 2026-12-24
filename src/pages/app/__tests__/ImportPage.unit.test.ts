@@ -194,3 +194,46 @@ test('apiConfig.ts installApiFetchInterceptor does not skip fetch wrapping when 
   );
   assert.match(apiConfigSrc, /if\s*\(\s*!headers\.has\(['"]Authorization['"]\)\s*\)/);
 });
+
+test('resolveInitialActiveLayers activates imported_geojson on ?importLayer= while preserving Lean Core Default cap', async () => {
+  const { resolveInitialActiveLayers } = await import('@/pages/app/map/useMapSessionBinding');
+
+  // Default without importLayer omits imported_geojson
+  const defaults = resolveInitialActiveLayers(undefined, null, false);
+  assert.deepEqual(defaults, ['erf_boundaries', 'zoning_dms', 'suburb_boundaries']);
+
+  // Lean Core Default cap (>5 saved layers collapses to 2 core layers when no importLayer)
+  const capped = resolveInitialActiveLayers(
+    ['erf_boundaries', 'zoning_dms', 'suburb_boundaries', 'flood_zones', 'heritage_sites', 'bus_routes'],
+    null,
+    false,
+  );
+  assert.deepEqual(capped, ['erf_boundaries', 'zoning_dms']);
+
+  // With importLayer param, imported_geojson is automatically added
+  const withImport = resolveInitialActiveLayers(undefined, 'import-layer-123', false);
+  assert.ok(withImport.includes('imported_geojson'));
+  assert.ok(withImport.includes('erf_boundaries'));
+
+  // Lighthouse audit still returns empty list
+  assert.deepEqual(resolveInitialActiveLayers(undefined, 'import-layer-123', true), []);
+});
+
+test('ImportPage wires deep-linked map URLs, Recent Imports history, URL jobId sync, bookmarks/watchlists, and inline retry', () => {
+  const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
+  assert.match(importPageSrc, /\/app\/map\?importLayer=/);
+  assert.match(importPageSrc, /params\.set\(['"]erf['"]/);
+  assert.match(importPageSrc, /params\.set\(['"]importLayer['"]/);
+  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/history['"]/);
+  assert.match(importPageSrc, /useSearchParams/);
+  assert.match(importPageSrc, /useProjects/);
+  assert.match(importPageSrc, /useBookmarks/);
+  assert.match(importPageSrc, /useWatchlists/);
+  assert.match(importPageSrc, /Recent Imports/);
+  assert.match(importPageSrc, /Retry Selected/);
+
+  const mapPageSrc = fs.readFileSync(path.resolve('src/pages/app/MapPage.tsx'), 'utf8');
+  assert.match(mapPageSrc, /searchParams\.get\(['"]importLayer['"]\)/);
+  assert.match(mapPageSrc, /fittedImportLayerRef/);
+  assert.match(mapPageSrc, /importedLayers\.find\(\(layer\) => layer\.id === importLayerParam\)/);
+});

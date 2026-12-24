@@ -1344,12 +1344,19 @@ export const MapPage = () => {
   const isPanelExpandedSyncRef = useRef(isPanelExpanded);
   isPanelExpandedSyncRef.current = isPanelExpanded;
 
-  // Synchronize URL search params (?erf, ?tab) with MapPage state
+  // Synchronize URL search params (?erf, ?tab, ?importLayer) with MapPage state
   useEffect(() => {
     const erfParam = searchParams.get('erf');
     const tabParam = searchParams.get('tab');
     const locationParam = searchParams.get('location');
+    const importLayerParam = searchParams.get('importLayer');
     const currentSelectedErf = selectedErfSyncRef.current;
+
+    if (importLayerParam) {
+      setActiveLayersRaw((prev) =>
+        prev.includes('imported_geojson') ? prev : [...prev, 'imported_geojson']
+      );
+    }
 
     // DEF-013: When a location filter is applied while a parcel is selected,
     // clear the parcel selection — the selected parcel may not be in the
@@ -1425,7 +1432,7 @@ export const MapPage = () => {
       cancelled = true;
       abortController.abort();
     };
-  }, [searchParams, setDrawerOpen, setRightDrawerTab, setSearchParams, setSelectedErf, toast]);
+  }, [searchParams, setActiveLayersRaw, setDrawerOpen, setRightDrawerTab, setSearchParams, setSelectedErf, toast]);
 
   // Synchronize MapPage selection & drawer tab back to URL search params & record activity in telemetry
   useEffect(() => {
@@ -1613,6 +1620,52 @@ export const MapPage = () => {
     profile?.tenantId,
     { enabled: importedGeoJsonActive },
   );
+
+  // Deep-link camera handoff for /app/map?importLayer=<layerId>:
+  // Once the requested imported GeoJSON layer finishes loading, fit the map
+  // viewport to its bounds (unless ?erf= is already directing camera focus).
+  const fittedImportLayerRef = useRef<string | null>(null);
+  useEffect(() => {
+    const importLayerParam = searchParams.get('importLayer');
+    if (!importLayerParam) {
+      fittedImportLayerRef.current = null;
+      return;
+    }
+    if (searchParams.get('erf')) {
+      fittedImportLayerRef.current = importLayerParam;
+      return;
+    }
+    if (fittedImportLayerRef.current === importLayerParam || !isMapReady || !mapRef.current) {
+      return;
+    }
+    const matchingLayer = importedLayers.find((layer) => layer.id === importLayerParam);
+    const featureCount = matchingLayer?.geojson?.features?.length ?? 0;
+    if (!matchingLayer?.geojson || featureCount === 0) {
+      return;
+    }
+    try {
+      const bbox = turf.bbox(matchingLayer.geojson);
+      const isFiniteBbox = bbox.every((coord) => Number.isFinite(coord));
+      const isNullIslandBbox = bbox[0] === 0 && bbox[1] === 0 && bbox[2] === 0 && bbox[3] === 0;
+      const inBounds =
+        bbox[0] >= -180 && bbox[0] <= 180 && bbox[2] >= -180 && bbox[2] <= 180 &&
+        bbox[1] >= -90 && bbox[1] <= 90 && bbox[3] >= -90 && bbox[3] <= 90;
+      if (!isFiniteBbox || isNullIslandBbox || !inBounds) {
+        return;
+      }
+      if (bbox[0] === bbox[2] && bbox[1] === bbox[3]) {
+        mapRef.current.flyTo({ center: [bbox[0], bbox[1]], zoom: 16, duration: 1000 });
+      } else {
+        mapRef.current.fitBounds(
+          [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
+          { padding: 50, maxZoom: 16 },
+        );
+      }
+      fittedImportLayerRef.current = importLayerParam;
+    } catch {
+      // Bounds fit fallback — leave default camera intact if geometry is malformed.
+    }
+  }, [searchParams, importedLayers, isMapReady]);
 
 
   
@@ -2343,7 +2396,12 @@ export const MapPage = () => {
           // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
           const CRITICAL_LAYER_COUNT = 5;
           const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
-          setActiveLayers(criticalLayers);
+          const hasImportLayerParam = Boolean(searchParamsSyncRef.current.get('importLayer'));
+          setActiveLayers(
+            hasImportLayerParam && !criticalLayers.includes('imported_geojson')
+              ? [...criticalLayers, 'imported_geojson']
+              : criticalLayers
+          );
         }
       } else {
         // Lean Core Default: Keep initial active layers lean on cold start.

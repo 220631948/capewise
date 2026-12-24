@@ -35,6 +35,9 @@
  *   activeLayers, setActiveLayersRaw }.
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added resolveInitialActiveLayers helper and `?importLayer=`
+ *     activation of `imported_geojson` while preserving the Lean Core Default
+ *     cap whenever `importLayer` is absent.
  *   - 2026-11-30: Extracted from MapPage.tsx (Slice 1, Stage 1 commit 9).
  *     Defaults preserved verbatim, including the Lean-Core-Default cap
  *     (>5 persisted layers collapses cold start to erf_boundaries +
@@ -54,6 +57,27 @@ import { useSearchParams } from 'react-router';
 import { getSavedMapSessionState, migrateLegacyLayerId, type MapSessionState } from '@/hooks/useMapSessionPersistence';
 import { detectLighthouseAudit } from './isLighthouseAudit';
 
+export function resolveInitialActiveLayers(
+  savedLayers: string[] | undefined,
+  importLayerParam: string | null | undefined,
+  isLighthouseAudit: boolean,
+): string[] {
+  if (isLighthouseAudit) {
+    return [];
+  }
+  const rawLayers = savedLayers && savedLayers.length > 0
+    ? savedLayers
+    : ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
+  // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
+  // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
+  const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
+  const normalized = Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
+  if (importLayerParam && importLayerParam.trim().length > 0 && !normalized.includes('imported_geojson')) {
+    return [...normalized, 'imported_geojson'];
+  }
+  return normalized;
+}
+
 export function useMapSessionBinding() {
   const [searchParams, setSearchParams] = useSearchParams();
   // OPT-034 / PERF-005: lazy initialiser, not useRef(expr). `useRef(getSaved…())`
@@ -61,18 +85,12 @@ export function useMapSessionBinding() {
   // re-render paid a localStorage read + JSON.parse + legacy layer-key remap.
   const [initialSession] = useState(getSavedMapSessionState);
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
-    () => {
-      if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) {
-        return [];
-      }
-      const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0
-        ? initialSession.activeLayers
-        : ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
-      // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
-      // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
-      const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
-      return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
-    }
+    () =>
+      resolveInitialActiveLayers(
+        initialSession.activeLayers,
+        searchParams.get('importLayer'),
+        detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined),
+      )
   );
 
   return {

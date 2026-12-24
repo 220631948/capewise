@@ -290,3 +290,21 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
   }
 });
 
+test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant-scoped isolation matching imported_geojson', () => {
+  const blockMatch = rulesContent.match(
+    /match\s+\/import_jobs\/\{jobId\}\s*\{([\s\S]*?)match\s+\/rows\/\{chunkId\}\s*\{([\s\S]*?)\}\s*\}/,
+  );
+  assert.ok(blockMatch, 'match /import_jobs/{jobId} with nested match /rows/{chunkId} must exist in firestore.rules');
+  const parentBody = blockMatch[1];
+  const rowsBody = blockMatch[2];
+
+  assert.match(parentBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
+  assert.match(parentBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
+  assert.match(parentBody, /allow update:\s*if\s+isDocTenantMember\(\)/);
+  assert.match(parentBody, /allow delete:\s*if\s+isDocTenantMember\(\)/);
+
+  assert.match(rowsBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
+  assert.match(rowsBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
+  assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
+});
+
