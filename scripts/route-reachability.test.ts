@@ -66,6 +66,11 @@
  *     which Slice J extracted and which no other gate in the repo covered — the quality
  *     regression check for it only matched comment text, so it could not see a missing
  *     guard. This probe is the first thing that can.
+ *   - 2026-12-24: Pin FIRESTORE_EMULATOR_HOST and GCE_METADATA_HOST to loopback
+ *     (matching scripts/pbi039.payment_safety.http.test.ts) so the server's startup
+ *     Firestore health check fails cleanly on loopback instead of crashing the child
+ *     ~10s after boot with an unhandled NO_ADC_FOUND rejection from GrpcClient.createStub
+ *     under stateless CI load. Also call ensureServer() in all HTTP tests.
  *
  * AI AGENT NOTES:
  *   - If a new app.use(...) is added WITHOUT a path argument and carries auth
@@ -206,7 +211,17 @@ async function startServer(timeoutMs = 90000): Promise<void> {
   // scripts/pbi039.payment_safety.http.test.ts. Going through `npx` put a
   // wrapper between this test and the process that binds PORT.
   child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      NODE_ENV: 'production',
+      // Keep background Firestore / metadata probes on loopback (matching
+      // scripts/pbi039.payment_safety.http.test.ts) so stateless CI runners
+      // without GCP ADC do not crash the server child ~10s after boot with an
+      // unhandled NO_ADC_FOUND rejection from GrpcClient.createStub.
+      FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
+      GCE_METADATA_HOST: '127.0.0.1:1',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
@@ -279,6 +294,7 @@ test('POST on a private route also fails closed, not just GET', { timeout: 12000
  * page to both clients and smoke tests.
  */
 test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60000 }, async () => {
+  await ensureServer();
   for (const path of ['/api/reachability-probe-does-not-exist', '/api']) {
     const res = await requestOf(path);
     assert.equal(res.status, 404, `${path} must 404, got ${res.status}`);
@@ -293,6 +309,7 @@ test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60
  * sent clients hunting a server fault for their own bad JSON.
  */
 test('a malformed JSON body returns 400 invalid_json, not a server error', { timeout: 60000 }, async () => {
+  await ensureServer();
   const res = await requestOf('/api/places/nearbySearch', {
     method: 'POST',
     body: '{not json',
