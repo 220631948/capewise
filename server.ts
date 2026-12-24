@@ -291,6 +291,11 @@ import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
+  buildLayerTileCacheKey,
+  setTileCacheEntry,
+  invalidateLayerTileCache,
+} from './src/server/http/tileCache.ts';
+import {
   createProxyHandlers,
   ProxyLruCache,
   DEFAULT_PROXY_CACHE_MAX_ENTRIES,
@@ -4523,9 +4528,11 @@ async function startServer() {
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
           cachedProvincialCadastreGeoJson = data;
-          delete tileCache['wcg-provincial-cadastre'];
-          delete tileCache['provincial_cadastre'];
-          delete tileCache['wcg_cadastre'];
+          invalidateLayerTileCache(tileCache, [
+            'wcg-provincial-cadastre',
+            'provincial_cadastre',
+            'wcg_cadastre',
+          ]);
         }
       }
     } catch (err) {
@@ -4549,8 +4556,9 @@ async function startServer() {
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
     
-    // Tenant-scoped cache key so one tenant never renders another tenant's layer tiles.
-    const cacheKey = `layer_${layerId}_${callerTenant || 'public'}`;
+    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
+    // non-admin buckets and one tenant never renders another tenant's layer tiles.
+    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
     
     try {
       let tileIndex = tileCache[cacheKey];
@@ -4593,7 +4601,7 @@ async function startServer() {
         }
         
         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
-        tileCache[cacheKey] = tileIndex;
+        setTileCacheEntry(tileCache, cacheKey, tileIndex);
       }
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));

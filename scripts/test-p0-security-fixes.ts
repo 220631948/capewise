@@ -72,6 +72,34 @@ test('P0-R1: tile properties filters features by caller tenant', () => {
     serverContent,
     'if (isSuper) return true; // super_admin sees all tenant data'
   );
+  assertContains(
+    'P0-R1 tile properties delegates to propertiesTileFallbackHandler',
+    serverContent,
+    'return propertiesTileFallbackHandler(req, res, next);'
+  );
+  const propertiesTileFallbackContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/routes/propertiesTileFallbackRoute.ts'),
+    'utf8'
+  );
+  assertContains(
+    'P0-R1 propertiesTileFallbackRoute delegates to propertyTileService',
+    propertiesTileFallbackContent,
+    'const pbfBuffer = await deps.propertyTileService.getTilePbf({'
+  );
+  assertContains(
+    'P0-R1 propertiesTileFallbackRoute uses privilege-scoped cache key',
+    propertiesTileFallbackContent,
+    'const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);'
+  );
+  const propertyTileServiceContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/tiles/propertyTileService.ts'),
+    'utf8'
+  );
+  assertContains(
+    'P0-R1 propertyTileService uses privilege-scoped cache scope',
+    propertyTileServiceContent,
+    'return buildTileCacheScope(isSuper, callerTenant);'
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -97,9 +125,9 @@ test('P0-R2: tile layerId checks imported_geojson tenant ownership', () => {
     "return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });"
   );
   assertContains(
-    'P0-R2 tile layerId tenant-scoped cache key',
+    'P0-R2 tile layerId privilege-scoped cache key',
     serverContent,
-    `const cacheKey = \`layer_\${layerId}_\${callerTenant || 'public'}\`;`
+    'const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);'
   );
 });
 
