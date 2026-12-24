@@ -66,6 +66,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
 import type { DealPriority, DealRecord } from '@/types/domain';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
+import { formatZar } from '@/utils/formatters';
 
 function nextActionForStage(stage: string): string {
   const map: Record<string, string> = {
@@ -81,10 +82,6 @@ function nextActionForStage(stage: string): string {
     lost: 'Post-mortem & archive — no action',
   };
   return map[stage] ?? 'Update stage';
-}
-
-function formatZar(val: number) {
-  return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
 }
 
 interface KanbanCardProps {
