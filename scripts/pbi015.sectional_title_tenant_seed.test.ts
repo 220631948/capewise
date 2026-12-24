@@ -179,7 +179,8 @@ describe('PBI-015: Live Sandbox Wiring Contract (static source checks)', () => {
   it('11. AuthContext seeds sectionalDemo for claims.tenantId exactly once per tenant', () => {
     const src = readRepoFile('src/contexts/AuthContext.tsx');
     assert.ok(
-      src.includes("import { sectionalTitleStore } from '@/services/property/SectionalTitleStore'"),
+      src.includes("import { sectionalTitleStore } from '@/services/property/SectionalTitleStore'") ||
+        src.includes("import('@/services/property/SectionalTitleStore')"),
       'AuthContext must import the sectional title store'
     );
     assert.ok(
