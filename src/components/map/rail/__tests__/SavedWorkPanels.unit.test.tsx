@@ -48,6 +48,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {
+  buildCameraHandoff,
+  buildErfLookupHandoff,
+  buildParcelFocusHandoff,
+  hasMapHandoffIntent,
+  hydrateVerifiedDemoFixture,
+  resolveMapHandoff,
+} from '@/lib/mapNavigationState';
+import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -294,7 +303,6 @@ test('AppLayout and App.tsx contracts: alerts popover wired and legacy routes pr
   );
   assert.ok(popoverSrc.includes('useWatchlists'));
   assert.ok(popoverSrc.includes('markMatchLogRead'));
-  assert.ok(popoverSrc.includes('focusErf'));
   assert.ok(popoverSrc.includes("navigate('/app/watchlists')"));
   assert.equal(/\b(bg|text|border)-(slate|zinc|indigo|white|black)\b/.test(popoverSrc), false);
 
@@ -304,5 +312,75 @@ test('AppLayout and App.tsx contracts: alerts popover wired and legacy routes pr
   );
   for (const route of ['library', 'drawings', 'annotations', 'bookmarks', 'watchlists', 'saved-maps']) {
     assert.ok(appRoutesSrc.includes(route), `Expected legacy route "${route}" to remain mounted in App.tsx`);
+  }
+});
+
+test('map handoff contract: watchlist alerts, bookmarks, deals, and parcel focus resolve without demo substitution', () => {
+  // 1. Header watchlist alert handoff resolves to live Firestore lookup_erf with allotmentArea
+  const alertState = buildErfLookupHandoff({
+    erfNumber: '4821',
+    allotmentArea: 'CLAREMONT',
+  });
+  const resolvedAlert = resolveMapHandoff(alertState);
+  assert.deepEqual(resolvedAlert.intent, {
+    mode: 'lookup_erf',
+    erfNumber: '4821',
+    allotmentArea: 'CLAREMONT',
+  });
+  assert.equal(hasMapHandoffIntent(alertState), true);
+
+  // 2. Non-enriched bookmark handoff resolves to camera pan only (never wcgp-1029)
+  const bookmarkState = buildCameraHandoff({
+    center: { lng: 18.4241, lat: -33.9249 },
+    zoom: 15,
+  });
+  const resolvedBookmark = resolveMapHandoff(bookmarkState);
+  assert.deepEqual(resolvedBookmark.intent, {
+    mode: 'camera',
+    center: [18.4241, -33.9249],
+    zoom: 15,
+  });
+  assert.equal(hasMapHandoffIntent(bookmarkState), true);
+
+  // 3. Deal dossier / deals page handoff resolves to lookup_erf with fallback coordinates
+  const dealState = buildErfLookupHandoff({
+    erfNumber: '9104',
+    parcelId: 'cct-9104',
+    address: '88 Main Road, Rondebosch',
+    fallbackCenter: [18.4728, -33.9587],
+  });
+  const resolvedDeal = resolveMapHandoff(dealState);
+  assert.deepEqual(resolvedDeal.intent, {
+    mode: 'lookup_erf',
+    erfNumber: '9104',
+    parcelId: 'cct-9104',
+    address: '88 Main Road, Rondebosch',
+    fallbackCenter: [18.4728, -33.9587],
+  });
+
+  // 4. Short numeric ERF focus_parcel preserves real parcel fields without matching wcgp-1029
+  const parcelState = buildParcelFocusHandoff({
+    parcel: {
+      id: '9',
+      erfNumber: '9',
+      allotmentArea: 'GARDENS',
+      suburb: 'Gardens',
+      zoning: 'GR4',
+      center: { lng: 18.4112, lat: -33.931 },
+    },
+    showBuffer: true,
+  });
+  const resolvedParcel = resolveMapHandoff(parcelState);
+  assert.equal(resolvedParcel.showBuffer, true);
+  assert.equal(resolvedParcel.intent?.mode, 'focus_parcel');
+  if (resolvedParcel.intent?.mode === 'focus_parcel') {
+    const hydrated = hydrateVerifiedDemoFixture(
+      resolvedParcel.intent.parcel,
+      Boolean(resolvedParcel.intent.allowDemoFixtureHydration),
+      CADASTRE_PARCELS_STORE,
+    );
+    assert.equal(hydrated.id, '9');
+    assert.equal(hydrated.suburb, 'Gardens');
+    assert.equal(hydrated.zoning, 'GR4');
   }
 });

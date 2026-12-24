@@ -48,6 +48,7 @@ import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { buildCameraHandoff } from '@/lib/mapNavigationState';
 
 const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
@@ -112,7 +113,19 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
                   </Button>
                ) : (
                   <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white">
-                     <Link to={`/app/map`} state={bookmark.mapState ? { focusErf: { center: bookmark.mapState } } : undefined}>Open Map</Link>
+                     <Link
+                        to={`/app/map`}
+                        state={
+                           bookmark.mapState
+                              ? buildCameraHandoff({
+                                   center: bookmark.mapState,
+                                   zoom: bookmark.mapState.zoom,
+                                })
+                              : undefined
+                        }
+                     >
+                        Open Map
+                     </Link>
                   </Button>
                )}
             </div>

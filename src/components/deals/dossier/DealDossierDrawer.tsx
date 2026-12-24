@@ -84,6 +84,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 
 export interface DealDossierDrawerProps {
   deal: (DealRecord & {
@@ -266,10 +267,12 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       onLocate(deal);
     } else {
       navigate('/app/map', {
-        state: {
-          focusErf: deal.parcelId,
-          coordinates: dossier?.coordinates,
-        },
+        state: buildErfLookupHandoff({
+          erfNumber: deal.erfNumber || deal.parcelId,
+          parcelId: deal.parcelId,
+          address: deal.address,
+          fallbackCenter: dossier?.coordinates ?? deal.coordinates,
+        }),
       });
     }
   };

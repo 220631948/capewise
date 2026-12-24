@@ -89,6 +89,7 @@ import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLP
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 
 export const ParcelDetailPage = () => {
   const { parcelId } = useParams();
@@ -703,7 +704,15 @@ export const ParcelDetailPage = () => {
                     <Button 
                       className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
                       disabled={!parcelData?.geometry}
-                      onClick={() => navigate('/app/map', { state: { focusErf: parcelData, showBuffer: true } })}
+                      onClick={() =>
+                        parcelData &&
+                        navigate('/app/map', {
+                          state: buildParcelFocusHandoff({
+                            parcel: parcelData,
+                            showBuffer: true,
+                          }),
+                        })
+                      }
                     >
                       <Maximize className="w-4 h-4 mr-2" />
                       View Buffer on Map
