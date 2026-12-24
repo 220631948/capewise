@@ -66,6 +66,11 @@
  *     which Slice J extracted and which no other gate in the repo covered — the quality
  *     regression check for it only matched comment text, so it could not see a missing
  *     guard. This probe is the first thing that can.
+ *   - 2026-12-24: Default FIRESTORE_EMULATOR_HOST and GCE_METADATA_HOST to
+ *     127.0.0.1:1 when spawning server.ts (matching pbi039.payment_safety.http.test.ts
+ *     and pbi039.entitlement_binding.http.test.ts) so stateless CI runners without
+ *     GCP ADC do not crash server.ts with an unhandled google-gax NO_ADC_FOUND
+ *     rejection during startup health checks under parallel test:discover load.
  *
  * AI AGENT NOTES:
  *   - If a new app.use(...) is added WITHOUT a path argument and carries auth
@@ -206,7 +211,13 @@ async function startServer(timeoutMs = 90000): Promise<void> {
   // scripts/pbi039.payment_safety.http.test.ts. Going through `npx` put a
   // wrapper between this test and the process that binds PORT.
   child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      NODE_ENV: 'production',
+      FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:1',
+      GCE_METADATA_HOST: process.env.GCE_METADATA_HOST || '127.0.0.1:1',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
