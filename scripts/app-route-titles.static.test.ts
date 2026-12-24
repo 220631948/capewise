@@ -75,11 +75,9 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{\s*<(?:AppRouteShell|AppLayout)\s*\/>\s*\}>/.exec(
-    appTsxSource,
-  );
+  const startMatch = appTsxSource.match(/<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/);
   assert.ok(
-    startMatch !== null,
+    startMatch && startMatch.index !== undefined,
     'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
   );
 
