@@ -95,6 +95,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { formatExportToastSummary } from '@/utils/displayCopy';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SortableTableHead } from '@/components/ui/Table';
+import { ReorderControls } from '@/components/ui/ReorderControls';
 import {
   X,
   Download,
@@ -211,9 +212,19 @@ function getLngLat(center: CadastreParcelRecord['center']): { lng: number; lat: 
 
 function SortableHeaderCell({
   id,
+  label,
+  position,
+  total,
+  onMovePrev,
+  onMoveNext,
   children,
 }: {
   id: string;
+  label: string;
+  position: number;
+  total: number;
+  onMovePrev: () => void;
+  onMoveNext: () => void;
   children: React.ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
@@ -232,18 +243,32 @@ function SortableHeaderCell({
       <button
         type="button"
         {...listeners}
-        aria-label={`Drag to reorder ${id}`}
-        className="shrink-0 rounded p-1 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        aria-label={`Drag to reorder ${label} column`}
+        className="shrink-0 min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded p-1 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
-        <GripVertical className="h-3 w-3" aria-hidden />
+        <GripVertical className="h-3 w-3" aria-hidden="true" />
       </button>
       <span className="flex-1 flex items-center gap-1 min-w-0">{children}</span>
+      <ReorderControls
+        itemLabel={`${label} column`}
+        orientation="vertical"
+        density="compact"
+        position={position}
+        total={total}
+        onMovePrev={onMovePrev}
+        onMoveNext={onMoveNext}
+      />
     </div>
   );
 }
 
 function SortableHeadTh({
   id,
+  label,
+  position,
+  total,
+  onMovePrev,
+  onMoveNext,
   widthClass,
   sortable,
   onSort,
@@ -253,6 +278,11 @@ function SortableHeadTh({
   isFrozen,
 }: {
   id: string;
+  label: string;
+  position: number;
+  total: number;
+  onMovePrev: () => void;
+  onMoveNext: () => void;
   widthClass: string;
   sortable?: boolean;
   onSort?: () => void;
@@ -285,12 +315,24 @@ function SortableHeadTh({
         <button
           type="button"
           {...listeners}
-          aria-label={`Drag to reorder ${id}`}
+          aria-label={`Drag to reorder ${label} column`}
           onClick={e => e.stopPropagation()}
-          className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="shrink-0 min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <GripVertical className="h-3 w-3" aria-hidden="true" />
         </button>
+      }
+      trailingSlot={
+        <ReorderControls
+          itemLabel={`${label} column`}
+          orientation="horizontal"
+          displayMode="menu"
+          density="compact"
+          position={position}
+          total={total}
+          onMovePrev={onMovePrev}
+          onMoveNext={onMoveNext}
+        />
       }
       {...attributes}
     >
@@ -703,6 +745,26 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     setColumnOrder(items => arrayMove(items, oldIndex, newIndex));
   };
 
+  const handleMoveColumn = useCallback((colKey: ColumnKey, direction: -1 | 1, visibleOnly = false) => {
+    setColumnOrder((items) => {
+      if (!visibleOnly) {
+        const oldIndex = items.indexOf(colKey);
+        const newIndex = oldIndex + direction;
+        if (oldIndex === -1 || newIndex < 0 || newIndex >= items.length) return items;
+        return arrayMove(items, oldIndex, newIndex);
+      }
+      const visible = items.filter((k) => columnVisibility[k]);
+      const visIdx = visible.indexOf(colKey);
+      const targetVisIdx = visIdx + direction;
+      if (visIdx === -1 || targetVisIdx < 0 || targetVisIdx >= visible.length) return items;
+      const targetKey = visible[targetVisIdx];
+      const oldIndex = items.indexOf(colKey);
+      const newIndex = items.indexOf(targetKey);
+      if (oldIndex === -1 || newIndex === -1) return items;
+      return arrayMove(items, oldIndex, newIndex);
+    });
+  }, [columnVisibility]);
+
   const orderedVisibleColumns = columnOrder.filter(k => columnVisibility[k]);
 
   if (!isOpen) return null;
@@ -757,10 +819,18 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                     <SortableContext items={columnOrder} strategy={verticalListSortingStrategy}>
                       <div className="space-y-1.5 max-h-[280px] overflow-auto">
-                        {columnOrder.map(colKey => {
+                        {columnOrder.map((colKey, idx) => {
                           const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
                           return (
-                            <SortableHeaderCell key={colKey} id={colKey}>
+                            <SortableHeaderCell
+                              key={colKey}
+                              id={colKey}
+                              label={def.label}
+                              position={idx + 1}
+                              total={columnOrder.length}
+                              onMovePrev={() => handleMoveColumn(colKey, -1, false)}
+                              onMoveNext={() => handleMoveColumn(colKey, 1, false)}
+                            >
                               <label className="flex items-center justify-between gap-2 w-full cursor-pointer flex-1">
                                 <span className="flex items-center gap-2 text-xs font-medium text-surface-200">
                                   <input type="checkbox" checked={columnVisibility[colKey]} onChange={()=>setColumnVisibility(v=>({...v,[colKey]:!v[colKey]}))} className="h-3.5 w-3.5 rounded border-surface-600 bg-surface-800 text-primary-600 focus:ring-primary-500" />
@@ -869,7 +939,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                     </th>
                     <th className="py-3 px-2 w-8 text-center sticky left-[44px] z-[var(--z-tool-strip,30)] bg-surface-900 border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</th>
                     <SortableContext items={orderedVisibleColumns} strategy={horizontalListSortingStrategy}>
-                      {orderedVisibleColumns.map(colKey => {
+                      {orderedVisibleColumns.map((colKey, idx) => {
                         const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
                         const sortable = def.sortable;
                         const isSorted = sortable && sortField===sortable;
@@ -878,6 +948,11 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                           <SortableHeadTh
                             key={colKey}
                             id={colKey}
+                            label={def.label}
+                            position={idx + 1}
+                            total={orderedVisibleColumns.length}
+                            onMovePrev={() => handleMoveColumn(colKey, -1, true)}
+                            onMoveNext={() => handleMoveColumn(colKey, 1, true)}
                             widthClass={def.width}
                             sortable={!!sortable}
                             onSort={sortable ? () => handleSort(sortable) : undefined}

@@ -74,6 +74,10 @@ export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tool
 export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuGroup, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuRadioGroup } from './DropdownMenu';
 export { Spinner } from './Spinner';
 export { IconButton } from './IconButton';
+export { ReorderControls } from './ReorderControls';
+export type { ReorderControlsProps, ReorderOrientation, ReorderDensity, ReorderDisplayMode } from './ReorderControls';
+export { AccessibleResizeHandle, ResizePresetMenu } from './AccessibleResizeHandle';
+export type { AccessibleResizeHandleProps, ResizePresetMenuProps, ResizePresetOption } from './AccessibleResizeHandle';
 export { AccessibleChartContainer } from './AccessibleChartContainer';
 export type { AccessibleChartContainerProps, AccessibleChartTableData } from './AccessibleChartContainer';
 export { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator, BreadcrumbEllipsis } from './Breadcrumb';

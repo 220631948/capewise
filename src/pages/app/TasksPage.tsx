@@ -44,7 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, Input, Textarea, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, Badge } from '@/components/ui';
+import { Button, Card, Input, Textarea, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, Badge, ReorderControls } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -75,7 +75,11 @@ const SortableTaskItem = ({
   subtaskCount = 0,
   incompleteSubtaskCount = 0,
   isExpanded = false,
-  onToggleExpand
+  onToggleExpand,
+  position,
+  total,
+  onMovePrev,
+  onMoveNext,
 }: { 
   key?: React.Key;
   task: Task; 
@@ -87,6 +91,10 @@ const SortableTaskItem = ({
   incompleteSubtaskCount?: number;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+  position: number;
+  total: number;
+  onMovePrev: () => void;
+  onMoveNext: () => void;
 }) => {
   const {
     attributes,
@@ -263,8 +271,13 @@ const SortableTaskItem = ({
           </button>
         )}
         
-        <div {...attributes} {...listeners} className="cursor-grab hover:bg-surface-100 p-1.5 rounded text-surface-400 mt-0.5 shrink-0 transition-colors">
-          <GripVertical className="h-4 w-4" />
+        <div
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag to reorder ${task.title}`}
+          className="cursor-grab hover:bg-surface-100 rounded text-surface-400 shrink-0 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>
         
         <motion.button
@@ -331,7 +344,16 @@ const SortableTaskItem = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1 sm:ml-auto shrink-0 self-center">
-          <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+          <ReorderControls
+            itemLabel={task.title}
+            orientation="vertical"
+            density="default"
+            position={position}
+            total={total}
+            onMovePrev={onMovePrev}
+            onMoveNext={onMoveNext}
+          />
+          <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
             {!isSubtask && onAddSubtask && (
                <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => onAddSubtask(task.id)}>
                  <Plus className="h-3.5 w-3.5" />
@@ -408,6 +430,22 @@ export const TasksPage = () => {
         return newItems;
       });
     }
+  };
+
+  const handleMoveTask = (taskId: string, direction: -1 | 1, siblingIds: string[]) => {
+    const siblingIdx = siblingIds.indexOf(taskId);
+    const targetSiblingIdx = siblingIdx + direction;
+    if (siblingIdx === -1 || targetSiblingIdx < 0 || targetSiblingIdx >= siblingIds.length) return;
+    const targetId = siblingIds[targetSiblingIdx];
+
+    setLocalTasks((items) => {
+      const oldIndex = items.findIndex((i) => i.id === taskId);
+      const newIndex = items.findIndex((i) => i.id === targetId);
+      if (oldIndex === -1 || newIndex === -1) return items;
+      const newItems = arrayMove(items, oldIndex, newIndex);
+      reorderTasks(newItems.map((item) => item.id));
+      return newItems;
+    });
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
@@ -655,8 +693,10 @@ export const TasksPage = () => {
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={filteredTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
               <div className="space-y-1">
-                {rootTasks.map((task) => {
+                {rootTasks.map((task, rootIdx) => {
+                  const rootIds = rootTasks.map((t) => t.id);
                   const subTasks = filteredTasks.filter(t => t.parentId === task.id);
+                  const subTaskIds = subTasks.map((st) => st.id);
                   const incompleteSubtasks = subTasks.filter(st => st.status !== 'done');
                   const isExpanded = expandedTasks[task.id] !== false; // Default expanded if not explicitly collapsed
                   
@@ -671,15 +711,23 @@ export const TasksPage = () => {
                         incompleteSubtaskCount={incompleteSubtasks.length}
                         isExpanded={isExpanded}
                         onToggleExpand={() => toggleExpand(task.id)}
+                        position={rootIdx + 1}
+                        total={rootTasks.length}
+                        onMovePrev={() => handleMoveTask(task.id, -1, rootIds)}
+                        onMoveNext={() => handleMoveTask(task.id, 1, rootIds)}
                       />
                       {/* Render subtasks */}
-                      {isExpanded && subTasks.map(subTask => (
+                      {isExpanded && subTasks.map((subTask, subIdx) => (
                         <SortableTaskItem 
                           key={subTask.id}
                           task={subTask}
                           onUpdate={updateTask}
                           onDeleteRequest={setTaskToDelete}
                           isSubtask
+                          position={subIdx + 1}
+                          total={subTasks.length}
+                          onMovePrev={() => handleMoveTask(subTask.id, -1, subTaskIds)}
+                          onMoveNext={() => handleMoveTask(subTask.id, 1, subTaskIds)}
                         />
                       ))}
                     </React.Fragment>

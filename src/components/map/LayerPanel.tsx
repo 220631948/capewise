@@ -102,6 +102,7 @@ import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
+import { ReorderControls } from "@/components/ui/ReorderControls";
 import { MunicipalitySelector } from "./MunicipalitySelector";
 import { getLayer, getLayerCapabilities, getLayersByCategory, layerDataRights } from "@/registry/mapLayerRegistry";
 import type { UnifiedBaseStyle } from "@/types/spatial";
@@ -132,7 +133,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useLayerSymbology } from "@/hooks/useLayerSymbology";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 
-const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick }: any) => {
+const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick, position, total, onMovePrev, onMoveNext }: any) => {
   // Rights badge driver: a dot on the palette button marks this layer as not
   // cleared for configurable symbology, so the state is visible before the
   // panel is opened rather than only inside it.
@@ -167,6 +168,17 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 dark:hover:bg-surface-700 rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
         <GripVertical className="h-3.5 w-3.5 text-surface-400" />
       </div>
+      {typeof position === 'number' && typeof total === 'number' && onMovePrev && onMoveNext && (
+        <ReorderControls
+          itemLabel={`${name} layer`}
+          orientation="vertical"
+          density="default"
+          position={position}
+          total={total}
+          onMovePrev={onMovePrev}
+          onMoveNext={onMoveNext}
+        />
+      )}
       <button
         onClick={(e) => { e.stopPropagation(); onToggle(id); }}
         aria-label={`Toggle visibility for ${name}`}
@@ -565,6 +577,15 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
       const newLayers = arrayMove(activeLayers, oldIndex, newIndex);
       onReorderActiveLayers(newLayers);
     }
+  };
+
+  const handleMoveActiveLayer = (layerId: string, direction: -1 | 1) => {
+    if (!onReorderActiveLayers) return;
+    const uniqueLayers = Array.from(new Set(activeLayers));
+    const oldIndex = uniqueLayers.indexOf(layerId);
+    const newIndex = oldIndex + direction;
+    if (oldIndex === -1 || newIndex < 0 || newIndex >= uniqueLayers.length) return;
+    onReorderActiveLayers(arrayMove(uniqueLayers, oldIndex, newIndex));
   };
 
   const getLayerInfo = (id: string) => {
@@ -1002,7 +1023,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showSuburbChoropleth ? "translate-x-4" : "translate-x-0")} />
                            </button>
                         </div>
-                       {Array.from(new Set(activeLayers)).map((id) => {
+                       {Array.from(new Set(activeLayers)).map((id, idx, arr) => {
                          const layerInfo = getLayerInfo(id);
                          return (
                            <SortableActiveLayerItem 
@@ -1020,6 +1041,10 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              onExport={handleExportLayer}
                              symbologyConfig={layerSymbologyConfigs[id]}
                              onSymbologyClick={openSymbology}
+                             position={idx + 1}
+                             total={arr.length}
+                             onMovePrev={() => handleMoveActiveLayer(id, -1)}
+                             onMoveNext={() => handleMoveActiveLayer(id, 1)}
                            />
                          );
                        })}

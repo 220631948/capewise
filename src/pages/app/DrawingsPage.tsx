@@ -251,6 +251,23 @@ export const DrawingsPage = ({
     }
   };
 
+  const handleMoveDrawing = (drawingId: string, direction: -1 | 1) => {
+    const filteredIds = filteredDrawings.map((d) => d.id);
+    const filteredIdx = filteredIds.indexOf(drawingId);
+    const targetFilteredIdx = filteredIdx + direction;
+    if (filteredIdx === -1 || targetFilteredIdx < 0 || targetFilteredIdx >= filteredIds.length) return;
+    const targetId = filteredIds[targetFilteredIdx];
+
+    setLocalDrawings((items) => {
+      const oldIndex = items.findIndex((i) => i.id === drawingId);
+      const newIndex = items.findIndex((i) => i.id === targetId);
+      if (oldIndex === -1 || newIndex === -1) return items;
+      const newItems = arrayMove(items, oldIndex, newIndex);
+      reorderDrawings(newItems.map((item) => item.id));
+      return newItems;
+    });
+  };
+
   const loadingFallback = (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" role="status" aria-label="Loading drawings">
       {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-64 w-full" />)}
@@ -318,7 +335,7 @@ export const DrawingsPage = ({
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={filteredDrawings.map((d) => d.id)} strategy={rectSortingStrategy}>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {filteredDrawings.map((drawing) => (
+                {filteredDrawings.map((drawing, idx) => (
                   <SortableDrawingCard 
                     key={drawing.id} 
                     drawing={drawing} 
@@ -326,6 +343,12 @@ export const DrawingsPage = ({
                     onEdit={setEditingDrawing}
                     onDelete={handleRequestDelete}
                     projectName={getProjectName(drawing.projectId)}
+                    position={idx + 1}
+                    total={filteredDrawings.length}
+                    canMovePrev={idx > 0}
+                    canMoveNext={idx < filteredDrawings.length - 1}
+                    onMovePrev={() => handleMoveDrawing(drawing.id, -1)}
+                    onMoveNext={() => handleMoveDrawing(drawing.id, 1)}
                   />
                 ))}
               </div>
