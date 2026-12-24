@@ -36,11 +36,10 @@
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
 #     "CI & Security Checks" context string
-#   - Gate MUST use if: always() and explicitly check every upstream
-#     needs.*.result via step env: variables, exiting non-zero unless
-#     every upstream job concluded "success". Omitting if: always()
-#     causes GitHub to mark "CI & Security Checks" as skipped on
-#     upstream failures, which rulesets treat as passing.
+#   - Gate MUST use `if: always()` and explicitly check every upstream
+#     `needs.<job>.result` via `env:` variables: GitHub treats a `skipped`
+#     required status check as passing, so omitting `if: always()` lets
+#     failing PRs merge past ruleset protection
 #   - Concurrency cancels superseded runs per workflow+ref
 #   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added. Markers compile, so no
@@ -51,9 +50,9 @@
 #   - 2026-12-21: added fail-closed GitHub Actions workflow lint step
 #     (actionlint + zizmor) to security-compliance so unsafe interpolations, syntax
 #     errors, and overly broad permissions are blocked by CI & Security Checks.
-#   - 2026-12-24: added if: always() and env-bound upstream result checks to
-#     jobs.gate so any failed, cancelled, or skipped upstream job causes
-#     CI & Security Checks to conclude failure instead of skipped.
+#   - 2026-12-24: added `if: always()` and `env:`-bound upstream result checks to
+#     jobs.gate so CI & Security Checks concludes `failure` instead of `skipped`
+#     whenever any upstream job fails, cancels, or skips.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -208,16 +207,17 @@ jobs:
       - name: Confirm validation passed
         shell: bash
         env:
-          LINT_RESULT: ${{ needs.lint-typecheck-build.result }}
+          LINT_TYPECHECK_BUILD_RESULT: ${{ needs.lint-typecheck-build.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
-          SECURITY_RESULT: ${{ needs.security-compliance.result }}
+          SECURITY_COMPLIANCE_RESULT: ${{ needs.security-compliance.result }}
         run: |
           set -euo pipefail
-          echo "lint-typecheck-build: ${LINT_RESULT}"
-          echo "tests: ${TESTS_RESULT}"
-          echo "security-compliance: ${SECURITY_RESULT}"
-
-          if [[ "${LINT_RESULT}" != "success" || "${TESTS_RESULT}" != "success" || "${SECURITY_RESULT}" != "success" ]]; then
-            echo "::error::CI gate failed: one or more upstream jobs did not succeed."
+          echo "lint-typecheck-build: ${LINT_TYPECHECK_BUILD_RESULT:-}"
+          echo "tests: ${TESTS_RESULT:-}"
+          echo "security-compliance: ${SECURITY_COMPLIANCE_RESULT:-}"
+          if [ "${LINT_TYPECHECK_BUILD_RESULT:-}" != "success" ] \
+            || [ "${TESTS_RESULT:-}" != "success" ] \
+            || [ "${SECURITY_COMPLIANCE_RESULT:-}" != "success" ]; then
+            echo "::error::One or more required upstream CI jobs did not succeed."
             exit 1
           fi

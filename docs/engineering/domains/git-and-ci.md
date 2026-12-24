@@ -3,8 +3,8 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens and actionlint/zizmor workflow linting; excludes runner-blocked GDAL/Firestore emulator integration steps)
-CHANGE NOTES: - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
+LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by fail-closed jobs.gate with if: always() and env-bound result checks; shared setup-node-npm & run-gates actions with actions/setup-node@v4; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps)
+CHANGE NOTES: - 2026-12-24: documented fail-closed `if: always()` + `env:`-bound upstream result check contract on `jobs.gate` (GitHub treats a `skipped` required check as passing).
   - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
@@ -40,10 +40,12 @@ use the resolved ref.
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
 authoritative gate. It defines three parallel jobs (`lint-typecheck-build`, `tests`,
-`security-compliance`) and `gate` (a thin confirmation job with
-`needs: [lint-typecheck-build, tests, security-compliance]` and no
-`if: always()`). All jobs run on `ubuntu-latest` with Node 24 LTS (`>=24.15.0`, pinned in
-`.nvmrc`, with bundled npm 11+) via `./.github/actions/setup-node-npm`:
+`security-compliance`) and `gate` (a fail-closed confirmation job with
+`needs: [lint-typecheck-build, tests, security-compliance]` and `if: always()` that binds
+each upstream `needs.<job>.result` via step `env:` variables and exits non-zero whenever
+any upstream job is not `success`, preventing GitHub from treating a `skipped` required
+check as passing). All jobs run on `ubuntu-latest` with Node 22 + `npm@11.14.1` via
+`./.github/actions/setup-node-npm`:
 
 | Action | Version (verified 2026-12-24) |
 | ------ | ----------------------------- |
