@@ -33,6 +33,8 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
+ *     lazy-loaded CommercialSnapshotCheckoutModal via React.lazy + Suspense.
  *   - 2026-11-11 (Priority 1A): Aligned tier labels/prices with DOSSIER_TIERS from
  *     DossierTierComparisonTable, added wrapped View Sample PDF (Sea Point Example) footer
  *     link via SAMPLE_SEA_POINT_PDF_HREF, and migrated touched controls to surface/state tokens.
@@ -48,21 +50,19 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { ErfRecord } from '@/types/spatial';
 import {
   FeasibilityDossierService,
   FeasibilityDossierPayload,
   DossierProfile,
 } from '@/services/permitwise/FeasibilityDossierService';
-import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
-import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   DOSSIER_TIERS,
   SAMPLE_SEA_POINT_PDF_HREF,
@@ -83,6 +83,12 @@ import {
   Lock,
   CheckCircle2,
 } from 'lucide-react';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 export interface FeasibilityDossierExportModalProps {
   isOpen: boolean;
@@ -282,7 +288,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         }
       }
 
-      // Generate institutional vector PDF binary
+      // Generate institutional vector PDF binary (dynamically load PDF engine on demand)
+      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildDossierPdfFromPayload(dossier);
 
       // Trigger browser download
@@ -407,34 +414,17 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               `}</style>
 
               {/* Commercial Entitlement Status Banner */}
-              {isSubscriptionEntitled ? (
+              {isEntitlementLoading && !effectiveIsEntitled ? (
                 <div
-                  className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between gap-3 text-xs"
-                  data-testid="subscription-entitlement-banner"
+                  className="p-3 rounded-xl bg-surface-100 border border-surface-200 text-surface-600 flex items-center gap-2.5 text-xs"
+                  role="status"
+                  aria-busy="true"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
-                    <div>
-                      <span className="font-bold">
-                        {formattedPlanLabel} Plan Active — Included in Workspace Subscription
-                      </span>
-                      <span className="text-[10px] block text-state-success/80">
-                        Download official vector PDF for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel}) using your monthly quota.
-                      </span>
-                    </div>
-                  </div>
-                  {remainingSubscriptionExports !== null && subscriptionExportQuota !== null ? (
-                    <span
-                      className="px-2.5 py-1 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs whitespace-nowrap font-mono"
-                      data-testid="subscription-quota-badge"
-                    >
-                      {remainingSubscriptionExports} / {subscriptionExportQuota} left
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
-                      INCLUDED
-                    </span>
-                  )}
+                  <span
+                    className="w-3.5 h-3.5 border-2 border-primary-500 border-t-transparent rounded-full animate-spin shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>Checking 24-hour parcel access status…</span>
                 </div>
               ) : effectiveIsEntitled ? (
                 <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
@@ -912,23 +902,25 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
       {/* Commercial Pay-Per-Dossier Guest Checkout Modal */}
       {isCommercialCheckoutOpen && dossier && (
-        <CommercialSnapshotCheckoutModal
-          isOpen={isCommercialCheckoutOpen}
-          onClose={() => setIsCommercialCheckoutOpen(false)}
-          user={auth.currentUser}
-          erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
-          suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
-          initialProfile={selectedProfile}
-          onComplete={async (result) => {
-            setIsCommercialCheckoutOpen(false);
-            setGuestEntitledToken(result.entitlementToken);
-            setSealState('registered');
-            setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
-            if (result.downloadUrl) {
-              window.open(result.downloadUrl, '_blank');
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCommercialCheckoutOpen}
+            onClose={() => setIsCommercialCheckoutOpen(false)}
+            user={auth.currentUser}
+            erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
+            suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+            initialProfile={selectedProfile}
+            onComplete={async (result) => {
+              setIsCommercialCheckoutOpen(false);
+              setGuestEntitledToken(result.entitlementToken);
+              setSealState('registered');
+              setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
+              if (result.downloadUrl) {
+                window.open(result.downloadUrl, '_blank');
+              }
+            }}
+          />
+        </Suspense>
       )}
     </>
   );
