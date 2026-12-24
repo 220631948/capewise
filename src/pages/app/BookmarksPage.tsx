@@ -121,9 +121,13 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
    );
 };
 
-export const BookmarksPage = () => {
+export interface BookmarksPageProps {
+   bookmarksHook?: typeof useBookmarks;
+}
+
+export const BookmarksPage = ({ bookmarksHook = useBookmarks }: BookmarksPageProps = {}) => {
    useRouteMeta({ title: 'Bookmarks — CapeWise GIS' });
-   const { bookmarks, isLoading, error } = useBookmarks();
+   const { bookmarks, isLoading, error, fetchBookmarks } = bookmarksHook();
    const [searchQuery, setSearchQuery] = useState('');
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
@@ -146,7 +150,11 @@ export const BookmarksPage = () => {
    if (error) {
       return (
          <div className="p-8 max-w-4xl mx-auto flex justify-center">
-            <ErrorState title="Failed to load bookmarks" description={error} />
+            <ErrorState
+               title="Failed to load bookmarks"
+               description={error}
+               onRetry={() => void fetchBookmarks()}
+            />
          </div>
       );
    }

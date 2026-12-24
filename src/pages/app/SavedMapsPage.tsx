@@ -52,7 +52,11 @@ import { Link, useNavigate } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const SavedMapsPage = () => {
+export interface SavedMapsPageProps {
+  savedMapsHook?: typeof useSavedMaps;
+}
+
+export const SavedMapsPage = ({ savedMapsHook = useSavedMaps }: SavedMapsPageProps = {}) => {
   useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
@@ -60,7 +64,7 @@ export const SavedMapsPage = () => {
     description: string;
     onConfirm: () => void;
   }>({ open: false, title: '', description: '', onConfirm: () => {} });
-  const { savedMaps, isLoading, error, deleteSavedMap } = useSavedMaps();
+  const { savedMaps, isLoading, error, fetchSavedMaps, deleteSavedMap } = savedMapsHook();
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const navigate = useNavigate();
@@ -86,6 +90,7 @@ export const SavedMapsPage = () => {
         <ErrorState 
           title="Couldn't load saved maps"
           description={error}
+          onRetry={() => void fetchSavedMaps()}
         />
       </div>
     );

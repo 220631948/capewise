@@ -64,11 +64,15 @@ export const STARTER_PROJECT_TEMPLATES = [
 
 export interface ProjectsPageProps {
    createProjectOverride?: (title: string) => Promise<string>;
+   projectsHook?: typeof useProjects;
 }
 
-export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) => {
+export const ProjectsPage = ({
+   createProjectOverride,
+   projectsHook = useProjects,
+}: ProjectsPageProps = {}) => {
    useRouteMeta({ title: 'Projects — CapeWise GIS' });
-   const { projects, isLoading, error, createProject: hookCreateProject } = useProjects();
+   const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = projectsHook();
    const createProject = createProjectOverride ?? hookCreateProject;
    const [searchQuery, setSearchQuery] = useState('');
    const [isCreating, setIsCreating] = useState(false);
@@ -97,7 +101,11 @@ export const ProjectsPage = ({ createProjectOverride }: ProjectsPageProps = {}) 
    if (error) {
       return (
          <div className="p-8 max-w-4xl mx-auto flex justify-center">
-            <ErrorState title="Failed to load projects" description={error} />
+            <ErrorState
+               title="Failed to load projects"
+               description={error}
+               onRetry={() => void fetchProjects()}
+            />
          </div>
       );
    }

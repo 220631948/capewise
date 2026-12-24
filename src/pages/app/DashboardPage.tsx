@@ -47,9 +47,15 @@ import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
 import { Skeleton, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const DashboardPage: React.FC = () => {
+export interface DashboardPageProps {
+  projectsHook?: typeof useProjects;
+}
+
+export const DashboardPage: React.FC<DashboardPageProps> = ({
+  projectsHook = useProjects,
+} = {}) => {
   useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
-  const { projects, isLoading, error, createProject } = useProjects();
+  const { projects, isLoading, error, fetchProjects, createProject } = projectsHook();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -87,7 +93,11 @@ export const DashboardPage: React.FC = () => {
   if (error) {
     return (
       <div className="p-8 max-w-4xl mx-auto flex justify-center">
-        <ErrorState title="Failed to load dashboard" description={error} />
+        <ErrorState
+          title="Failed to load dashboard"
+          description={error}
+          onRetry={() => void fetchProjects()}
+        />
       </div>
     );
   }

@@ -358,6 +358,11 @@ import {
 } from "@/components/map/parcelHoverController";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
+import {
+  MapParcelLookupErrorBanner,
+  executeMapParcelLookup,
+  type ParcelLookupErrorState,
+} from "./map/MapParcelLookupErrorBanner";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
@@ -1199,6 +1204,15 @@ export const MapPage = () => {
     drawerMounted, setDrawerMounted,
     isFetchingFeature, setIsFetchingFeature,
   } = useParcelSelection();
+  const [parcelLookupError, setParcelLookupError] = useState<ParcelLookupErrorState | null>(null);
+  const isFetchingFeatureRef = useRef(false);
+  const isMapPageMountedRef = useRef(true);
+  useEffect(() => {
+    isMapPageMountedRef.current = true;
+    return () => {
+      isMapPageMountedRef.current = false;
+    };
+  }, []);
 
   // === PBI-015: Sectional Title Unit Disambiguation ===
   // The signing-in tenant's demo scheme was seeded on first sign-in
@@ -3391,6 +3405,29 @@ export const MapPage = () => {
       console.warn('[MapLibre] Handled map event:', msg || err);
     }
   }, [setActiveLayers, setOamHealth]);
+  const lookupParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
+    await executeMapParcelLookup({
+      lng,
+      lat,
+      fetchParcel: getLiveErfRecord,
+      isFetchingRef: isFetchingFeatureRef,
+      isMountedRef: isMapPageMountedRef,
+      setIsFetchingFeature,
+      setParcelLookupError,
+      setSelectedErf,
+      setDrawerOpen,
+      onSuccess: () => {
+        // Parcel selection supersedes the Cmd+K command palette (INV-05).
+        window.dispatchEvent(new CustomEvent('omni:close'));
+      },
+    });
+  }, [setDrawerOpen, setIsFetchingFeature, setSelectedErf]);
+
+  const handleRetryParcelLookup = useCallback(() => {
+    if (!parcelLookupError) return;
+    void lookupParcelAtCoordinates(parcelLookupError.lng, parcelLookupError.lat);
+  }, [lookupParcelAtCoordinates, parcelLookupError]);
+
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {
       setContextMenu(null);
@@ -3409,23 +3446,8 @@ export const MapPage = () => {
     }
     if (drawMode !== "select") return;
     const { lng, lat } = evt.lngLat;
-    try {
-      setIsFetchingFeature(true);
-      const liveFeature = await getLiveErfRecord(lng, lat, null);
-      if (liveFeature) {
-        setSelectedErf(liveFeature);
-        setDrawerOpen(true);
-        // Parcel selection supersedes the Cmd+K command palette (INV-05).
-        window.dispatchEvent(new CustomEvent('omni:close'));
-      }
-    } catch (e) {
-      console.error('Error handling map click:', e);
-      setSelectedErf(null);
-      setDrawerOpen(false);
-    } finally {
-      setIsFetchingFeature(false);
-    }
-  }, [drawMode, isBufferPicking, parametricBuffer, setContextMenu, setDrawerOpen, setIsBufferPicking, setIsFetchingFeature, setSelectedErf]);
+    await lookupParcelAtCoordinates(lng, lat);
+  }, [drawMode, isBufferPicking, lookupParcelAtCoordinates, parametricBuffer, setContextMenu, setIsBufferPicking]);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -6622,6 +6644,13 @@ export const MapPage = () => {
                 <span>Querying Cadastre Source...</span>
               </motion.div>
             )}
+
+            <MapParcelLookupErrorBanner
+              error={parcelLookupError}
+              isRetrying={isFetchingFeature}
+              onRetry={handleRetryParcelLookup}
+              onDismiss={() => setParcelLookupError(null)}
+            />
 
             {proximityAlert && (
               <motion.div
