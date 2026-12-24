@@ -3,14 +3,15 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens and actionlint/zizmor workflow linting; excludes runner-blocked GDAL/Firestore emulator integration steps)
-CHANGE NOTES: - 2026-12-24: Standardized CI and local runtime documentation on Node 24 LTS (>=24.15.0, pinned via .nvmrc) and documented local actionlint and zizmor workflow checks.
-  - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
+LAST-VERIFIED: 2026-12-24 (CI runs three parallel jobs: lint-typecheck-build, tests, security-compliance, gated by jobs.gate; codeql.yml uploads SARIF to GitHub Code Scanning with job-scoped security-events: write and fail-closed SARIF verification)
+CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
     previous text listed `!.claude/settings.json` as a ladder member and called settings.json
     tracked. Re-verified with `git ls-files .claude/` and `git check-ignore`; the `.claude/skills/`
     and `.claude/launch.json` re-includes were missing from the old text.
+  - 2026-12-24: documented that codeql.yml uploads SARIF to GitHub Code Scanning and that
+    AGENTS.md lists actionlint and zizmor for local workflow verification.
 -->
 
 # Branching and Merge Gate
@@ -70,7 +71,11 @@ Steps that must be green across the three parallel jobs:
 Node/npm setup and lint/typecheck gate definitions cannot drift between workflows.
 
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
-SAST. Verify it too before merge.
+SAST and uploads SARIF results to GitHub Code Scanning (with job-scoped `security-events: write`
+and a fail-closed check confirming non-empty `.sarif` output in `sarif-results/`). Verify it too
+before merge. For local workflow verification (mirroring `jobs.security-compliance` in
+`.github/workflows/ci.yml`), `AGENTS.md` → "Quality gates" lists `actionlint` and
+`zizmor --no-online-audits .github/workflows/`.
 
 A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), runs a weekly
 `npm audit --audit-level=high` (schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements
