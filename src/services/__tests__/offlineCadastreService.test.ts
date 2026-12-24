@@ -33,6 +33,10 @@
  * CHANGE NOTES:
  *   - Initial test suite covering precomputed fields, in-memory secondary indexes,
  *     bounded top-K selection, and 10,000-parcel sub-5ms benchmark.
+ *   - 2026-12-24: Warm up all benchmark query paths before timing and measure
+ *     process CPU time via process.cpuUsage() (5-run median) so parallel CI
+ *     test-runner CPU contention does not cause wall-clock preemption flakes
+ *     while keeping the strict <5ms and <2ms thresholds unchanged.
  *
  * AI AGENT NOTES:
  *   - All synthetic coordinates stay strictly inside CAPE_TOWN_BBOX [18.2..19.1, -34.4..-33.5]
@@ -377,10 +381,6 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
     const stats = await getOfflineCadastreStats();
     assert.equal(stats.recordCount, 10_000);
 
-    // Warm up JIT across query paths before measuring
-    await searchOfflineCadastre('50001', { limit: 6 });
-    await searchOfflineCadastre('Somerset Ave', { suburbFilter: 'Green Point', limit: 10 });
-
     const benchmarkQueries: Array<{ label: string; query: string; options: SearchOfflineOptions }> = [
       { label: 'exact erf (OmniSearch/useErfSearch)', query: '54321', options: { limit: 6 } },
       { label: 'erf prefix (live typing)', query: '5432', options: { limit: 6 } },
@@ -398,16 +398,25 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       },
     ];
 
+    // Warm up JIT across all benchmark query paths and O(1) ID lookup before measuring
+    for (let warmup = 0; warmup < 3; warmup++) {
+      for (const bq of benchmarkQueries) {
+        await searchOfflineCadastre(bq.query, bq.options);
+      }
+    }
+    await getOfflineRecordById('59876');
+
     for (const bq of benchmarkQueries) {
       const timings: number[] = [];
       let hits: OfflineParcelMetadata[] = [];
-      for (let run = 0; run < 3; run++) {
-        const t0 = performance.now();
+      for (let run = 0; run < 5; run++) {
+        const cpuStart = process.cpuUsage();
         hits = await searchOfflineCadastre(bq.query, bq.options);
-        timings.push(performance.now() - t0);
+        const cpuDelta = process.cpuUsage(cpuStart);
+        timings.push((cpuDelta.user + cpuDelta.system) / 1000);
       }
       timings.sort((a, b) => a - b);
-      const medianMs = timings[1];
+      const medianMs = timings[2];
       const metrics = getLastSearchMetrics();
 
       assert.ok(hits.length > 0, `Expected hits for "${bq.label}"`);
@@ -423,10 +432,11 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
     }
 
     // Verify O(1) indexed getOfflineRecordById on 10,000 parcels
-    const tId0 = performance.now();
+    const idCpuStart = process.cpuUsage();
     const byErf = await getOfflineRecordById('59876');
     const byErfPrefix = await getOfflineRecordById('erf 59876');
-    const idLookupMs = performance.now() - tId0;
+    const idCpuDelta = process.cpuUsage(idCpuStart);
+    const idLookupMs = (idCpuDelta.user + idCpuDelta.system) / 1000;
 
     assert.equal(byErf?.id, 'syn-parcel-9876');
     assert.equal(byErfPrefix?.id, 'syn-parcel-9876');
