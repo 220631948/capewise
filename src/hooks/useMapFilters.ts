@@ -25,11 +25,12 @@
  *
  * DATA FLOW:
  *   Input:
- *     search params (location, priceMin, priceMax, type, bedrooms, feature, status)
+ *     search params (location, allotmentArea, zoning, priceMin, priceMax, type, bedrooms, feature, status)
  *   Output:
  *     MapFilters object; search-param mutations
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added allotmentAreas (`allotmentArea` param) and zonings (`zoning` param) for watchlist map preview sync.
  *   - 'view' param is excluded from the activeCount tally
  *   - null/NaN price values are deleted rather than stored
  *
@@ -42,6 +43,8 @@ import { useCallback } from 'react';
 
 export interface MapFilters {
   locations: string[];
+  allotmentAreas: string[];
+  zonings: string[];
   priceMin: number | null;
   priceMax: number | null;
   propertyTypes: string[];
@@ -56,6 +59,8 @@ export function useMapFilters() {
   const getFilters = useCallback((): MapFilters => {
     return {
       locations: searchParams.getAll('location'),
+      allotmentAreas: searchParams.getAll('allotmentArea'),
+      zonings: searchParams.getAll('zoning'),
       priceMin: searchParams.has('priceMin') ? Number(searchParams.get('priceMin')) : null,
       priceMax: searchParams.has('priceMax') ? Number(searchParams.get('priceMax')) : null,
       propertyTypes: searchParams.getAll('type'),
@@ -72,6 +77,16 @@ export function useMapFilters() {
       if ('locations' in filters && filters.locations) {
         next.delete('location');
         filters.locations.forEach(loc => next.append('location', loc));
+      }
+
+      if ('allotmentAreas' in filters && filters.allotmentAreas) {
+        next.delete('allotmentArea');
+        filters.allotmentAreas.forEach(area => next.append('allotmentArea', area));
+      }
+
+      if ('zonings' in filters && filters.zonings) {
+        next.delete('zoning');
+        filters.zonings.forEach(z => next.append('zoning', z));
       }
       
       if ('priceMin' in filters) {

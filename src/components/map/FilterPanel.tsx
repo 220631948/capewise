@@ -32,6 +32,10 @@
  *     Updated filter state applied to the map data sources.
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Fixed handleSaveWatchlistConfirm to save all selected locations
+ *     (municipalities), propertyTypes, allotmentAreas, and zonings into matching
+ *     WatchlistFilters fields with alertsEnabled: true; surfaced active suburb and
+ *     zoning filter chips from URL state.
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism, micro-labels, section titles), 44px min touch targets with focus-visible rings, token safety governance removing raw text-white/text-red-600.
  *   - Filter changes trigger map layer updates through the store.
  *   - AI queries are optional; panel works without them.
@@ -48,7 +52,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { mapFilterStore, useMapFilterStore } from '@/store/mapFilterStore';
 import { useGeminiQuery } from '@/hooks/useGeminiQuery';
-import { useWatchlists } from '@/hooks/useWatchlists';
+import { useWatchlists, type WatchlistFilters } from '@/hooks/useWatchlists';
 import { useToast } from '@/components/ui/useToast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
@@ -57,10 +61,18 @@ interface FilterPanelProps {
   onClose?: () => void;
   className?: string;
   onZoomToFit?: () => void;
+  watchlistsHook?: typeof useWatchlists;
+  mapFiltersHook?: typeof useMapFilters;
 }
 
-export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, onZoomToFit }) => {
-  const { filters, setFilters, clearFilters, activeCount } = useMapFilters();
+export const FilterPanel: React.FC<FilterPanelProps> = ({
+  onClose,
+  className,
+  onZoomToFit,
+  watchlistsHook = useWatchlists,
+  mapFiltersHook = useMapFilters,
+}) => {
+  const { filters, setFilters, clearFilters, activeCount } = mapFiltersHook();
   const { availableMunicipalities, isLoading: loadingMunicipalities } = useMapFilterStore();
   
   const [minPriceTemp, setMinPriceTemp] = useState(filters.priceMin?.toString() || '');
@@ -71,7 +83,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
 
   const [aiQuery, setAiQuery] = useState('');
   const { parseQuery, loading: aiLoading, error: aiError } = useGeminiQuery();
-  const { createWatchlist } = useWatchlists();
+  const { createWatchlist } = watchlistsHook();
   const { toast } = useToast();
   const [showWatchlistModal, setShowWatchlistModal] = useState(false);
   const [watchlistName, setWatchlistName] = useState('');
@@ -124,11 +136,17 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
     }
   };
 
-  const toggleArrayItem = (arr: string[], item: string, key: 'locations' | 'propertyTypes' | 'features') => {
+  const toggleArrayItem = (
+    arr: string[],
+    item: string,
+    key: 'locations' | 'propertyTypes' | 'features' | 'allotmentAreas' | 'zonings'
+  ) => {
     const newArr = arr.includes(item) ? arr.filter(i => i !== item) : arr.concat([item]);
     if (key === 'locations') setFilters({ locations: newArr });
     else if (key === 'propertyTypes') setFilters({ propertyTypes: newArr });
     else if (key === 'features') setFilters({ features: newArr });
+    else if (key === 'allotmentAreas') setFilters({ allotmentAreas: newArr });
+    else if (key === 'zonings') setFilters({ zonings: newArr });
   };
 
   const handleSaveWatchlist = () => {
@@ -142,22 +160,40 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
 
     setSavingWatchlist(true);
     try {
-      await createWatchlist(watchlistName, {
-        allotmentArea: filters.locations[0], // Simplified taking first location
-        zoning: filters.propertyTypes[0],
-        minPrice: filters.priceMin || undefined,
-        maxPrice: filters.priceMax || undefined
-      });
+      const watchlistFilters: WatchlistFilters = {};
+      if (filters.locations.length > 0) {
+        watchlistFilters.municipalities = [...filters.locations];
+      }
+      if (filters.propertyTypes.length > 0) {
+        watchlistFilters.propertyTypes = [...filters.propertyTypes];
+      }
+      if (filters.allotmentAreas.length > 0) {
+        watchlistFilters.allotmentAreas = [...filters.allotmentAreas];
+        watchlistFilters.allotmentArea = filters.allotmentAreas[0];
+      }
+      if (filters.zonings.length > 0) {
+        watchlistFilters.zonings = [...filters.zonings];
+        watchlistFilters.zoning = filters.zonings[0];
+      }
+      if (filters.priceMin !== null && !Number.isNaN(filters.priceMin)) {
+        watchlistFilters.minPrice = filters.priceMin;
+      }
+      if (filters.priceMax !== null && !Number.isNaN(filters.priceMax)) {
+        watchlistFilters.maxPrice = filters.priceMax;
+      }
+
+      await createWatchlist(watchlistName.trim(), watchlistFilters, true);
       toast({
         title: "Watchlist Saved",
         description: "You will receive alerts when new properties match.",
         variant: "success",
       });
       setShowWatchlistModal(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to save watchlist.';
       toast({
         title: "Save Failed",
-        description: err.message,
+        description: message,
         variant: "destructive",
       });
     } finally {
@@ -229,6 +265,54 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
            </div>
            {aiError && <p className="text-[10px] text-state-error font-medium">{aiError}</p>}
         </div>
+
+        {/* Active Suburb & Zoning Watchlist Filters */}
+        {(filters.allotmentAreas.length > 0 || filters.zonings.length > 0) && (
+          <div className="space-y-3">
+            {filters.allotmentAreas.length > 0 && (
+              <div className="space-y-1.5">
+                <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">
+                  Allotment Area
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {filters.allotmentAreas.map((area) => (
+                    <button
+                      key={area}
+                      type="button"
+                      onClick={() => toggleArrayItem(filters.allotmentAreas, area, 'allotmentAreas')}
+                      aria-label={`Remove allotment area filter ${area}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/40 ring-1 ring-primary-500/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <span>{area}</span>
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {filters.zonings.length > 0 && (
+              <div className="space-y-1.5">
+                <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">
+                  Zoning
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {filters.zonings.map((zoningCode) => (
+                    <button
+                      key={zoningCode}
+                      type="button"
+                      onClick={() => toggleArrayItem(filters.zonings, zoningCode, 'zonings')}
+                      aria-label={`Remove zoning filter ${zoningCode}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/40 ring-1 ring-primary-500/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <span>{zoningCode}</span>
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Location (Municipalities) */}
         <div className="space-y-3">

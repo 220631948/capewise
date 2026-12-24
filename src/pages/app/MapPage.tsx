@@ -74,6 +74,8 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added URL filter sync for `?allotmentArea` and `?zoning` query
+ *     parameters to fly/fit matching Cape Town suburb bounds on load.
  *   - 2026-11-13 (Phase 4): passes getSelectionFeatures (collectAllVectorFeatures over
  *     imported layers + drawings) into MapToolsZone for the selection workbench.
  *   - 2026-11-06 (refactor slice E, duplicate collapse): the planning-overlay loader
@@ -488,7 +490,7 @@ import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 
 
-import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
+import { CAPE_TOWN_MUNICIPAL_AREAS, searchMunicipalAreas } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
 import { resolveApiUrl } from "@/utils/apiConfig";
@@ -1427,6 +1429,49 @@ export const MapPage = () => {
     };
   }, [searchParams, setDrawerOpen, setRightDrawerTab, setSearchParams, setSelectedErf, toast]);
 
+  // Synchronize watchlist URL filter params (?allotmentArea, ?zoning) on load and fly to matching suburb bounds
+  const lastWatchlistBoundsKeyRef = useRef<string>('');
+  useEffect(() => {
+    const allotmentAreas = searchParams.getAll('allotmentArea').map((a) => a.trim()).filter(Boolean);
+    const zonings = searchParams.getAll('zoning').map((z) => z.trim()).filter(Boolean);
+    if (allotmentAreas.length === 0 && zonings.length === 0) return;
+
+    const filterKey = `${allotmentAreas.join('|')}::${zonings.join('|')}::${isMapReady ? 'ready' : 'init'}`;
+    if (lastWatchlistBoundsKeyRef.current === filterKey) return;
+
+    const primaryArea = allotmentAreas[0];
+    if (primaryArea) {
+      const matchedAreas = searchMunicipalAreas(primaryArea);
+      const targetArea = matchedAreas[0];
+      if (targetArea) {
+        const [minLng, minLat, maxLng, maxLat] = targetArea.bbox;
+        const isNullIsland =
+          (targetArea.center.lng === 0 && targetArea.center.lat === 0) ||
+          (minLng === 0 && minLat === 0 && maxLng === 0 && maxLat === 0);
+
+        if (!isNullIsland) {
+          if (mapRef.current && isMapReady) {
+            lastWatchlistBoundsKeyRef.current = filterKey;
+            mapRef.current.fitBounds(
+              [[minLng, minLat], [maxLng, maxLat]],
+              { padding: 50, maxZoom: targetArea.zoom, duration: 1200 }
+            );
+          } else {
+            lastWatchlistBoundsKeyRef.current = filterKey;
+            setViewState((prev) => ({
+              ...prev,
+              longitude: targetArea.center.lng,
+              latitude: targetArea.center.lat,
+              zoom: targetArea.zoom,
+            }));
+          }
+        }
+      }
+    } else {
+      lastWatchlistBoundsKeyRef.current = filterKey;
+    }
+  }, [searchParams, isMapReady, setViewState]);
+
   // Synchronize MapPage selection & drawer tab back to URL search params & record activity in telemetry
   useEffect(() => {
     const currentParams = searchParamsSyncRef.current;
@@ -2317,7 +2362,7 @@ export const MapPage = () => {
       mapInitRef.current = true;
       // Only apply defaults if location.state didn't override it bounds
       const state = location.state as any;
-      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId) {
+      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !searchParams.get('allotmentArea')) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
