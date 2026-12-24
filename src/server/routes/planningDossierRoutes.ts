@@ -278,8 +278,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             canonicalJson,
           });
 
-          // Deduct quota if not super_admin
-          if ((req as any).auth?.identity?.role !== "super_admin") {
+          // Deduct quota if not super_admin and not using a per-parcel commercial token
+          if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
             const subStore = new SubscriptionStore({ db });
             await subStore.recordExportUsage(tenantId);
           }

@@ -435,7 +435,6 @@ import {
   PaymentGatewayService,
   MockPaymentProvider,
   buildPaymentGatewayService,
-  doesEntitlementTokenMatchRequest,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -446,9 +445,11 @@ import {
   isPaidPlanTier,
   listPublicPlans,
   calculateVatBreakdownZar,
+  type PaidPlanTier,
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
@@ -3096,6 +3097,35 @@ async function startServer() {
     return tenantId;
   }
 
+  function resolveBillingReadTenant(req: any, res: any): string | null {
+    const identity = req.auth?.identity;
+    const requestedTenantId =
+      (typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()) ||
+      (typeof req.query?.tenantId === 'string' && req.query.tenantId.trim()) ||
+      '';
+    const tenantId = identity?.isSuperAdmin
+      ? (requestedTenantId || identity?.tenantId || '')
+      : (identity?.tenantId || '');
+
+    if (!tenantId) {
+      res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+      return null;
+    }
+
+    if (!identity?.isSuperAdmin && requestedTenantId && requestedTenantId !== tenantId) {
+      res.status(403).json({ error: 'Cross-tenant billing access denied', code: 'TENANT_MISMATCH' });
+      return null;
+    }
+
+    return tenantId;
+  }
+
+  function sanitizeSubscriptionForClient<T extends Record<string, any> | null | undefined>(sub: T): T {
+    if (!sub || typeof sub !== 'object') return sub;
+    const { gatewaySubscriptionToken: _omit, ...rest } = sub;
+    return rest as T;
+  }
+
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
   app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
     const db = getDb();
@@ -3145,6 +3175,15 @@ async function startServer() {
             error: 'Payment gateway not configured',
             code: 'PSP_NOT_CONFIGURED',
           });
+        }
+        const subStore = new SubscriptionStore({ db });
+        const existingSub = await subStore.getSubscription(tenantId).catch(() => null);
+        if (existingSub?.gatewaySubscriptionToken && existingSub.planId !== 'free') {
+          await subStore.setPendingPlanChange(tenantId, {
+            targetPlanId: body.planId,
+            previousSubscriptionToken: existingSub.gatewaySubscriptionToken,
+            requestedAt: new Date().toISOString(),
+          }).catch(() => {});
         }
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: body.planId,
@@ -3262,7 +3301,12 @@ async function startServer() {
         const normalizedStatus =
           rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
 
-        const processor = new SubscriptionWebhookProcessor({ db });
+        const processor = new SubscriptionWebhookProcessor({
+          db,
+          cancelPriorSubscription: provider.cancelSubscription
+            ? (token: string) => provider.cancelSubscription!({ token })
+            : undefined,
+        });
         const subResult = await Promise.race([
           processor.process({
             tenantId,
@@ -3357,43 +3401,29 @@ async function startServer() {
         });
       }
 
-      // Check token if passed in header or query
+      const tenantId = req.auth?.identity?.tenantId || '';
+      const role = req.auth?.identity?.role || null;
+      const isSuperAdmin = Boolean(req.auth?.identity?.isSuperAdmin);
       const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.query.token;
       const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-      if (token) {
-        const verifyRes = paymentService.verifyEntitlementToken(token);
-        if (
-          verifyRes.valid &&
-          doesEntitlementTokenMatchRequest(verifyRes, {
-            uid,
-            buyerEmail,
-            sg26,
-            profile,
-          })
-        ) {
-          return res.json({
-            entitled: true,
-            token,
-            expiresAt: verifyRes.expiresAt ? new Date(verifyRes.expiresAt).toISOString() : undefined,
-            sealId: verifyRes.sealId,
-          });
-        }
-      }
 
-      // Check database entitlement record (bounded so unreachable Firestore fails closed instead of hanging)
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      const result = await Promise.race([
-        paymentService.checkEntitlement({
-          uid,
-          buyerEmail,
-          sg26,
-          profile,
-        }),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
-        }),
-      ]).finally(() => {
-        if (timeoutId) clearTimeout(timeoutId);
+      const subStore = new SubscriptionStore({ db });
+      const resolver = new BillingEntitlementResolver({
+        verifyEntitlementToken: (t) => paymentService.verifyEntitlementToken(t),
+        checkCommercialEntitlement: (params) => paymentService.checkEntitlement(params),
+        getSubscription: (tId) => subStore.getSubscription(tId),
+        timeoutMs: 5000,
+      });
+
+      const result = await resolver.resolve({
+        uid,
+        buyerEmail,
+        tenantId,
+        role,
+        isSuperAdmin,
+        sg26,
+        profile,
+        rawToken: token,
       });
 
       return res.json(result);
@@ -3460,14 +3490,14 @@ async function startServer() {
     }
   });
 
-  // 5. Query current tenant subscription state, live seat usage, and plan catalog
+  // 5. Query current tenant subscription state, live seat usage, and plan catalog (read-only for all workspace members)
   app.get("/api/billing/subscription", requireAuth(), async (req: any, res) => {
     const db = getDb();
     if (!db) {
       res.status(500).json({ error: "Database not initialized" });
       return;
     }
-    const tenantId = resolveAuthorizedBillingTenant(req, res);
+    const tenantId = resolveBillingReadTenant(req, res);
     if (!tenantId) return;
 
     try {
@@ -3482,12 +3512,12 @@ async function startServer() {
       const plan = PLAN_CATALOG[planId];
 
       const subscription = storedSub
-        ? {
+        ? sanitizeSubscriptionForClient({
             ...storedSub,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
-          }
+          })
         : {
             tenantId,
             planId: 'free' as const,
@@ -3555,6 +3585,243 @@ async function startServer() {
     }
   );
 
+  // 6b. Change active paid subscription tier (upgrade or downgrade via PayFast Subscriptions API)
+  app.post(
+    "/api/billing/subscription/change-plan",
+    adminRequireRole(["tenant_admin", "owner"]),
+    async (req: any, res) => {
+      const db = getDb();
+      if (!db) {
+        return res.status(500).json({ error: "Database not initialized" });
+      }
+      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      if (!tenantId) return;
+
+      const body = req.body || {};
+      const targetPlanId = body.planId;
+      if (!isPaidPlanTier(targetPlanId)) {
+        return res.status(400).json({
+          error: "Invalid subscription plan tier. Choose pro, team, or enterprise.",
+          code: "INVALID_PLAN_TIER",
+        });
+      }
+
+      try {
+        const subStore = new SubscriptionStore({ db });
+        const [existing, tenantSnap] = await Promise.all([
+          subStore.getSubscription(tenantId),
+          db.collection('tenants').doc(tenantId).get(),
+        ]);
+
+        if (!existing || existing.planId === 'free' || existing.status !== 'active') {
+          return res.status(400).json({
+            error: "No active paid subscription found. Start a new subscription checkout instead.",
+            code: "NO_ACTIVE_PAID_SUBSCRIPTION",
+          });
+        }
+
+        if (existing.planId === targetPlanId) {
+          return res.status(400).json({
+            error: "Workspace is already subscribed to this plan.",
+            code: "SAME_PLAN",
+          });
+        }
+
+        const currentPlan = PLAN_CATALOG[existing.planId];
+        const targetPlan = PLAN_CATALOG[targetPlanId];
+        const direction: 'upgrade' | 'downgrade' =
+          targetPlan.monthlyPriceZar >= currentPlan.monthlyPriceZar ? 'upgrade' : 'downgrade';
+
+        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
+        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        if (currentUsers > targetPlan.maxUsers) {
+          const seatsToFree = currentUsers - targetPlan.maxUsers;
+          return res.status(409).json({
+            error: `Cannot switch to ${targetPlan.name} (${targetPlan.maxUsers} seat limit). Your workspace currently uses ${currentUsers} seats — remove at least ${seatsToFree} member${seatsToFree === 1 ? '' : 's'} before downgrading.`,
+            code: "SEAT_LIMIT_EXCEEDED",
+            currentUsers,
+            targetMaxUsers: targetPlan.maxUsers,
+            seatsToFree,
+          });
+        }
+
+        const provider = resolvePaymentProvider(process.env);
+        if (!provider) {
+          return res.status(503).json({
+            error: "Payment gateway not configured",
+            code: "PSP_NOT_CONFIGURED",
+          });
+        }
+
+        const { decodedToken, identity } = (req as AuthedRequest).auth;
+        const nowIso = new Date().toISOString();
+
+        // Preferred path: update existing PayFast recurring mandate in place
+        if (existing.gatewaySubscriptionToken && provider.updateSubscription) {
+          const updateRes = await provider.updateSubscription({
+            token: existing.gatewaySubscriptionToken,
+            amountZar: targetPlan.monthlyPriceZar,
+          });
+
+          if (!updateRes.success) {
+            return res.status(502).json({
+              error: updateRes.message || "Failed to update recurring subscription with PayFast.",
+              code: updateRes.code || "PAYFAST_UPDATE_FAILED",
+            });
+          }
+
+          const subRef = db.collection('subscriptions').doc(tenantId);
+          const tenantRef = db.collection('tenants').doc(tenantId);
+
+          const updatedSub = await db.runTransaction(async (transaction: any) => {
+            const [freshSubSnap, freshTenantSnap] = await Promise.all([
+              transaction.get(subRef),
+              transaction.get(tenantRef),
+            ]);
+            const freshSub = freshSubSnap.exists ? freshSubSnap.data() : existing;
+            const freshTenant = freshTenantSnap.exists ? freshTenantSnap.data() : tenantData;
+            const nextSub = {
+              ...freshSub,
+              tenantId,
+              planId: targetPlan.id,
+              status: 'active',
+              exportQuota: targetPlan.exportQuota,
+              maxUsers: targetPlan.maxUsers,
+              monthlyPriceZar: targetPlan.monthlyPriceZar,
+              cancelAtPeriodEnd: false,
+              canceledAt: null,
+              pendingPlanChange: null,
+              manualReconciliationRequired: false,
+              updatedAt: nowIso,
+            };
+            transaction.set(subRef, nextSub, { merge: true });
+            transaction.set(
+              tenantRef,
+              {
+                ...freshTenant,
+                id: freshTenant?.id || tenantId,
+                maxUsers: targetPlan.maxUsers,
+                tier: targetPlan.id === 'enterprise' ? 'enterprise' : 'standard',
+                updatedAt: nowIso,
+              },
+              { merge: true }
+            );
+            return nextSub;
+          });
+
+          try {
+            await getAuditLogService().logEvent({
+              tenantId,
+              action: 'billing.subscription.plan_changed',
+              outcome: 'success',
+              actor: {
+                uid: decodedToken.uid,
+                email: decodedToken.email,
+                role: identity.role || undefined,
+                rawIp: req.ip,
+              },
+              resourceType: 'subscription',
+              resourceId: tenantId,
+              metadata: {
+                fromPlanId: existing.planId,
+                toPlanId: targetPlan.id,
+                direction,
+                mode: 'updated_in_place',
+                monthlyPriceZar: targetPlan.monthlyPriceZar,
+                maxUsers: targetPlan.maxUsers,
+                exportQuota: targetPlan.exportQuota,
+              },
+            });
+          } catch (auditErr) {
+            console.warn('[Billing] Failed to log plan change audit event:', auditErr);
+          }
+
+          return res.json({
+            success: true,
+            mode: 'updated_in_place',
+            direction,
+            subscription: sanitizeSubscriptionForClient(updatedSub),
+            seatUsage: {
+              currentUsers,
+              maxUsers: targetPlan.maxUsers,
+            },
+            message: `Workspace plan ${direction === 'upgrade' ? 'upgraded' : 'downgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/month).`,
+          });
+        }
+
+        // Fallback path: record pending replacement and start a new checkout; webhook cancels prior token
+        const paymentService = getPaymentGatewayService(db);
+        if (!paymentService) {
+          return res.status(503).json({
+            error: 'Payment gateway not configured',
+            code: 'PSP_NOT_CONFIGURED',
+          });
+        }
+
+        await subStore.setPendingPlanChange(tenantId, {
+          targetPlanId: targetPlan.id,
+          previousSubscriptionToken: existing.gatewaySubscriptionToken ?? null,
+          requestedAt: nowIso,
+        });
+
+        const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
+          ? req.headers.origin.replace(/\/$/, '')
+          : (process.env.APP_BASE_URL || 'https://capewise.co.za').replace(/\/$/, '');
+        const returnUrl = typeof body.returnUrl === 'string' && body.returnUrl.startsWith('http')
+          ? body.returnUrl
+          : `${originHeader}/app/settings?tab=billing&billing=success`;
+        const cancelUrl = typeof body.cancelUrl === 'string' && body.cancelUrl.startsWith('http')
+          ? body.cancelUrl
+          : `${originHeader}/app/settings?tab=billing&billing=cancelled`;
+        const notifyUrl = process.env.PAYFAST_NOTIFY_URL || `${originHeader}/api/billing/webhook`;
+
+        const session = await paymentService.createSubscriptionCheckoutSession({
+          planId: targetPlan.id as PaidPlanTier,
+          tenantId,
+          userId: String(decodedToken.uid || ''),
+          buyerEmail: String(decodedToken.email || 'buyer@capewise.co.za'),
+          returnUrl,
+          cancelUrl,
+          notifyUrl,
+        });
+
+        try {
+          await getAuditLogService().logEvent({
+            tenantId,
+            action: 'billing.subscription.plan_change_initiated',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'subscription',
+            resourceId: tenantId,
+            metadata: {
+              fromPlanId: existing.planId,
+              toPlanId: targetPlan.id,
+              direction,
+              mode: 'checkout_redirect',
+            },
+          });
+        } catch (auditErr) {
+          console.warn('[Billing] Failed to log plan change initiation audit event:', auditErr);
+        }
+
+        return res.json({
+          success: true,
+          mode: 'checkout_redirect',
+          direction,
+          sessionId: session.sessionId,
+          checkoutUrl: session.checkoutUrl,
+        });
+      } catch (err: any) {
+        return sendSafeError(res, err, { message: "Failed to change subscription plan" });
+      }
+    }
+  );
+
   // 7. Cancel recurring auto-renewal at period end (Tenant Admin / Owner only)
   app.post(
     "/api/billing/subscription/cancel",
@@ -3577,7 +3844,32 @@ async function startServer() {
           });
         }
 
-        const updated = await subStore.cancelSubscriptionAtPeriodEnd(tenantId);
+        let manualReconciliationRequired = false;
+        if (existing.gatewaySubscriptionToken) {
+          const provider = resolvePaymentProvider(process.env);
+          if (!provider || !provider.cancelSubscription) {
+            return res.status(503).json({
+              error: "Payment gateway is not configured to cancel recurring subscriptions.",
+              code: "PSP_NOT_CONFIGURED",
+            });
+          }
+
+          const cancelRes = await provider.cancelSubscription({
+            token: existing.gatewaySubscriptionToken,
+          });
+          if (!cancelRes.success) {
+            return res.status(502).json({
+              error: cancelRes.message || "Failed to cancel recurring mandate with PayFast. Your subscription was not changed.",
+              code: cancelRes.code || "PAYFAST_CANCEL_FAILED",
+            });
+          }
+        } else {
+          manualReconciliationRequired = true;
+        }
+
+        const updated = await subStore.cancelSubscriptionAtPeriodEnd(tenantId, {
+          manualReconciliationRequired,
+        });
         const { decodedToken, identity } = (req as AuthedRequest).auth;
 
         try {
@@ -3596,6 +3888,7 @@ async function startServer() {
             metadata: {
               planId: existing.planId,
               currentPeriodEnd: existing.currentPeriodEnd,
+              manualReconciliationRequired,
             },
           });
         } catch (auditErr) {
@@ -3604,11 +3897,100 @@ async function startServer() {
 
         return res.json({
           success: true,
-          subscription: updated,
+          subscription: sanitizeSubscriptionForClient(updated),
+          manualReconciliationRequired,
           message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
         });
       } catch (err: any) {
         return sendSafeError(res, err, { message: "Failed to cancel subscription" });
+      }
+    }
+  );
+
+  // 7b. Resume recurring auto-renewal before currentPeriodEnd (Tenant Admin / Owner only)
+  app.post(
+    "/api/billing/subscription/resume",
+    adminRequireRole(["tenant_admin", "owner"]),
+    async (req: any, res) => {
+      const db = getDb();
+      if (!db) {
+        return res.status(500).json({ error: "Database not initialized" });
+      }
+      const tenantId = resolveAuthorizedBillingTenant(req, res);
+      if (!tenantId) return;
+
+      try {
+        const subStore = new SubscriptionStore({ db });
+        const existing = await subStore.getSubscription(tenantId);
+        if (!existing || existing.planId === 'free' || !existing.cancelAtPeriodEnd) {
+          return res.status(400).json({
+            error: "No canceling paid subscription found to resume.",
+            code: "SUBSCRIPTION_NOT_CANCELING",
+          });
+        }
+
+        if (existing.currentPeriodEnd) {
+          const periodEndMs = new Date(existing.currentPeriodEnd).getTime();
+          if (Number.isFinite(periodEndMs) && periodEndMs <= Date.now()) {
+            return res.status(400).json({
+              error: "The current billing period has already ended. Please start a new subscription.",
+              code: "BILLING_PERIOD_ENDED",
+            });
+          }
+        }
+
+        if (existing.gatewaySubscriptionToken) {
+          const provider = resolvePaymentProvider(process.env);
+          if (!provider || !provider.resumeSubscription) {
+            return res.status(503).json({
+              error: "Payment gateway is not configured to resume recurring subscriptions.",
+              code: "PSP_NOT_CONFIGURED",
+            });
+          }
+
+          const resumeRes = await provider.resumeSubscription({
+            token: existing.gatewaySubscriptionToken,
+          });
+          if (!resumeRes.success) {
+            return res.status(502).json({
+              error: resumeRes.message || "Failed to resume recurring mandate with PayFast.",
+              code: resumeRes.code || "PAYFAST_RESUME_FAILED",
+            });
+          }
+        }
+
+        const updated = await subStore.resumeSubscription(tenantId);
+        const { decodedToken, identity } = (req as AuthedRequest).auth;
+
+        try {
+          await getAuditLogService().logEvent({
+            tenantId,
+            action: 'billing.subscription.resumed',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'subscription',
+            resourceId: tenantId,
+            metadata: {
+              planId: existing.planId,
+              currentPeriodEnd: existing.currentPeriodEnd,
+            },
+          });
+        } catch (auditErr) {
+          console.warn('[Billing] Failed to log resume audit event:', auditErr);
+        }
+
+        return res.json({
+          success: true,
+          subscription: sanitizeSubscriptionForClient(updated),
+          message: "Auto-renewal resumed. Your subscription will continue at the next billing cycle.",
+        });
+      } catch (err: any) {
+        return sendSafeError(res, err, { message: "Failed to resume subscription" });
       }
     }
   );
@@ -3635,11 +4017,12 @@ async function startServer() {
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
-          subscription,
+          subscription: sanitizeSubscriptionForClient(subscription),
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
             canCancel: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
+            canResume: Boolean(subscription && subscription.planId !== 'free' && subscription.cancelAtPeriodEnd),
             canDownloadInvoices: true,
           },
         });
@@ -6307,7 +6690,7 @@ async function startServer() {
   });
 
   // 12. Cryptographic Due Diligence Dossier Generation API
-  const dossierEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
+  const dossierEntitlementMiddleware: express.RequestHandler = async (req, res, next) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({
@@ -6316,52 +6699,82 @@ async function startServer() {
       });
     }
 
-    // PBI-039: If valid 24h HMAC commercial entitlement token is provided and bound
-    // to the active requester, parcel, and profile, bypass tenant quota
-    const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
-    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-    if (token) {
-      try {
-        const paymentService = getPaymentGatewayService(db);
-        if (paymentService) {
-          const verifyRes = paymentService.verifyEntitlementToken(token);
-          const uid = (req as any).auth?.identity?.uid || (req as any).auth?.uid;
-          const buyerEmail = (req as any).auth?.identity?.email || (req as any).auth?.email;
-          const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
-          const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
-
-          if (
-            verifyRes.valid &&
-            doesEntitlementTokenMatchRequest(verifyRes, {
-              uid,
-              buyerEmail,
-              sg26: requestedSg26,
-              profile: requestedProfile,
-            })
-          ) {
-            (req as any).entitlementToken = token;
-            (req as any).isTokenEntitled = true;
-            return next();
-          }
-        }
-      } catch {
-        // Fall back to tenant subscription quota on token verification failure
-      }
+    const identity = (req as any).auth?.identity;
+    if (!identity) {
+      return next();
     }
 
+    const uid = identity.uid || (req as any).auth?.uid;
+    const buyerEmail = identity.email || (req as any).auth?.email;
+    const tenantId = identity.tenantId || '';
+    const role = identity.role || null;
+    const isSuperAdmin = Boolean(identity.isSuperAdmin);
+    const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
+    const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
+    const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
+    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
+
+    const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
-    const getBoundedSubscription = (tId: string) => {
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      return Promise.race([
-        subStore.getSubscription(tId),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
-        }),
-      ]).finally(() => {
-        if (timeoutId) clearTimeout(timeoutId);
+    const resolver = new BillingEntitlementResolver({
+      verifyEntitlementToken: paymentService ? (t) => paymentService.verifyEntitlementToken(t) : undefined,
+      checkCommercialEntitlement: paymentService ? (params) => paymentService.checkEntitlement(params) : undefined,
+      getSubscription: (tId) => subStore.getSubscription(tId),
+      timeoutMs: 5000,
+    });
+
+    try {
+      const resolution = await resolver.resolve({
+        uid,
+        buyerEmail,
+        tenantId,
+        role,
+        isSuperAdmin,
+        sg26: requestedSg26,
+        profile: requestedProfile,
+        rawToken: token,
       });
-    };
-    createRequireEntitlement({ getSubscription: getBoundedSubscription }, "dossier-export", { enforceQuota: true })(req, res, next);
+
+      if (resolution.entitled) {
+        if (resolution.entitlementSource === 'per_parcel_token') {
+          (req as any).entitlementToken = resolution.token;
+          (req as any).isTokenEntitled = true;
+        }
+        return next();
+      }
+
+      if (resolution.reason === 'QUOTA_EXHAUSTED') {
+        return res.status(402).json({
+          error: `Monthly dossier export quota (${resolution.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a one-off parcel dossier.`,
+          code: 'QUOTA_EXHAUSTED',
+          exportsUsed: resolution.exportsUsed,
+          exportQuota: resolution.exportQuota,
+          currentPeriodEnd: resolution.currentPeriodEnd,
+          upgradeUrl: '/app/settings?tab=billing',
+        });
+      }
+
+      if (resolution.reason === 'SUBSCRIPTION_INACTIVE') {
+        return res.status(402).json({
+          error: `Workspace subscription is ${resolution.subscriptionStatus || 'inactive'}. Update billing settings to resume dossier exports.`,
+          code: 'SUBSCRIPTION_INACTIVE',
+          status: resolution.subscriptionStatus,
+          upgradeUrl: '/app/settings?tab=billing',
+        });
+      }
+
+      return res.status(402).json({
+        error: "Feature 'dossier-export' requires an active workspace subscription or a valid parcel purchase.",
+        code: 'SUBSCRIPTION_REQUIRED',
+        feature: 'dossier-export',
+        upgradeUrl: '/app/settings?tab=billing',
+      });
+    } catch {
+      return res.status(500).json({
+        error: 'Failed to verify commercial entitlement',
+        code: 'ENTITLEMENT_CHECK_FAILED',
+      });
+    }
   };
 
   const planningDossierDeps: PlanningDossierDependencies = {

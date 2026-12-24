@@ -57,6 +57,7 @@ import {
 } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
+import { getPlanDefinition } from '@/services/billing/planCatalog';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
@@ -122,6 +123,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     isEntitled,
     entitlementToken,
     expiresAt: entitlementExpiresAt,
+    entitlementSource,
+    planId: subscriptionPlanId,
+    exportsUsed,
+    exportQuota,
+    quotaExhausted,
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
@@ -135,6 +141,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
   const effectiveToken = entitlementToken || guestEntitledToken;
+  const isSubscriptionEntitled =
+    isEntitled && entitlementSource === 'subscription' && !guestEntitledToken;
+  const subscriptionPlanName = getPlanDefinition(subscriptionPlanId)?.name || 'Workspace';
+  const remainingMonthlyExports =
+    typeof exportQuota === 'number' && typeof exportsUsed === 'number'
+      ? Math.max(0, exportQuota - exportsUsed)
+      : null;
 
   useEffect(() => {
     setSelectedProfile(initialProfile);
@@ -389,22 +402,68 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
               {/* Commercial Entitlement Status Banner */}
               {effectiveIsEntitled ? (
-                <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
-                    <div>
-                      <span className="font-bold">24-Hour Parcel Access Active</span>
-                      <span className="text-[10px] block text-state-success/80">
-                        Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
-                      </span>
+                isSubscriptionEntitled ? (
+                  <div
+                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between gap-3 text-xs"
+                    data-testid="subscription-entitlement-banner"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">
+                          {subscriptionPlanName} Subscription Active
+                        </span>
+                        <span className="text-[10px] block text-state-success/80">
+                          {remainingMonthlyExports !== null && exportQuota !== null
+                            ? `${remainingMonthlyExports} of ${exportQuota} monthly dossier exports remaining`
+                            : 'Included in your active workspace subscription'}
+                        </span>
+                      </div>
                     </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs shrink-0">
+                      SUBSCRIPTION
+                    </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
-                    UNLOCKED
-                  </span>
-                </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">24-Hour Parcel Access Active</span>
+                        <span className="text-[10px] block text-state-success/80">
+                          Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
+                      UNLOCKED
+                    </span>
+                  </div>
+                )
               ) : (
-                <div className="p-3.5 rounded-xl bg-surface-100 border border-surface-200 space-y-2">
+                <div className="p-3.5 rounded-xl bg-surface-100 border border-surface-200 space-y-2.5">
+                  {quotaExhausted && (
+                    <div
+                      className="p-2.5 rounded-lg bg-state-warning-bg border border-state-warning-border text-state-warning flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                      data-testid="quota-exhausted-banner"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-bold block">Monthly Workspace Export Quota Reached</span>
+                          <span>
+                            {exportsUsed ?? 0} of {exportQuota ?? 0} monthly exports used on your {subscriptionPlanName} plan. Upgrade your plan or purchase a one-off parcel export below.
+                          </span>
+                        </div>
+                      </div>
+                      <a
+                        href="/app/settings?tab=billing"
+                        className="inline-flex items-center rounded-lg border border-state-warning-border bg-surface-50 px-2.5 py-1.5 text-[11px] font-bold text-state-warning hover:bg-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                      >
+                        Manage Plan &amp; Billing
+                      </a>
+                    </div>
+                  )}
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded-lg bg-state-success text-surface-50 flex items-center justify-center shrink-0 shadow-xs">

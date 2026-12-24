@@ -184,4 +184,102 @@ describe('TenantSettingsPage', () => {
       );
     });
   });
+
+  it('shows the Billing & Plans tab for non-admin standard_user members', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/settings',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+    const prevGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevRaf = (globalThis as Record<string, unknown>).requestAnimationFrame;
+    const prevCaf = (globalThis as Record<string, unknown>).cancelAnimationFrame;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).localStorage = dom.window.localStorage;
+    (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+    (globalThis as Record<string, unknown>).requestAnimationFrame =
+      dom.window.requestAnimationFrame?.bind(dom.window) ?? ((cb: FrameRequestCallback) => setTimeout(cb, 0));
+    (globalThis as Record<string, unknown>).cancelAnimationFrame =
+      dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id: number) => clearTimeout(id));
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const standardUserProfile: ProfileContextValue = {
+      ...mockProfileValue,
+      profile: {
+        ...mockProfileValue.profile!,
+        role: 'standard_user',
+      },
+      isAdmin: false,
+      isTenantAdmin: false,
+      browseMode: 'general',
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { user: null, hasPermission: () => false } as any },
+            React.createElement(
+              ProfileContext.Provider,
+              { value: standardUserProfile },
+              React.createElement(
+                MemoryRouter,
+                { initialEntries: ['/app/settings'] },
+                React.createElement(
+                  Routes,
+                  null,
+                  React.createElement(Route, {
+                    path: '/app/settings',
+                    element: React.createElement(TenantSettingsPage, {
+                      loadTenant: async () => ({
+                        id: 'tenant-1',
+                        name: 'Cape Analysts',
+                        ownerId: 'owner-1',
+                        createdAt: null,
+                        maxUsers: 15,
+                        currentUsers: 4,
+                        status: 'active' as const,
+                      }),
+                    }),
+                  })
+                )
+              )
+            )
+          )
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const billingTab = container.querySelector('[data-testid="settings-tab-billing"]');
+      assert.ok(billingTab, 'Non-admin standard_user must see the Billing & Plans tab');
+      assert.ok(
+        !(container.textContent ?? '').includes('manage_billing'),
+        'Must not expose raw manage_billing text'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
+      (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
+      (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
+      (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCaf;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });

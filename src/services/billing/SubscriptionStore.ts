@@ -11,7 +11,7 @@
  * ============================================================
  */
 
-import type { SubscriptionRecord } from './types.js';
+import type { PendingPlanChange, SubscriptionRecord } from './types.js';
 
 export interface SubscriptionStoreDeps {
   db: {
@@ -91,7 +91,10 @@ export class SubscriptionStore {
     );
   }
 
-  async cancelSubscriptionAtPeriodEnd(tenantId: string): Promise<SubscriptionRecord | null> {
+  async cancelSubscriptionAtPeriodEnd(
+    tenantId: string,
+    options?: { manualReconciliationRequired?: boolean }
+  ): Promise<SubscriptionRecord | null> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
     const snap = await docRef.get();
     if (!snap.exists) {
@@ -104,10 +107,46 @@ export class SubscriptionStore {
       ...existing,
       cancelAtPeriodEnd: true,
       canceledAt: nowIso,
+      manualReconciliationRequired: options?.manualReconciliationRequired ?? existing.manualReconciliationRequired ?? false,
       updatedAt: nowIso,
     };
 
     await docRef.set(updated, { merge: true });
     return updated;
+  }
+
+  async resumeSubscription(tenantId: string): Promise<SubscriptionRecord | null> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return null;
+    }
+
+    const existing = snap.data() as SubscriptionRecord;
+    const nowIso = new Date().toISOString();
+    const updated: SubscriptionRecord = {
+      ...existing,
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      manualReconciliationRequired: false,
+      updatedAt: nowIso,
+    };
+
+    await docRef.set(updated, { merge: true });
+    return updated;
+  }
+
+  async setPendingPlanChange(
+    tenantId: string,
+    pendingPlanChange: PendingPlanChange | null
+  ): Promise<void> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    await docRef.set(
+      {
+        pendingPlanChange,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
   }
 }

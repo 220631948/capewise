@@ -51,9 +51,11 @@ import {
   Users,
   FileText,
   Calendar,
-  ShieldAlert,
+  Info,
   ArrowUpRight,
+  ArrowDownRight,
   XCircle,
+  RotateCcw,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
@@ -171,11 +173,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [pspConfigured, setPspConfigured] = useState(true);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
+  const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
   const [canceling, setCanceling] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
   const loadBillingData = useCallback(async () => {
-    if (!canManageBilling || !tenantId) {
+    if (!tenantId) {
       setLoading(false);
       return;
     }
@@ -192,11 +196,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         Authorization: `Bearer ${idToken}`,
       };
 
-      const [subRes, invRes] = await Promise.all([
-        fetch('/api/billing/subscription', { headers }),
-        fetch('/api/billing/invoices', { headers }),
-      ]);
-
+      const subRes = await fetch('/api/billing/subscription', { headers });
       const subPayload = await subRes.json().catch(() => ({}));
       if (!subRes.ok) {
         throw new Error(subPayload?.error || 'Failed to load workspace subscription.');
@@ -215,9 +215,14 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         setPspConfigured(subPayload.pspConfigured);
       }
 
-      if (invRes.ok) {
-        const invPayload = await invRes.json().catch(() => ({}));
-        setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
+      if (canManageBilling) {
+        const invRes = await fetch('/api/billing/invoices', { headers });
+        if (invRes.ok) {
+          const invPayload = await invRes.json().catch(() => ({}));
+          setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
+        }
+      } else {
+        setInvoices([]);
       }
     } catch (err: any) {
       setError(err?.message || 'Unable to retrieve billing information.');
@@ -277,6 +282,69 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     }
   };
 
+  const handleConfirmPlanChange = async () => {
+    if (!pendingPlanChange || pendingPlanChange.id === 'free') return;
+    const planId = pendingPlanChange.id as PaidPlanTier;
+    setCheckoutError(null);
+    setUpgradingPlan(planId);
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Authentication required to change subscription plan.');
+      }
+      const idToken = await currentUser.getIdToken();
+      const origin = window.location.origin;
+
+      const res = await fetch('/api/billing/subscription/change-plan', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          planId,
+          returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
+          cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+        }),
+      });
+
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (payload?.code === 'PSP_NOT_CONFIGURED') {
+          setCheckoutError(
+            'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live plan changes.'
+          );
+          return;
+        }
+        throw new Error(payload?.error || 'Unable to change subscription plan.');
+      }
+
+      if (payload.mode === 'updated_in_place') {
+        if (payload.subscription) {
+          setSubscription(payload.subscription);
+        }
+        if (payload.seatUsage) {
+          setSeatUsage(payload.seatUsage);
+        }
+        toast({
+          title: payload.direction === 'downgrade' ? 'Plan Downgraded' : 'Plan Upgraded',
+          description: payload.message || `Workspace switched to ${pendingPlanChange.name}.`,
+          variant: 'success',
+        });
+        onSubscriptionChanged?.();
+      } else if (payload?.checkoutUrl) {
+        window.location.assign(payload.checkoutUrl);
+      } else {
+        throw new Error('Plan change did not return an updated subscription or checkout URL.');
+      }
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Failed to change subscription plan.');
+    } finally {
+      setUpgradingPlan(null);
+      setPendingPlanChange(null);
+    }
+  };
+
   const handleConfirmCancel = async () => {
     setCanceling(true);
     setCheckoutError(null);
@@ -315,22 +383,42 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     }
   };
 
-  if (!canManageBilling) {
-    return (
-      <div
-        className="p-6 rounded-2xl border border-state-warning-border bg-state-warning-bg text-state-warning flex items-start gap-3"
-        data-testid="billing-forbidden"
-      >
-        <ShieldAlert className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <h3 className="text-sm font-bold">Billing Access Restricted</h3>
-          <p className="text-xs leading-relaxed">
-            Only workspace owners and tenant administrators with the <code className="font-mono">manage_billing</code> permission can view invoices, change plans, or cancel subscriptions.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const handleResumeAutoRenewal = async () => {
+    setResuming(true);
+    setCheckoutError(null);
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Authentication required to resume auto-renewal.');
+      }
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch('/api/billing/subscription/resume', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Failed to resume auto-renewal.');
+      }
+
+      if (payload.subscription) {
+        setSubscription(payload.subscription);
+      }
+      toast({
+        title: 'Auto-Renewal Resumed',
+        description: payload.message || 'Your subscription will continue renewing automatically.',
+        variant: 'success',
+      });
+      onSubscriptionChanged?.();
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Unable to resume auto-renewal.');
+    } finally {
+      setResuming(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -377,7 +465,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             Billing &amp; Subscription Plans
           </h2>
           <p className="text-xs text-surface-500 mt-1">
-            Compare transparent ZAR monthly tiers, track workspace seat &amp; export quotas, and download VAT-ready receipts.
+            {canManageBilling
+              ? 'Compare transparent ZAR monthly tiers, track workspace seat & export quotas, and download VAT-ready receipts.'
+              : 'View your workspace subscription tier, active seat capacity, and remaining monthly dossier export quota.'}
           </p>
         </div>
         <Button
@@ -391,6 +481,19 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           Refresh
         </Button>
       </div>
+
+      {/* Read-only notice for non-admin workspace members */}
+      {!canManageBilling && (
+        <div
+          className="p-4 rounded-xl bg-surface-100 border border-surface-200 text-surface-700 flex items-start gap-3 text-xs"
+          data-testid="billing-readonly-banner"
+        >
+          <Info className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" />
+          <span>
+            You are viewing a read-only summary of your workspace plan and monthly export quota. Contact a workspace owner or administrator to change plans, manage renewals, or download tax invoices.
+          </span>
+        </div>
+      )}
 
       {/* PayFast return banners */}
       {billingReturnStatus === 'success' && (
@@ -463,7 +566,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </span>
             </div>
 
-            {isPaidActive && !subscription?.cancelAtPeriodEnd && (
+            {canManageBilling && isPaidActive && !subscription?.cancelAtPeriodEnd && (
               <Button
                 type="button"
                 size="sm"
@@ -474,6 +577,30 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               >
                 <XCircle className="w-3.5 h-3.5 mr-1.5" />
                 Cancel Auto-Renewal
+              </Button>
+            )}
+
+            {canManageBilling && isPaidActive && subscription?.cancelAtPeriodEnd && (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                onClick={handleResumeAutoRenewal}
+                disabled={resuming}
+                data-testid="resume-auto-renewal-btn"
+                className="text-xs font-semibold"
+              >
+                {resuming ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    Resuming...
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                    Resume Auto-Renewal
+                  </>
+                )}
               </Button>
             )}
           </div>
@@ -597,31 +724,49 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                     <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
                       Current Plan
                     </Button>
-                  ) : isPaid ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="w-full text-xs font-semibold"
-                      disabled={Boolean(upgradingPlan)}
-                      onClick={() => handleStartUpgrade(plan.id as PaidPlanTier)}
-                    >
-                      {isLoadingThis ? (
-                        <>
-                          <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                          Redirecting...
-                        </>
-                      ) : (
-                        <>
-                          Upgrade to {plan.name}
-                          <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
-                        </>
-                      )}
-                    </Button>
-                  ) : (
+                  ) : isPaid && canManageBilling ? (
+                    (() => {
+                      const isDowngrade =
+                        isPaidActive && plan.monthlyPriceZar < activePlan.monthlyPriceZar;
+                      return (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isDowngrade ? 'outline' : 'primary'}
+                          className="w-full text-xs font-semibold"
+                          disabled={Boolean(upgradingPlan)}
+                          onClick={() => {
+                            if (isPaidActive) {
+                              setPendingPlanChange(plan);
+                            } else {
+                              void handleStartUpgrade(plan.id as PaidPlanTier);
+                            }
+                          }}
+                        >
+                          {isLoadingThis ? (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                              {isPaidActive ? 'Updating plan...' : 'Redirecting...'}
+                            </>
+                          ) : isDowngrade ? (
+                            <>
+                              Downgrade to {plan.name}
+                              <ArrowDownRight className="w-3.5 h-3.5 ml-1" />
+                            </>
+                          ) : (
+                            <>
+                              Upgrade to {plan.name}
+                              <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+                            </>
+                          )}
+                        </Button>
+                      );
+                    })()
+                  ) : !isPaid ? (
                     <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
                       Included Free Tier
                     </Button>
-                  )}
+                  ) : null}
                 </div>
               </div>
             );
@@ -629,83 +774,111 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         </div>
       </div>
 
-      {/* VAT-Ready Invoices & Payment Ledger */}
-      <div className="space-y-3 pt-4 border-t border-surface-200">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-primary-600" />
-              Payment History &amp; VAT Receipts
-            </h3>
-            <p className="text-xs text-surface-500 mt-0.5">
-              Immutable receipts recorded from verified PayFast subscription payments (15% SA VAT inclusive).
-            </p>
+      {/* VAT-Ready Invoices & Payment Ledger (Workspace Owners & Admins only) */}
+      {canManageBilling && (
+        <div className="space-y-3 pt-4 border-t border-surface-200" data-testid="billing-invoices-section">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-primary-600" />
+                Payment History &amp; VAT Receipts
+              </h3>
+              <p className="text-xs text-surface-500 mt-0.5">
+                Immutable receipts recorded from verified PayFast subscription payments (15% SA VAT inclusive).
+              </p>
+            </div>
           </div>
-        </div>
 
-        {invoices.length === 0 ? (
-          <div className="p-6 rounded-2xl border border-dashed border-surface-300 text-center space-y-1">
-            <p className="text-xs font-semibold text-surface-700">No invoices yet</p>
-            <p className="text-xs text-surface-500">
-              Completed PayFast subscription receipts will appear here for immediate download.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-surface-200">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-surface-100 text-surface-600 uppercase text-[10px] tracking-wider">
-                <tr>
-                  <th className="px-4 py-3 font-bold">Invoice</th>
-                  <th className="px-4 py-3 font-bold">Date</th>
-                  <th className="px-4 py-3 font-bold">Description</th>
-                  <th className="px-4 py-3 font-bold text-right">VAT (15%)</th>
-                  <th className="px-4 py-3 font-bold text-right">Total</th>
-                  <th className="px-4 py-3 font-bold">Status</th>
-                  <th className="px-4 py-3 font-bold text-right">Receipt</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-200 bg-surface-50">
-                {invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-surface-100/60 transition-colors">
-                    <td className="px-4 py-3 font-mono font-semibold text-surface-900">{inv.invoiceNumber}</td>
-                    <td className="px-4 py-3 text-surface-600">{formatDate(inv.createdAt)}</td>
-                    <td className="px-4 py-3 text-surface-800">{inv.description}</td>
-                    <td className="px-4 py-3 text-right font-mono text-surface-600">{formatZar(inv.vatZar)}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-surface-900">
-                      {formatZar(inv.amountZar)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          inv.status === 'succeeded'
-                            ? 'bg-state-success-bg text-state-success'
-                            : inv.status === 'pending'
-                              ? 'bg-state-warning-bg text-state-warning'
-                              : 'bg-state-error-bg text-state-error'
-                        }`}
-                      >
-                        {inv.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => downloadVatReceipt(inv, tenantName || tenantId)}
-                        aria-label={`Download receipt ${inv.invoiceNumber}`}
-                      >
-                        <Download className="w-3.5 h-3.5 mr-1" />
-                        Download
-                      </Button>
-                    </td>
+          {invoices.length === 0 ? (
+            <div className="p-6 rounded-2xl border border-dashed border-surface-300 text-center space-y-1">
+              <p className="text-xs font-semibold text-surface-700">No invoices yet</p>
+              <p className="text-xs text-surface-500">
+                Completed PayFast subscription receipts will appear here for immediate download.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-surface-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-surface-100 text-surface-600 uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3 font-bold">Invoice</th>
+                    <th className="px-4 py-3 font-bold">Date</th>
+                    <th className="px-4 py-3 font-bold">Description</th>
+                    <th className="px-4 py-3 font-bold text-right">VAT (15%)</th>
+                    <th className="px-4 py-3 font-bold text-right">Total</th>
+                    <th className="px-4 py-3 font-bold">Status</th>
+                    <th className="px-4 py-3 font-bold text-right">Receipt</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                </thead>
+                <tbody className="divide-y divide-surface-200 bg-surface-50">
+                  {invoices.map((inv) => (
+                    <tr key={inv.id} className="hover:bg-surface-100/60 transition-colors">
+                      <td className="px-4 py-3 font-mono font-semibold text-surface-900">{inv.invoiceNumber}</td>
+                      <td className="px-4 py-3 text-surface-600">{formatDate(inv.createdAt)}</td>
+                      <td className="px-4 py-3 text-surface-800">{inv.description}</td>
+                      <td className="px-4 py-3 text-right font-mono text-surface-600">{formatZar(inv.vatZar)}</td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-surface-900">
+                        {formatZar(inv.amountZar)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            inv.status === 'succeeded'
+                              ? 'bg-state-success-bg text-state-success'
+                              : inv.status === 'pending'
+                                ? 'bg-state-warning-bg text-state-warning'
+                                : 'bg-state-error-bg text-state-error'
+                          }`}
+                        >
+                          {inv.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => downloadVatReceipt(inv, tenantName || tenantId)}
+                          aria-label={`Download receipt ${inv.invoiceNumber}`}
+                        >
+                          <Download className="w-3.5 h-3.5 mr-1" />
+                          Download
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {pendingPlanChange && (
+        <ConfirmDialog
+          open={Boolean(pendingPlanChange)}
+          onOpenChange={(open) => {
+            if (!open) setPendingPlanChange(null);
+          }}
+          onConfirm={handleConfirmPlanChange}
+          title={
+            pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar
+              ? `Confirm Downgrade to ${pendingPlanChange.name}`
+              : `Confirm Upgrade to ${pendingPlanChange.name}`
+          }
+          description={`Switch from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar)}/mo). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier exports from ${activePlan.exportQuota} to ${pendingPlanChange.exportQuota}.${
+            seatUsage.currentUsers > pendingPlanChange.maxUsers
+              ? ` Note: your workspace currently has ${seatUsage.currentUsers} active seats — remove ${seatUsage.currentUsers - pendingPlanChange.maxUsers} seat(s) before downgrading.`
+              : ''
+          }`}
+          confirmText={
+            pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar
+              ? `Downgrade to ${pendingPlanChange.name}`
+              : `Upgrade to ${pendingPlanChange.name}`
+          }
+          variant={pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar ? 'destructive' : 'default'}
+        />
+      )}
 
       <ConfirmDialog
         open={showCancelConfirm}

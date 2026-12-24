@@ -51,6 +51,10 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 
+import type { PlanTier } from '@/services/billing/types';
+
+export type ClientEntitlementSource = 'per_parcel_token' | 'subscription' | null;
+
 export interface BillingCheckoutUrls {
   returnUrl: string;
   cancelUrl: string;
@@ -76,6 +80,11 @@ export interface BillingEntitlementState {
   isEntitled: boolean;
   entitlementToken: string | null;
   expiresAt: string | null;
+  entitlementSource: ClientEntitlementSource;
+  planId: PlanTier | null;
+  exportsUsed: number | null;
+  exportQuota: number | null;
+  quotaExhausted: boolean;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
@@ -98,6 +107,11 @@ export function useBillingEntitlementCore({
   const [isEntitled, setIsEntitled] = useState(false);
   const [entitlementToken, setEntitlementToken] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  const [entitlementSource, setEntitlementSource] = useState<ClientEntitlementSource>(null);
+  const [planId, setPlanId] = useState<PlanTier | null>(null);
+  const [exportsUsed, setExportsUsed] = useState<number | null>(null);
+  const [exportQuota, setExportQuota] = useState<number | null>(null);
+  const [quotaExhausted, setQuotaExhausted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -137,11 +151,29 @@ export function useBillingEntitlementCore({
       requestId === statusRequestIdRef.current && requestKey === activeKeyRef.current;
 
     // Deny locally; ignore the write when a newer request has already started.
-    const applyDenied = (): boolean => {
+    const applyDenied = (quotaInfo?: {
+      planId: PlanTier | null;
+      exportsUsed: number | null;
+      exportQuota: number | null;
+      quotaExhausted: boolean;
+    }): boolean => {
       if (!isCurrent()) return false;
       setIsEntitled(false);
       setEntitlementToken(null);
       setExpiresAt(null);
+      if (quotaInfo) {
+        setEntitlementSource('subscription');
+        setPlanId(quotaInfo.planId);
+        setExportsUsed(quotaInfo.exportsUsed);
+        setExportQuota(quotaInfo.exportQuota);
+        setQuotaExhausted(quotaInfo.quotaExhausted);
+      } else {
+        setEntitlementSource(null);
+        setPlanId(null);
+        setExportsUsed(null);
+        setExportQuota(null);
+        setQuotaExhausted(false);
+      }
       return false;
     };
 
@@ -175,11 +207,33 @@ export function useBillingEntitlementCore({
       // an entitlement grant behind.
       if (!auth.currentUser) return applyDenied();
       if (!isCurrent()) return false;
-      if (data.entitled && data.token) {
+      if (data.entitled && (data.token || data.entitlementSource === 'subscription')) {
+        const resolvedSource: ClientEntitlementSource =
+          data.entitlementSource === 'subscription' ? 'subscription' : 'per_parcel_token';
         setIsEntitled(true);
-        setEntitlementToken(data.token);
-        setExpiresAt(data.expiresAt || null);
+        setEntitlementToken(data.token || null);
+        setExpiresAt(data.expiresAt || data.currentPeriodEnd || null);
+        setEntitlementSource(resolvedSource);
+        setPlanId(data.planId ?? null);
+        setExportsUsed(typeof data.exportsUsed === 'number' ? data.exportsUsed : null);
+        setExportQuota(typeof data.exportQuota === 'number' ? data.exportQuota : null);
+        setQuotaExhausted(false);
         return true;
+      }
+      if (
+        !data.entitled &&
+        data.entitlementSource === 'subscription' &&
+        (data.reason === 'QUOTA_EXHAUSTED' ||
+          (typeof data.exportsUsed === 'number' &&
+            typeof data.exportQuota === 'number' &&
+            data.exportsUsed >= data.exportQuota))
+      ) {
+        return applyDenied({
+          planId: data.planId ?? null,
+          exportsUsed: typeof data.exportsUsed === 'number' ? data.exportsUsed : null,
+          exportQuota: typeof data.exportQuota === 'number' ? data.exportQuota : null,
+          quotaExhausted: true,
+        });
       }
       return applyDenied();
     } catch (err) {
@@ -322,6 +376,11 @@ export function useBillingEntitlementCore({
     isEntitled,
     entitlementToken,
     expiresAt,
+    entitlementSource,
+    planId,
+    exportsUsed,
+    exportQuota,
+    quotaExhausted,
     isLoading,
     isCheckingOut,
     checkoutError,
