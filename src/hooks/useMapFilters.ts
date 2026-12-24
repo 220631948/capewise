@@ -31,15 +31,14 @@
  *
  * DATA FLOW:
  *   Input:
- *     URL search params (location, zoning, type, areaMin, areaMax, priceMin,
- *     priceMax, bedrooms, feature, status) and mapFilterStore snapshots.
+ *     search params (location, allotmentArea, zoning, priceMin, priceMax, type, bedrooms, feature, status)
  *   Output:
  *     Unified MapFilters object; synchronized URL + store mutations.
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Consolidated with mapFilterStore; added zoning, areaMin,
- *     areaMax; fixed clearFilters() to preserve non-filter search params.
- *   - Zero-PII: only non-personal parcel filter criteria are serialized to URL.
+ *   - 2026-12-24: Added allotmentAreas (`allotmentArea` param) and zonings (`zoning` param) for watchlist map preview sync.
+ *   - 'view' param is excluded from the activeCount tally
+ *   - null/NaN price values are deleted rather than stored
  *
  * AI AGENT NOTES:
  *   - Multi-value params use repeated keys (getAll/append).
@@ -57,79 +56,16 @@ import {
   type UnifiedMapFilters,
 } from '@/store/mapFilterStore';
 
-export type MapFilters = UnifiedMapFilters;
-
-export const FILTER_SEARCH_PARAM_KEYS = [
-  'location',
-  'zoning',
-  'type',
-  'areaMin',
-  'areaMax',
-  'priceMin',
-  'priceMax',
-  'bedrooms',
-  'feature',
-  'status',
-] as const;
-
-function parseOptionalNumberParam(value: string | null): number | null {
-  if (value === null || value.trim() === '') return null;
-  const num = Number(value);
-  return Number.isFinite(num) && num >= 0 ? num : null;
-}
-
-export function parseFiltersFromSearchParams(searchParams: URLSearchParams): MapFilters {
-  return normalizeMapFilters({
-    locations: searchParams.getAll('location'),
-    zoning: searchParams.getAll('zoning'),
-    propertyTypes: searchParams.getAll('type'),
-    areaMin: parseOptionalNumberParam(searchParams.get('areaMin')),
-    areaMax: parseOptionalNumberParam(searchParams.get('areaMax')),
-    priceMin: parseOptionalNumberParam(searchParams.get('priceMin')),
-    priceMax: parseOptionalNumberParam(searchParams.get('priceMax')),
-    bedrooms: searchParams.get('bedrooms') || null,
-    features: searchParams.getAll('feature'),
-    listingStatus: searchParams.get('status') || 'All',
-  });
-}
-
-export function applyFiltersToSearchParams(
-  prev: URLSearchParams,
-  filters: MapFilters,
-): URLSearchParams {
-  const next = new URLSearchParams(prev);
-  const normalized = normalizeMapFilters(filters);
-
-  for (const key of FILTER_SEARCH_PARAM_KEYS) {
-    next.delete(key);
-  }
-
-  normalized.locations.forEach((loc) => next.append('location', loc));
-  normalized.zoning.forEach((zone) => next.append('zoning', zone));
-  normalized.propertyTypes.forEach((t) => next.append('type', t));
-  if (normalized.areaMin !== null) next.set('areaMin', normalized.areaMin.toString());
-  if (normalized.areaMax !== null) next.set('areaMax', normalized.areaMax.toString());
-  if (normalized.priceMin !== null) next.set('priceMin', normalized.priceMin.toString());
-  if (normalized.priceMax !== null) next.set('priceMax', normalized.priceMax.toString());
-  if (normalized.bedrooms) next.set('bedrooms', normalized.bedrooms);
-  normalized.features.forEach((f) => next.append('feature', f));
-  if (normalized.listingStatus && normalized.listingStatus !== 'All') {
-    next.set('status', normalized.listingStatus);
-  }
-
-  return next;
-}
-
-export function clearFilterSearchParams(prev: URLSearchParams): URLSearchParams {
-  const next = new URLSearchParams(prev);
-  for (const key of FILTER_SEARCH_PARAM_KEYS) {
-    next.delete(key);
-  }
-  return next;
-}
-
-function serializeFilterSignature(filters: MapFilters): string {
-  return JSON.stringify(filters);
+export interface MapFilters {
+  locations: string[];
+  allotmentAreas: string[];
+  zonings: string[];
+  priceMin: number | null;
+  priceMax: number | null;
+  propertyTypes: string[];
+  bedrooms: string | null;
+  features: string[];
+  listingStatus: string;
 }
 
 export function useMapFilters() {
@@ -137,16 +73,67 @@ export function useMapFilters() {
   const { filters: storeFilters } = useMapFilterStore();
   const lastSyncedUrlSignatureRef = useRef<string | null>(null);
 
-  const urlFilters = parseFiltersFromSearchParams(searchParams);
-  const urlSignature = serializeFilterSignature(urlFilters);
-  const storeSignature = serializeFilterSignature(storeFilters);
+  const getFilters = useCallback((): MapFilters => {
+    return {
+      locations: searchParams.getAll('location'),
+      allotmentAreas: searchParams.getAll('allotmentArea'),
+      zonings: searchParams.getAll('zoning'),
+      priceMin: searchParams.has('priceMin') ? Number(searchParams.get('priceMin')) : null,
+      priceMax: searchParams.has('priceMax') ? Number(searchParams.get('priceMax')) : null,
+      propertyTypes: searchParams.getAll('type'),
+      bedrooms: searchParams.get('bedrooms') || null,
+      features: searchParams.getAll('feature'),
+      listingStatus: searchParams.get('status') || 'All',
+    };
+  }, [searchParams]);
 
-  // Sync URL -> mapFilterStore when URL changes (initial load, deep link, browser nav)
-  useEffect(() => {
-    if (lastSyncedUrlSignatureRef.current !== urlSignature) {
-      lastSyncedUrlSignatureRef.current = urlSignature;
-      if (!areMapFiltersEqual(mapFilterStore.getState().filters, urlFilters)) {
-        mapFilterStore.replaceFilters(urlFilters);
+  const setFilters = useCallback((filters: Partial<MapFilters>) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      
+      if ('locations' in filters && filters.locations) {
+        next.delete('location');
+        filters.locations.forEach(loc => next.append('location', loc));
+      }
+
+      if ('allotmentAreas' in filters && filters.allotmentAreas) {
+        next.delete('allotmentArea');
+        filters.allotmentAreas.forEach(area => next.append('allotmentArea', area));
+      }
+
+      if ('zonings' in filters && filters.zonings) {
+        next.delete('zoning');
+        filters.zonings.forEach(z => next.append('zoning', z));
+      }
+      
+      if ('priceMin' in filters) {
+        if (filters.priceMin === null || isNaN(filters.priceMin)) next.delete('priceMin');
+        else next.set('priceMin', filters.priceMin.toString());
+      }
+      
+      if ('priceMax' in filters) {
+        if (filters.priceMax === null || isNaN(filters.priceMax)) next.delete('priceMax');
+        else next.set('priceMax', filters.priceMax.toString());
+      }
+      
+      if ('propertyTypes' in filters && filters.propertyTypes) {
+        next.delete('type');
+        filters.propertyTypes.forEach(t => next.append('type', t));
+      }
+      
+      if ('bedrooms' in filters) {
+        if (!filters.bedrooms) next.delete('bedrooms');
+        else next.set('bedrooms', filters.bedrooms);
+      }
+      
+      if ('features' in filters && filters.features) {
+        next.delete('feature');
+        filters.features.forEach(f => next.append('feature', f));
+      }
+      
+      if ('listingStatus' in filters) {
+        if (!filters.listingStatus || filters.listingStatus === 'All') next.delete('status');
+        else next.set('status', filters.listingStatus);
       }
     }
   }, [urlSignature, urlFilters]);

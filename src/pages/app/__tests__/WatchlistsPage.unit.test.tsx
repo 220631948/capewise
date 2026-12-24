@@ -33,6 +33,9 @@
  *   Output: Verified DOM state, toast queue state, and deleteWatchlist calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-24: Added unit tests for watchlist editing via updateWatchlist,
+ *     structured CoCT DMS zoning selector and suburb suggestions (with fallback
+ *     and legacy custom value preservation), and View on Map URL navigation.
  *   - 2026-12-21: Initial test suite for ConfirmDialog and deferred Undo toast deletion.
  *   - 2026-12-24: Expose dom.window.EventTarget on globalThis in withDom so
  *     @radix-ui/utils aria-hidden prototype lookups bind to JSDOM EventTarget.
@@ -67,9 +70,17 @@ const SAMPLE_WATCHLISTS: Watchlist[] = [
 
 interface DomHarness {
   doc: Document;
-  mountPage: (hook: typeof useWatchlists, deleteDelayMs?: number) => Promise<void>;
+  mountPage: (
+    hook: typeof useWatchlists,
+    deleteDelayMs?: number,
+    options?: {
+      suburbFetcher?: () => Promise<string[]>;
+      onMapNavigate?: (url: string) => void;
+    }
+  ) => Promise<void>;
   unmount: () => Promise<void>;
   click: (el: Element | null) => Promise<void>;
+  setInputValue: (el: HTMLInputElement | HTMLSelectElement | null, value: string) => Promise<void>;
   findButtonByText: (text: string) => HTMLButtonElement | null;
   wait: (ms: number) => Promise<void>;
 }
@@ -84,6 +95,8 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
+    HTMLFormElement: g.HTMLFormElement,
+    NodeFilter: g.NodeFilter,
     Element: g.Element,
     Node: g.Node,
     EventTarget: g.EventTarget,
@@ -104,6 +117,8 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.NodeFilter = dom.window.NodeFilter;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
   g.EventTarget = dom.window.EventTarget;
@@ -131,8 +146,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   const ReactMod = await import('react');
   const { act } = ReactMod;
   const { createRoot } = await import('react-dom/client');
-  const { MemoryRouter } = await import('react-router');
-  const { DestructiveActionProvider } = await import('@/contexts/DestructiveActionContext');
+  const { MemoryRouter, Route, Routes, useLocation } = await import('react-router');
   const { WatchlistsPage } = await import('@/pages/app/WatchlistsPage');
   const { Toaster } = await import('@/components/ui/Toaster');
   const { useToast } = await import('@/components/ui/useToast');
@@ -149,19 +163,37 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
   const h: DomHarness = {
     doc: dom.window.document,
-    mountPage: async (hook, deleteDelayMs = 80) => {
+    mountPage: async (hook, deleteDelayMs = 80, options) => {
+      function MapProbe() {
+        const loc = useLocation();
+        const fullUrl = `${loc.pathname}${loc.search}`;
+        options?.onMapNavigate?.(fullUrl);
+        return ReactMod.createElement('div', { 'data-testid': 'map-route' }, fullUrl);
+      }
+
       await act(async () => {
         root.render(
           ReactMod.createElement(
             MemoryRouter,
-            null,
+            { initialEntries: ['/app/watchlists'] },
+            ReactMod.createElement(ToastCleaner),
             ReactMod.createElement(
-              DestructiveActionProvider,
-              { defaultDelayMs: deleteDelayMs },
-              ReactMod.createElement(ToastCleaner),
-              ReactMod.createElement(WatchlistsPage, { watchlistsHook: hook, deleteDelayMs }),
-              ReactMod.createElement(Toaster)
-            )
+              Routes,
+              null,
+              ReactMod.createElement(Route, {
+                path: '/app/watchlists',
+                element: ReactMod.createElement(WatchlistsPage, {
+                  watchlistsHook: hook,
+                  deleteDelayMs,
+                  suburbFetcher: options?.suburbFetcher,
+                }),
+              }),
+              ReactMod.createElement(Route, {
+                path: '/app/map',
+                element: ReactMod.createElement(MapProbe),
+              })
+            ),
+            ReactMod.createElement(Toaster)
           )
         );
       });
@@ -175,6 +207,19 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
       assert.ok(el, 'Expected element to exist before clicking');
       await act(async () => {
         (el as HTMLElement).click();
+      });
+    },
+    setInputValue: async (el, value) => {
+      assert.ok(el, 'Expected form control to exist');
+      const proto =
+        el.tagName === 'SELECT'
+          ? dom.window.HTMLSelectElement.prototype
+          : dom.window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      assert.ok(setter, 'Expected native value setter');
+      await act(async () => {
+        setter.call(el, value);
+        el.dispatchEvent(new dom.window.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
       });
     },
     findButtonByText: (text) => {
@@ -200,6 +245,8 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.window = prev.window;
     g.document = prev.document;
     g.HTMLElement = prev.HTMLElement;
+    g.HTMLFormElement = prev.HTMLFormElement;
+    g.NodeFilter = prev.NodeFilter;
     g.Element = prev.Element;
     g.Node = prev.Node;
     g.EventTarget = prev.EventTarget;
@@ -222,17 +269,21 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 function makeWatchlistsHook(options: {
   watchlists?: Watchlist[];
   deleteWatchlist?: (id: string) => Promise<void>;
+  updateWatchlist?: (id: string, updates: Partial<Watchlist>) => Promise<void>;
+  createWatchlist?: (name: string, filters: Watchlist['filters'], alertsEnabled?: boolean) => Promise<string>;
 }): typeof useWatchlists {
   const items = options.watchlists ?? SAMPLE_WATCHLISTS;
   const deleteFn = options.deleteWatchlist ?? (async () => {});
+  const updateFn = options.updateWatchlist ?? (async () => {});
+  const createFn = options.createWatchlist ?? (async () => 'new-id');
   return () => ({
     watchlists: items,
     matchLogs: [],
     isLoading: false,
     error: null,
     retry: () => {},
-    createWatchlist: async () => 'new-id',
-    updateWatchlist: async () => {},
+    createWatchlist: createFn,
+    updateWatchlist: updateFn,
     deleteWatchlist: deleteFn,
     markMatchLogRead: async () => {},
   });
@@ -369,6 +420,161 @@ describe('WatchlistsPage shared deferred undo delete', () => {
       await h.unmount();
 
       assert.deepEqual(deletedIds, ['wl-1'], 'Uncancelled pending delete must flush immediately on unmount');
+    });
+  });
+});
+
+describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
+  it('loads a watchlist into edit mode and persists updates via updateWatchlist', async () => {
+    const updates: Array<{ id: string; data: Partial<Watchlist> }> = [];
+    const hook = makeWatchlistsHook({
+      watchlists: [
+        {
+          id: 'wl-edit-1',
+          ownerUid: 'user-1',
+          name: 'Camps Bay Luxury',
+          filters: { allotmentArea: 'CAMPS BAY', zoning: 'SR1', minPrice: 4000000, maxPrice: 9000000 },
+          alertsEnabled: true,
+        },
+      ],
+      updateWatchlist: async (id, data) => {
+        updates.push({ id, data });
+      },
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        suburbFetcher: async () => ['BANTRY BAY', 'FRESNAYE'],
+      });
+
+      const editBtn = h.doc.querySelector('button[aria-label="Edit watchlist Camps Bay Luxury"]');
+      await h.click(editBtn);
+
+      assert.ok(h.doc.body.textContent?.includes('Edit Watchlist'), 'Form heading should indicate edit mode');
+
+      const nameInput = h.doc.querySelector('#watchlist-name') as HTMLInputElement;
+      const areaInput = h.doc.querySelector('#watchlist-area') as HTMLInputElement;
+      const zoningSelect = h.doc.querySelector('#watchlist-zoning') as HTMLSelectElement;
+      const minPriceInput = h.doc.querySelector('#watchlist-min-price') as HTMLInputElement;
+
+      assert.equal(nameInput.value, 'Camps Bay Luxury');
+      assert.equal(areaInput.value, 'CAMPS BAY');
+      assert.equal(zoningSelect.value, 'SR1');
+      assert.equal(minPriceInput.value, '4000000');
+
+      await h.setInputValue(nameInput, 'Sea Point High-Density');
+      await h.setInputValue(areaInput, 'SEA POINT');
+      await h.setInputValue(zoningSelect, 'GR4');
+      await h.setInputValue(minPriceInput, '5500000');
+
+      const updateBtn = h.findButtonByText('Update Watchlist');
+      await h.click(updateBtn);
+
+      assert.equal(updates.length, 1);
+      assert.equal(updates[0].id, 'wl-edit-1');
+      assert.equal(updates[0].data.name, 'Sea Point High-Density');
+      assert.deepEqual(updates[0].data.filters, {
+        allotmentArea: 'SEA POINT',
+        zoning: 'GR4',
+        minPrice: 5500000,
+        maxPrice: 9000000,
+      });
+      assert.equal(updates[0].data.alertsEnabled, true);
+    });
+  });
+
+  it('preserves legacy custom zoning and falls back to static Cape Town suburbs when /api/suburbs fails', async () => {
+    const hook = makeWatchlistsHook({
+      watchlists: [
+        {
+          id: 'wl-legacy',
+          ownerUid: 'user-1',
+          name: 'Legacy Custom Search',
+          filters: { allotmentArea: 'CUSTOM HERITAGE PRECINCT', zoning: 'LEGACY-Z9' },
+          alertsEnabled: false,
+        },
+      ],
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        suburbFetcher: async () => {
+          throw new Error('upstream unavailable');
+        },
+      });
+
+      await h.click(h.doc.querySelector('button[aria-label="Edit watchlist Legacy Custom Search"]'));
+      await h.wait(20);
+
+      const zoningSelect = h.doc.querySelector('#watchlist-zoning') as HTMLSelectElement;
+      const optionValues = Array.from(zoningSelect.options).map((o) => o.value);
+      assert.equal(zoningSelect.value, 'LEGACY-Z9', 'Legacy custom zoning must stay selected');
+      assert.ok(optionValues.includes('LEGACY-Z9'), 'Legacy custom zoning must be present as an option');
+      assert.ok(optionValues.includes('SR1') && optionValues.includes('GR4') && optionValues.includes('GB1'), 'CoCT DMS codes must be listed');
+
+      const datalistOptions = Array.from(
+        h.doc.querySelectorAll('#watchlist-area-suggestions option')
+      ).map((o) => o.getAttribute('value'));
+      assert.ok(datalistOptions.includes('CAMPS BAY'), 'Static Cape Town fallback suburbs must populate datalist');
+      assert.ok(datalistOptions.includes('CLAREMONT'), 'Static Cape Town fallback suburbs must populate datalist');
+    });
+  });
+
+  it('merges live /api/suburbs suggestions into the allotment area datalist', async () => {
+    const hook = makeWatchlistsHook({ watchlists: [] });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        suburbFetcher: async () => ['Bantry Bay', 'Oranjezicht'],
+      });
+
+      await h.click(h.findButtonByText('New Watchlist'));
+      await h.wait(20);
+
+      const datalistOptions = Array.from(
+        h.doc.querySelectorAll('#watchlist-area-suggestions option')
+      ).map((o) => o.getAttribute('value'));
+      assert.ok(datalistOptions.includes('BANTRY BAY'));
+      assert.ok(datalistOptions.includes('ORANJEZICHT'));
+      assert.ok(datalistOptions.includes('SEA POINT'));
+    });
+  });
+
+  it('navigates to /app/map with watchlist criteria query params on View on Map click', async () => {
+    let navigatedUrl = '';
+    const hook = makeWatchlistsHook({
+      watchlists: [
+        {
+          id: 'wl-map-1',
+          ownerUid: 'user-1',
+          name: 'Camps Bay Preview',
+          filters: {
+            allotmentArea: 'CAMPS BAY',
+            zoning: 'SR1',
+            minPrice: 5000000,
+            maxPrice: 12000000,
+          },
+          alertsEnabled: true,
+        },
+      ],
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        onMapNavigate: (url) => {
+          navigatedUrl = url;
+        },
+      });
+
+      const mapBtn = h.doc.querySelector('button[aria-label="View Camps Bay Preview on map"]');
+      await h.click(mapBtn);
+
+      assert.ok(navigatedUrl.startsWith('/app/map?'), `Expected /app/map navigation, got: ${navigatedUrl}`);
+      const params = new URLSearchParams(navigatedUrl.split('?')[1]);
+      assert.equal(params.get('allotmentArea'), 'CAMPS BAY');
+      assert.equal(params.get('zoning'), 'SR1');
+      assert.equal(params.get('priceMin'), '5000000');
+      assert.equal(params.get('priceMax'), '12000000');
     });
   });
 });

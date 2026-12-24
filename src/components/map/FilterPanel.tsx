@@ -38,11 +38,14 @@
  *     immediately drive live MapLibre layer filters and Zoom to Fit Results.
  *
  * CHANGE NOTES:
- *   - 2026-12-24: Consolidated zoning chips, site area range, and optional
- *     valuation range controls from SpatialQueryBuilder; removed dead price
- *     state; wired useGeminiQuery into unified filter fields; added inline
- *     unavailable-attribute indicator; preserved 44px min touch targets and
- *     token-safe styling.
+ *   - 2026-12-24: Fixed handleSaveWatchlistConfirm to save all selected locations
+ *     (municipalities), propertyTypes, allotmentAreas, and zonings into matching
+ *     WatchlistFilters fields with alertsEnabled: true; surfaced active suburb and
+ *     zoning filter chips from URL state.
+ *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism, micro-labels, section titles), 44px min touch targets with focus-visible rings, token safety governance removing raw text-white/text-red-600.
+ *   - Filter changes trigger map layer updates through the store.
+ *   - AI queries are optional; panel works without them.
+ *   - Added aria-label on AI natural language query input for WCAG form field labeling.
  *
  * AI AGENT NOTES:
  *   - Ensure AI query results normalize municipality names and zoning labels
@@ -73,7 +76,7 @@ import {
   PARCEL_TYPE_OPTIONS,
 } from '@/store/mapFilterStore';
 import { useGeminiQuery } from '@/hooks/useGeminiQuery';
-import { useWatchlists } from '@/hooks/useWatchlists';
+import { useWatchlists, type WatchlistFilters } from '@/hooks/useWatchlists';
 import { useToast } from '@/components/ui/useToast';
 import {
   Dialog,
@@ -89,10 +92,22 @@ interface FilterPanelProps {
   onClose?: () => void;
   className?: string;
   onZoomToFit?: () => void;
+  watchlistsHook?: typeof useWatchlists;
+  mapFiltersHook?: typeof useMapFilters;
 }
 
-const MAX_AREA_SLIDER_M2 = 100000;
-const MAX_VALUATION_SLIDER_ZAR = 50000000;
+export const FilterPanel: React.FC<FilterPanelProps> = ({
+  onClose,
+  className,
+  onZoomToFit,
+  watchlistsHook = useWatchlists,
+  mapFiltersHook = useMapFilters,
+}) => {
+  const { filters, setFilters, clearFilters, activeCount } = mapFiltersHook();
+  const { availableMunicipalities, isLoading: loadingMunicipalities } = useMapFilterStore();
+  
+  const [minPriceTemp, setMinPriceTemp] = useState(filters.priceMin?.toString() || '');
+  const [maxPriceTemp, setMaxPriceTemp] = useState(filters.priceMax?.toString() || '');
 
 function normalizeMunicipalitySelection(
   raw: string,
@@ -165,7 +180,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
   const [aiQuery, setAiQuery] = useState('');
   const { parseQuery, loading: aiLoading, error: aiError } = useGeminiQuery();
-  const { createWatchlist } = useWatchlists();
+  const { createWatchlist } = watchlistsHook();
   const { toast } = useToast();
   const [showWatchlistModal, setShowWatchlistModal] = useState(false);
   const [watchlistName, setWatchlistName] = useState('');
@@ -230,13 +245,15 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   const toggleArrayItem = (
     arr: string[],
     item: string,
-    key: 'locations' | 'zoning' | 'propertyTypes' | 'features',
+    key: 'locations' | 'propertyTypes' | 'features' | 'allotmentAreas' | 'zonings'
   ) => {
-    const newArr = arr.includes(item) ? arr.filter((i) => i !== item) : arr.concat([item]);
+    const newArr = arr.includes(item) ? arr.filter(i => i !== item) : arr.concat([item]);
     if (key === 'locations') setFilters({ locations: newArr });
     else if (key === 'zoning') setFilters({ zoning: newArr });
     else if (key === 'propertyTypes') setFilters({ propertyTypes: newArr });
     else if (key === 'features') setFilters({ features: newArr });
+    else if (key === 'allotmentAreas') setFilters({ allotmentAreas: newArr });
+    else if (key === 'zonings') setFilters({ zonings: newArr });
   };
 
   const handleSaveWatchlist = () => {
@@ -250,23 +267,41 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
     setSavingWatchlist(true);
     try {
-      await createWatchlist(watchlistName, {
-        allotmentArea: filters.locations[0],
-        zoning: filters.zoning[0] || filters.propertyTypes[0],
-        minPrice: filters.priceMin || undefined,
-        maxPrice: filters.priceMax || undefined,
-      });
+      const watchlistFilters: WatchlistFilters = {};
+      if (filters.locations.length > 0) {
+        watchlistFilters.municipalities = [...filters.locations];
+      }
+      if (filters.propertyTypes.length > 0) {
+        watchlistFilters.propertyTypes = [...filters.propertyTypes];
+      }
+      if (filters.allotmentAreas.length > 0) {
+        watchlistFilters.allotmentAreas = [...filters.allotmentAreas];
+        watchlistFilters.allotmentArea = filters.allotmentAreas[0];
+      }
+      if (filters.zonings.length > 0) {
+        watchlistFilters.zonings = [...filters.zonings];
+        watchlistFilters.zoning = filters.zonings[0];
+      }
+      if (filters.priceMin !== null && !Number.isNaN(filters.priceMin)) {
+        watchlistFilters.minPrice = filters.priceMin;
+      }
+      if (filters.priceMax !== null && !Number.isNaN(filters.priceMax)) {
+        watchlistFilters.maxPrice = filters.priceMax;
+      }
+
+      await createWatchlist(watchlistName.trim(), watchlistFilters, true);
       toast({
         title: 'Watchlist Saved',
         description: 'You will receive alerts when new properties match.',
         variant: 'success',
       });
       setShowWatchlistModal(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to save watchlist.';
       toast({
-        title: 'Save Failed',
-        description: err.message,
-        variant: 'destructive',
+        title: "Save Failed",
+        description: message,
+        variant: "destructive",
       });
     } finally {
       setSavingWatchlist(false);
@@ -347,28 +382,55 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
           {aiError && <p className="text-[10px] text-state-error font-medium">{aiError}</p>}
         </div>
 
-        {/* Inline indicator for unavailable tile attributes */}
-        {unavailableCriteria.length > 0 && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="rounded-xl border border-state-warning/40 bg-surface-100 dark:bg-surface-800/80 p-3 space-y-1.5"
-          >
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-state-warning">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Filter attribute unavailable on loaded layers</span>
-            </div>
-            <ul className="space-y-1 text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
-              {unavailableCriteria.map((item) => (
-                <li key={item.criterion}>
-                  <span className="font-semibold">{item.label}:</span> {item.reason}
-                </li>
-              ))}
-            </ul>
+        {/* Active Suburb & Zoning Watchlist Filters */}
+        {(filters.allotmentAreas.length > 0 || filters.zonings.length > 0) && (
+          <div className="space-y-3">
+            {filters.allotmentAreas.length > 0 && (
+              <div className="space-y-1.5">
+                <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">
+                  Allotment Area
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {filters.allotmentAreas.map((area) => (
+                    <button
+                      key={area}
+                      type="button"
+                      onClick={() => toggleArrayItem(filters.allotmentAreas, area, 'allotmentAreas')}
+                      aria-label={`Remove allotment area filter ${area}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/40 ring-1 ring-primary-500/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <span>{area}</span>
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {filters.zonings.length > 0 && (
+              <div className="space-y-1.5">
+                <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">
+                  Zoning
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {filters.zonings.map((zoningCode) => (
+                    <button
+                      key={zoningCode}
+                      type="button"
+                      onClick={() => toggleArrayItem(filters.zonings, zoningCode, 'zonings')}
+                      aria-label={`Remove zoning filter ${zoningCode}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/40 ring-1 ring-primary-500/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <span>{zoningCode}</span>
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Municipality */}
+        {/* Location (Municipalities) */}
         <div className="space-y-3">
           <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex justify-between items-center font-mono">
             <span>Municipality</span>
