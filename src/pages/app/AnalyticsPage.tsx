@@ -83,6 +83,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { formatZar } from '@/utils/formatters';
 
 // Custom Type Definitions for Market Analytics
 interface AnalyticsData {
@@ -1053,12 +1054,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     }
   }, [selectedRegion, reportGeneratedFor]);
 
-  const formatter = new Intl.NumberFormat('en-ZA', {
-    style: 'currency',
-    currency: 'ZAR',
-    maximumFractionDigits: 0
-  });
-
   // Reusable Skeletons for simulated fetches
   const KpiSkeleton = () => (
     <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm animate-pulse min-h-[128px] flex flex-col justify-between">
@@ -1236,7 +1231,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Coins className="h-4 w-4" /></div>
                 </div>
                 <div className="mt-4">
-                  <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">{formatter.format(currentData.metrics.avgValuation)}</h3>
+                  <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">{formatZar(currentData.metrics.avgValuation)}</h3>
                   <p className="text-xs text-surface-600 mt-1 flex items-center gap-1.5">
                     {currentData.metrics.avgValuationTrendYoY > 0 ? (
                       <span className="text-state-success font-bold flex items-center"><ArrowUpRight className="h-3 w-3 inline" /> +{currentData.metrics.avgValuationTrendYoY}%</span>
@@ -1254,7 +1249,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Scaling className="h-4 w-4" /></div>
                 </div>
                 <div className="mt-4">
-                  <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">{formatter.format(currentData.metrics.medianPricePerSqm)} <span className="text-xs font-normal text-surface-600 font-sans">/sqm</span></h3>
+                  <h3 className="text-2xl font-black text-surface-900 font-mono tracking-tight">{formatZar(currentData.metrics.medianPricePerSqm)} <span className="text-xs font-normal text-surface-600 font-sans">/sqm</span></h3>
                   <p className="text-xs text-surface-600 mt-1 flex items-center gap-1.5">
                     <span className="text-state-success font-bold flex items-center"><ArrowUpRight className="h-3 w-3 inline" /> +{currentData.metrics.medianSqmTrendYoY}%</span>
                     <span>YoY Space Value</span>
@@ -1328,7 +1323,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       tick={{ fill: '#64748B', fontSize: 10, fontFamily: 'monospace' }}
                     />
                     <Tooltip 
-                      formatter={(val) => [formatter.format(Number(val)), 'Average Valuation']}
+                      formatter={(val) => [formatZar(Number(val)), 'Average Valuation']}
                       labelFormatter={(label) => `Year: ${label}`}
                       contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', fontFamily: 'sans-serif' }}
                     />
@@ -1465,7 +1460,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       tick={{ fill: '#64748B', fontSize: 9, fontFamily: 'monospace' }}
                     />
                     <Tooltip 
-                      formatter={(val) => [formatter.format(Number(val)), 'Average Price']}
+                      formatter={(val) => [formatZar(Number(val)), 'Average Price']}
                       contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', fontFamily: 'sans-serif' }}
                     />
                     <Bar dataKey="value" fill="#0e98d9" radius={[6, 6, 0, 0]} barSize={28}>
