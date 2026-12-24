@@ -50,6 +50,10 @@ regexes = [
     # and any future capewise_*_v1 / cw_*_v1 constants.
     '''capewise_.+_v1''',
     '''cw_.+''',
+    # scripts/billing-lifecycle-unification.test.ts (commit 89a733af) — synthetic
+    # PayFast unit-test token literal flagged by generic-api-key; replaced in a
+    # follow-up commit and allowlisted here for PR commit-range scanning.
+    '''pf_tok_abc123''',
 ]
 
 paths = [

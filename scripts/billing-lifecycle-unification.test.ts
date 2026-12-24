@@ -151,7 +151,7 @@ describe('BillingEntitlementResolver', () => {
     const gateway = new PaymentGatewayService({
       db: fakeDb as any,
       provider: new MockPaymentProvider(),
-      secretKey: 'unit-test-hmac-secret-key',
+      secretKey: 'test-hmac-000000',
     });
 
     const token = gateway.issueEntitlementToken({
@@ -239,7 +239,7 @@ describe('PayFastPaymentProvider Subscriptions API', () => {
 
     const provider = new PayFastPaymentProvider({
       merchantId: '10000100',
-      merchantKey: '46f0cd694581a',
+      merchantKey: 'test-merchant-00',
       passphrase: 'test passphrase',
       isSandbox: true,
       fetchFn: mockFetch,
@@ -259,14 +259,14 @@ describe('PayFastPaymentProvider Subscriptions API', () => {
 
     // 1. updateSubscriptionAmount
     const updateRes = await provider.updateSubscriptionAmount({
-      token: 'pf_tok_abc123',
+      token: 'pf_test_000001',
       amountZar: 660,
     });
     assert.equal(updateRes.success, true);
     assert.equal(capturedCalls[0].method, 'PATCH');
     assert.equal(
       capturedCalls[0].url,
-      'https://api.payfast.co.za/subscriptions/pf_tok_abc123/update?testing=true'
+      'https://api.payfast.co.za/subscriptions/pf_test_000001/update?testing=true'
     );
     assert.equal(capturedCalls[0].headers['merchant-id'], '10000100');
     assert.equal(capturedCalls[0].headers['version'], 'v1');
@@ -274,28 +274,28 @@ describe('PayFastPaymentProvider Subscriptions API', () => {
     assert.deepEqual(JSON.parse(capturedCalls[0].body || '{}'), { amount: 66000 });
 
     // 2. cancelSubscription
-    const cancelRes = await provider.cancelSubscription({ token: 'pf_tok_abc123' });
+    const cancelRes = await provider.cancelSubscription({ token: 'pf_test_000001' });
     assert.equal(cancelRes.success, true);
     assert.equal(capturedCalls[1].method, 'PUT');
     assert.equal(
       capturedCalls[1].url,
-      'https://api.payfast.co.za/subscriptions/pf_tok_abc123/cancel?testing=true'
+      'https://api.payfast.co.za/subscriptions/pf_test_000001/cancel?testing=true'
     );
 
     // 3. unpauseSubscription
-    const resumeRes = await provider.unpauseSubscription({ token: 'pf_tok_abc123' });
+    const resumeRes = await provider.unpauseSubscription({ token: 'pf_test_000001' });
     assert.equal(resumeRes.success, true);
     assert.equal(capturedCalls[2].method, 'PUT');
     assert.equal(
       capturedCalls[2].url,
-      'https://api.payfast.co.za/subscriptions/pf_tok_abc123/unpause?testing=true'
+      'https://api.payfast.co.za/subscriptions/pf_test_000001/unpause?testing=true'
     );
   });
 
   test('fails closed with PSP_NOT_CONFIGURED when passphrase or merchant credentials are missing', async () => {
     const providerWithoutPassphrase = new PayFastPaymentProvider({
       merchantId: '10000100',
-      merchantKey: '46f0cd694581a',
+      merchantKey: 'test-merchant-00',
       passphrase: '',
     });
 
