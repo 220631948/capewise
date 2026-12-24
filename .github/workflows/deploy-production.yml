@@ -19,7 +19,7 @@
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 via .nvmrc)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:

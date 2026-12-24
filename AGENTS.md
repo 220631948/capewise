@@ -11,7 +11,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - React 19 + Vite `^8.3.5` + Tailwind CSS v4 (`@theme` in `src/index.css`)
 - MapLibre GL `^6.15`, Turf.js, `@vis.gl/react-google-maps`, React Router 8, Zustand
 - Express 5 (`server.ts`), Firebase Auth + Firestore (dev), PostgreSQL via Drizzle (`src/db`), Azure Blob (prod uploads)
-- npm + `package-lock.json` only — never pnpm/yarn. Node 24 LTS (`>=24.15.0`, pinned in `.nvmrc`) in CI and local dev.
+- npm + `package-lock.json` only — never pnpm/yarn. Node 24 LTS (`>=24.15.0`, pinned in `.nvmrc`) in CI and local development.
 
 ## Exact commands
 

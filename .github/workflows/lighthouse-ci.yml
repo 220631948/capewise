@@ -24,7 +24,7 @@
 #   - artifact: budget-report.md (Markdown table)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 via .nvmrc)
+#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - lighthouse@13 (devDependency)
 #   - server.ts must respect CORS_ORIGINS env var
 #

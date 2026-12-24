@@ -87,6 +87,7 @@ npx eslint "src/" --quiet
 npm run test:quality      # the real CI-gated regression suite
 npx playwright test        # optional; specs in e2e-verification/
 bash -n <script> && shellcheck <script>   # for shell scripts
+actionlint && zizmor --no-online-audits .github/workflows/  # for GitHub Actions workflows
 npm run security:scan     # secrets (gitleaks)
 ```
 

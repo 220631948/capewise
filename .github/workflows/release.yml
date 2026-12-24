@@ -25,7 +25,7 @@
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4
-#   - ./.github/actions/setup-node-npm (Node 24 via .nvmrc)
+#   - ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - actions/attest-build-provenance@v2
 #   - gh CLI (preinstalled); CHANGELOG.md entry for the version
 #
