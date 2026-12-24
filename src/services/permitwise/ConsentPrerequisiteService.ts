@@ -119,9 +119,11 @@ export interface EvaluatePrerequisiteOptions {
   parcelsStore?: any[];
 }
 
+import type { Auth } from 'firebase-admin/auth';
+
 export interface PrerequisiteRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
-  adminApp?: any;
+  adminAuth?: Auth | null;
   parcelsStore?: any[];
   scheduleRepo?: DmsScheduleRepository;
 }
@@ -852,9 +854,9 @@ export async function handleConsentPrerequisiteRequest(
         });
         return;
       }
-    } else if (deps?.adminApp) {
+    } else if (deps?.adminAuth) {
       try {
-        const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
+        const decoded = await deps.adminAuth.verifyIdToken(bearerToken);
         if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
           res.status(401).json({
             error: 'Invalid or expired Bearer authentication token',

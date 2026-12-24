@@ -856,7 +856,7 @@ export async function handleOpportunityEvaluationRequest(
   },
   deps?: {
     verifyToken?: (token: string) => Promise<{ uid?: string; [key: string]: any } | null>;
-    adminApp?: any;
+    adminAuth?: import('firebase-admin/auth').Auth | null;
     parcelsStore?: any[];
     // A store may only claim AUTHORITATIVE_CADASTRE by declaring it. An undeclared store
     // is badged DEMO_FIXTURE_CADASTRE, so a synthetic fixture can never mint an
@@ -918,9 +918,9 @@ export async function handleOpportunityEvaluationRequest(
         });
         return;
       }
-    } else if (deps?.adminApp) {
+    } else if (deps?.adminAuth) {
       try {
-        const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
+        const decoded = await deps.adminAuth.verifyIdToken(bearerToken);
         if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
           res.status(401).json({
             success: false,

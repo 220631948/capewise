@@ -141,9 +141,11 @@ export function filterForGuestView(
   };
 }
 
+import type { Auth } from 'firebase-admin/auth';
+
 export interface FeasibilityRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
-  adminApp?: any;
+  adminAuth?: Auth | null;
   parcelsStore?: any[];
 }
 
@@ -200,8 +202,8 @@ export async function handleZoningFeasibilityRequest(
           const user = await deps.verifyToken(bearerToken);
           if (typeof user?.uid !== 'string' || !user.uid.trim()) throw new Error('Invalid principal');
           isAuthenticated = true;
-        } else if (deps?.adminApp) {
-          const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
+        } else if (deps?.adminAuth) {
+          const decoded = await deps.adminAuth.verifyIdToken(bearerToken);
           if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) throw new Error('Invalid principal');
           isAuthenticated = true;
         } else {

@@ -428,9 +428,11 @@ export class StatutoryHardBlockerService {
   }
 }
 
+import type { Auth } from 'firebase-admin/auth';
+
 export interface BlockerRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
-  adminApp?: any;
+  adminAuth?: Auth | null;
   parcelsStore?: any[];
 }
 
@@ -518,9 +520,9 @@ export async function handleStatutoryBlockerRequest(
           });
           return;
         }
-      } else if (deps?.adminApp) {
+      } else if (deps?.adminAuth) {
         try {
-          const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
+          const decoded = await deps.adminAuth.verifyIdToken(bearerToken);
           if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
             res.status(401).json({
               success: false,

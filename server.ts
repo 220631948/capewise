@@ -316,10 +316,13 @@ initServerSentry();
 import http from 'http';
 import express from "express";
 import path from "path";
-import admin from 'firebase-admin';
-import { cert, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
+import { FieldValue, FieldPath } from 'firebase-admin/firestore';
+import {
+  initializeServerAdminApp,
+  getAdminApp,
+  getAdminAuth,
+  getAdminDb,
+} from './src/server/firebaseAdmin.ts';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -744,47 +747,7 @@ async function startServer() {
     console.log("[INIT] Project ID detected in env/config: " + (process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || firebaseConfig?.projectId));
   }
 
-  let adminApp: any = null;
-  let _db: FirebaseFirestore.Firestore | null = null;
-
-  const ensureAdminAppCompat = (app: any) => {
-    if (app && !app.auth) {
-      app.auth = () => getAuth(app);
-    }
-    return app;
-  };
-
-  const getDb = () => {
-    if (_db) return _db;
-    
-    if (!adminApp) {
-      const apps = getApps();
-      if (apps && apps.length > 0 && apps[0]) {
-        adminApp = ensureAdminAppCompat(apps[0]);
-      }
-    }
-    
-    if (!adminApp) {
-      console.warn("[INIT] getDb called but adminApp is not initialized yet.");
-      return null;
-    }
-    
-    try {
-      const dbId = firebaseConfig?.firestoreDatabaseId;
-      if (dbId && dbId !== '(default)' && dbId !== '') {
-        console.log(`[INIT] Initializing Firestore for database ID: ${dbId}`);
-        _db = getFirestore(adminApp, dbId);
-      } else {
-        console.log("[INIT] Initializing Firestore for default database.");
-        _db = getFirestore(adminApp);
-      }
-      return _db;
-    } catch (e: any) {
-      console.error("[INIT] Failed to initialize Firestore:", e.message);
-      _db = getFirestore(adminApp);
-      return _db;
-    }
-  };
+  const getDb = () => getAdminDb(firebaseConfig?.firestoreDatabaseId);
 
   /**
    * Authorization roles that grant platform-wide privilege.
@@ -829,9 +792,10 @@ async function startServer() {
     let claimSuperFlag = false;
 
     // 1. Server-minted custom claims - the source firestore.rules trusts.
-    if (adminApp && decodedToken?.uid) {
+    const adminAuth = getAdminAuth();
+    if (adminAuth && decodedToken?.uid) {
       try {
-        const authUser = await adminApp.auth().getUser(decodedToken.uid);
+        const authUser = await adminAuth.getUser(decodedToken.uid);
         const claims: any = (authUser && authUser.customClaims) || {};
         if (typeof claims.role === 'string' && claims.role) role = claims.role;
         // An explicit tenantId key (including null for platform admins) counts as
@@ -882,12 +846,13 @@ async function startServer() {
   const adminRequireRole = (roles: readonly string[]): express.RequestHandler => {
     return (req, res, next) => {
       const db = getDb();
-      if (!adminApp || !db) {
+      const adminAuth = getAdminAuth();
+      if (!adminAuth || !db) {
         res.status(500).json({ error: 'Firebase Admin not initialized' });
         return;
       }
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
       createRequireRole(roles, deps)(req, res, next);
@@ -904,7 +869,8 @@ async function startServer() {
         return;
       }
       const db = getDb();
-      if (!adminApp || !db) {
+      const adminAuth = getAdminAuth();
+      if (!adminAuth || !db) {
         res.status(500).json({
           error: 'Firebase Admin not initialized',
           ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
@@ -912,7 +878,7 @@ async function startServer() {
         return;
       }
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
       createRequireAuth(deps, options)(req, res, next);
@@ -951,76 +917,7 @@ async function startServer() {
     });
   };
 
-  try {
-    const existingApps = getApps();
-    if (existingApps && existingApps.length > 0 && existingApps[0]) {
-      adminApp = ensureAdminAppCompat(existingApps[0]);
-      console.log("[INIT] Using existing Firebase Admin app.");
-    } else {
-       // Check for service account key first
-       const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-       if (saKey) {
-         try {
-           let key = saKey.trim();
-           // Remove potential wrapping quotes
-           if (key.startsWith('"') && key.endsWith('"')) {
-             key = key.substring(1, key.length - 1);
-           }
-           
-           let serviceAccount: any = null;
-           
-           // Strategy: Try JSON directly first, then try decoding if it looks like base64
-           if (key.startsWith('{')) {
-             try {
-               serviceAccount = JSON.parse(key);
-               console.log("[INIT] SA key parsed as direct JSON.");
-             } catch (e) {
-               console.error("[INIT] SA key starts with { but failed to parse as JSON.");
-               throw e;
-             }
-           } else {
-             // Maybe it is base64?
-             try {
-               const decoded = Buffer.from(key.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
-               if (decoded.trim().startsWith('{')) {
-                 serviceAccount = JSON.parse(decoded);
-                 console.log("[INIT] SA key successfully decoded from Base64.");
-               }
-             } catch (e) {
-               // Ignore and try raw parse if it wasn't base64
-             }
-             
-             if (!serviceAccount) {
-               // Last ditch effort: try parsing raw key even if it doesn't start with {
-               serviceAccount = JSON.parse(key);
-               console.log("[INIT] SA key parsed as raw JSON (no leading { detected).");
-             }
-           }
-           
-           const projectId = firebaseConfig?.projectId || serviceAccount.project_id;
-           adminApp = ensureAdminAppCompat(admin.initializeApp({
-             credential: cert(serviceAccount),
-             projectId
-           }));
-           console.log(`[INIT] Initialized via Service Account for project: ${projectId}`);
-         } catch (parseErr: any) {
-           console.error("[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY:", parseErr.message);
-           console.log("[INIT] Key hint (first 15 chars):", saKey.trim().substring(0, 15));
-           
-           const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-           adminApp = ensureAdminAppCompat(admin.initializeApp({ projectId }));
-           console.log(`[INIT] Falling back to Default Application Credentials for project: ${projectId}`);
-         }
-       } else {
-         const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-         adminApp = ensureAdminAppCompat(admin.initializeApp({ projectId }));
-         console.log(`[INIT] Initialized via Default Application Credentials (no SA key found) for project: ${projectId}`);
-       }
-    }
-  } catch (initErr: any) {
-    console.error("[INIT] Early initialization error:", initErr.message);
-    // Continue anyway to see if we can recover later
-  }
+  initializeServerAdminApp(firebaseConfig);
 
   // Diagnostic check for Firestore
   setTimeout(async () => {
@@ -1189,7 +1086,7 @@ async function startServer() {
 
   // Health Check — registered unconditionally before the dev/prod branch so
   // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp: () => adminApp });
+  registerHealthRoute(app, { getAdminApp });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -1310,11 +1207,8 @@ async function startServer() {
       console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
       const { email, password } = req.body || {};
 
-      if (!adminApp) {
-        const apps = getApps();
-        if (apps && apps.length > 0 && apps[0]) adminApp = ensureAdminAppCompat(apps[0]);
-      }
-      if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      const adminAuth = getAdminAuth();
+      if (!adminAuth) return res.status(500).json({ error: 'Firebase Admin not initialized' });
       const db = getDb();
 
       const match = devIdentities.find(u => u.email === email && u.password === password);
@@ -1345,7 +1239,7 @@ async function startServer() {
         const claims = { role: match.role, tenantId: match.tenantId, isSuperAdmin: match.role === 'super_admin' };
         let customToken: string | null = null;
         try {
-          customToken = await adminApp.auth().createCustomToken(match.uid, claims);
+          customToken = await getAdminAuth()!.createCustomToken(match.uid, claims);
           console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
         } catch (tokenErr: any) {
           console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
@@ -1375,7 +1269,7 @@ async function startServer() {
   // Proxy Routes
   app.post('/api/process-geojson', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { layerId, geojson, tenantId } = req.body;
 
@@ -1422,7 +1316,7 @@ async function startServer() {
 
   app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { tenantId, dataCollection } = req.body;
 
@@ -1484,11 +1378,12 @@ async function startServer() {
   app.get('/api/search', searchLimiter, async (req, res) => {
     const query = req.query.q as string || '';
     const requestedTenantId = (req.query.tenantId as string) || undefined;
-    if (extractBearerToken(req) && !adminApp) {
+    const adminAuth = getAdminAuth();
+    if (extractBearerToken(req) && !adminAuth) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
-      verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+      verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
     });
     if (searchAccess.allowed === false) {
@@ -1740,7 +1635,8 @@ async function startServer() {
 
   const geminiRouteDeps: GeminiRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
+    getAdminAuth,
   };
 
   app.post('/api/gemini', geminiLimiter, createGeminiHandler(geminiRouteDeps));
@@ -1758,7 +1654,7 @@ async function startServer() {
     }
   });
 
-  registerPlacesRoutes(app, { getDb, adminApp, mapsLimiter });
+  registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
 
   // Geocoding proxy — authenticated, rate-limited, server-side keys only.
   const geocodeLimiter = rateLimit({
@@ -1768,7 +1664,7 @@ async function startServer() {
     validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/geocode', geocodeLimiter, requireAuth());
-  app.use(createGeocodeRouter({ getDb, adminApp }));
+  app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
@@ -1778,7 +1674,7 @@ async function startServer() {
     validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/import', importLimiter, requireAuth());
-  app.use(createImportRouter({ getDb, adminApp }));
+  app.use(createImportRouter({ getDb, getAdminApp }));
 
   app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -2063,7 +1959,7 @@ async function startServer() {
 
   app.post('/api/admin/bootstrap', adminBootstrapLimiter, async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
     const { tenantId, email, displayName, role, bootstrapSecret } = req.body;
     const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
@@ -2098,10 +1994,10 @@ async function startServer() {
     try {
       let user;
       try {
-        user = await adminApp.auth().getUserByEmail(email);
+        user = await getAdminAuth()!.getUserByEmail(email);
       } catch (e: any) {
         if (e.code === 'auth/user-not-found') {
-          user = await adminApp.auth().createUser({
+          user = await getAdminAuth()!.createUser({
             email,
             displayName,
             emailVerified: true
@@ -2111,7 +2007,7 @@ async function startServer() {
         }
       }
 
-      await adminApp.auth().setCustomUserClaims(user.uid, { role: assignedRole, tenantId });
+      await getAdminAuth()!.setCustomUserClaims(user.uid, { role: assignedRole, tenantId });
       
       await db.collection('tenants').doc(tenantId).collection('users').doc(user.uid).set({
         email,
@@ -2123,7 +2019,7 @@ async function startServer() {
       }, { merge: true });
 
       // Generate a password reset link
-      const resetLink = await adminApp.auth().generatePasswordResetLink(email);
+      const resetLink = await getAdminAuth()!.generatePasswordResetLink(email);
 
       res.json({ success: true, message: "Admin bootstrapped successfully", resetLink });
     } catch (err: any) {
@@ -2599,7 +2495,7 @@ async function startServer() {
 
   const authDiagnosticsDeps: AuthDiagnosticsRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminAuth,
     parseJsonArrayEnv,
   };
   app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
@@ -2609,7 +2505,7 @@ async function startServer() {
   // Core helper function: verifyOrProvisionUser
   // Checks for existence of user IDs (like 'usr-3') in both SQL user table, Firebase Auth, and Firestore before proceeding with impersonation, auto-creating a stub if missing.
   async function verifyOrProvisionUser(targetUid: string) {
-    if (!adminApp) throw new Error("Firebase Admin not initialized");
+    if (!getAdminApp()) throw new Error("Firebase Admin not initialized");
     const db = getDb();
     
     console.log(`[verifyOrProvisionUser] Checking existence of user ID '${targetUid}' across Firebase Auth, SQL, and Firestore...`);
@@ -2617,12 +2513,12 @@ async function startServer() {
     // 1. Check if user already exists in Firebase Auth by UID, email, or alias
     let authUser: any = null;
     try {
-      authUser = await adminApp.auth().getUser(targetUid);
+      authUser = await getAdminAuth()!.getUser(targetUid);
     } catch (err: any) {
       if (err.code === 'auth/user-not-found') {
         if (typeof targetUid === 'string' && targetUid.includes('@')) {
           try {
-            authUser = await adminApp.auth().getUserByEmail(targetUid);
+            authUser = await getAdminAuth()!.getUserByEmail(targetUid);
           } catch (e) {
             // ignore
           }
@@ -2641,14 +2537,14 @@ async function startServer() {
       // Try by defaultUid or email
       if (stub.defaultUid) {
         try {
-          authUser = await adminApp.auth().getUser(stub.defaultUid);
+          authUser = await getAdminAuth()!.getUser(stub.defaultUid);
         } catch (e) {
           // ignore
         }
       }
       if (!authUser) {
         try {
-          authUser = await adminApp.auth().getUserByEmail(stub.email);
+          authUser = await getAdminAuth()!.getUserByEmail(stub.email);
         } catch (e) {
           // ignore
         }
@@ -2660,7 +2556,7 @@ async function startServer() {
           // No password is minted: these stub accounts are only ever reached via
           // server-minted custom tokens (impersonation), never via password sign-in.
           // A static shared password would be a standing login credential.
-          authUser = await adminApp.auth().createUser({
+          authUser = await getAdminAuth()!.createUser({
             uid: stub.defaultUid || targetUid,
             email: stub.email,
             displayName: stub.displayName,
@@ -2669,11 +2565,11 @@ async function startServer() {
         } catch (createErr: any) {
           if (createErr.code === 'auth/uid-already-exists') {
             try {
-              authUser = await adminApp.auth().getUser(stub.defaultUid || targetUid);
+              authUser = await getAdminAuth()!.getUser(stub.defaultUid || targetUid);
             } catch (e) {}
           } else if (createErr.code === 'auth/email-already-exists') {
             try {
-              authUser = await adminApp.auth().getUserByEmail(stub.email);
+              authUser = await getAdminAuth()!.getUserByEmail(stub.email);
             } catch (e) {}
           }
         }
@@ -2716,7 +2612,7 @@ async function startServer() {
         profileTenantId ||
         (SUPER_ADMIN_ROLES.includes(role) ? null : 'tenant_companya');
 
-      await adminApp.auth().setCustomUserClaims(authUser.uid, {
+      await getAdminAuth()!.setCustomUserClaims(authUser.uid, {
         ...currentClaims,
         role,
         tenantId,
@@ -2853,7 +2749,7 @@ async function startServer() {
 
     app.post('/api/auth/seed-if-empty', devSeedLimiter, async (req, res) => {
       const db = getDb();
-      if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
       try {
         const usersSnap = await db.collection('users').limit(1).get();
@@ -2871,7 +2767,7 @@ async function startServer() {
 
         for (const u of bootstrapSeedUsers) {
           try {
-            await adminApp.auth().createUser({
+            await getAdminAuth()!.createUser({
               uid: u.uid,
               email: u.email,
               password: u.password,
@@ -2882,7 +2778,7 @@ async function startServer() {
             if (e.code !== 'auth/uid-already-exists' && e.code !== 'auth/email-already-exists') throw e;
           }
 
-          await adminApp.auth().setCustomUserClaims(u.uid, {
+          await getAdminAuth()!.setCustomUserClaims(u.uid, {
             role: u.role,
             tenantId: u.tenantId,
             isSuperAdmin: u.role === 'super_admin',
@@ -2918,7 +2814,7 @@ async function startServer() {
 
   app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     // Guard-attached auth state (Phase 2): claims-first identity, no inline verify.
     const { identity } = (req as AuthedRequest).auth;
@@ -2943,7 +2839,7 @@ async function startServer() {
       }
 
       // 1. Create user with password
-      const user = await adminApp.auth().createUser({
+      const user = await getAdminAuth()!.createUser({
         email,
         password,
         displayName,
@@ -2951,7 +2847,7 @@ async function startServer() {
       });
 
       // 2. Set custom claims for tenant isolation
-      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
 
       // 3. Create user profile in firestore
       await db.collection('user_profiles').doc(user.uid).set({
@@ -2980,7 +2876,7 @@ async function startServer() {
 
   app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
@@ -3004,14 +2900,14 @@ async function startServer() {
       }
 
       // 1. Create user without password
-      const user = await adminApp.auth().createUser({
+      const user = await getAdminAuth()!.createUser({
         email,
         displayName,
         emailVerified: false,
       });
 
       // 2. Set custom claims for tenant isolation
-      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
 
       // 3. Log invite in /adminInvites collection
       await db.collection('adminInvites').doc(user.uid).set({
@@ -3032,7 +2928,7 @@ async function startServer() {
       });
 
       // 5. Generate setup link
-      const inviteLink = await adminApp.auth().generatePasswordResetLink(email);
+      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
 
       res.json({ success: true, inviteLink, message: "User invited successfully" });
     } catch (err: any) {
@@ -3042,10 +2938,10 @@ async function startServer() {
   });
 
   const forcePasswordResetHandler = createForcePasswordResetHandler({
-    isInitialized: () => Boolean(adminApp && getDb()),
-    getUser: (uid) => adminApp!.auth().getUser(uid),
-    revokeRefreshTokens: (uid) => adminApp!.auth().revokeRefreshTokens(uid),
-    generatePasswordResetLink: (email) => adminApp!.auth().generatePasswordResetLink(email),
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    getUser: (uid) => getAdminAuth()!.getUser(uid),
+    revokeRefreshTokens: (uid) => getAdminAuth()!.revokeRefreshTokens(uid),
+    generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
@@ -4992,9 +4888,10 @@ async function startServer() {
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice(7);
-      if (adminApp) {
+      const adminAuth = getAdminAuth();
+      if (adminAuth) {
         try {
-          const decoded = await adminApp.auth().verifyIdToken(token);
+          const decoded = await adminAuth.verifyIdToken(token);
           return { authed: true, decoded };
         } catch {
           res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
@@ -5028,7 +4925,7 @@ async function startServer() {
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
       let actorContext: any = null;
-      if (result.decoded && adminApp) {
+      if (result.decoded && getAdminApp()) {
         try {
           const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
           actorContext = {
@@ -5249,7 +5146,7 @@ async function startServer() {
   // Geospatial Analytics via BigQuery (allowlisted parameterized templates only)
   let bqClient: BigQuery | null = null;
   app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryAnalyticsHandler({
-    isAdminInitialized: () => Boolean(adminApp),
+    isAdminInitialized: () => Boolean(getAdminApp()),
     getBigQueryClient: () => bqClient as unknown as BigQueryClientLike | null,
     setBigQueryClient: (client) => {
       bqClient = client as unknown as BigQuery;
@@ -5304,7 +5201,7 @@ async function startServer() {
 
   // Mint a short-lived SAS URL (write for uploads, read for private downloads).
   app.post('/api/storage/azure/sas', azureStorageLimiter, requireAuth(), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
@@ -5357,7 +5254,7 @@ async function startServer() {
   // Delete a user-scoped blob (metadata cleanup; source data retention
   // policy for migrated Firebase objects is unchanged: copy, don't move).
   app.delete('/api/storage/azure/blob', azureStorageLimiter, requireAuth(), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
@@ -5424,7 +5321,7 @@ async function startServer() {
   // A. Sync user registration to Cloud SQL and Backup Firestore Profile
   const syncUserDeps: SyncUserRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     syncUser,
   };
   app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
@@ -5432,7 +5329,7 @@ async function startServer() {
   // Server-side Google Maps Platform quota increment (tenants/{tenantId}/system_internal/quotaUsage is client-write denied)
   const quotaUsageDeps: QuotaUsageRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     increment: (n: number) => FieldValue.increment(n),
   };
   app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
@@ -5443,7 +5340,7 @@ async function startServer() {
   // asserting these paths remain public against real source text.
   const propertyNotesDeps: PropertyNotesRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     getPropertyNotes,
     savePropertyNote,
     deletePropertyNote,
@@ -5460,7 +5357,7 @@ async function startServer() {
   // E. Get field observations for a property
   const fieldObservationsDeps: FieldObservationsRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     getFieldObservations,
     saveFieldObservation,
   };
@@ -5474,7 +5371,7 @@ async function startServer() {
   // H. Create CRM Lead for property intake
   const propertyLeadsDeps: PropertyLeadsRouteDependencies = {
     getDb,
-    getAdminApp: () => adminApp,
+    getAdminApp,
     getPropertyLeads,
     savePropertyLead,
   };
@@ -5495,7 +5392,7 @@ async function startServer() {
 
   app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
 
     if (!tenantName) {
@@ -5525,7 +5422,7 @@ async function startServer() {
 
       // Set custom claims
       const claims: any = { role: 'tenant_admin', tenantId };
-      await adminApp.auth().setCustomUserClaims(uid, claims);
+      await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Save to Firestore (users + user_profiles)
       const firestoreUser = {
@@ -5554,7 +5451,7 @@ async function startServer() {
       
       // We must generate a new custom token for the user to sign in with,
       // so they can immediately get the new claims in the client without needing to re-login manually
-      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
 
       res.json({ message: "Tenant registered successfully", tenantId, customToken });
     } catch(err: any) {
@@ -5569,7 +5466,7 @@ async function startServer() {
     registerTenantLimiter,
     createProvisionPersonalWorkspaceHandler({
       getDb,
-      getAdminApp: () => adminApp,
+      getAdminAuth,
     }),
   );
 
@@ -5579,7 +5476,7 @@ async function startServer() {
     autoProvisionLimiter,
     createAutoProvisionWorkspaceHandler({
       getDb,
-      getAdminApp: () => adminApp,
+      getAdminAuth,
     }),
   );
 
@@ -5633,7 +5530,9 @@ async function startServer() {
       e.status = 401; e.code = 'UNAUTHENTICATED'; throw e;
     }
     try {
-      const decoded: any = await adminApp.auth().verifyIdToken(bearerToken);
+      const adminAuth = getAdminAuth();
+      if (!adminAuth) throw new Error('Firebase Admin not initialized');
+      const decoded: any = await adminAuth.verifyIdToken(bearerToken);
       const claimTenant = decoded.tenantId || 'capewise-default';
       const claimRole = asPlanningRole(String(decoded.role || 'standard_user'));
       const isSuper = claimRole === 'super_admin' || decoded.isSuperAdmin === true;
@@ -5740,9 +5639,10 @@ async function startServer() {
       // Firebase Bearer token is sent, while keeping the route guest-reachable.
       let uid: string | null = null;
       const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ') && adminApp) {
+      const adminAuth = getAdminAuth();
+      if (authHeader && authHeader.startsWith('Bearer ') && adminAuth) {
         try {
-          const decoded = await adminApp.auth().verifyIdToken(authHeader.slice(7).trim());
+          const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
           uid = decoded?.uid || null;
         } catch {
           // Guest-reachable endpoint: ignore expired/invalid bearer tokens.
@@ -6492,7 +6392,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.get('/api/permitwise/parcels/:sg26/zoning-feasibility', planningLimiter, async (req, res) => {
     await handleZoningFeasibilityRequest(req, res, {
-      adminApp,
+      adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
   });
@@ -6518,7 +6418,7 @@ async function startServer() {
     requireAuth({ structuredErrors: true }),
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
-        adminApp,
+        adminAuth: getAdminAuth(),
         parcelsStore: CADASTRE_PARCELS_STORE,
       });
     }
@@ -6530,7 +6430,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleDepartureEvaluationRequest(req, res, {
-      adminApp,
+      adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
   });
@@ -6541,7 +6441,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/parcels/:sg26/blockers', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleStatutoryBlockerRequest(req, res, {
-      adminApp,
+      adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
   });
@@ -6627,7 +6527,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/parcels/:sg26/opportunity-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleOpportunityEvaluationRequest(req, res, {
-      adminApp,
+      adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
       parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
     });
@@ -7798,7 +7698,7 @@ async function startServer() {
 
   app.post('/api/onboard', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { tenantId, tenantName, role } = req.body;
     if (!tenantId || !tenantName) {
@@ -7917,10 +7817,10 @@ async function startServer() {
 
       // Set custom claims which can be checked by firestore.rules
       const claims: any = { role: targetRole, tenantId: sanitizedTenantId };
-      await adminApp.auth().setCustomUserClaims(uid, claims);
+      await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Create custom token so the client can optionally refresh claims immediately
-      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
 
       try {
         await getAuditLogService().logEvent({
@@ -7953,7 +7853,7 @@ async function startServer() {
 
   app.post('/api/invite/validate', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     const { inviteCode } = req.body;
     if (!inviteCode || typeof inviteCode !== 'string') {
@@ -8060,10 +7960,10 @@ async function startServer() {
 
       // Apply Custom Custom User Claims
       const claims: any = { role, tenantId };
-      await adminApp.auth().setCustomUserClaims(uid, claims);
+      await getAdminAuth()!.setCustomUserClaims(uid, claims);
 
       // Generate a fresh claims Custom JWT Token
-      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
 
       // Record audit log
       try {
@@ -8108,7 +8008,7 @@ async function startServer() {
 
   app.post('/api/add-member', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
 
     const { email, role, targetTenantId } = req.body;
@@ -8141,11 +8041,11 @@ async function startServer() {
       let targetUser;
       let created = false;
       try {
-         targetUser = await adminApp.auth().getUserByEmail(email);
+         targetUser = await getAdminAuth()!.getUserByEmail(email);
       } catch (e: any) {
          if (e.code === 'auth/user-not-found') {
              // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
-             targetUser = await adminApp.auth().createUser({ email, emailVerified: false });
+             targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
              created = true;
          } else {
              throw e;
@@ -8174,7 +8074,7 @@ async function startServer() {
       }
 
       const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
-      await adminApp.auth().setCustomUserClaims(targetUser.uid, claims);
+      await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
 
       const firestoreUser = {
         uid: targetUser.uid,
@@ -8229,7 +8129,7 @@ async function startServer() {
     // resolved from the verified ID token (claims first, /users/{uid} profile as
     // a gap-filler) by the shared guard. Only the *target* of the check comes
     // from the body.
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { targetUser } = req.body || {};
     if (!targetUser || typeof targetUser !== 'object' || typeof targetUser.tenantId !== 'string') {
@@ -8252,7 +8152,7 @@ async function startServer() {
 
   app.post('/api/user/permissions', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     // Bearer verify + identity resolution handled by requireAuth (Phase 2).
 
@@ -8311,7 +8211,7 @@ async function startServer() {
 
   const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
     // needed here -- only the token's impersonatedBy claim matters.
@@ -8324,7 +8224,7 @@ async function startServer() {
       }
 
       // Generate custom token to return to the admin user
-      const returnToken = await adminApp.auth().createCustomToken(adminUid as string);
+      const returnToken = await getAdminAuth()!.createCustomToken(adminUid as string);
       
       res.json({ customToken: returnToken });
     } catch (err: any) {
@@ -8337,10 +8237,10 @@ async function startServer() {
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
-      const listUsersResult = await adminApp.auth().listUsers(100);
+      const listUsersResult = await getAdminAuth()!.listUsers(100);
       const users = listUsersResult.users.map((userRecord) => ({
         uid: userRecord.uid,
         email: userRecord.email,
@@ -8359,12 +8259,12 @@ async function startServer() {
   });
 
   app.get('/api/admin/user-mismatch-report', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
       // 1. Fetch Firebase Auth Users
-      const listUsersResult = await adminApp.auth().listUsers(1000);
+      const listUsersResult = await getAdminAuth()!.listUsers(1000);
       const authUsers = listUsersResult.users.map((u) => ({
         uid: u.uid,
         email: u.email || '',
@@ -8568,7 +8468,7 @@ async function startServer() {
   });
 
   app.post('/api/admin/fix-user-mismatch', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
@@ -8576,7 +8476,7 @@ async function startServer() {
       const actionsTaken: string[] = [];
 
       // 1. Fetch Firebase Auth users
-      const listUsersResult = await adminApp.auth().listUsers(1000);
+      const listUsersResult = await getAdminAuth()!.listUsers(1000);
       const authUsers = listUsersResult.users;
       const authEmailMap = new Map<string, any>(authUsers.filter(u => u.email).map(u => [u.email!.toLowerCase(), u]));
 
@@ -8636,12 +8536,12 @@ async function startServer() {
             } else {
               const newEmail = userEmail || 'usr3.tenantadmin@capewise.co.za';
               try {
-                const newAuthUser = await adminApp.auth().createUser({
+                const newAuthUser = await getAdminAuth()!.createUser({
                   email: newEmail,
                   displayName: usr3Data?.fullName || 'Tenant Admin (usr-3)',
                   emailVerified: true
                 });
-                await adminApp.auth().setCustomUserClaims(newAuthUser.uid, {
+                await getAdminAuth()!.setCustomUserClaims(newAuthUser.uid, {
                   role: 'tenant_admin',
                   tenantId: usr3Data?.tenantId || 'tenant_cct_01'
                 });
@@ -8677,7 +8577,7 @@ async function startServer() {
 
   // Endpoint: Sync roles across Firebase Auth, SQL, and Firestore
   app.post('/api/admin/sync-user-roles', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
@@ -8697,11 +8597,11 @@ async function startServer() {
           const authUser = await verifyOrProvisionUser(targetUid);
           if (authUser) usersToSync = [authUser];
         } catch (e) {
-          const authUser = await adminApp.auth().getUser(targetUid);
+          const authUser = await getAdminAuth()!.getUser(targetUid);
           if (authUser) usersToSync = [authUser];
         }
       } else {
-        const listRes = await adminApp.auth().listUsers(1000);
+        const listRes = await getAdminAuth()!.listUsers(1000);
         usersToSync = listRes.users;
       }
 
@@ -8727,7 +8627,7 @@ async function startServer() {
         const tenantId = currentClaims.tenantId || fsData?.tenantId || (isSuperRole ? null : 'tenant_companya');
 
         // 1. Update Firebase Auth Custom Claims
-        await adminApp.auth().setCustomUserClaims(u.uid, {
+        await getAdminAuth()!.setCustomUserClaims(u.uid, {
           ...currentClaims,
           role: effectiveRole,
           tenantId,
@@ -8777,7 +8677,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/check-user-exists', impersonateLimiter, requireAuth(), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const { targetUid } = req.body;
     if (!targetUid) {
       return res.status(400).json({ error: "Missing targetUid or authorization header" });
@@ -8806,7 +8706,7 @@ async function startServer() {
         targetUser = await verifyOrProvisionUser(targetUid);
       } else {
         try {
-          targetUser = await adminApp.auth().getUser(targetUid);
+          targetUser = await getAdminAuth()!.getUser(targetUid);
         } catch (err: any) {
           if (err?.code !== 'auth/user-not-found') throw err;
         }
@@ -8832,9 +8732,9 @@ async function startServer() {
   });
 
   const impersonateHandler = createImpersonateHandler({
-    isInitialized: () => Boolean(adminApp && getDb()),
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
     verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
-    getUser: (uid) => adminApp!.auth().getUser(uid),
+    getUser: (uid) => getAdminAuth()!.getUser(uid),
     logImpersonation: async ({ adminUid, targetUid }) => {
       const db = getDb()!;
       await db.collection('impersonation_logs').add({
@@ -8843,7 +8743,7 @@ async function startServer() {
         timestamp: FieldValue.serverTimestamp(),
       });
     },
-    createCustomToken: (uid, claims) => adminApp!.auth().createCustomToken(uid, claims),
+    createCustomToken: (uid, claims) => getAdminAuth()!.createCustomToken(uid, claims),
     forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
   });
 
