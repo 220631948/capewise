@@ -224,7 +224,7 @@ export function createCctFeatureTools(
   const valuations: CapeWiseTool<CctValuationsInput> = {
     name: 'cct_valuations',
     description:
-      'Resolve the CoCT parcel registry record (erf, zoning, address, ward) for a point. Statutory valuation figures are NOT published on the Property FeatureServer.',
+      'Resolve the CoCT parcel registry record (erf, zoning, address, ward) for a point. Statutory valuation figures are NOT published on the municipal property data service.',
     inputSchema: {
       type: 'object',
       properties: {

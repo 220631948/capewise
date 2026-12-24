@@ -144,7 +144,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
 
       return {
         status: 'ready',
-        message: 'City of Cape Town ArcGIS FeatureServer online and responsive',
+        message: 'City of Cape Town open data service online and responsive',
         lastChecked: new Date().toISOString(),
         latencyMs
       };

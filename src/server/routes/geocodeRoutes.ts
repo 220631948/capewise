@@ -253,7 +253,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     const { lat, lng } = parse.data;
     if (!isValidLngLat([lng, lat])) {
       return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Null Island [0,0] or out-of-range coordinate rejected' },
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid [0,0] or out-of-range coordinate rejected' },
       });
     }
 

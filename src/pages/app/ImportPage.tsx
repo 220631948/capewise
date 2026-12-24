@@ -56,6 +56,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link } from 'react-router';
+import { IMPORT_COPY } from '@/utils/displayCopy';
 import {
   AlertCircle,
   AlertTriangle,
@@ -393,8 +394,7 @@ export const ImportPage = () => {
               <BarChart3 className="h-6 w-6 text-primary-500" /> Bulk CSV Parcel Import
             </h1>
             <p className="text-sm text-surface-600 mt-1">
-              Upload Cape Town street addresses, erf + suburb lists, coordinates, or WKT/GeoJSON files.
-              Matched parcels are enriched with live CoCT cadastre polygons and zoning, persisted to your tenant layer, and exported as CSV.
+              {IMPORT_COPY.pageSubtitle}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -434,14 +434,22 @@ export const ImportPage = () => {
               <div className="p-3 rounded border border-surface-200 bg-surface-50">
                 <div className="font-semibold text-surface-800 mb-1">2. Erf + Suburb</div>
                 <p className="text-surface-600">
-                  Pair <code className="font-mono text-primary-700">erf_number</code> with <code className="font-mono text-primary-700">suburb</code> for direct CoCT Property &amp; Zoning FeatureServer lookup.
+                  Pair <code className="font-mono text-primary-700">erf_number</code> with <code className="font-mono text-primary-700">suburb</code> {IMPORT_COPY.erfSuburbLookupSuffix}
                 </p>
               </div>
               <div className="p-3 rounded border border-surface-200 bg-surface-50">
                 <div className="font-semibold text-surface-800 mb-1">3. WGS84 Coordinates</div>
                 <p className="text-surface-600">
-                  Columns <code className="font-mono text-primary-700">latitude</code> &amp; <code className="font-mono text-primary-700">longitude</code> (EPSG:4326). Null Island <code className="font-mono">[0,0]</code> is rejected.
+                  Columns <code className="font-mono text-primary-700">latitude</code> &amp; <code className="font-mono text-primary-700">longitude</code> {IMPORT_COPY.coordinatesPlainSuffix}
                 </p>
+                <details className="mt-2 rounded border border-surface-200 bg-surface-100/70 px-2.5 py-1.5 text-[11px] text-surface-600">
+                  <summary className="cursor-pointer font-semibold text-surface-700">
+                    {IMPORT_COPY.coordinateSpecsSummary}
+                  </summary>
+                  <p className="mt-1 leading-relaxed">
+                    Coordinates use <code className="font-mono">EPSG:4326</code> (WGS84 decimal degrees). Null Island <code className="font-mono">[0,0]</code> is rejected.
+                  </p>
+                </details>
               </div>
               <div className="p-3 rounded border border-surface-200 bg-surface-50">
                 <div className="font-semibold text-surface-800 mb-1">4. Legacy WKT / GeoJSON</div>
@@ -716,7 +724,7 @@ export const ImportPage = () => {
                 <div className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4 text-state-success shrink-0" />
                   <span>
-                    Persisted {jobResult.matchedCount} matched parcel(s) to tenant layer:{' '}
+                    Saved {jobResult.matchedCount} matched parcel(s) to workspace layer:{' '}
                     <span className="font-mono text-surface-900">{jobResult.resultLayerId}</span>
                   </span>
                 </div>

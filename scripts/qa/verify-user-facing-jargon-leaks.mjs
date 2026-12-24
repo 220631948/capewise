@@ -25,7 +25,9 @@
  *
  * KEY ELEMENTS:
  *   - TRIGGERS: J1 backend vendor, J2 raw role enum, J3 database key,
- *     J4 sci-fi auth label, J5 wire/DB implementation jargon
+ *     J4 sci-fi auth label, J5 wire/DB implementation jargon, J6 resilience/mock
+ *     jargon, J7 protocol/payment acronym, J8 raw permission/billing jargon,
+ *     J9 internal tenant wording
  *   - TECHNICAL_ALLOWLIST: explicit documented exemptions for legal disclosures,
  *     SuperAdmin diagnostics, and specialist collapsible technical disclosures
  *   - scanSourceText: exported AST scanner for unit tests and CLI execution
@@ -108,8 +110,32 @@ export const TRIGGERS = [
   {
     id: 'J5',
     name: 'wire/DB implementation jargon',
-    re: /\b(?:Row-Level Isolation\s*\(RLS\)|BOM UTF-8|RFC4180|Null-Island)\b/gi,
+    re: /\b(?:Row-Level Isolation\s*\(RLS\)|BOM UTF-8|RFC4180|Null[\s-]Island)\b/gi,
     hint: 'use plain-language copy by default and place specialist wire/GIS specs inside a collapsible <details> disclosure',
+  },
+  {
+    id: 'J6',
+    name: 'internal resilience/mock jargon',
+    re: /\b(?:fail-closed|Stale mocks)\b/gi,
+    hint: 'use plain-language availability or status copy instead of internal engineering terms',
+  },
+  {
+    id: 'J7',
+    name: 'GIS/payment protocol acronym',
+    re: /\b(?:FeatureServer|ITN)\b/g,
+    hint: 'use plain product wording ("municipal property register", "payment confirmation") instead of protocol acronyms',
+  },
+  {
+    id: 'J8',
+    name: 'raw permission/billing jargon',
+    re: /\b(?:manage_billing|billing ledger)\b/gi,
+    hint: 'use plain billing copy from BILLING_COPY in src/utils/displayCopy.ts',
+  },
+  {
+    id: 'J9',
+    name: 'internal tenant wording',
+    re: /\b(?:tenant layer|your tenant)\b/gi,
+    hint: 'use workspace wording ("workspace layer", "your workspace") from src/utils/displayCopy.ts',
   },
 ];
 
@@ -193,6 +219,12 @@ export const TECHNICAL_ALLOWLIST = [
     reason: 'Collapsible <details> technical disclosure showing BOM UTF-8, RFC4180, and EPSG:4326 specs to GIS specialists.',
   },
   {
+    path: 'src/pages/app/ImportPage.tsx',
+    triggers: ['J5'],
+    insideDetailsOnly: true,
+    reason: 'Collapsible <details> coordinate disclosure showing EPSG:4326 and Null Island [0,0] validation specs to GIS specialists.',
+  },
+  {
     path: 'src/components/map/openData/CustomFeedTab.tsx',
     triggers: ['J5'],
     reason: 'GIS specialist custom GeoJSON/OGC feed validator explaining Null-Island [0,0] coordinate rejection.',
@@ -235,6 +267,7 @@ const USER_FACING_JSX_ATTRS = new Set([
   'ctaText',
   'ctaNote',
   'tooltip',
+  'statutoryNotices',
 ]);
 
 /** Object property names commonly used in UI copy arrays/configs and toast payloads. */
@@ -766,7 +799,7 @@ async function runCli() {
     console.log(`         -> ${f.hint}`);
   }
   console.log(
-    '\nFix by using plain-language helpers in src/utils/displayCopy.ts (formatRoleLabel, formatWorkspaceLabel, AUTH_COPY, EXPORT_FORMAT_COPY)',
+    '\nFix by using plain-language helpers in src/utils/displayCopy.ts (formatRoleLabel, formatWorkspaceLabel, formatBookmarkTypeLabel, AUTH_COPY, EXPORT_FORMAT_COPY, BILLING_COPY, IMPORT_COPY)',
   );
   process.exit(EXIT.FAIL);
 }

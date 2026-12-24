@@ -104,7 +104,7 @@ export function resolveAuthorizedTenantId(
         ok: false,
         status: 400,
         code: 'INVALID_TENANT_ID',
-        message: 'Requested tenantId is invalid.',
+        message: 'Requested workspace identifier is invalid.',
       };
     }
     if (!identity.isSuperAdmin && trimmed !== callerTenant) {

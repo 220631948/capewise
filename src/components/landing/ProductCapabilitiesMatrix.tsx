@@ -94,7 +94,7 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     domainName: "Cadastre & Erf",
     title: "Erf / Parcel Cadastral Search Engine",
     status: "PRODUCTION",
-    technicalBasis: "Esri REST FeatureServer + Algolia / Express Search",
+    technicalBasis: "City of Cape Town Open Data + Algolia / Express Search",
     description:
       "Instant lookup across City of Cape Town cadastre parcels with address, SG26 code, and suburb prefix autocomplete.",
     highlights: [

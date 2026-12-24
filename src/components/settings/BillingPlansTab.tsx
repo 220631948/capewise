@@ -65,6 +65,7 @@ import {
   type SubscriptionPlanDefinition,
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
+import { BILLING_COPY, formatWorkspaceLabel } from '@/utils/displayCopy';
 
 export interface SubscriptionSnapshot {
   tenantId: string;
@@ -126,8 +127,7 @@ function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
     '====================================================================',
     `Invoice Number : ${invoice.invoiceNumber}`,
     `Date           : ${formatDate(invoice.createdAt)}`,
-    `Workspace      : ${tenantName || invoice.tenantId}`,
-    `Tenant ID      : ${invoice.tenantId}`,
+    `Workspace      : ${formatWorkspaceLabel({ tenantName, tenantId: invoice.tenantId })}`,
     `Payment Ref    : ${invoice.gatewayPaymentId}`,
     `Gateway        : ${invoice.gatewayId.toUpperCase()}`,
     `Status         : ${invoice.status.toUpperCase()}`,
@@ -325,7 +325,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="space-y-1">
           <h3 className="text-sm font-bold">Billing Access Restricted</h3>
           <p className="text-xs leading-relaxed">
-            Only workspace owners and tenant administrators with the <code className="font-mono">manage_billing</code> permission can view invoices, change plans, or cancel subscriptions.
+            {BILLING_COPY.restrictedAccessMessage}
           </p>
         </div>
       </div>
@@ -336,7 +336,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     return (
       <div className="py-12 flex flex-col items-center justify-center space-y-3" data-testid="billing-loading">
         <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-primary-600" />
-        <p className="text-xs text-surface-500">Loading workspace subscription and billing ledger...</p>
+        <p className="text-xs text-surface-500">{BILLING_COPY.loadingStatus}</p>
       </div>
     );
   }
@@ -397,7 +397,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="p-4 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center gap-3 text-xs font-medium">
           <Check className="w-4 h-4 text-state-success shrink-0" />
           <span>
-            Payment submitted via PayFast. Your subscription tier, seat limit, and monthly export quota update automatically once the ITN confirmation settles.
+            {BILLING_COPY.paymentSubmittedNotice}
           </span>
         </div>
       )}
@@ -413,7 +413,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs">
           <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
           <span>
-            PayFast checkout is currently in fail-closed mode because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.
+            {BILLING_COPY.checkoutUnavailableNotice}
           </span>
         </div>
       )}

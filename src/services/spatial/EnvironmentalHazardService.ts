@@ -593,7 +593,7 @@ export async function handleEnvironmentalHazardRequest(
     if (Math.abs(lng) < 1e-4 && Math.abs(lat) < 1e-4) {
       res.status(400).json({
         error: 'NULL_ISLAND_COORDINATES',
-        message: 'Coordinates [0, 0] hit Null Island; valid geospatial location required.',
+        message: 'Coordinates [0, 0] are invalid; a valid geospatial location is required.',
       });
       return;
     }

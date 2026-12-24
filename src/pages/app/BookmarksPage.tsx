@@ -48,6 +48,7 @@ import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { formatBookmarkTypeLabel } from '@/utils/displayCopy';
 
 const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
    const [liveData, setLiveData] = useState<any>(null);
@@ -78,7 +79,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
                {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
             </div>
             <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-surface-400 bg-surface-100'}`}>
-               {liveData ? 'LIVE PARCEL' : bookmark.type}
+               {liveData ? 'LIVE PARCEL' : formatBookmarkTypeLabel(bookmark.type)}
             </span>
          </div>
          

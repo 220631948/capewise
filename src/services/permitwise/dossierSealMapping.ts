@@ -86,7 +86,7 @@ export function mapDossierToSealPayload(
     };
   }
   if (lng === 0 && lat === 0) {
-    return { ok: false, code: 'NULL_ISLAND', message: 'Spatial sealing cannot be anchored on Null Island [0,0].' };
+    return { ok: false, code: 'NULL_ISLAND', message: 'Spatial sealing cannot be anchored on invalid [0,0] coordinates.' };
   }
 
   return {

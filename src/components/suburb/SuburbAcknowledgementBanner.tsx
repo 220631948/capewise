@@ -80,7 +80,7 @@ export const SuburbAcknowledgementBanner: React.FC<SuburbAcknowledgementBannerPr
             <p id="ack-desc" className="mt-3 text-surface-300 text-sm leading-relaxed">
               The suburb comparison dashboard displays <strong>official municipal valuation data</strong> from the
               <code className="bg-surface-800 px-1.5 py-0.5 rounded text-xs font-mono">Valuations_Suburbs_for_2022_and_2025</code>
-              FeatureServer on the City of Cape Town Open Data Portal.
+              dataset on the City of Cape Town Open Data Portal.
             </p>
 
             <DataStatusBanner

@@ -327,7 +327,7 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
     isAuthGated: true,
     headline: "Esri REST Health Monitoring & Spatial Data Provenance Lab",
     description:
-      "Real-time visibility into open data service availability, upstream City of Cape Town Esri REST FeatureServer endpoints, GeoJSON topology verification, and open spatial catalog retrieval timestamps.",
+      "Real-time visibility into open data service availability, upstream City of Cape Town open data endpoints, GeoJSON topology verification, and open spatial catalog retrieval timestamps.",
     keyFeatures: [
       "Live endpoint monitoring across CoCT ArcGIS Open Data, Western Cape Government, and OSM",
       "Spatial computation verification laboratory testing Turf.js geodesic buffers and centroid math",

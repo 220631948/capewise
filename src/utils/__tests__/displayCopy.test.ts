@@ -25,12 +25,16 @@ import {
   formatRoleLabel,
   formatWorkspaceLabel,
   formatExportToastSummary,
+  formatBookmarkTypeLabel,
   AUTH_COPY,
   EXPORT_FORMAT_COPY,
+  BILLING_COPY,
+  IMPORT_COPY,
 } from '../displayCopy';
 import {
   formatRoleLabel as formatRoleLabelFromFormatters,
   formatWorkspaceLabel as formatWorkspaceLabelFromFormatters,
+  formatBookmarkTypeLabel as formatBookmarkTypeLabelFromFormatters,
 } from '../formatters';
 
 describe('displayCopy helpers', () => {
@@ -91,15 +95,33 @@ describe('displayCopy helpers', () => {
     );
   });
 
+  it('formats internal bookmark.type enums into plain-language badges', () => {
+    assert.equal(formatBookmarkTypeLabel('feature'), 'Saved Property');
+    assert.equal(formatBookmarkTypeLabel('map-state'), 'Saved Map View');
+    assert.equal(formatBookmarkTypeLabel('MAP-STATE'), 'Saved Map View');
+    assert.equal(formatBookmarkTypeLabel('map_state'), 'Saved Map View');
+    assert.equal(formatBookmarkTypeLabel(null), 'Saved Item');
+    assert.equal(formatBookmarkTypeLabel(undefined, 'Bookmark'), 'Bookmark');
+    assert.equal(formatBookmarkTypeLabel(''), 'Saved Item');
+    assert.equal(formatBookmarkTypeLabel('custom_pin'), 'Custom Pin');
+  });
+
   it('re-exports display helpers from src/utils/formatters.ts', () => {
     assert.equal(formatRoleLabelFromFormatters, formatRoleLabel);
     assert.equal(formatWorkspaceLabelFromFormatters, formatWorkspaceLabel);
+    assert.equal(formatBookmarkTypeLabelFromFormatters, formatBookmarkTypeLabel);
   });
 
-  it('keeps shared auth and export copy free of banned jargon', () => {
-    const allCopy = [...Object.values(AUTH_COPY), ...Object.values(EXPORT_FORMAT_COPY)].join(' ');
+  it('keeps shared auth, export, billing, and import copy free of banned jargon', () => {
+    const allCopy = [
+      ...Object.values(AUTH_COPY),
+      ...Object.values(EXPORT_FORMAT_COPY),
+      ...Object.values(BILLING_COPY),
+      ...Object.values(IMPORT_COPY),
+    ].join(' ');
     assert.doesNotMatch(allCopy, /Firebase|Firestore|tenantId|standard_user|tenant_admin|super_admin/i);
     assert.doesNotMatch(allCopy, /Security Key|Email Designation|Encrypted Relay|Identity Sync/i);
-    assert.doesNotMatch(allCopy, /BOM UTF-8|RFC4180|Null-Island/i);
+    assert.doesNotMatch(allCopy, /BOM UTF-8|RFC4180|Null[\s-]Island/i);
+    assert.doesNotMatch(allCopy, /fail-closed|Stale mocks|FeatureServer|\bITN\b|manage_billing|billing ledger|tenant layer|your tenant/i);
   });
 });

@@ -889,7 +889,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       7. Collaborate With Tenant Sovereignty
                     </h2>
                     <p className="text-xs text-surface-500 leading-relaxed mt-1">
-                      Share vector maps within your tenant ecosystem. Data access remains strictly bounded by organizational boundaries.
+                      Share vector maps within your workspace. Data access remains strictly bounded by organizational boundaries.
                     </p>
                   </div>
                 </div>

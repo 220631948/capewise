@@ -172,7 +172,7 @@ export const SupportPage: React.FC = () => {
           <Link to="/app/drawings" className={linkClass}>
             Drawings
           </Link>{' '}
-          from the app header. Both are scoped to your tenant, so teammates in the same organization
+          from the app header. Both are scoped to your workspace, so teammates in the same organization
           can see them too.
         </>
       ),

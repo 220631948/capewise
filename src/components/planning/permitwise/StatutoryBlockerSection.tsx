@@ -237,7 +237,7 @@ export const StatutoryBlockerSection: React.FC<StatutoryBlockerSectionProps> = (
           hasUnverifiedCoreLayers={true}
           evidenceStatus="USER_SUPPLIED_UNVERIFIED"
           statutoryNotices={[
-            'A valid 18 to 26 character SG26 cadastral key is absent from this parcel record. Statutory blocker screening remains fail-closed until a verified SG26 identifier is available.',
+            'A valid 18 to 26 character SG26 cadastral key is absent from this parcel record. Statutory screening cannot run until a verified SG26 identifier is available.',
           ]}
         />
       </div>

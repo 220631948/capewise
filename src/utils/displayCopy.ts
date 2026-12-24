@@ -12,18 +12,25 @@
  *   - formatWorkspaceLabel: Resolve a clean workspace display name with safe fallbacks
  *     so raw database IDs do not leak into primary chrome
  *   - formatExportToastSummary: Generate plain-language export confirmation messages
- *   - AUTH_COPY & EXPORT_FORMAT_COPY: Shared copy dictionaries for auth and export surfaces
+ *   - formatBookmarkTypeLabel: Map internal bookmark.type enums (feature, map-state)
+ *     to human-readable badge labels
+ *   - AUTH_COPY, EXPORT_FORMAT_COPY, BILLING_COPY & IMPORT_COPY: Shared copy
+ *     dictionaries for auth, export, billing, and import surfaces
  *
  * ARCHITECTURE ROLE:
  *   Companion module to src/utils/formatters.ts; consumed by authenticated shell,
- *   account settings, team management, auth pages, and export dialogs.
+ *   account settings, team management, auth pages, billing, import, bookmarks,
+ *   and export dialogs.
  *
  * KEY ELEMENTS:
  *   - formatRoleLabel
  *   - formatWorkspaceLabel
  *   - formatExportToastSummary
+ *   - formatBookmarkTypeLabel
  *   - AUTH_COPY
  *   - EXPORT_FORMAT_COPY
+ *   - BILLING_COPY
+ *   - IMPORT_COPY
  *
  * DEPENDENCIES:
  *   - None (pure TypeScript utilities)
@@ -207,4 +214,58 @@ export const EXPORT_FORMAT_COPY = {
   workspaceScopeFallback: 'Workspace-scoped',
   provenanceNote:
     'Exports include only records visible in your current workspace. Data sources: City of Cape Town General Valuation (GV2025) & Western Cape Surveyor-General.',
+} as const;
+
+const BOOKMARK_TYPE_LABELS: Record<string, string> = {
+  feature: 'Saved Property',
+  'map-state': 'Saved Map View',
+  map_state: 'Saved Map View',
+};
+
+/**
+ * Formats an internal bookmark type enum (e.g. 'feature', 'map-state') into a
+ * plain-language badge label.
+ */
+export function formatBookmarkTypeLabel(
+  type: string | null | undefined,
+  fallback: string = 'Saved Item',
+): string {
+  if (!type || !type.trim()) {
+    return fallback;
+  }
+
+  const normalized = type.trim().toLowerCase();
+  if (BOOKMARK_TYPE_LABELS[normalized]) {
+    return BOOKMARK_TYPE_LABELS[normalized];
+  }
+
+  return normalized
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+/**
+ * Shared plain-language copy for workspace Billing & Subscription Plans screens.
+ */
+export const BILLING_COPY = {
+  restrictedAccessMessage:
+    'Only workspace owners and workspace administrators with billing permissions can view invoices, change plans, or cancel subscriptions.',
+  loadingStatus: 'Loading workspace subscription and payment history...',
+  paymentSubmittedNotice:
+    'Payment submitted via PayFast. Your subscription tier, seat limit, and monthly export quota update automatically once payment confirmation settles.',
+  checkoutUnavailableNotice:
+    'PayFast checkout is currently unavailable because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.',
+} as const;
+
+/**
+ * Shared plain-language copy for the Bulk CSV Parcel Import workflow.
+ */
+export const IMPORT_COPY = {
+  pageSubtitle:
+    'Upload Cape Town street addresses, erf + suburb lists, coordinates, or WKT/GeoJSON files. Matched parcels are enriched with live CoCT cadastre polygons and zoning, saved to your workspace layer, and exported as CSV.',
+  erfSuburbLookupSuffix: 'for direct City of Cape Town property and zoning register lookup.',
+  coordinatesPlainSuffix: 'in standard GPS decimal degrees (WGS84).',
+  coordinateSpecsSummary: 'Coordinate reference & validation details',
 } as const;

@@ -112,7 +112,7 @@ export const ApiErrorBanner: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
             <span className="text-xs font-semibold text-state-error shrink-0">Not authorized</span>
             <p className="text-xs text-surface-600 truncate">
-              You don&apos;t have permission to perform this action. Contact your tenant admin if you believe this is an error.
+              You don&apos;t have permission to perform this action. Contact your workspace administrator if you believe this is an error.
             </p>
           </div>
         </div>

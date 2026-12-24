@@ -493,7 +493,7 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
         id: `cct-live-${s.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
         title: cleanTitle,
         category,
-        description: `Live official City of Cape Town ArcGIS FeatureServer for ${cleanTitle}. Available for spatial querying and vector overlay.`,
+        description: `Live official City of Cape Town open data service for ${cleanTitle}. Available for spatial querying and vector overlay.`,
         serviceUrl: s.url || `https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services/${s.name}/FeatureServer`,
         layerId: 0,
         geometryType: s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor') ? 'point' : 'polygon',

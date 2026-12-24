@@ -107,6 +107,79 @@ describe('verify-user-facing-jargon-leaks AST scanner', () => {
     const leakHits = scanSourceText('src/components/export/ExportChoiceDialog.tsx', leakedOutsideDetails, ts);
     assert.equal(leakHits.length, 1);
     assert.equal(leakHits[0].trigger, 'J5');
+
+    // ImportPage allows Null Island inside <details>, but rejects it outside <details>.
+    const importDetailsSample = [
+      'export const I = () => (',
+      '  <div>',
+      '    <p>Standard GPS coordinates.</p>',
+      '    <details>',
+      '      <summary>Coordinate reference & validation details</summary>',
+      '      <p>Null Island [0,0] is rejected.</p>',
+      '    </details>',
+      '  </div>',
+      ');',
+    ].join('\n');
+    assert.deepEqual(scanSourceText('src/pages/app/ImportPage.tsx', importDetailsSample, ts), []);
+
+    const importLeakedOutside = 'export const I = () => <p>Null Island [0,0] is rejected.</p>;';
+    const importLeakHits = scanSourceText('src/pages/app/ImportPage.tsx', importLeakedOutside, ts);
+    assert.equal(importLeakHits.length, 1);
+    assert.equal(importLeakHits[0].trigger, 'J5');
+  });
+
+  it('flags expanded triggers (unhyphenated Null Island, fail-closed, Stale mocks, FeatureServer, ITN, manage_billing, billing ledger, tenant layer, your tenant)', () => {
+    const sample = [
+      'export function ExpandedLeaks() {',
+      '  return (',
+      '    <div>',
+      '      <p>Null Island [0,0] is rejected.</p>',
+      '      <p>Checkout is in fail-closed mode.</p>',
+      '      <p>Stale mocks have been purged.</p>',
+      '      <p>Direct CoCT Property FeatureServer lookup.</p>',
+      '      <p>Updates once ITN confirmation settles.</p>',
+      '      <p>Requires manage_billing permission.</p>',
+      '      <p>Loading billing ledger...</p>',
+      '      <p>Persisted to tenant layer.</p>',
+      '      <p>Scoped to your tenant.</p>',
+      '      <AlertCard statutoryNotices={["Screening remains fail-closed until verified."]} />',
+      '    </div>',
+      '  );',
+      '}',
+    ].join('\n');
+
+    const hits = scanSourceText('src/components/ExpandedLeaks.tsx', sample, ts);
+    const matches = hits.map((h) => `${h.trigger}:${h.line}:${h.match}`);
+
+    assert.ok(matches.includes('J5:4:Null Island'), `Expected J5 Null Island on line 4, got ${matches}`);
+    assert.ok(matches.includes('J6:5:fail-closed'), `Expected J6 fail-closed on line 5, got ${matches}`);
+    assert.ok(matches.includes('J6:6:Stale mocks'), `Expected J6 Stale mocks on line 6, got ${matches}`);
+    assert.ok(matches.includes('J7:7:FeatureServer'), `Expected J7 FeatureServer on line 7, got ${matches}`);
+    assert.ok(matches.includes('J7:8:ITN'), `Expected J7 ITN on line 8, got ${matches}`);
+    assert.ok(matches.includes('J8:9:manage_billing'), `Expected J8 manage_billing on line 9, got ${matches}`);
+    assert.ok(matches.includes('J8:10:billing ledger'), `Expected J8 billing ledger on line 10, got ${matches}`);
+    assert.ok(matches.includes('J9:11:tenant layer'), `Expected J9 tenant layer on line 11, got ${matches}`);
+    assert.ok(matches.includes('J9:12:your tenant'), `Expected J9 your tenant on line 12, got ${matches}`);
+    assert.ok(matches.includes('J6:13:fail-closed'), `Expected J6 fail-closed in statutoryNotices on line 13, got ${matches}`);
+  });
+
+  it('ignores expanded trigger words in comments, console logs, permission checks, and plain-language copy', () => {
+    const sample = [
+      '// fail-closed Stale mocks FeatureServer ITN manage_billing billing ledger tenant layer your tenant Null Island',
+      'export function CleanExpanded({ perms }: { perms: string[] }) {',
+      '  console.info("Checking manage_billing and ITN webhook for FeatureServer fail-closed mode");',
+      '  const canBill = perms.includes("manage_billing");',
+      '  return (',
+      '    <div>',
+      '      <p>{canBill ? "Workspace billing settings" : "Contact your workspace administrator."}</p>',
+      '      <p>Saved to your workspace layer after payment confirmation.</p>',
+      '    </div>',
+      '  );',
+      '}',
+    ].join('\n');
+
+    const hits = scanSourceText('src/components/CleanExpanded.tsx', sample, ts);
+    assert.deepEqual(hits, []);
   });
 
   it('CLI exits with status 1 and file:line diagnostics when a fixture leaks Firestore or standard_user', () => {

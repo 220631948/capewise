@@ -155,7 +155,7 @@ export function createCctComparablesTool(
   return {
     name: 'cct_comparables',
     description:
-      'Find comparable properties near a Cape Town parcel by querying the CoCT Property FeatureServer for parcels within a radius. Returns erf number, zoning, address, suburb and ward for each candidate. Does not return sale prices or market values (not exposed by the upstream endpoint).',
+      'Find comparable properties near a Cape Town parcel by querying the CoCT property data service for parcels within a radius. Returns erf number, zoning, address, suburb and ward for each candidate. Does not return sale prices or market values (not exposed by the upstream endpoint).',
     inputSchema: {
       type: 'object',
       properties: {

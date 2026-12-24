@@ -613,7 +613,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <div className="border border-surface-800 rounded-lg overflow-x-auto max-h-44 bg-surface-900/80">
                         {isLoadingPreview ? (
                           <div className="p-6 text-center text-xs text-surface-400 font-mono">
-                            Querying ArcGIS FeatureServer via /api/proxy...
+                            Querying City of Cape Town open data service...
                           </div>
                         ) : !previewPayload || previewPayload.recordCount === 0 ? (
                           <div className="p-6 text-center text-xs text-surface-500 font-mono">
