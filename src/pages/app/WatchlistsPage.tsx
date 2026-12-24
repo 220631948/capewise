@@ -70,6 +70,7 @@ import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 
 const UNDO_DELETE_DELAY_MS = 5000;
 
@@ -211,9 +212,14 @@ export const WatchlistsPage = ({
     }
   };
 
-  const handleReadAndGo = async (logId: string, erfNumber: string) => {
+  const handleReadAndGo = async (logId: string, erfNumber: string, allotmentArea?: string) => {
     await markMatchLogRead(logId);
-    navigate('/app/map', { state: { queryErfNumber: erfNumber } });
+    navigate('/app/map', {
+      state: buildErfLookupHandoff({
+        erfNumber,
+        allotmentArea,
+      }),
+    });
   };
 
   const handleUndoDelete = (id: string) => {
@@ -477,7 +483,7 @@ export const WatchlistsPage = ({
                           <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
                            <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
                         </div>
-                        <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber)} className="gap-2">
+                        <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)} className="gap-2">
                           <MapPin className="h-4 w-4" /> View Map
                         </Button>
                        </div>

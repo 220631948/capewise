@@ -159,6 +159,8 @@ import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import type { ParcelRecord } from '@/types/domain';
 
 export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
 
@@ -439,7 +441,16 @@ export const AppLayout = () => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
                     const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
                     if (lng && lat) {
-                      navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
+                      const parcelRecord: ParcelRecord = {
+                        ...hit,
+                        id: hit.objectID || hit.id,
+                        erfNumber: hit.erfNumber || hit.name || String(hit.objectID || hit.id || ''),
+                        allotmentArea: hit.allotmentArea || hit.suburb || 'Cape Town',
+                        center: { lng, lat },
+                      };
+                      navigate('/app/map', {
+                        state: buildParcelFocusHandoff({ parcel: parcelRecord }),
+                      });
                     }
                   }}
                 />

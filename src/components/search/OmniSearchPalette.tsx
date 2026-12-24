@@ -92,6 +92,8 @@
 
 import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
   MapPin,
@@ -772,7 +774,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       window.dispatchEvent(new CustomEvent('map:center-on-feature', { detail: { geometry: formattedRecord.geometry, parcelId: formattedRecord.id } }));
     }
     if (!location.pathname.includes('/map')) {
-      navigate('/app/map', { state: { focusErf: formattedRecord } });
+      navigate('/app/map', {
+        state: buildParcelFocusHandoff({
+          parcel: {
+            ...formattedRecord,
+            allotmentArea: hit.allotmentArea || formattedRecord.suburb,
+          } as unknown as ParcelRecord,
+        }),
+      });
     }
   };
 
