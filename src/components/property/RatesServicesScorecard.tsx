@@ -59,6 +59,7 @@ import {
   Calculator
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatZar } from '@/utils/formatters';
 import { useSiteReport } from '@/hooks/useSiteReport';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
@@ -111,14 +112,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     };
   }, [parcel, selectedYear]);
 
-  const formatZar = (val: number | null) => {
-    if (val === null) return 'Pending PDF';
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0
-    }).format(val);
-  };
+  const pendingPdfOptions = { fallback: 'Pending PDF' } as const;
 
   if (isLoading) {
     return (
@@ -201,7 +195,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       bgColor: 'bg-surface-900/70 border-surface-800 hover:border-primary-500/50',
       formula: ratesMatrix.isCommercial
         ? `Valuation x ${activeRateFactor} factor`
-        : `(Valuation - ${formatZar(activeExemptZar)} exemption) x ${activeRateFactor} factor`
+        : `(Valuation - ${formatZar(activeExemptZar, pendingPdfOptions)} exemption) x ${activeRateFactor} factor`
     },
     {
       id: 'water',
@@ -284,7 +278,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               
               <div className="mt-5 space-y-1 select-none">
                 <span className="text-xl md:text-2xl font-mono font-black tracking-tight text-surface-100 block">
-                  {formatZar(item.value)}
+                  {formatZar(item.value, pendingPdfOptions)}
                   {item.value !== null && (
                     <span className="text-xs font-normal text-surface-500 font-sans"> /mo</span>
                   )}
@@ -314,7 +308,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             {selectedYear === '2026'
               ? 'Post-SAPOA FY2026/27 uniform property rates schedule.'
               : ratesMatrix.band.description}
-            {activeExemptZar > 0 && ` Exemption offset applies on the initial ${formatZar(activeExemptZar)} value (Net Taxable: ${formatZar(activeTaxableZar)}).`}
+            {activeExemptZar > 0 && ` Exemption offset applies on the initial ${formatZar(activeExemptZar, pendingPdfOptions)} value (Net Taxable: ${formatZar(activeTaxableZar, pendingPdfOptions)}).`}
           </p>
         </div>
 
@@ -325,7 +319,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               {utilitiesVerified ? 'Aggregate Monthly Bill' : 'Rates Only (Utilities Pending PDF)'}
             </span>
             <span className="block text-lg font-black text-primary-400 mt-0.5">
-              {formatZar(selectedYear === '2026' ? postSapoa.totalMonthlyInclVatZar : activeMonthlyRates)}
+              {formatZar(selectedYear === '2026' ? postSapoa.totalMonthlyInclVatZar : activeMonthlyRates, pendingPdfOptions)}
               <span className="text-xs font-normal text-surface-500 font-sans"> /mo</span>
             </span>
           </div>

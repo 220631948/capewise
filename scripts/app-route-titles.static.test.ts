@@ -75,7 +75,6 @@ function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
   const startMarker = '<Route path="/app" element={<AppRouteShell />}>';
   const startIdx = appTsxSource.indexOf(startMarker);
   assert.ok(startIdx !== -1, 'Could not find <Route path="/app" element={<AppRouteShell />}> in src/App.tsx');
-
   // Ensure AppRouteShell continues to render <AppLayout /> so useAppRouteTitle runs for all /app/* routes
   const appRouteShellSource = fs.readFileSync(APP_ROUTE_SHELL_PATH, 'utf8');
   assert.ok(
