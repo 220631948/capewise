@@ -288,7 +288,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         }
       }
 
-      // Generate institutional vector PDF binary (dynamically load PDF engine on demand)
+      // Dynamically load vector PDF generator (pdf-lib) only on user-triggered export
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildDossierPdfFromPayload(dossier);
 

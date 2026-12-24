@@ -110,7 +110,7 @@ import {
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
 
-// Modular drawer tab components & types
+// Modular drawer shell, types & unified lazy-tab section renderer
 import { DrawerShell } from './drawer/DrawerShell';
 import { CANONICAL_DRAWER_TABS } from './drawer/DrawerTabBar';
 import {
@@ -123,14 +123,7 @@ import {
 import {
   SectionalUnitsTab,
 } from '@/components/map/drawer/SectionalUnitsTab';
-import {
-  OverviewSection,
-  PlanningSection,
-  ValuationSection,
-  EnvironmentSection,
-  DealsSection,
-  ZoningSection,
-} from './drawer/sections';
+import { DrawerTabSection } from './drawer/sections';
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
@@ -973,22 +966,22 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               </div>
             </div>
           ) : (
-            /* Mode 1: Single Erf Mode (6 Modular Canonical Categories + optional Scheme Units) */
+            /* Mode 1: Single Erf Mode (Canonical Categories via DRAWER_TAB_REGISTRY + optional Scheme Units) */
             <>
               <TabsContent value="overview" className="mt-0">
-                <OverviewSection tabContext={tabContext} />
+                <DrawerTabSection tab="overview" tabContext={tabContext} />
               </TabsContent>
               <TabsContent value="planning" className="mt-0">
-                <PlanningSection tabContext={tabContext} />
+                <DrawerTabSection tab="planning" tabContext={tabContext} />
               </TabsContent>
               <TabsContent value="valuation" className="mt-0">
-                <ValuationSection tabContext={tabContext} />
+                <DrawerTabSection tab="valuation" tabContext={tabContext} />
               </TabsContent>
               <TabsContent value="environment" className="mt-0">
-                <EnvironmentSection tabContext={tabContext} />
+                <DrawerTabSection tab="environment" tabContext={tabContext} />
               </TabsContent>
               <TabsContent value="zoning" className="mt-0">
-                <ZoningSection tabContext={tabContext} />
+                <DrawerTabSection tab="zoning" tabContext={tabContext} />
               </TabsContent>
               {hasSectionalScheme && (
                 <TabsContent value="scheme-units" className="mt-0">
@@ -996,7 +989,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 </TabsContent>
               )}
               <TabsContent value="deals" className="mt-0">
-                <DealsSection tabContext={tabContext} />
+                <DrawerTabSection tab="deals" tabContext={tabContext} />
               </TabsContent>
             </>
           )}

@@ -101,6 +101,9 @@ jobs:
       - name: Run Production Build
         run: npm run build
 
+      - name: Verify lazy chunk boundaries
+        run: npm run qa:lazy-chunks
+
   tests:
     name: Tests (${{ matrix.suite }})
     runs-on: ubuntu-latest
