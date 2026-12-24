@@ -21,7 +21,7 @@
  *   (and npm run test:all). Runs via node:test with zero network or Firebase deps.
  *
  * KEY ELEMENTS:
- *   - extractMountedAppRoutePatterns(): parses the <Route path="/app" element={<AppRouteShell />}> (or AppLayout) block
+ *   - extractAppRoutes(): parses the <Route path="/app" element={<AppLayout />}> block
  *   - APP_ROUTE_TITLES, resolveAppRouteTitle, formatAppTitle
  *
  * DEPENDENCIES:
@@ -37,8 +37,6 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app block matcher to recognize <AppRouteShell />
- *     (which wraps <AppLayout /> after route-scoped provider splitting in #694).
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -68,20 +66,15 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
 
 /**
  * Extracts all non-redirect route paths declared inside
- * `<Route path="/app" element={<AppRouteShell />}>` (which wraps `<AppLayout />`)
- * in src/App.tsx.
+ * `<Route path="/app" element={<AppLayout />}>` in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/.exec(
-    appTsxSource,
-  );
-  assert.ok(
-    startMatch !== null,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> (or <AppLayout />) in src/App.tsx',
-  );
+  const startMarker = '<Route path="/app" element={<AppRouteShell />}>';
+  const startIdx = appTsxSource.indexOf(startMarker);
+  assert.ok(startIdx !== -1, 'Could not find <Route path="/app" element={<AppRouteShell />}> in src/App.tsx');
 
   // Slice until the direct root aliases comment or closing Routes block after AppLayout
-  const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
+  const afterStart = appTsxSource.slice(startIdx + startMarker.length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);
   assert.ok(endIdx !== -1, 'Could not locate end of /app route block in src/App.tsx');
