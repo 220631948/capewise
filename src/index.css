@@ -978,6 +978,29 @@ body {
    keeps the attribute in sync on every pathname change, and public/boot-shell.css
    for the same migration on the boot shell.
    ============================================================ */
+/* ============================================================
+   WCAG 2.2 SC 2.4.7 Focus-Reveal Utility (2026-12-24)
+   Pairs opacity-0 with group-hover, group-focus-within, focus,
+   focus-visible, and focus-within so keyboard users always see
+   focused row/card action controls and their focus indicators.
+   Defined via @utility so responsive variants (e.g. sm:reveal-on-hover-or-focus)
+   work cleanly in Tailwind CSS v4.
+   ============================================================ */
+@utility reveal-on-hover-or-focus {
+  opacity: 0;
+  transition-property: opacity;
+  transition-timing-function: var(--default-transition-timing-function);
+  transition-duration: var(--default-transition-duration);
+
+  .group:hover &,
+  .group:focus-within &,
+  &:focus,
+  &:focus-visible,
+  &:focus-within {
+    opacity: 1;
+  }
+}
+
 #seo-identity[hidden] {
   display: none !important;
 }
