@@ -760,13 +760,13 @@ describe('Webhook Processor Hardening — Token & Cancellation Preservation', ()
       gatewayPaymentId: 'pf_new_sub_88',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      subscriptionToken: 'tok_brand_new_88',
+      subscriptionToken: 'sub-new-02',
       now: new Date('2026-12-22T10:00:00.000Z'),
     });
     assert.equal(reactivated.success, true);
     assert.equal(reactivated.subscription?.cancelAtPeriodEnd, false);
     assert.equal(reactivated.subscription?.canceledAt, null);
-    assert.equal(reactivated.subscription?.gatewaySubscriptionToken, 'tok_brand_new_88');
+    assert.equal(reactivated.subscription?.gatewaySubscriptionToken, 'sub-new-02');
   });
 
   test('CANCELLED ITN preserves period-end access metadata when currentPeriodEnd is in the future', async () => {
