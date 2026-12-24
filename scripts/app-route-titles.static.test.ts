@@ -39,8 +39,8 @@
  *     (introduced in #694) and assert that AppRouteShell renders <AppLayout />.
  *   - 2026-12-21: Created to prevent silent regressions whenever new /app/* routes
  *     are added to src/App.tsx.
- *   - 2026-12-24: Updated /app route block marker to match <AppRouteShell />
- *     (introduced in #694) and verified AppRouteShell renders <AppLayout />.
+ *   - 2026-12-24: Matched `<Route path="/app" element={<AppRouteShell />}>` in
+ *     extractMountedAppRoutePatterns (AppRouteShell wraps AppLayout after #694).
  *
  * AI AGENT NOTES:
  *   - If this test fails after adding a new /app/* route in src/App.tsx, add a
@@ -75,13 +75,15 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMatch = /<Route\s+path="\/app"\s+element=\{<(?:AppRouteShell|AppLayout)\s*\/>\}>/.exec(appTsxSource);
+  const startMatch = appTsxSource.match(
+    /<Route\s+path="\/app"\s+element=\{<(?:AppLayout|AppRouteShell)\s*\/>\}>/,
+  );
   assert.ok(
-    startMatch !== null,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> (or <AppLayout />) in src/App.tsx',
+    startMatch && startMatch.index !== undefined,
+    'Could not find <Route path="/app" element={<AppLayout /> | <AppRouteShell />}> in src/App.tsx',
   );
 
-  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell
+  // Slice until the direct root aliases comment or closing Routes block after AppRouteShell/AppLayout
   const afterStart = appTsxSource.slice(startMatch.index + startMatch[0].length);
   const endMarker = '{/* Direct root aliases for admin routes */}';
   const endIdx = afterStart.indexOf(endMarker);

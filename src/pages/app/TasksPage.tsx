@@ -344,16 +344,7 @@ const SortableTaskItem = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1 sm:ml-auto shrink-0 self-center">
-          <ReorderControls
-            itemLabel={task.title}
-            orientation="vertical"
-            density="default"
-            position={position}
-            total={total}
-            onMovePrev={onMovePrev}
-            onMoveNext={onMoveNext}
-          />
-          <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <div className="flex items-center reveal-on-hover-or-focus">
             {!isSubtask && onAddSubtask && (
                <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => onAddSubtask(task.id)}>
                  <Plus className="h-3.5 w-3.5" />

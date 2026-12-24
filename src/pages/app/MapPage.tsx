@@ -3434,9 +3434,16 @@ export const MapPage = () => {
     const onStyleLoad = () => {
       controller.handleStyleReload(map);
     };
+    const onMapInteractClearHover = () => {
+      controller.clearTooltip();
+    };
     map.on('style.load', onStyleLoad);
+    map.on('dragstart', onMapInteractClearHover);
+    map.on('wheel', onMapInteractClearHover);
     return () => {
       map.off('style.load', onStyleLoad);
+      map.off('dragstart', onMapInteractClearHover);
+      map.off('wheel', onMapInteractClearHover);
     };
   }, [isMapReady, mapTheme, baseMap]);
 
@@ -3450,7 +3457,14 @@ export const MapPage = () => {
   // Stable viewport event handlers — wrapped in useCallback so react-map-gl does
   // not re-register MapLibre listeners on every render. State reads use refs
   // synced above to keep callback identity stable.
-  const handleViewportMouseLeave = useCallback(() => {
+  const handleViewportMouseLeave = useCallback((evt?: any) => {
+    const related = evt?.originalEvent?.relatedTarget as Element | null | undefined;
+    if (related && typeof related.closest === 'function' && related.closest('[data-parcel-hover-card="true"]')) {
+      return;
+    }
+    if (hoverControllerRef.current?.isCardHovered()) {
+      return;
+    }
     hoverControllerRef.current?.clearAll(mapRef.current?.getMap() as any);
   }, []);
   const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, [setIsMapLoading, setIsMapReady]);
@@ -3734,6 +3748,9 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
       if (e.key === '4') handleSelectionModeChangeRef.current('box');
       if (e.key === 'Escape') {
+        if (hoverControllerRef.current?.dismissTooltip()) {
+          return;
+        }
         if (contextMenu) {
           setContextMenu(null);
           return;

@@ -46,6 +46,9 @@
  *   - 2026-12-21: Decoupled screen positioning from parcel content using an outer
  *     GPU-composited translate3d DOM ref wrapper and imperative controller
  *     subscription so intra-parcel pointer movement triggers zero React renders.
+ *   - 2026-12-24: Added pointer-events-auto on the inner card with hover pause and
+ *     wheel dismissal so low-vision pointer users can inspect the card (WCAG 2.2 SC 1.4.13)
+ *     while the outer fixed wrapper keeps pointer-events-none.
  *
  * AI AGENT NOTES:
  *   - Keep pointer-events-none so hovering does not interrupt map drags
@@ -193,11 +196,16 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
         {isVisible && metrics && (
           <motion.div
             key="parcel-hover-card"
+            data-testid="parcel-hover-card"
+            data-parcel-hover-card="true"
             initial={{ opacity: 0, scale: 0.9, y: -5 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9 }}
             transition={{ duration: 0.15 }}
-            className="w-64 p-3.5 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 backdrop-blur-md shadow-2xl text-surface-900 dark:text-surface-100 text-xs space-y-2.5"
+            onMouseEnter={() => controller?.setCardHovered(true)}
+            onMouseLeave={() => controller?.setCardHovered(false)}
+            onWheel={() => controller?.clearTooltip()}
+            className="pointer-events-auto w-64 p-3.5 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 backdrop-blur-md shadow-2xl text-surface-900 dark:text-surface-100 text-xs space-y-2.5"
           >
             {/* Header Tag */}
             <div className="flex items-center justify-between pb-1.5 border-b border-surface-200/70 dark:border-surface-700/60">
