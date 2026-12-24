@@ -69,16 +69,9 @@ const NOT_FOUND_PATH = path.resolve(ROOT, 'src/pages/NotFoundPage.tsx');
  * `<Route path="/app" element={<AppRouteShell />}>` (or `<AppLayout />`) in src/App.tsx.
  */
 function extractMountedAppRoutePatterns(appTsxSource: string): string[] {
-  const startMarkers = [
-    '<Route path="/app" element={<AppRouteShell />}>',
-    '<Route path="/app" element={<AppLayout />}>',
-  ];
-  const startMarker = startMarkers.find((marker) => appTsxSource.includes(marker));
-  assert.ok(
-    startMarker !== undefined,
-    'Could not find <Route path="/app" element={<AppRouteShell />}> or <AppLayout /> in src/App.tsx',
-  );
+  const startMarker = '<Route path="/app" element={<AppRouteShell />}>';
   const startIdx = appTsxSource.indexOf(startMarker);
+  assert.ok(startIdx !== -1, 'Could not find <Route path="/app" element={<AppRouteShell />}> in src/App.tsx');
 
   // Slice until the direct root aliases comment or closing Routes block after AppLayout
   const afterStart = appTsxSource.slice(startIdx + startMarker.length);
